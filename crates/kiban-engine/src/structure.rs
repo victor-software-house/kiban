@@ -97,7 +97,9 @@ pub fn summarize_rust_file(path: &str, tree: &Tree, source: &[u8]) -> FileStruct
                 && let Ok(mod_name) = name_node.utf8_text(source)
             {
                 let explicit = explicit_path_attr(node, source);
-                let candidates = resolve_module_candidates(path, mod_name, explicit.as_deref());
+                let enclosing = enclosing_inline_mods(node, source);
+                let candidates =
+                    resolve_module_candidates(path, &enclosing, mod_name, explicit.as_deref());
                 if is_test_mod {
                     moved_test_targets.extend(candidates);
                 } else {
@@ -340,24 +342,50 @@ fn parse_path_attribute(attr_text: &str) -> Option<&str> {
     value.strip_prefix('"')?.strip_suffix('"')
 }
 
+fn enclosing_inline_mods(node: Node<'_>, source: &[u8]) -> Vec<String> {
+    let mut segments = Vec::new();
+    let mut parent = node.parent();
+    while let Some(cur) = parent {
+        if cur.kind() == "mod_item"
+            && cur.child_by_field_name("body").is_some()
+            && let Some(name_node) = cur.child_by_field_name("name")
+            && let Ok(name) = name_node.utf8_text(source)
+        {
+            segments.push(explicit_path_attr(cur, source).unwrap_or_else(|| name.to_owned()));
+        }
+        parent = cur.parent();
+    }
+    segments.reverse();
+    segments
+}
+
 fn resolve_module_candidates(
     owner_path: &str,
+    enclosing_mods: &[String],
     mod_name: &str,
     explicit: Option<&str>,
 ) -> Vec<String> {
     let owner_dir = parent_dir(owner_path);
-    if let Some(rel) = explicit {
-        return vec![normalize_rel_path(owner_dir, rel)];
-    }
     let file_name = owner_path
         .rsplit_once('/')
         .map_or(owner_path, |(_, name)| name);
-    let base = if matches!(file_name, "lib.rs" | "main.rs" | "mod.rs") {
+    let mut base = if matches!(file_name, "lib.rs" | "main.rs" | "mod.rs") {
         owner_dir.to_owned()
     } else {
         let stem = file_name.strip_suffix(".rs").unwrap_or(file_name);
         join_posix(owner_dir, stem)
     };
+    for segment in enclosing_mods {
+        base = normalize_rel_path(&base, segment);
+    }
+    if let Some(rel) = explicit {
+        let explicit_base = if enclosing_mods.is_empty() {
+            owner_dir
+        } else {
+            &base
+        };
+        return vec![normalize_rel_path(explicit_base, rel)];
+    }
     vec![
         normalize_rel_path(&base, &format!("{mod_name}.rs")),
         normalize_rel_path(&base, &format!("{mod_name}/mod.rs")),
