@@ -111,7 +111,10 @@ fn check_no_escaped_quote(path: &str, node: Node<'_>, source: &[u8], out: &mut V
     let Ok(text) = node.utf8_text(source) else {
         return;
     };
-    let Some(inner) = text.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) else {
+    let Some(inner) = text
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    else {
         return;
     };
     if !has_only_escaped_quotes(inner) {
@@ -163,10 +166,7 @@ fn has_only_escaped_quotes(inner: &str) -> bool {
 }
 
 fn indented_string_rewrite(inner: &str) -> Option<String> {
-    if inner.contains('\n')
-        || inner.contains('\r')
-        || inner.contains("''")
-        || inner.ends_with('\'')
+    if inner.contains('\n') || inner.contains('\r') || inner.contains("''") || inner.ends_with('\'')
     {
         return None;
     }
@@ -186,8 +186,7 @@ fn check_inline_shell_apply(path: &str, node: Node<'_>, source: &[u8], out: &mut
         && func.kind() == "apply_expression"
         && let Some(inner_fn) = func.child_by_field_name("function")
         && let Ok(name) = inner_fn.utf8_text(source)
-        && (ends_with_word(name, "writeShellScript")
-            || ends_with_word(name, "writeShellScriptBin"))
+        && (ends_with_word(name, "writeShellScript") || ends_with_word(name, "writeShellScriptBin"))
     {
         push_inline_shell_diag(path, node, out);
         return;
@@ -288,8 +287,10 @@ fn attrset_has_multiline_text_binding(attrset: Node<'_>, source: &[u8]) -> bool 
 }
 
 fn is_multiline_nix_string(node: Node<'_>, source: &[u8]) -> bool {
-    matches!(node.kind(), "indented_string_expression" | "string_expression")
-        && node.utf8_text(source).is_ok_and(|text| text.contains('\n'))
+    matches!(
+        node.kind(),
+        "indented_string_expression" | "string_expression"
+    ) && node.utf8_text(source).is_ok_and(|text| text.contains('\n'))
 }
 
 fn ends_with_word(text: &str, suffix: &str) -> bool {

@@ -128,7 +128,10 @@ fn check_usage_expansion(path: &str, node: Node<'_>, source: &[u8], out: &mut Ve
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         if child.kind() == "variable_name"
-            && child.utf8_text(source).ok().is_some_and(is_positional_index)
+            && child
+                .utf8_text(source)
+                .ok()
+                .is_some_and(is_positional_index)
         {
             push_usage_diag(path, node, out);
             return;
@@ -277,7 +280,10 @@ fn has_code_file_redirect(root: Node<'_>, source: &[u8]) -> bool {
             && let Ok(text) = dest.utf8_text(source)
         {
             let trimmed = text.trim_end_matches(['"', '\'']);
-            if CODE_HEREDOC_EXTENSIONS.iter().any(|ext| trimmed.ends_with(ext)) {
+            if CODE_HEREDOC_EXTENSIONS
+                .iter()
+                .any(|ext| trimmed.ends_with(ext))
+            {
                 return true;
             }
         }

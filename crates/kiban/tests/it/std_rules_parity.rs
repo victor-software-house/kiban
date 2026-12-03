@@ -78,7 +78,10 @@ fn std_rust_remaining_five_rules_match_parity_fixtures() {
     .expect("parity-rust check must succeed");
 
     assert!(
-        report.diagnostics.iter().all(|d| d.path == "src/invalid.rs"),
+        report
+            .diagnostics
+            .iter()
+            .all(|d| d.path == "src/invalid.rs"),
         "valid, assets, and test files must produce zero findings: {:?}",
         report.diagnostics
     );

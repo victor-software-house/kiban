@@ -1,10 +1,9 @@
 //! Atomic non-overlapping diagnostic auto-fix application.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
-use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::{fs, process};
 
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::error::KibanError;
