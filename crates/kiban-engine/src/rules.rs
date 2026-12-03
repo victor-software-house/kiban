@@ -21,7 +21,7 @@ struct CustomRule {
     id: String,
     lang: Language,
     files: Option<GlobSet>,
-    node_kind: String,
+    selector: String,
     pattern: Option<String>,
     severity: Severity,
     message: String,
@@ -63,7 +63,7 @@ impl CompiledRules {
                     spec.id
                 ))
             })?;
-            let Some(node_kind) = &spec.on else {
+            let Some(selector) = &spec.on else {
                 continue;
             };
             let files = if spec.files.is_empty() {
@@ -79,7 +79,7 @@ impl CompiledRules {
                 id: spec.id.clone(),
                 lang,
                 files,
-                node_kind: node_kind.clone(),
+                selector: selector.clone(),
                 pattern: spec.pattern.clone(),
                 severity: spec.severity,
                 message,
@@ -171,7 +171,7 @@ fn check_custom_node(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if node.kind() != rule.node_kind {
+    if node.kind() != rule.selector {
         return;
     }
     if let Some(needle) = &rule.pattern {

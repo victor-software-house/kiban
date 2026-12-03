@@ -188,10 +188,10 @@ impl RustString {
 pub fn to_raw_rust_string(prefix: &str, content: &str) -> String {
     let mut hashes = 1usize;
     loop {
-        let closing = format!("\"{}", "#".repeat(hashes));
+        let closing = format!(r#""{}"#, "#".repeat(hashes));
         if !content.contains(&closing) {
             let fence = "#".repeat(hashes);
-            return format!("{prefix}r{fence}\"{content}\"{fence}");
+            return format!(r#"{prefix}r{fence}"{content}"{fence}"#);
         }
         hashes += 1;
     }

@@ -45,7 +45,7 @@ pub fn collect_suppressions(path: &str, tree: &Tree, source: &[u8]) -> FileSuppr
 
     loop {
         let node = cursor.node();
-        if is_comment_kind(node.kind())
+        if is_comment_node(node.kind())
             && let Ok(text) = node.utf8_text(source)
             && let Some(parsed) = parse_directive_text(text)
         {
@@ -141,9 +141,9 @@ enum ParsedDirective {
     Ids(Vec<String>),
 }
 
-fn is_comment_kind(kind: &str) -> bool {
+fn is_comment_node(syntax: &str) -> bool {
     matches!(
-        kind,
+        syntax,
         "comment" | "line_comment" | "block_comment" | "multiline_comment"
     )
 }
