@@ -59,9 +59,9 @@ pub struct LuauCheckRequest<'a> {
 
 /// Executes custom Luau check callbacks across parallel worker threads.
 ///
-/// Each worker re-runs `.kiban/` chunks under the Phase 1 sandbox, aborts if
-/// registered check or rule IDs drift from `request.plan`, and exposes Phase 2
-/// globals only during callback invocation.
+/// Each worker re-runs `.kiban/` chunks under the Phase 1 sandbox. It aborts
+/// if registered check or rule IDs drift from `request.plan`, and exposes
+/// Phase 2 globals only during callbacks.
 ///
 /// # Errors
 ///
