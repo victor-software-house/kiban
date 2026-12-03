@@ -15,7 +15,7 @@ WARN_LIMIT = 500
 FAIL_LIMIT = 800
 MAX_DIR_FILES = 12
 SINGLE_INTEGRATION_BINARY = True
-GENERATED_PATHS = []
+GENERATED_PATHS = ["crates/kiban/tests/fixtures/**"]
 BASELINE_FILE = Path("structure-baseline.toml")
 
 INLINE_TEST_MOD_RULE = r"""

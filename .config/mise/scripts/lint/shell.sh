@@ -12,11 +12,25 @@
 set -euo pipefail
 ws='[[:space:]]'
 shebang="^#!${ws}*(/usr/bin/env${ws}+(-S${ws}+)?|/(usr/)?(local/)?bin/)(ba)?sh(${ws}|\$)"
+generated_globs=(
+  'target/*'
+  'CHANGELOG.md'
+  'crates/kiban/tests/fixtures/*'
+)
 # Reads names that each end in a zero byte, and prints the shell scripts.
 # Only the first 128 characters of a file with another extension are read.
 scripts() {
   while IFS= read -r -d '' file; do
     if [ ! -f "$file" ] || [ -L "$file" ]; then continue; fi
+    skip=0
+    for glob in "${generated_globs[@]}"; do
+      # shellcheck disable=SC2053
+      if [[ ${file#./} == $glob ]]; then
+        skip=1
+        break
+      fi
+    done
+    if [ "$skip" -eq 1 ]; then continue; fi
     case $file in
       *.sh | *.bash) printf '%s\0' "$file" ;;
       *)
@@ -45,7 +59,8 @@ else
   trap 'rm -f "$list"' EXIT
   git ls-files -z -- \
     ':(exclude,glob)target/**' \
-    ':(exclude,glob)CHANGELOG.md' >"$list"
+    ':(exclude,glob)CHANGELOG.md' \
+    ':(exclude,glob)crates/kiban/tests/fixtures/**' >"$list"
   while IFS= read -r -d '' file; do
     files+=("$file")
   done < <(scripts <"$list")
