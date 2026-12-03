@@ -38,8 +38,9 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::run;
     use std::process::ExitCode;
+
+    use super::run;
 
     #[test]
     fn prints_version() {

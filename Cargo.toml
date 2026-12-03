@@ -6,8 +6,6 @@ rust-version = "1.100.0"
 description = "Single-pass repository rule evaluator, LSP server, and pack runtime"
 license = "MIT"
 repository = "https://github.com/victor-software-house/kiban"
-homepage = "https://github.com/victor-software-house/kiban"
-readme = "README.md"
 keywords = ["lint", "tree-sitter", "luau", "lsp", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 
