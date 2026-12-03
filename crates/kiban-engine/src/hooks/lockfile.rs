@@ -177,10 +177,11 @@ fn check_tree(
         &["mise.toml", ".config/mise/config.toml"],
         git_env,
     )?;
+    let base_lockfiles = git_ls_files(tree_dir, &["mise.lock", ".config/mise/mise.lock"], git_env)?;
     let configs = git_ls_files(tree_dir, &["mise.*.toml"], git_env)?;
     let mut locked = vec!["mise.lock".to_owned(), ".config/mise/mise.lock".to_owned()];
 
-    if !base_configs.is_empty() {
+    if !base_configs.is_empty() && !base_lockfiles.is_empty() {
         run_lock_for_profile(
             tree_dir,
             isolated_config_dir,

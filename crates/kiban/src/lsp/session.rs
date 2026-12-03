@@ -344,10 +344,16 @@ impl LspSession {
                 }
                 ext
             }
-            EvalMode::FastOnChange => self
-                .documents
-                .get(&key)
-                .map_or_else(Vec::new, |doc| doc.external_diagnostics.clone()),
+            EvalMode::FastOnChange => self.documents.get(&key).map_or_else(Vec::new, |doc| {
+                doc.external_diagnostics
+                    .iter()
+                    .cloned()
+                    .map(|mut diag| {
+                        diag.fix = None;
+                        diag
+                    })
+                    .collect()
+            }),
         };
 
         diags.extend(external.iter().cloned());
