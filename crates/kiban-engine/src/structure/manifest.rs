@@ -19,6 +19,10 @@ struct CargoManifest {
     #[serde(default)]
     bin: Vec<TargetPathSection>,
     #[serde(default)]
+    example: Vec<TargetPathSection>,
+    #[serde(default)]
+    bench: Vec<TargetPathSection>,
+    #[serde(default)]
     test: Vec<TestTargetSection>,
 }
 
@@ -49,24 +53,31 @@ struct TestTargetSection {
 pub(super) fn manifest_crate_roots(
     repo_root: &Path,
     discovered: &[DiscoveredFile],
-) -> Result<BTreeSet<String>, KibanError> {
-    let manifests = workspace_manifests(repo_root, discovered)?;
+) -> BTreeSet<String> {
     let mut roots = BTreeSet::new();
-    for manifest_rel in &manifests {
-        let Some(parsed) = read_manifest(&repo_root.join(manifest_rel)) else {
+    for file in discovered {
+        let is_manifest =
+            file.display_path == "Cargo.toml" || file.display_path.ends_with("/Cargo.toml");
+        if !is_manifest {
+            continue;
+        }
+        let Some(parsed) = read_manifest(&repo_root.join(&file.display_path)) else {
             continue;
         };
-        let dir = parent_dir(manifest_rel.as_str());
-        if let Some(path) = parsed.lib.and_then(|target| target.path) {
-            roots.insert(normalize_rel_path(dir, &path));
-        }
-        for target in parsed.bin {
+        let dir = parent_dir(&file.display_path);
+        for target in parsed
+            .lib
+            .into_iter()
+            .chain(parsed.bin)
+            .chain(parsed.example)
+            .chain(parsed.bench)
+        {
             if let Some(path) = target.path {
                 roots.insert(normalize_rel_path(dir, &path));
             }
         }
     }
-    Ok(roots)
+    roots
 }
 
 pub(super) fn evaluate_integration_binaries(

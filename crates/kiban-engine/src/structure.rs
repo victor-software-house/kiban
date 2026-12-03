@@ -161,7 +161,7 @@ pub fn evaluate_rust_structure(
         ));
     }
 
-    let manifest_roots = manifest_crate_roots(repo_root, discovered)?;
+    let manifest_roots = manifest_crate_roots(repo_root, discovered);
     let test_only_files = classify_test_only_files(summaries, &manifest_roots);
 
     let mut measured: BTreeMap<&str, usize> = BTreeMap::new();
