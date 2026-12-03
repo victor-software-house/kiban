@@ -154,9 +154,8 @@ fn parse_directive_text(comment_text: &str) -> Option<ParsedDirective> {
             || rest.as_bytes()[pos - 1].is_ascii_whitespace()
             || matches!(rest.as_bytes()[pos - 1], b'/' | b'#' | b'-' | b'*');
         let after = &rest[pos + DIRECTIVE_TOKEN.len()..];
-        let after_ok = after.is_empty()
-            || after.starts_with(':')
-            || after.as_bytes()[0].is_ascii_whitespace();
+        let after_ok =
+            after.is_empty() || after.starts_with(':') || after.as_bytes()[0].is_ascii_whitespace();
         if before_ok && after_ok {
             let trimmed = after.trim_start();
             let Some(id_list) = trimmed.strip_prefix(':') else {

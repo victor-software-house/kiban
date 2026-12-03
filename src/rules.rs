@@ -122,11 +122,7 @@ impl CompiledRules {
             .custom
             .iter()
             .filter(|rule| {
-                rule.lang == lang
-                    && rule
-                        .files
-                        .as_ref()
-                        .is_none_or(|globs| globs.is_match(path))
+                rule.lang == lang && rule.files.as_ref().is_none_or(|globs| globs.is_match(path))
             })
             .collect();
 

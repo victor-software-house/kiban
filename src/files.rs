@@ -87,7 +87,13 @@ fn git_paths(repo_root: &Path, scope: &FileScope) -> Result<BTreeSet<String>, Ki
     match scope {
         FileScope::All => run_git_z(
             repo_root,
-            &["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            &[
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+            ],
         ),
         FileScope::Changed { base_branch } => {
             let mut out = BTreeSet::new();

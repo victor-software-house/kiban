@@ -179,10 +179,7 @@ fn evaluate_one_file(
     }
 
     parser.set_language(&lang.grammar()).map_err(|err| {
-        KibanError::Eval(format!(
-            "failed to load {} grammar: {err}",
-            lang.as_key()
-        ))
+        KibanError::Eval(format!("failed to load {} grammar: {err}", lang.as_key()))
     })?;
     let Some(tree) = parser.parse(&source, None) else {
         return Err(KibanError::Eval(format!(
