@@ -1,0 +1,19 @@
+[package]
+name = "consumer-rust-demo"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.0"
+license = "MIT"
+autotests = false
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "deny"
