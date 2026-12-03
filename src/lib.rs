@@ -3,6 +3,13 @@
 //!
 //! Runs repo rules, policies, and hooks in one pass.
 
+pub mod cli;
+pub mod error;
+pub mod loader;
+pub mod luaurc;
+pub mod plan;
+pub mod sandbox;
+
 /// Crate version built into the binary.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

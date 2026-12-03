@@ -8,10 +8,35 @@ license = "MIT"
 repository = "https://github.com/victor-software-house/kiban"
 keywords = ["lint", "tree-sitter", "luau", "lsp", "cli"]
 categories = ["command-line-utilities", "development-tools"]
+autotests = false
 
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies.blake3]
+version = "1.8.9"
+default-features = false
+features = ["std"]
+
+[dependencies.mlua]
+version = "0.12.3"
+default-features = false
+features = ["luau", "vendored"]
+
+[dependencies.serde]
+version = "1.0.229"
+default-features = false
+features = ["derive", "std"]
+
+[dependencies.serde_json]
+version = "1.0.154"
+default-features = false
+features = ["std"]
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [lints.rust]
 # deny instead of forbid, because forbid refuses the item-level
