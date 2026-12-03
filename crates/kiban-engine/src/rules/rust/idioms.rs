@@ -64,7 +64,7 @@ pub(super) fn check_match_arm_if_else(path: &str, node: Node<'_>, out: &mut Vec<
     let Some(value) = node.child_by_field_name("value") else {
         return;
     };
-    if value.kind() != "block" || has_descendant_node(value, "attribute_item") {
+    if value.kind() != "block" {
         return;
     }
     let Some(inner) = single_code_child(value) else {
@@ -92,7 +92,10 @@ pub(super) fn check_match_arm_if_else(path: &str, node: Node<'_>, out: &mut Vec<
     if alt_block.kind() != "block" {
         return;
     }
-    if single_code_child(consequence).is_some() && single_code_child(alt_block).is_some() {
+    if single_code_child(consequence).is_some()
+        && single_code_child(alt_block).is_some()
+        && !has_descendant_node(value, "attribute_item")
+    {
         out.push(Diagnostic {
             rule_id: "rust/match-arm-if-else".to_owned(),
             path: path.to_owned(),
