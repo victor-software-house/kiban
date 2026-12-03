@@ -116,6 +116,11 @@ impl Scenario {
         fs::read_to_string(&target)
     }
 
+    pub(crate) fn remove(&self, rel: impl AsRef<Path>) -> io::Result<()> {
+        let target = self.confined(rel.as_ref())?;
+        fs::remove_file(&target)
+    }
+
     fn confined(&self, rel: &Path) -> io::Result<PathBuf> {
         if !rel
             .components()

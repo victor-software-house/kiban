@@ -10,7 +10,7 @@ use crate::VERSION;
 use crate::diagnostic::Diagnostic;
 use crate::error::KibanError;
 
-const CACHE_SCHEMA_VERSION: u32 = 1;
+const CACHE_SCHEMA_VERSION: u32 = 2;
 
 /// Controls whether incremental caching is used during `kiban check`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -22,10 +22,24 @@ pub enum CacheMode {
     Disabled,
 }
 
+/// Cached line counts and moved test targets for one Rust source file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileStructureSummary {
+    /// Total lines in the file.
+    pub total_lines: usize,
+    /// Lines inside inline `#[cfg(test)]` modules.
+    pub inline_test_lines: usize,
+    /// Repo-relative candidate paths declared by `#[cfg(test)] mod name;`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved_test_targets: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedFile {
     blake3: String,
     diagnostics: Vec<Diagnostic>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    structure: Option<FileStructureSummary>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,17 +93,39 @@ impl EvalCache {
     /// Returns cached diagnostics when `path` matches `blake3`.
     #[must_use]
     pub fn lookup(&self, path: &str, blake3: &str) -> Option<&[Diagnostic]> {
+        self.lookup_entry(path, blake3).map(|(diags, _)| diags)
+    }
+
+    /// Returns cached diagnostics and structure summary when `blake3` matches.
+    #[must_use]
+    pub fn lookup_entry(
+        &self,
+        path: &str,
+        blake3: &str,
+    ) -> Option<(&[Diagnostic], Option<&FileStructureSummary>)> {
         let entry = self.entries.get(path)?;
-        (entry.blake3 == blake3).then_some(entry.diagnostics.as_slice())
+        (entry.blake3 == blake3).then_some((entry.diagnostics.as_slice(), entry.structure.as_ref()))
     }
 
     /// Inserts or replaces one file's cached diagnostics.
     pub fn record(&mut self, path: String, blake3: String, diagnostics: Vec<Diagnostic>) {
+        self.record_with_structure(path, blake3, diagnostics, None);
+    }
+
+    /// Inserts or replaces one file's cached diagnostics and structure metrics.
+    pub fn record_with_structure(
+        &mut self,
+        path: String,
+        blake3: String,
+        diagnostics: Vec<Diagnostic>,
+        structure: Option<FileStructureSummary>,
+    ) {
         self.entries.insert(
             path,
             CachedFile {
                 blake3,
                 diagnostics,
+                structure,
             },
         );
     }

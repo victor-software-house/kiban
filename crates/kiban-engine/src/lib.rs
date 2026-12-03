@@ -9,3 +9,4 @@ pub mod engine;
 pub mod files;
 pub mod fix;
 pub mod rules;
+pub mod structure;

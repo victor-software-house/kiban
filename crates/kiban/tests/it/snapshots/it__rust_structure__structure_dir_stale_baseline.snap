@@ -1,0 +1,5 @@
+---
+source: crates/kiban/tests/it/rust_structure.rs
+expression: render_diagnostics(&flat_stale.diagnostics)
+---
+.kiban/baseline.toml:1:1 [error] rust/structure: stale directory entry src/flat (12 <= 12, was 13); remove it

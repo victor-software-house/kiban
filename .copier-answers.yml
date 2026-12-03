@@ -29,9 +29,10 @@ deny_bans:
     wrappers:
     - kiban-luau
 -   crate: toml
-    reason: TOML parsing for Luau workers stays isolated in kiban-luau
+    reason: TOML parsing stays isolated in kiban-luau and kiban-engine
     wrappers:
     - kiban-luau
+    - kiban-engine
 -   crate: tree-sitter
     reason: only kiban-syntax links Tree-sitter directly
     wrappers:

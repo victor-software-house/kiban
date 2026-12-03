@@ -1,0 +1,5 @@
+---
+source: crates/kiban/tests/it/rust_structure.rs
+expression: render_diagnostics(&removed.diagnostics)
+---
+.kiban/baseline.toml:1:1 [error] rust/structure: stale entry src/big.rs (file no longer measured); remove it

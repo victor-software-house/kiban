@@ -1,0 +1,7 @@
+---
+source: crates/kiban/tests/it/rust_structure.rs
+expression: render_diagnostics(&missing_autotests.diagnostics)
+---
+Cargo.toml:1:1 [error] rust/structure: missing autotests = false while tests/ has Rust files
+Cargo.toml:1:1 [error] rust/structure: declare one [[test]] with name = "it" and path = "tests/it/main.rs"
+Cargo.toml:1:1 [error] rust/structure: integration entry tests/it/main.rs is missing

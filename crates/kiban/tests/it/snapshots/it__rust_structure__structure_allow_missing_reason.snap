@@ -1,0 +1,6 @@
+---
+source: crates/kiban/tests/it/rust_structure.rs
+expression: render_diagnostics(&missing_reason.diagnostics)
+---
+.kiban/init.luau:1:1 [error] rust/structure: rust/structure allow entry for "src/big.rs" requires a non-empty reason
+src/big.rs:1:1 [error] rust/structure: src/big.rs: 900 lines exceeds limit 800
