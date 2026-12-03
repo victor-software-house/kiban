@@ -1,7 +1,8 @@
 //! Parallel Tree-sitter check runner with file caching.
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -17,6 +18,8 @@ use crate::ignore::{apply_suppressions, collect_suppressions};
 use crate::lang::Language;
 use crate::plan::{Plan, Severity};
 use crate::rules::CompiledRules;
+
+const SHEBANG_PEEK_BYTES: usize = 256;
 
 /// Options controlling one `kiban check` evaluation pass.
 #[derive(Debug, Clone, Default)]
@@ -89,19 +92,21 @@ pub fn run_check(
         |path| EvalCache::load(path, &plan.config_digest),
     );
 
-    let outcomes: Vec<FileOutcome> = discovered
+    let outcomes: Vec<Option<FileOutcome>> = discovered
         .par_iter()
         .map_init(Parser::new, |parser, file| {
             evaluate_one_file(parser, file, &rules, &cache)
         })
         .collect::<Result<Vec<_>, KibanError>>()?;
 
+    let mut files_scanned = 0usize;
     let mut cache_hits = 0usize;
     let mut cache_dirty = false;
     let mut diagnostics = Vec::new();
     let mut live_paths = BTreeSet::new();
 
-    for outcome in outcomes {
+    for outcome in outcomes.into_iter().flatten() {
+        files_scanned += 1;
         live_paths.insert(outcome.display_path.clone());
         if outcome.hit_cache {
             cache_hits += 1;
@@ -135,7 +140,7 @@ pub fn run_check(
 
     let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
     Ok(CheckReport {
-        files_scanned: discovered.len(),
+        files_scanned,
         cache_hits,
         elapsed_micros,
         diagnostics,
@@ -147,35 +152,21 @@ fn evaluate_one_file(
     file: &DiscoveredFile,
     rules: &CompiledRules,
     cache: &EvalCache,
-) -> Result<FileOutcome, KibanError> {
+) -> Result<Option<FileOutcome>, KibanError> {
+    let Some(lang) = detect_active_language(&file.path, rules)? else {
+        return Ok(None);
+    };
+
     let source = fs::read(&file.path).map_err(|err| KibanError::io(&file.path, err))?;
     let digest = blake3::hash(&source).to_hex().to_string();
 
     if let Some(cached) = cache.lookup(&file.display_path, &digest) {
-        return Ok(FileOutcome {
+        return Ok(Some(FileOutcome {
             display_path: file.display_path.clone(),
             blake3: digest,
             diagnostics: cached.to_vec(),
             hit_cache: true,
-        });
-    }
-
-    let Some(lang) = Language::detect(&file.path, &source) else {
-        return Ok(FileOutcome {
-            display_path: file.display_path.clone(),
-            blake3: digest,
-            diagnostics: Vec::new(),
-            hit_cache: false,
-        });
-    };
-
-    if !rules.has_rules_for(lang) {
-        return Ok(FileOutcome {
-            display_path: file.display_path.clone(),
-            blake3: digest,
-            diagnostics: Vec::new(),
-            hit_cache: false,
-        });
+        }));
     }
 
     parser.set_language(&lang.grammar()).map_err(|err| {
@@ -192,10 +183,26 @@ fn evaluate_one_file(
     let raw_diags = rules.evaluate_tree(lang, &file.display_path, &tree, &source);
     let diagnostics = apply_suppressions(&file.display_path, &suppressions, raw_diags);
 
-    Ok(FileOutcome {
+    Ok(Some(FileOutcome {
         display_path: file.display_path.clone(),
         blake3: digest,
         diagnostics,
         hit_cache: false,
-    })
+    }))
+}
+
+fn detect_active_language(
+    path: &Path,
+    rules: &CompiledRules,
+) -> Result<Option<Language>, KibanError> {
+    if let Some(lang) = Language::from_path(path) {
+        return Ok(rules.has_rules_for(lang).then_some(lang));
+    }
+    if path.extension().is_some() || !rules.has_rules_for(Language::Bash) {
+        return Ok(None);
+    }
+    let mut handle = File::open(path).map_err(|err| KibanError::io(path, err))?;
+    let mut buf = [0u8; SHEBANG_PEEK_BYTES];
+    let n = handle.read(&mut buf).map_err(|err| KibanError::io(path, err))?;
+    Ok(Language::from_shebang(&buf[..n]))
 }

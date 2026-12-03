@@ -148,36 +148,47 @@ fn is_comment_kind(kind: &str) -> bool {
 }
 
 fn parse_directive_text(comment_text: &str) -> Option<ParsedDirective> {
-    let mut rest = comment_text;
-    while let Some(pos) = rest.find(DIRECTIVE_TOKEN) {
-        let before_ok = pos == 0
-            || rest.as_bytes()[pos - 1].is_ascii_whitespace()
-            || matches!(rest.as_bytes()[pos - 1], b'/' | b'#' | b'-' | b'*');
-        let after = &rest[pos + DIRECTIVE_TOKEN.len()..];
-        let after_ok =
-            after.is_empty() || after.starts_with(':') || after.as_bytes()[0].is_ascii_whitespace();
-        if before_ok && after_ok {
-            let trimmed = after.trim_start();
-            let Some(id_list) = trimmed.strip_prefix(':') else {
-                return Some(ParsedDirective::Bare);
-            };
-            let first_line = id_list.lines().next().unwrap_or("");
-            let cleaned = first_line.trim_end_matches("*/").trim();
-            let ids: Vec<String> = cleaned
-                .split([',', ' ', '\t'])
-                .map(str::trim)
-                .filter(|token| !token.is_empty() && is_rule_id_token(token))
-                .map(ToOwned::to_owned)
-                .collect();
-            return if ids.is_empty() {
-                Some(ParsedDirective::Bare)
-            } else {
-                Some(ParsedDirective::Ids(ids))
-            };
-        }
-        rest = after;
+    let trimmed_comment = comment_text.trim();
+    if trimmed_comment.starts_with("///") || trimmed_comment.starts_with("//!") {
+        return None;
     }
-    None
+    let body = strip_comment_delimiter(trimmed_comment).trim_start();
+    let after = body.strip_prefix(DIRECTIVE_TOKEN)?;
+    if !after.is_empty() && !after.starts_with(':') && !after.as_bytes()[0].is_ascii_whitespace() {
+        return None;
+    }
+    let rest = after.trim_start();
+    if rest.is_empty() {
+        return Some(ParsedDirective::Bare);
+    }
+    let id_list = rest.strip_prefix(':')?;
+    let first_line = id_list.lines().next().unwrap_or("");
+    let cleaned = first_line.trim_end_matches("*/").trim();
+    let ids: Vec<String> = cleaned
+        .split([',', ' ', '\t'])
+        .map(str::trim)
+        .filter(|token| !token.is_empty() && is_rule_id_token(token))
+        .map(ToOwned::to_owned)
+        .collect();
+    if ids.is_empty() {
+        Some(ParsedDirective::Bare)
+    } else {
+        Some(ParsedDirective::Ids(ids))
+    }
+}
+
+fn strip_comment_delimiter(comment: &str) -> &str {
+    if let Some(rest) = comment.strip_prefix("//") {
+        rest
+    } else if let Some(rest) = comment.strip_prefix("/*") {
+        rest.strip_suffix("*/").unwrap_or(rest)
+    } else if let Some(rest) = comment.strip_prefix("--") {
+        rest
+    } else if let Some(rest) = comment.strip_prefix('#') {
+        rest
+    } else {
+        comment
+    }
 }
 
 fn is_rule_id_token(token: &str) -> bool {

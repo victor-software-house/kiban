@@ -2,9 +2,11 @@
 
 use tree_sitter::Node;
 
-use super::rule_enabled;
+use super::{pack_enabled, rule_enabled};
 use crate::diagnostic::{Diagnostic, Span};
 use crate::plan::{Plan, Severity};
+
+const LUAU_PACKS: &[&str] = &["@std/luau", "luau"];
 
 #[derive(Debug)]
 pub(super) struct LuauRules {
@@ -13,8 +15,9 @@ pub(super) struct LuauRules {
 
 impl LuauRules {
     pub(super) fn from_plan(plan: &Plan) -> Self {
+        let pack_on = pack_enabled(&plan.packs, LUAU_PACKS);
         Self {
-            no_parent_require: rule_enabled(&plan.disabled, "luau/no-parent-require"),
+            no_parent_require: pack_on && rule_enabled(&plan.disabled, "luau/no-parent-require"),
         }
     }
 
@@ -35,16 +38,13 @@ impl LuauRules {
         let Ok(text) = node.utf8_text(source) else {
             return;
         };
-        if !text.starts_with("require") {
-            return;
-        }
         let Some(after) = text.strip_prefix("require").map(str::trim_start) else {
             return;
         };
-        if !(after.starts_with('(') || after.starts_with('"') || after.starts_with('\'')) {
+        let Some(specifier) = extract_require_specifier(after) else {
             return;
-        }
-        if after.contains("..") {
+        };
+        if specifier.split(['/', '\\']).any(|segment| segment == "..") {
             out.push(Diagnostic {
                 rule_id: "luau/no-parent-require".to_owned(),
                 path: path.to_owned(),
@@ -56,5 +56,16 @@ impl LuauRules {
                 fix: None,
             });
         }
+    }
+}
+
+fn extract_require_specifier(after_require: &str) -> Option<&str> {
+    let arg = after_require.strip_prefix('(').map_or(after_require, str::trim_start);
+    if let Some(rest) = arg.strip_prefix('"') {
+        rest.split('"').next()
+    } else if let Some(rest) = arg.strip_prefix('\'') {
+        rest.split('\'').next()
+    } else {
+        None
     }
 }

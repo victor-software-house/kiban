@@ -6,6 +6,7 @@ use std::{env, fs, process};
 
 use serde::{Deserialize, Serialize};
 
+use crate::VERSION;
 use crate::diagnostic::Diagnostic;
 use crate::error::KibanError;
 
@@ -30,6 +31,7 @@ struct CachedFile {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CacheDisk {
     version: u32,
+    kiban_version: String,
     config_digest: String,
     entries: BTreeMap<String, CachedFile>,
 }
@@ -51,7 +53,7 @@ impl EvalCache {
         }
     }
 
-    /// Loads a cache file when its schema version and `config_digest` match.
+    /// Loads a cache file when schema, crate version, and config digest match.
     ///
     /// Corrupt, missing, or stale cache files return an empty cache.
     #[must_use]
@@ -62,7 +64,10 @@ impl EvalCache {
         let Ok(disk) = serde_json::from_str::<CacheDisk>(&raw) else {
             return Self::new(config_digest);
         };
-        if disk.version != CACHE_SCHEMA_VERSION || disk.config_digest != config_digest {
+        if disk.version != CACHE_SCHEMA_VERSION
+            || disk.kiban_version != VERSION
+            || disk.config_digest != config_digest
+        {
             return Self::new(config_digest);
         }
         Self {
@@ -109,6 +114,7 @@ impl EvalCache {
         }
         let disk = CacheDisk {
             version: CACHE_SCHEMA_VERSION,
+            kiban_version: VERSION.to_owned(),
             config_digest: self.config_digest.clone(),
             entries: self.entries.clone(),
         };
@@ -131,7 +137,7 @@ impl EvalCache {
     }
 }
 
-/// Computes the default cache file path under `$XDG_CACHE_HOME/kiban/eval/`.
+/// Returns the default path under `$XDG_CACHE_HOME/kiban/eval/`.
 #[must_use]
 pub fn default_cache_file(repo_root: &Path) -> Option<PathBuf> {
     let base = env::var_os("XDG_CACHE_HOME")
