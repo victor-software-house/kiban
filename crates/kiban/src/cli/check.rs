@@ -159,19 +159,19 @@ fn apply_fix_pass(
             fixed.files_skipped
         );
     }
-    if fixed.edits_applied == 0 {
-        return true;
+    for file_err in &fixed.errors {
+        let _ = writeln!(err, "kiban check: {file_err}");
     }
-    match run_check(repo_root, plan, options) {
-        Ok(updated) => {
-            *report = updated;
-            true
-        }
-        Err(check_err) => {
-            let _ = writeln!(err, "kiban check: {check_err}");
-            false
+    if fixed.edits_applied > 0 {
+        match run_check(repo_root, plan, options) {
+            Ok(updated) => *report = updated,
+            Err(check_err) => {
+                let _ = writeln!(err, "kiban check: {check_err}");
+                return false;
+            }
         }
     }
+    fixed.errors.is_empty()
 }
 
 fn run_active_luau_checks(

@@ -11,7 +11,7 @@ use kiban_core::error::KibanError;
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Count of files and edits written by [`apply_fixes`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FixReport {
     /// Files updated on disk.
     pub files_modified: usize,
@@ -19,6 +19,8 @@ pub struct FixReport {
     pub edits_applied: usize,
     /// Files skipped because they resolve outside the repository root.
     pub files_skipped: usize,
+    /// Per-file I/O failures recorded while remaining files kept running.
+    pub errors: Vec<String>,
 }
 
 enum FileFixOutcome {
@@ -48,13 +50,14 @@ pub fn apply_fixes(repo_root: &Path, diagnostics: &[Diagnostic]) -> Result<FixRe
     let mut report = FixReport::default();
     for (rel_path, edits) in by_path {
         let full_path = repo_root.join(rel_path);
-        match apply_file_edits(&canonical_root, &full_path, edits)? {
-            FileFixOutcome::SkippedOutsideRepo => report.files_skipped += 1,
-            FileFixOutcome::Applied(applied) if applied > 0 => {
+        match apply_file_edits(&canonical_root, &full_path, edits) {
+            Ok(FileFixOutcome::SkippedOutsideRepo) => report.files_skipped += 1,
+            Ok(FileFixOutcome::Applied(applied)) if applied > 0 => {
                 report.files_modified += 1;
                 report.edits_applied += applied;
             }
-            FileFixOutcome::Applied(_) => {}
+            Ok(FileFixOutcome::Applied(_)) => {}
+            Err(err) => report.errors.push(err.to_string()),
         }
     }
 
