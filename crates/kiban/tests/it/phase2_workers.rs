@@ -82,11 +82,11 @@ fn worker_callbacks_preserve_upvalues_run_in_parallel_and_emit_github_annotation
     assert!(err.is_empty(), "stderr must stay empty");
     let rendered = String::from_utf8(out).expect("stdout must be UTF-8");
     assert!(
-        rendered.contains("::error file=data.json,line=2,col=3,endLine=2,endColumn=3,title=custom:inspect::verified upvalue phase1-upvalue"),
+        rendered.contains("::error file=data.json,line=2,col=3,endLine=2,endColumn=3,title=custom%3Ainspect::verified upvalue phase1-upvalue"),
         "must render valid GitHub ::error annotation: {rendered}"
     );
     assert!(
-        rendered.contains("::warning file=config.toml,line=1,col=1,endLine=1,endColumn=1,title=custom:secondary::confined fs rejected parent escape"),
+        rendered.contains("::warning file=config.toml,line=1,col=1,endLine=1,endColumn=1,title=custom%3Asecondary::confined fs rejected parent escape"),
         "must render valid GitHub ::warning annotation: {rendered}"
     );
 }

@@ -172,27 +172,31 @@ fn invoke_check_callback(
     let collected = Rc::new(RefCell::new(Vec::new()));
     let ctx = build_callback_context(lua, check_id, request, &collected)?;
     let host_wait_nanos = Arc::new(AtomicU64::new(0));
+    let cpu_cap = request.budget.cpu_cap;
+    let wall_timeout = request.budget.wall_timeout;
+    let cpu_start = Instant::now();
+    let deadline = cpu_start + wall_timeout;
 
     lua.sandbox(false)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
-    let bind_res = bind_phase2_globals(
-        lua,
-        request.repo_root,
-        request.budget.wall_timeout,
-        &host_wait_nanos,
-    );
+    let bind_res = bind_phase2_globals(lua, request.repo_root, deadline, &host_wait_nanos);
     let reenable_res = lua
         .sandbox(true)
         .map_err(|err| KibanError::luau(None, err.to_string()));
     bind_res?;
     reenable_res?;
 
-    let cpu_cap = request.budget.cpu_cap;
-    let cpu_start = Instant::now();
     let wait_for_interrupt = Arc::clone(&host_wait_nanos);
     lua.set_interrupt(move |_| {
+        let now = Instant::now();
+        if now > deadline {
+            return Err(LuaError::RuntimeError(format!(
+                "Phase 2 wall-time budget exceeded ({} ms)",
+                wall_timeout.as_millis()
+            )));
+        }
         let excluded = Duration::from_nanos(wait_for_interrupt.load(Ordering::Relaxed));
-        if cpu_start.elapsed().saturating_sub(excluded) > cpu_cap {
+        if now.saturating_duration_since(cpu_start).saturating_sub(excluded) > cpu_cap {
             Err(LuaError::RuntimeError(format!(
                 "Phase 2 CPU budget exceeded ({} ms)",
                 cpu_cap.as_millis()

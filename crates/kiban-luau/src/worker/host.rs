@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use std::{env, fs};
 
 use kiban_core::error::KibanError;
@@ -18,7 +18,7 @@ const PHASE2_GLOBAL_NAMES: &[&str] = &["git", "fs", "proc", "cargo", "toml", "ya
 pub(super) fn bind_phase2_globals(
     lua: &Lua,
     repo_root: &Path,
-    wall_timeout: Duration,
+    callback_deadline: Instant,
     host_wait_nanos: &Arc<AtomicU64>,
 ) -> Result<(), KibanError> {
     let canonical_root = repo_root
@@ -29,9 +29,9 @@ pub(super) fn bind_phase2_globals(
     bind_json(lua)?;
     bind_toml(lua)?;
     bind_yaml(lua)?;
-    bind_proc(lua, &canonical_root, wall_timeout, host_wait_nanos)?;
-    bind_git(lua, &canonical_root, wall_timeout, host_wait_nanos)?;
-    bind_cargo(lua, &canonical_root, wall_timeout, host_wait_nanos)?;
+    bind_proc(lua, &canonical_root, callback_deadline, host_wait_nanos)?;
+    bind_git(lua, &canonical_root, callback_deadline, host_wait_nanos)?;
+    bind_cargo(lua, &canonical_root, callback_deadline, host_wait_nanos)?;
     Ok(())
 }
 
@@ -169,7 +169,7 @@ fn bind_yaml(lua: &Lua) -> Result<(), KibanError> {
 fn bind_proc(
     lua: &Lua,
     canonical_root: &Path,
-    wall_timeout: Duration,
+    callback_deadline: Instant,
     host_wait_nanos: &Arc<AtomicU64>,
 ) -> Result<(), KibanError> {
     let tbl = lua
@@ -181,7 +181,7 @@ fn bind_proc(
         "run",
         lua.create_function(move |lua, argv_tbl: Table| {
             let argv = read_string_list(&argv_tbl)?;
-            let output = run_timed_subprocess(&argv, &cwd, wall_timeout, &wait_nanos)?;
+            let output = run_timed_subprocess(&argv, &cwd, callback_deadline, &wait_nanos)?;
             child_output_to_table(lua, &output)
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -195,7 +195,7 @@ fn bind_proc(
 fn bind_git(
     lua: &Lua,
     canonical_root: &Path,
-    wall_timeout: Duration,
+    callback_deadline: Instant,
     host_wait_nanos: &Arc<AtomicU64>,
 ) -> Result<(), KibanError> {
     let tbl = lua
@@ -208,7 +208,7 @@ fn bind_git(
         lua.create_function(move |lua, args_tbl: Table| {
             let mut argv = vec!["git".to_owned()];
             argv.extend(read_string_list(&args_tbl)?);
-            let output = run_timed_subprocess(&argv, &cwd, wall_timeout, &wait_nanos)?;
+            let output = run_timed_subprocess(&argv, &cwd, callback_deadline, &wait_nanos)?;
             child_output_to_table(lua, &output)
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -222,7 +222,7 @@ fn bind_git(
 fn bind_cargo(
     lua: &Lua,
     canonical_root: &Path,
-    wall_timeout: Duration,
+    callback_deadline: Instant,
     host_wait_nanos: &Arc<AtomicU64>,
 ) -> Result<(), KibanError> {
     let tbl = lua
@@ -235,7 +235,7 @@ fn bind_cargo(
         lua.create_function(move |lua, args_tbl: Table| {
             let mut argv = vec!["cargo".to_owned()];
             argv.extend(read_string_list(&args_tbl)?);
-            let output = run_timed_subprocess(&argv, &cwd, wall_timeout, &wait_nanos)?;
+            let output = run_timed_subprocess(&argv, &cwd, callback_deadline, &wait_nanos)?;
             child_output_to_table(lua, &output)
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -249,11 +249,17 @@ fn bind_cargo(
 fn run_timed_subprocess(
     argv: &[String],
     cwd: &Path,
-    wall_timeout: Duration,
+    callback_deadline: Instant,
     host_wait_nanos: &AtomicU64,
 ) -> mlua::Result<ChildOutput> {
     let started = Instant::now();
-    let result = run_argv(argv, cwd, wall_timeout);
+    let remaining = callback_deadline.saturating_duration_since(started);
+    if remaining.is_zero() {
+        return Err(LuaError::RuntimeError(
+            "Phase 2 wall-time budget exceeded before subprocess start".to_owned(),
+        ));
+    }
+    let result = run_argv(argv, cwd, remaining);
     let elapsed_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     host_wait_nanos.fetch_add(elapsed_nanos, Ordering::Relaxed);
     result.map_err(|err| LuaError::RuntimeError(err.to_string()))
