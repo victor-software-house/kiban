@@ -17,8 +17,10 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 blake3.workspace = true
 kiban-core.workspace = true
 mlua.workspace = true
+saphyr.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

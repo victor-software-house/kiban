@@ -1,17 +1,19 @@
+use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use kiban_core::cache::CacheMode;
 use kiban_core::diagnostic::{OutputFormat, write_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::pack::BuiltinPackSource;
-use kiban_core::plan::Plan;
-use kiban_engine::engine::{CheckOptions, run_check};
-use kiban_engine::files::FileScope;
+use kiban_core::plan::{Plan, TargetOs};
+use kiban_engine::engine::{CheckOptions, CheckReport, run_check};
+use kiban_engine::files::{FileScope, discover_files};
 use kiban_luau::sandbox::evaluate_plan;
+use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 
-use super::{resolve_root, write_pretty_json};
+use super::{current_host_os, resolve_root, write_pretty_json};
 
 struct CheckInvocation {
     root: Option<PathBuf>,
@@ -80,18 +82,29 @@ where
     };
 
     let options = CheckOptions {
-        scope,
+        scope: scope.clone(),
         cache_mode: invocation.cache_mode,
         cache_file: invocation.cache_file,
     };
 
-    let report = match run_check(&repo_root, &plan, &options) {
+    let mut report = match run_check(&repo_root, &plan, &options) {
         Ok(report) => report,
         Err(check_err) => {
             let _ = writeln!(err, "kiban check: {check_err}");
             return ExitCode::FAILURE;
         }
     };
+
+    if !run_active_luau_checks(
+        &repo_root,
+        &plan,
+        invocation.profile.as_deref(),
+        &scope,
+        &mut report,
+        err,
+    ) {
+        return ExitCode::FAILURE;
+    }
 
     let write_code = if format == OutputFormat::Json {
         write_pretty_json(&report, "check", out, err)
@@ -109,6 +122,89 @@ where
     } else {
         ExitCode::SUCCESS
     }
+}
+
+fn run_active_luau_checks(
+    repo_root: &Path,
+    plan: &Plan,
+    profile_name: Option<&str>,
+    scope: &FileScope,
+    report: &mut CheckReport,
+    err: &mut impl Write,
+) -> bool {
+    let active_luau_checks = select_luau_checks(plan, profile_name, current_host_os());
+    if active_luau_checks.is_empty() {
+        return true;
+    }
+    let repo_files = match discover_files(repo_root, &plan.repo.generated, scope) {
+        Ok(files) => files
+            .into_iter()
+            .map(|file| file.display_path)
+            .collect::<Vec<_>>(),
+        Err(file_err) => {
+            let _ = writeln!(err, "kiban check: {file_err}");
+            return false;
+        }
+    };
+    let luau_diags = match run_luau_checks(&LuauCheckRequest {
+        repo_root,
+        plan,
+        pack_source: &BuiltinPackSource,
+        check_ids: &active_luau_checks,
+        repo_files: &repo_files,
+        budget: Phase2Budget::default(),
+    }) {
+        Ok(diags) => diags,
+        Err(worker_err) => {
+            let _ = writeln!(err, "kiban check: {worker_err}");
+            return false;
+        }
+    };
+    report.diagnostics.extend(luau_diags);
+    report.diagnostics.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then_with(|| a.span.line.cmp(&b.span.line))
+            .then_with(|| a.span.column.cmp(&b.span.column))
+            .then_with(|| a.rule_id.cmp(&b.rule_id))
+    });
+    true
+}
+
+fn select_luau_checks(
+    plan: &Plan,
+    profile_name: Option<&str>,
+    host_os: Option<TargetOs>,
+) -> Vec<String> {
+    let mut selected: Option<BTreeSet<&str>> = None;
+    if let Some(name) = profile_name {
+        let Some(spec) = plan.profiles.get(name) else {
+            return Vec::new();
+        };
+        if let (Some(profile_os), Some(current)) = (spec.os, host_os)
+            && profile_os != current
+        {
+            return Vec::new();
+        }
+        if !spec.run.iter().any(|entry| entry == "all") {
+            selected = Some(spec.run.iter().map(String::as_str).collect());
+        }
+    }
+
+    plan.checks
+        .iter()
+        .filter(|check| check.has_run && !plan.disabled.contains(&check.id))
+        .filter(|check| match (check.os, host_os) {
+            (Some(check_os), Some(current)) => check_os == current,
+            (None, _) | (_, None) => true,
+        })
+        .filter(|check| {
+            selected
+                .as_ref()
+                .is_none_or(|set| set.contains(check.id.as_str()))
+        })
+        .map(|check| check.id.clone())
+        .collect()
 }
 
 fn resolve_format(

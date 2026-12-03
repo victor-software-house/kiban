@@ -1,9 +1,10 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
-//! Phase 1 Luau planner, `.luaurc` loader, and `.kiban/` reader.
+//! Phase 1 Luau planner, `.luaurc` loader, `.kiban/` reader, and Phase 2
+//! workers.
 //!
 //! [`sandbox::evaluate_plan`] runs `kiban.luau` or `.kiban/` in a pure Luau
-//! sandbox with a 10 ms CPU cap. It strips I/O globals and builds a
-//! [`kiban_core::plan::Plan`].
+//! sandbox with a 10 ms CPU cap. [`worker::run_luau_checks`] runs custom check
+//! callbacks across worker threads after verifying zero plan drift.
 //!
 //! ## Quick start
 //!
@@ -22,3 +23,4 @@
 pub mod loader;
 pub mod luaurc;
 pub mod sandbox;
+pub mod worker;

@@ -7,23 +7,24 @@ use kiban_core::plan::{
     CheckSpec, ComponentSpec, OverlaySpec, ProfileSpec, RuleSpec, Severity, TargetOs,
     ToolAdapterSpec,
 };
-use mlua::{Error as LuaError, Function, Lua, Table, Value};
+use mlua::{Error as LuaError, Function, Integer, Lua, Table, Value};
 use serde_json::{Map, Number, Value as JsonValue};
 
-use crate::sandbox::PlanBuilder;
+use crate::sandbox::{CaptureMode, CheckCallbacks, PlanBuilder};
 
 const MAX_CONFIG_DEPTH: usize = 64;
 
 pub(super) fn bind_phase1_builders(
     lua: &Lua,
     state: &Rc<RefCell<PlanBuilder>>,
+    capture_mode: CaptureMode,
 ) -> Result<(), KibanError> {
     bind_repo(lua, state)?;
     bind_use(lua, state)?;
     bind_disable(lua, state)?;
     bind_configure(lua, state)?;
     bind_rule(lua, state)?;
-    bind_check(lua, state)?;
+    bind_check(lua, state, capture_mode)?;
     bind_tool(lua, state)?;
     bind_component(lua, state)?;
     bind_profile(lua, state)?;
@@ -147,20 +148,35 @@ fn bind_rule(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
-fn bind_check(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+fn bind_check(
+    lua: &Lua,
+    state: &Rc<RefCell<PlanBuilder>>,
+    capture_mode: CaptureMode,
+) -> Result<(), KibanError> {
     let st = Rc::clone(state);
     lua.globals()
         .set(
             "check",
             lua.create_function(move |lua, id: String| {
                 let inner = Rc::clone(&st);
-                lua.create_function(move |_, tbl: Table| {
+                lua.create_function(move |lua, tbl: Table| {
                     let os = parse_optional_os(&tbl)?;
                     let globs = read_string_or_list(&tbl, "globs")?;
                     let tools = read_string_or_list(&tbl, "tools")?;
                     let cmd = read_string_or_list(&tbl, "cmd")?;
-                    let has_run = tbl.get::<Option<Function>>("run")?.is_some();
+                    let run_fn = tbl.get::<Option<Function>>("run")?;
+                    let has_run = run_fn.is_some();
                     let has_fix = tbl.get::<Option<Function>>("fix")?.is_some();
+
+                    let callbacks = if matches!(capture_mode, CaptureMode::WithCallbacks) && has_run
+                    {
+                        let run = run_fn
+                            .map(|func| lua.create_registry_value(func))
+                            .transpose()?;
+                        Some(CheckCallbacks { run })
+                    } else {
+                        None
+                    };
 
                     let mut builder = inner.borrow_mut();
                     if !builder.seen_check_ids.insert(id.clone()) {
@@ -177,6 +193,9 @@ fn bind_check(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanEr
                         has_fix,
                         defined_in,
                     });
+                    if let Some(cb) = callbacks {
+                        builder.check_callbacks.insert(id.clone(), cb);
+                    }
                     Ok(())
                 })
             })
@@ -301,7 +320,7 @@ fn parse_optional_os(tbl: &Table) -> mlua::Result<Option<TargetOs>> {
         .transpose()
 }
 
-fn read_string_list(tbl: &Table) -> mlua::Result<Vec<String>> {
+pub(crate) fn read_string_list(tbl: &Table) -> mlua::Result<Vec<String>> {
     let mut out = Vec::new();
     for entry in tbl.sequence_values::<String>() {
         out.push(entry?);
@@ -331,7 +350,7 @@ fn read_string_or_list(tbl: &Table, key: &str) -> mlua::Result<Vec<String>> {
     }
 }
 
-fn lua_value_to_json(
+pub(crate) fn lua_value_to_json(
     val: Value,
     depth: usize,
     visited: &mut BTreeSet<usize>,
@@ -356,6 +375,38 @@ fn lua_value_to_json(
             "unsupported config value type {}",
             other.type_name()
         ))),
+    }
+}
+
+pub(crate) fn json_to_lua(lua: &Lua, value: &JsonValue) -> mlua::Result<Value> {
+    match value {
+        JsonValue::Null => Ok(Value::Nil),
+        JsonValue::Bool(flag) => Ok(Value::Boolean(*flag)),
+        JsonValue::Number(num) => {
+            if let Some(int_val) = num.as_i64()
+                && let Ok(lua_int) = Integer::try_from(int_val)
+            {
+                return Ok(Value::Integer(lua_int));
+            }
+            num.as_f64()
+                .map(Value::Number)
+                .ok_or_else(|| LuaError::RuntimeError("number out of range for Luau".to_owned()))
+        }
+        JsonValue::String(text) => Ok(Value::String(lua.create_string(text)?)),
+        JsonValue::Array(items) => {
+            let tbl = lua.create_table_with_capacity(items.len(), 0)?;
+            for (idx, item) in items.iter().enumerate() {
+                tbl.set(idx + 1, json_to_lua(lua, item)?)?;
+            }
+            Ok(Value::Table(tbl))
+        }
+        JsonValue::Object(entries) => {
+            let tbl = lua.create_table_with_capacity(0, entries.len())?;
+            for (key, entry) in entries {
+                tbl.set(key.as_str(), json_to_lua(lua, entry)?)?;
+            }
+            Ok(Value::Table(tbl))
+        }
     }
 }
 
