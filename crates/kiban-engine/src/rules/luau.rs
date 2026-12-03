@@ -63,5 +63,8 @@ fn extract_require_specifier(after_require: &str) -> Option<&str> {
         .map_or(after_require, str::trim_start);
     arg.strip_prefix('"')
         .and_then(|rest| rest.split('"').next())
-        .or_else(|| arg.strip_prefix('\'').and_then(|rest| rest.split('\'').next()))
+        .or_else(|| {
+            arg.strip_prefix('\'')
+                .and_then(|rest| rest.split('\'').next())
+        })
 }
