@@ -53,6 +53,11 @@ deny = [
     { crate = "rayon", wrappers = ["kiban-engine"], reason = "parallel file walks live in kiban-engine" },
     { crate = "ignore", wrappers = ["kiban-engine"], reason = "repository file walking lives in kiban-engine" },
     { crate = "globset", wrappers = ["kiban-engine", "ignore", "insta"], reason = "glob matching lives in kiban-engine and transitively via ignore and insta" },
+    { crate = "lsp-server", wrappers = ["kiban"], reason = "LSP stdio transport lives in the kiban binary" },
+    { crate = "lsp-types", wrappers = ["kiban"], reason = "LSP protocol types live in the kiban binary" },
+]
+skip = [
+    { crate = "bitflags@1.3.2", reason = "lsp-types 0.97.0, the latest, requires bitflags 1" },
 ]
 
 # Declarations repeated outside [workspace.dependencies], and unused entries.

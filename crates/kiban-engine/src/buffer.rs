@@ -1,0 +1,171 @@
+//! Checks and formats one buffer for `kiban lsp` and `kiban fix`.
+
+use std::path::Path;
+
+use kiban_core::diagnostic::{Diagnostic, TextEdit};
+use kiban_core::error::KibanError;
+use kiban_core::plan::Plan;
+use kiban_core::trust::TrustLevel;
+use kiban_syntax::Parser;
+use kiban_syntax::ignore::{apply_suppressions, collect_suppressions};
+use kiban_syntax::lang::Language;
+
+use crate::adapters::{format_with_adapters, run_adapters_on_buffer};
+use crate::checks::mise_layout::{ScriptMode, evaluate_mise_buffer};
+use crate::checks::specs::evaluate_specs_buffer;
+use crate::checks::workflow::evaluate_workflow_buffer;
+use crate::checks::{Selector, rule_selected};
+use crate::fix::apply_text_edits;
+use crate::rules::CompiledRules;
+
+/// Runs in-process rules, native checks, and Tier 3 tools on one buffer.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] if a grammar, regex, or tool config fails to load.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "single-buffer evaluation takes explicit context without hidden globals"
+)]
+pub fn evaluate_buffer(
+    repo_root: &Path,
+    plan: &Plan,
+    rules: &CompiledRules,
+    rel_path: &str,
+    source: &str,
+    selectors: &[Selector],
+    trust_level: TrustLevel,
+    cache_dir: Option<&Path>,
+) -> Result<Vec<Diagnostic>, KibanError> {
+    let mut diagnostics = evaluate_tree_sitter_buffer(rules, rel_path, source, selectors)?;
+
+    diagnostics.extend(evaluate_workflow_buffer(repo_root, plan, rel_path, source)?);
+    let script_mode = script_mode_for_path(repo_root, rel_path, source);
+    diagnostics.extend(evaluate_mise_buffer(plan, rel_path, source, script_mode)?);
+    diagnostics.extend(evaluate_specs_buffer(plan, rel_path, source)?);
+
+    diagnostics.extend(run_adapters_on_buffer(
+        repo_root,
+        plan,
+        rel_path,
+        source,
+        selectors,
+        trust_level,
+        cache_dir,
+    )?);
+
+    if !selectors.is_empty() {
+        diagnostics.retain(|diag| rule_selected(plan, selectors, &diag.rule_id));
+    }
+
+    diagnostics.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then_with(|| a.span.line.cmp(&b.span.line))
+            .then_with(|| a.span.column.cmp(&b.span.column))
+            .then_with(|| a.rule_id.cmp(&b.rule_id))
+    });
+    Ok(diagnostics)
+}
+
+/// Formats one buffer with quick-fixes and active Tier 3 tools.
+///
+/// Returns `Ok(Some(text))` when the text changed, or `Ok(None)` when it did
+/// not change.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] if parsing or tool setup fails.
+pub fn format_buffer(
+    repo_root: &Path,
+    plan: &Plan,
+    rules: &CompiledRules,
+    rel_path: &str,
+    source: &str,
+    trust_level: TrustLevel,
+    cache_dir: Option<&Path>,
+) -> Result<Option<String>, KibanError> {
+    let mut current = source.to_owned();
+    let mut changed = false;
+
+    let diags = evaluate_tree_sitter_buffer(rules, rel_path, &current, &[])?;
+    let edits: Vec<&TextEdit> = diags.iter().filter_map(|diag| diag.fix.as_ref()).collect();
+    if let Some(fixed) = apply_text_edits(&current, &edits) {
+        current = fixed;
+        changed = true;
+    }
+
+    if let Some(formatted) =
+        format_with_adapters(repo_root, plan, rel_path, &current, trust_level, cache_dir)?
+        && formatted != current
+    {
+        current = formatted;
+        changed = true;
+    }
+
+    Ok(changed.then_some(current))
+}
+
+fn evaluate_tree_sitter_buffer(
+    rules: &CompiledRules,
+    rel_path: &str,
+    source: &str,
+    selectors: &[Selector],
+) -> Result<Vec<Diagnostic>, KibanError> {
+    let Some(lang) = detect_buffer_language(rel_path, source, rules, selectors) else {
+        return Ok(Vec::new());
+    };
+    let mut parser = Parser::new();
+    parser.set_language(&lang.grammar()).map_err(|err| {
+        KibanError::Eval(format!("failed to load {} grammar: {err}", lang.as_key()))
+    })?;
+    let bytes = source.as_bytes();
+    let Some(tree) = parser.parse(bytes, None) else {
+        return Err(KibanError::Eval(format!(
+            "tree-sitter failed to parse {rel_path}"
+        )));
+    };
+    let suppressions = collect_suppressions(rel_path, &tree, bytes);
+    let raw_diags = rules.evaluate_tree(lang, rel_path, &tree, bytes);
+    Ok(apply_suppressions(rel_path, &suppressions, raw_diags))
+}
+
+fn detect_buffer_language(
+    rel_path: &str,
+    source: &str,
+    rules: &CompiledRules,
+    selectors: &[Selector],
+) -> Option<Language> {
+    let path = Path::new(rel_path);
+    if let Some(lang) = Language::from_path(path) {
+        return rules.may_match_selectors(lang, selectors).then_some(lang);
+    }
+    if path.extension().is_some() || !rules.may_match_selectors(Language::Bash, selectors) {
+        return None;
+    }
+    Language::from_shebang(source.as_bytes())
+}
+
+fn script_mode_for_path(repo_root: &Path, rel_path: &str, source: &str) -> ScriptMode {
+    let full = repo_root.join(rel_path);
+    if is_executable_file(&full) {
+        return ScriptMode::Executable;
+    }
+    if rel_path.starts_with("mise-tasks/") && source.starts_with("#!") {
+        return ScriptMode::Executable;
+    }
+    ScriptMode::NotExecutable
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && (meta.permissions().mode() & 0o111 != 0))
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    path.is_file()
+}

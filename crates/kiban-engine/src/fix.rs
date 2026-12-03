@@ -7,6 +7,12 @@ use std::{fs, process};
 
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::error::KibanError;
+use kiban_core::plan::Plan;
+use kiban_core::trust::TrustLevel;
+
+use crate::buffer::format_buffer;
+use crate::files::DiscoveredFile;
+use crate::rules::CompiledRules;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -50,7 +56,7 @@ pub fn apply_fixes(repo_root: &Path, diagnostics: &[Diagnostic]) -> Result<FixRe
     let mut report = FixReport::default();
     for (rel_path, edits) in by_path {
         let full_path = repo_root.join(rel_path);
-        match apply_file_edits(&canonical_root, &full_path, edits) {
+        match apply_file_edits(&canonical_root, &full_path, &edits) {
             Ok(FileFixOutcome::SkippedOutsideRepo) => report.files_skipped += 1,
             Ok(FileFixOutcome::Applied(applied)) if applied > 0 => {
                 report.files_modified += 1;
@@ -67,23 +73,98 @@ pub fn apply_fixes(repo_root: &Path, diagnostics: &[Diagnostic]) -> Result<FixRe
 fn apply_file_edits(
     canonical_root: &Path,
     path: &Path,
-    mut edits: Vec<&TextEdit>,
+    edits: &[&TextEdit],
 ) -> Result<FileFixOutcome, KibanError> {
     let Some(resolved) = resolve_confined_target(canonical_root, path)? else {
         return Ok(FileFixOutcome::SkippedOutsideRepo);
     };
     let original = fs::read(&resolved).map_err(|err| KibanError::io(path, err))?;
+    let Ok(text) = String::from_utf8(original) else {
+        return Ok(FileFixOutcome::Applied(0));
+    };
 
-    edits.sort_by(|a, b| {
+    let Some((updated, count)) = apply_text_edits_counted(&text, edits) else {
+        return Ok(FileFixOutcome::Applied(0));
+    };
+
+    atomic_write(&resolved, updated.as_bytes())?;
+    Ok(FileFixOutcome::Applied(count))
+}
+
+/// Applies non-overlapping [`TextEdit`] replacements to `source` in memory.
+///
+/// Returns `Some(updated)` when at least one edit changed `source`.
+#[must_use]
+pub fn apply_text_edits(source: &str, edits: &[&TextEdit]) -> Option<String> {
+    apply_text_edits_counted(source, edits).map(|(text, _)| text)
+}
+
+/// Runs [`format_buffer`] across all discovered repository files and writes
+/// changed files atomically on disk.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] if compiling rules or canonicalizing `repo_root`
+/// fails.
+pub fn format_repo_files(
+    repo_root: &Path,
+    plan: &Plan,
+    discovered: &[DiscoveredFile],
+    trust_level: TrustLevel,
+    cache_dir: Option<&Path>,
+) -> Result<FixReport, KibanError> {
+    let rules = CompiledRules::from_plan(plan)?;
+    let canonical_root =
+        fs::canonicalize(repo_root).map_err(|err| KibanError::io(repo_root, err))?;
+    let mut report = FixReport::default();
+
+    for file in discovered {
+        let Some(resolved) = resolve_confined_target(&canonical_root, &file.path)? else {
+            report.files_skipped += 1;
+            continue;
+        };
+        let Ok(source) = fs::read_to_string(&resolved) else {
+            continue;
+        };
+        match format_buffer(
+            repo_root,
+            plan,
+            &rules,
+            &file.display_path,
+            &source,
+            trust_level,
+            cache_dir,
+        ) {
+            Ok(Some(formatted)) => match atomic_write(&resolved, formatted.as_bytes()) {
+                Ok(()) => {
+                    report.files_modified += 1;
+                    report.edits_applied += 1;
+                }
+                Err(err) => report.errors.push(err.to_string()),
+            },
+            Ok(None) => {}
+            Err(err) => report.errors.push(err.to_string()),
+        }
+    }
+
+    Ok(report)
+}
+
+fn apply_text_edits_counted(source: &str, edits: &[&TextEdit]) -> Option<(String, usize)> {
+    let mut sorted = edits.to_vec();
+    sorted.sort_by(|a, b| {
         a.byte_start
             .cmp(&b.byte_start)
             .then_with(|| a.byte_end.cmp(&b.byte_end))
     });
 
-    let mut selected: Vec<&TextEdit> = Vec::with_capacity(edits.len());
+    let mut selected: Vec<&TextEdit> = Vec::with_capacity(sorted.len());
     let mut cursor = 0usize;
-    for edit in edits {
-        if edit.byte_start > edit.byte_end || edit.byte_end > original.len() {
+    for edit in sorted {
+        if edit.byte_start > edit.byte_end || edit.byte_end > source.len() {
+            continue;
+        }
+        if !source.is_char_boundary(edit.byte_start) || !source.is_char_boundary(edit.byte_end) {
             continue;
         }
         if edit.byte_start < cursor {
@@ -94,10 +175,10 @@ fn apply_file_edits(
     }
 
     if selected.is_empty() {
-        return Ok(FileFixOutcome::Applied(0));
+        return None;
     }
 
-    let mut updated = original.clone();
+    let mut updated = source.as_bytes().to_vec();
     for edit in selected.iter().rev() {
         updated.splice(
             edit.byte_start..edit.byte_end,
@@ -105,12 +186,11 @@ fn apply_file_edits(
         );
     }
 
-    if updated == original {
-        return Ok(FileFixOutcome::Applied(0));
+    let updated_str = String::from_utf8(updated).ok()?;
+    if updated_str == source {
+        return None;
     }
-
-    atomic_write(&resolved, &updated)?;
-    Ok(FileFixOutcome::Applied(selected.len()))
+    Some((updated_str, selected.len()))
 }
 
 fn resolve_confined_target(

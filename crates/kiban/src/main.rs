@@ -6,8 +6,8 @@ use std::{env, io};
 use kiban::cli;
 
 fn main() -> ExitCode {
-    let mut stdout = io::stdout().lock();
-    let mut stderr = io::stderr().lock();
+    let mut stdout = io::stdout();
+    let mut stderr = io::stderr();
     cli::run(env::args(), &mut stdout, &mut stderr)
 }
 

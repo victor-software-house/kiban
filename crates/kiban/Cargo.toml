@@ -19,6 +19,8 @@ kiban-core.workspace = true
 kiban-engine.workspace = true
 kiban-luau.workspace = true
 kiban-syntax.workspace = true
+lsp-server.workspace = true
+lsp-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

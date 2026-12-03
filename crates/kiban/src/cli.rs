@@ -1,8 +1,12 @@
 //! Command-line argument parsing and subcommand dispatch.
 
 mod check;
+mod fix;
 mod hooks;
+mod ide;
+mod lsp;
 mod plan;
+mod trust;
 
 use std::env;
 use std::io::{self, Write};
@@ -13,8 +17,12 @@ use kiban_core::plan::TargetOs;
 use serde::Serialize;
 
 use self::check::run_check_cmd;
+use self::fix::run_fix_cmd;
 use self::hooks::{run_commit_msg_cmd, run_hook_cmd};
+use self::ide::run_ide_cmd;
+use self::lsp::run_lsp_cmd;
 use self::plan::run_plan;
+use self::trust::run_trust_cmd;
 
 /// Runs the `kiban` CLI with the given arguments and output writers.
 pub fn run<I>(args: I, out: &mut impl Write, err: &mut impl Write) -> ExitCode
@@ -38,8 +46,12 @@ where
         }
         Some("plan") => run_plan(iter, out, err),
         Some("check") => run_check_cmd(iter, out, err),
+        Some("fix") => run_fix_cmd(iter, out, err),
         Some("commit-msg") => run_commit_msg_cmd(iter, out, err),
         Some("hook") => run_hook_cmd(iter, out, err),
+        Some("ide") => run_ide_cmd(iter, out, err),
+        Some("lsp") => run_lsp_cmd(iter, out, err),
+        Some("trust") => run_trust_cmd(iter, out, err),
         Some(other) => {
             let _ = writeln!(err, "kiban: unknown command '{other}'");
             ExitCode::from(2)
@@ -81,7 +93,7 @@ pub(super) fn write_pretty_json<T: Serialize>(
     }
 }
 
-pub(super) const fn current_host_os() -> Option<TargetOs> {
+pub(crate) const fn current_host_os() -> Option<TargetOs> {
     if cfg!(target_os = "macos") {
         Some(TargetOs::Macos)
     } else if cfg!(target_os = "linux") {
@@ -101,6 +113,10 @@ fn write_help(out: &mut impl Write) -> io::Result<()> {
     )?;
     writeln!(
         out,
+        "  fix         Apply quick-fixes and formatters matching kiban lsp"
+    )?;
+    writeln!(
+        out,
         "  commit-msg  Validate a commit message or Git revision range"
     )?;
     writeln!(
@@ -109,7 +125,19 @@ fn write_help(out: &mut impl Write) -> io::Result<()> {
     )?;
     writeln!(
         out,
+        "  ide         Generate merged Luau types and user-level tombi schema"
+    )?;
+    writeln!(
+        out,
+        "  lsp         Start the Language Server Protocol server over stdio"
+    )?;
+    writeln!(
+        out,
         "  plan        Evaluate Phase 1 config and print the plan or required tools"
+    )?;
+    writeln!(
+        out,
+        "  trust       Manage workspace trust for repo-local LSP callbacks"
     )?;
     writeln!(out, "  --version   Print the kiban version")
 }

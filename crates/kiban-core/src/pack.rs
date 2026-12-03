@@ -6,6 +6,11 @@ use std::fmt::Debug;
 pub trait PackSource: Debug + Send + Sync {
     /// Returns true when `@<namespace>/<pack>` is available from this source.
     fn has_pack(&self, pack_ref: &str) -> bool;
+
+    /// Returns optional Luau declaration text bundled with `pack_ref`.
+    fn luau_defs(&self, _pack_ref: &str) -> Option<&'static str> {
+        None
+    }
 }
 
 /// Built-in `@std` pack source embedded in `kiban`.

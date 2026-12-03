@@ -2,6 +2,7 @@
 
 mod common;
 mod hooks_and_rust;
+mod lsp_and_ide;
 mod mise_and_specs;
 mod phase1_plan;
 mod phase2_engine;

@@ -25,9 +25,10 @@ deny_bans:
     wrappers:
     - kiban-luau
 -   crate: saphyr
-    reason: YAML parsing for Luau workers stays isolated in kiban-luau
+    reason: YAML parsing stays isolated in kiban-luau and kiban-engine
     wrappers:
     - kiban-luau
+    - kiban-engine
 -   crate: toml
     reason: TOML parsing stays isolated in kiban-luau and kiban-engine
     wrappers:
@@ -87,6 +88,14 @@ deny_bans:
     - kiban-engine
     - ignore
     - insta
+-   crate: lsp-server
+    reason: LSP stdio transport lives in the kiban binary
+    wrappers:
+    - kiban
+-   crate: lsp-types
+    reason: LSP protocol types live in the kiban binary
+    wrappers:
+    - kiban
 deny_ignore: []
 deny_licenses:
 -   license: Zlib

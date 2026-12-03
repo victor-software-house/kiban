@@ -5,6 +5,7 @@
 //! also re-exports `core`, `luau`, `syntax`, and `engine`.
 
 pub mod cli;
+pub mod lsp;
 
 #[doc(no_inline)]
 pub use kiban_core as core;

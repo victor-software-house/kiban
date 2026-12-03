@@ -15,6 +15,7 @@ pub mod diagnostic;
 pub mod error;
 pub mod pack;
 pub mod plan;
+pub mod trust;
 
 /// Crate version built into the binary.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
