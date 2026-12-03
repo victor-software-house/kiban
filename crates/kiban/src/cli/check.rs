@@ -22,6 +22,13 @@ enum FixMode {
     Apply,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FixPassStatus {
+    Clean,
+    FileErrors,
+    Fatal,
+}
+
 struct CheckInvocation {
     root: Option<PathBuf>,
     profile: Option<String>,
@@ -103,10 +110,13 @@ where
         }
     };
 
-    if invocation.fix_mode == FixMode::Apply
-        && !apply_fix_pass(&repo_root, &plan, &options, &mut report, err)
-    {
-        return ExitCode::FAILURE;
+    let mut fix_failed = false;
+    if invocation.fix_mode == FixMode::Apply {
+        match apply_fix_pass(&repo_root, &plan, &options, &mut report, err) {
+            FixPassStatus::Clean => {}
+            FixPassStatus::FileErrors => fix_failed = true,
+            FixPassStatus::Fatal => return ExitCode::FAILURE,
+        }
     }
 
     if !run_active_luau_checks(
@@ -131,7 +141,7 @@ where
     if write_code != ExitCode::SUCCESS {
         return write_code;
     }
-    if report.has_errors() {
+    if fix_failed || report.has_errors() {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
@@ -144,12 +154,12 @@ fn apply_fix_pass(
     options: &CheckOptions,
     report: &mut CheckReport,
     err: &mut impl Write,
-) -> bool {
+) -> FixPassStatus {
     let fixed = match apply_fixes(repo_root, &report.diagnostics) {
         Ok(fixed) => fixed,
         Err(fix_err) => {
             let _ = writeln!(err, "kiban check: {fix_err}");
-            return false;
+            return FixPassStatus::Fatal;
         }
     };
     if fixed.files_skipped > 0 {
@@ -167,11 +177,15 @@ fn apply_fix_pass(
             Ok(updated) => *report = updated,
             Err(check_err) => {
                 let _ = writeln!(err, "kiban check: {check_err}");
-                return false;
+                return FixPassStatus::Fatal;
             }
         }
     }
-    fixed.errors.is_empty()
+    if fixed.errors.is_empty() {
+        FixPassStatus::Clean
+    } else {
+        FixPassStatus::FileErrors
+    }
 }
 
 fn run_active_luau_checks(
