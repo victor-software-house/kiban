@@ -1,4 +1,4 @@
-//! Atomic non-overlapping diagnostic auto-fix application.
+//! File edits for `kiban check --fix`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,23 +10,23 @@ use kiban_core::error::KibanError;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Summary of auto-fix edits written by [`apply_fixes`].
+/// Count of files and edits written by [`apply_fixes`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FixReport {
-    /// Number of repository files updated on disk.
+    /// Files updated on disk.
     pub files_modified: usize,
-    /// Number of non-overlapping text edits applied.
+    /// Text edits written to disk.
     pub edits_applied: usize,
 }
 
-/// Applies non-overlapping diagnostic [`TextEdit`] fixes atomically on disk.
+/// Writes [`TextEdit`] fixes to disk for each file.
 ///
-/// Edits are sorted by byte range per file, skipping overlaps. Each updated
-/// file replaces the original through a sibling temporary file.
+/// Sorts edits by byte range and skips overlaps. Writes each changed file to a
+/// sibling temp file and renames it in place.
 ///
 /// # Errors
 ///
-/// Fails with [`KibanError::Io`] when a target file cannot be read or replaced.
+/// Fails with [`KibanError::Io`] when a file cannot be read or renamed.
 pub fn apply_fixes(repo_root: &Path, diagnostics: &[Diagnostic]) -> Result<FixReport, KibanError> {
     let mut by_path: BTreeMap<&str, Vec<&TextEdit>> = BTreeMap::new();
     for diag in diagnostics {
