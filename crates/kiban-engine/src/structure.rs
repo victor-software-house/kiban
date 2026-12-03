@@ -91,6 +91,7 @@ pub fn summarize_rust_file(path: &str, tree: &Tree, source: &[u8]) -> FileStruct
                     }
                     let end_row = node.end_position().row;
                     inline_test_lines += end_row.saturating_sub(start_row) + 1;
+                    collect_nested_mod_targets(path, node, source, &mut moved_test_targets);
                     descend = false;
                 }
             } else if let Some(name_node) = node.child_by_field_name("name")
@@ -340,6 +341,36 @@ fn parse_path_attribute(attr_text: &str) -> Option<&str> {
     let rest = inner.strip_prefix("path")?.trim();
     let value = rest.strip_prefix('=')?.trim();
     value.strip_prefix('"')?.strip_suffix('"')
+}
+
+fn collect_nested_mod_targets(
+    owner_path: &str,
+    root: Node<'_>,
+    source: &[u8],
+    out: &mut Vec<String>,
+) {
+    let mut stack = vec![root];
+    while let Some(cur) = stack.pop() {
+        if cur.id() != root.id()
+            && cur.kind() == "mod_item"
+            && cur.child_by_field_name("body").is_none()
+            && let Some(name_node) = cur.child_by_field_name("name")
+            && let Ok(mod_name) = name_node.utf8_text(source)
+        {
+            let explicit = explicit_path_attr(cur, source);
+            let enclosing = enclosing_inline_mods(cur, source);
+            out.extend(resolve_module_candidates(
+                owner_path,
+                &enclosing,
+                mod_name,
+                explicit.as_deref(),
+            ));
+        }
+        let mut cursor = cur.walk();
+        for child in cur.children(&mut cursor) {
+            stack.push(child);
+        }
+    }
 }
 
 fn enclosing_inline_mods(node: Node<'_>, source: &[u8]) -> Vec<String> {
