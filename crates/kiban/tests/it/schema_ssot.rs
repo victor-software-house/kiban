@@ -101,15 +101,15 @@ fn luau_runtime_bindings_match_host_api_descriptors() {
     assert_eq!(diags.len(), 1, "expected one introspection diagnostic");
     let snapshot: Value = serde_json::from_str(&diags[0].message).expect("parse snapshot json");
 
-    let expected_ctx = table_field_set("CheckContext");
-    let actual_ctx = json_string_set(&snapshot["ctx"]);
+    let expected_ctx = table_field_set("CheckContext").expect("CheckContext table");
+    let actual_ctx = json_string_set(&snapshot["ctx"]).expect("ctx string array");
     assert_eq!(
         actual_ctx, expected_ctx,
         "runtime CheckContext keys drifted from CheckContext descriptor"
     );
 
-    let expected_proc_res = table_field_set("ProcResult");
-    let actual_proc_res = json_string_set(&snapshot["proc_result"]);
+    let expected_proc_res = table_field_set("ProcResult").expect("ProcResult table");
+    let actual_proc_res = json_string_set(&snapshot["proc_result"]).expect("proc_result array");
     assert_eq!(
         actual_proc_res, expected_proc_res,
         "runtime ProcResult keys drifted from ProcResult descriptor"
@@ -127,8 +127,9 @@ fn luau_runtime_bindings_match_host_api_descriptors() {
     );
 
     for decl in PHASE2_GLOBALS {
-        let expected_methods = table_field_set(decl.table);
-        let actual_methods = json_string_set(&snapshot["phase2"][decl.name]);
+        let expected_methods = table_field_set(decl.table).expect("declared phase2 table");
+        let actual_methods =
+            json_string_set(&snapshot["phase2"][decl.name]).expect("phase2 method array");
         assert_eq!(
             actual_methods, expected_methods,
             "runtime methods on Phase 2 global {:?} drifted from table {:?}",
@@ -162,19 +163,20 @@ fn luau_runtime_bindings_match_host_api_descriptors() {
     }
 }
 
-fn table_field_set(table_name: &str) -> BTreeSet<String> {
-    let table = find_table(table_name).expect("declared Luau table");
-    table
-        .fields
-        .iter()
-        .map(|field| field.name.to_owned())
-        .collect()
+fn table_field_set(table_name: &str) -> Option<BTreeSet<String>> {
+    let table = find_table(table_name)?;
+    Some(
+        table
+            .fields
+            .iter()
+            .map(|field| field.name.to_owned())
+            .collect(),
+    )
 }
 
-fn json_string_set(val: &Value) -> BTreeSet<String> {
-    val.as_array()
-        .expect("JSON array")
+fn json_string_set(val: &Value) -> Option<BTreeSet<String>> {
+    val.as_array()?
         .iter()
-        .map(|entry| entry.as_str().expect("string entry").to_owned())
+        .map(|entry| entry.as_str().map(str::to_owned))
         .collect()
 }
