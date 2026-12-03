@@ -1,0 +1,13 @@
+---
+source: crates/kiban/tests/it/phase2_engine.rs
+expression: stdout
+---
+::error file=src/violations.rs,line=1,col=33,endLine=1,endColumn=44,title=rust/no-escaped-quote::string literal escapes double quotes instead of using a raw string
+::error file=src/violations.rs,line=2,col=35,endLine=2,endColumn=55,title=rust/no-escaped-newline::multiline string uses escaped \n instead of readable lines
+::error file=src/violations.rs,line=3,col=30,endLine=7,endColumn=3,title=rust/no-bare-multiline-string::multiline string must be indented in indoc!/dedent! or in a fixture file
+::error file=src/violations.rs,line=15,col=24,endLine=19,endColumn=3,title=rust/no-bare-multiline-string::multiline string must be indented in indoc!/dedent! or in a fixture file
+::warning file=src/violations.rs,line=20,col=13,endLine=20,endColumn=20,title=rust/no-dbg-text::avoid dbg! in source
+::error file=src/violations.rs,line=21,col=19,endLine=21,endColumn=43,title=rust/concat-macro::concat! joins strings inline instead of using indoc! or formatdoc!
+::error file=src/violations.rs,line=24,col=12,endLine=24,endColumn=23,title=rust/placeholder-name::type name "WarningKind" ends with a generic placeholder suffix
+::error file=src/violations.rs,line=29,col=1,endLine=29,endColumn=35,title=kiban/unused-suppression::unused kiban-ignore for rule "rust/concat-macro"
+::error file=src/violations.rs,line=32,col=1,endLine=32,endColumn=16,title=kiban/no-bare-ignore::kiban-ignore must name at least one rule id

@@ -1,0 +1,14 @@
+---
+source: crates/kiban/tests/it/phase2_engine.rs
+expression: render_diagnostics(&report.diagnostics)
+---
+src/violations.rs:1:33 [error] rust/no-escaped-quote: string literal escapes double quotes instead of using a raw string
+  fix: r#"{"k":1}"#
+src/violations.rs:2:35 [error] rust/no-escaped-newline: multiline string uses escaped \n instead of readable lines
+src/violations.rs:3:30 [error] rust/no-bare-multiline-string: multiline string must be indented in indoc!/dedent! or in a fixture file
+src/violations.rs:15:24 [error] rust/no-bare-multiline-string: multiline string must be indented in indoc!/dedent! or in a fixture file
+src/violations.rs:20:13 [warn] rust/no-dbg-text: avoid dbg! in source
+src/violations.rs:21:19 [error] rust/concat-macro: concat! joins strings inline instead of using indoc! or formatdoc!
+src/violations.rs:24:12 [error] rust/placeholder-name: type name "WarningKind" ends with a generic placeholder suffix
+src/violations.rs:29:1 [error] kiban/unused-suppression: unused kiban-ignore for rule "rust/concat-macro"
+src/violations.rs:32:1 [error] kiban/no-bare-ignore: kiban-ignore must name at least one rule id

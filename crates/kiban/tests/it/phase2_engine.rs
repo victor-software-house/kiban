@@ -45,7 +45,7 @@ fn all_ten_static_grammars_parse_cleanly() {
 
 #[test]
 fn evaluates_rust_rules_custom_rules_suppressions_and_generated_exclusions() {
-    let report = check_dir(&fixture_dir("rules/rust/core"));
+    let report = check_dir(&fixture_dir("rules/rust/core")).expect("rules/rust/core must check");
     assert_snapshot!(
         "rust_core_diagnostics",
         render_diagnostics(&report.diagnostics)
@@ -55,8 +55,8 @@ fn evaluates_rust_rules_custom_rules_suppressions_and_generated_exclusions() {
 #[test]
 fn incremental_blake3_cache_hits_and_invalidates_on_config_change() {
     let fixture = fixture_dir("rules/rust/core");
-    let suite = Suite::new("cache");
-    let scenario = suite.scenario("blake3");
+    let suite = Suite::new("cache").expect("must create temp suite");
+    let scenario = suite.scenario("blake3").expect("must create temp scenario");
     let mut plan =
         evaluate_plan(&fixture, &BuiltinPackSource).expect("rules/rust/core plan must evaluate");
 
@@ -89,7 +89,8 @@ fn incremental_blake3_cache_hits_and_invalidates_on_config_change() {
 
 #[test]
 fn detects_parent_require_in_luau_via_treesitter() {
-    let report = check_dir(&fixture_dir("rules/luau/parent-require"));
+    let report = check_dir(&fixture_dir("rules/luau/parent-require"))
+        .expect("rules/luau/parent-require must check");
     assert_snapshot!(
         "luau_parent_require_diagnostics",
         render_diagnostics(&report.diagnostics)

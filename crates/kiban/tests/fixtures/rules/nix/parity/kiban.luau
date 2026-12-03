@@ -1,1 +1,1 @@
-use("@std/nix")
+use { "@std/nix" }

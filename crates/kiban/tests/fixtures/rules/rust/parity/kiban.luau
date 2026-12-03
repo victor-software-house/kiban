@@ -1,1 +1,1 @@
-use("@std/rust")
+use { "@std/rust" }

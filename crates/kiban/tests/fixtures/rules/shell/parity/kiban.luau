@@ -1,1 +1,1 @@
-use("@std/shell")
+use { "@std/shell" }

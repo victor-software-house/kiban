@@ -1,0 +1,14 @@
+---
+source: crates/kiban/tests/it/std_rules_parity.rs
+expression: render_diagnostics(&report.diagnostics)
+---
+invalid.nix:3:9 [error] nix/no-escaped-quote: Double-quoted Nix string escapes quotes instead of using an indented string
+  fix: ''say "hello"''
+invalid.nix:4:9 [error] nix/no-escaped-quote: Double-quoted Nix string escapes quotes instead of using an indented string
+  fix: ''mkdir "$out" && ${lib.getOutput "dev" k}/vmlinux''
+invalid.nix:5:10 [error] nix/no-inline-shell: Multi-line shell script embedded inside a Nix expression
+invalid.nix:9:9 [error] nix/no-inline-shell: Multi-line shell script embedded inside a Nix expression
+invalid.nix:16:3 [error] nix/no-inline-shell: Multi-line shell script embedded inside a Nix expression
+invalid.nix:21:9 [error] nix/no-inline-shell: Multi-line shell script embedded inside a Nix expression
+invalid.nix:25:9 [error] nix/no-parent-path: Nix path climbs a parent directory with ..
+invalid.nix:26:10 [error] nix/no-parent-path: Nix path climbs a parent directory with ..

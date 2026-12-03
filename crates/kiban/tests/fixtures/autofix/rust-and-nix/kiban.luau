@@ -1,2 +1,1 @@
-use("@std/rust")
-use("@std/nix")
+use { "@std/rust", "@std/nix" }
