@@ -21,7 +21,9 @@ deny_bans:
 -   crate: wasmtime
     reason: static C Tree-sitter grammars avoid Cranelift/Wasmtime bloat
 deny_ignore: []
-deny_licenses: []
+deny_licenses:
+-   license: Zlib
+    reason: foldhash transitive dependency of hashbrown and tree-sitter
 feature_sets: []
 generated_paths: []
 github_owner: victor-software-house
