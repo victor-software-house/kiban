@@ -1,0 +1,34 @@
+#![cfg_attr(docsrs, feature(doc_cfg))]
+//! Static Tree-sitter grammars, syntax helpers, and `kiban-ignore` parsing.
+
+pub mod ignore;
+pub mod lang;
+pub mod rust_scope;
+pub mod rust_string;
+
+use kiban_core::diagnostic::Span;
+pub use tree_sitter::{Node, Parser, Tree};
+
+/// Builds a 1-indexed [`Span`] from a Tree-sitter node.
+#[must_use]
+pub fn node_span(node: Node<'_>) -> Span {
+    let start = node.start_position();
+    let end = node.end_position();
+    Span {
+        line: start.row + 1,
+        column: start.column + 1,
+        end_line: end.row + 1,
+        end_column: end.column + 1,
+        byte_start: node.start_byte(),
+        byte_end: node.end_byte(),
+    }
+}
+
+/// Returns the inclusive 1-based line span of a Tree-sitter node.
+#[must_use]
+pub fn node_line_count(node: Node<'_>) -> usize {
+    node.end_position()
+        .row
+        .saturating_sub(node.start_position().row)
+        + 1
+}

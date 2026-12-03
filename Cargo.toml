@@ -1,23 +1,28 @@
-[package]
-name = "kiban"
+[workspace]
+members = [
+  "crates/kiban",
+  "crates/kiban-core",
+  "crates/kiban-engine",
+  "crates/kiban-luau",
+  "crates/kiban-syntax",
+]
+resolver = "3"
+
+[workspace.package]
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100.0"
-description = "Single-pass repository rule evaluator, LSP server, and pack runtime"
 license = "MIT"
 repository = "https://github.com/victor-software-house/kiban"
-keywords = ["lint", "tree-sitter", "luau", "lsp", "cli"]
-categories = ["command-line-utilities", "development-tools"]
-autotests = false
 
-[package.metadata.docs.rs]
-all-features = true
-rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
-
-[dependencies]
+[workspace.dependencies]
 blake3 = { version = "1.8.9", default-features = false, features = ["std"] }
 globset = { version = "0.4.22", default-features = false }
 ignore = { version = "0.4.35", default-features = false }
+kiban-core = { path = "crates/kiban-core", version = "=0.0.0", default-features = false }
+kiban-engine = { path = "crates/kiban-engine", version = "=0.0.0", default-features = false }
+kiban-luau = { path = "crates/kiban-luau", version = "=0.0.0", default-features = false }
+kiban-syntax = { path = "crates/kiban-syntax", version = "=0.0.0", default-features = false }
 mlua = { version = "0.12.3", default-features = false, features = ["luau", "vendored"] }
 rayon = { version = "1.12.0", default-features = false }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }
@@ -33,11 +38,7 @@ tree-sitter-toml-ng = "0.7.0"
 tree-sitter-typescript = "0.23.2"
 tree-sitter-yaml = "0.7.2"
 
-[[test]]
-name = "it"
-path = "tests/it/main.rs"
-
-[lints.rust]
+[workspace.lints.rust]
 # deny instead of forbid, because forbid refuses the item-level
 # #[expect(unsafe_code, reason = "...")] that a justified exception carries.
 unsafe_code = "deny"
@@ -53,7 +54,7 @@ redundant_lifetimes = "deny"
 trivial_numeric_casts = "deny"
 unused_lifetimes = "deny"
 
-[lints.rustdoc]
+[workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
 private_intra_doc_links = "deny"
 invalid_html_tags = "deny"
@@ -65,7 +66,7 @@ unescaped_backticks = "deny"
 # cells.
 invalid_markdown_table = "deny"
 
-[lints.cargo]
+[workspace.lints.cargo]
 # Cargo's own lints are new in Rust 1.100, and Clippy's -D warnings does not
 # reach them. Each group is denied here. Correctness is deny already.
 # unused_dependencies (style) checks [dependencies] and [build-dependencies]
@@ -75,7 +76,7 @@ style = { level = "deny", priority = -1 }
 suspicious = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
@@ -141,6 +142,9 @@ absolute_paths = "deny"
 # Duplicate versions come from transitive dependencies the crate does not
 # control; cargo-deny fails on them (`bans.multiple-versions`).
 multiple_crate_versions = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
 
 # The smallest binary that keeps its speed. Against opt-level 3 with thin
 # link-time optimization (LTO), a ctl CLI came out 35% smaller and 4% slower.

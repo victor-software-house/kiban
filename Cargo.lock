@@ -213,13 +213,54 @@ dependencies = [
 name = "kiban"
 version = "0.0.0"
 dependencies = [
+ "kiban-core",
+ "kiban-engine",
+ "kiban-luau",
+ "kiban-syntax",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kiban-core"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kiban-engine"
+version = "0.0.0"
+dependencies = [
  "blake3",
  "globset",
  "ignore",
- "mlua",
+ "kiban-core",
+ "kiban-syntax",
  "rayon",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "kiban-luau"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "kiban-core",
+ "mlua",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kiban-syntax"
+version = "0.0.0"
+dependencies = [
+ "kiban-core",
+ "serde",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-go",

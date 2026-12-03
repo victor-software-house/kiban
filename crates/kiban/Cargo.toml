@@ -1,0 +1,30 @@
+[package]
+name = "kiban"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Single-pass repository rule evaluator, LSP server, and pack runtime"
+license.workspace = true
+repository.workspace = true
+keywords = ["lint", "tree-sitter", "luau", "lsp", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+autotests = false
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+kiban-core.workspace = true
+kiban-engine.workspace = true
+kiban-luau.workspace = true
+kiban-syntax.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[lints]
+workspace = true

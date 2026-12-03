@@ -20,6 +20,63 @@ deny_bans:
     reason: policies run natively in Rust and Luau
 -   crate: wasmtime
     reason: static C Tree-sitter grammars avoid Cranelift/Wasmtime bloat
+-   crate: mlua
+    reason: only kiban-luau embeds the Luau VM
+    wrappers:
+    - kiban-luau
+-   crate: tree-sitter
+    reason: only kiban-syntax links Tree-sitter directly
+    wrappers:
+    - kiban-syntax
+-   crate: tree-sitter-bash
+    reason: static grammars stay isolated in kiban-syntax
+    wrappers:
+    - kiban-syntax
+-   crate: tree-sitter-go
+    reason: static grammars stay isolated in kiban-syntax
+    wrappers:
+    - kiban-syntax
+-   crate: tree-sitter-luau
+    reason: static grammars stay isolated in kiban-syntax
+    wrappers:
+    - kiban-syntax
+-   crate: tree-sitter-nix
+    reason: static grammars stay isolated in kiban-syntax
+    wrappers:
+    - kiban-syntax
+-   crate: tree-sitter-rust
+    reason: static grammars stay isolated in kiban-syntax
+    wrappers:
+    - kiban-syntax
+-   crate: tree-sitter-swift
+    reason: static grammars stay isolated in kiban-syntax
+    wrappers:
+    - kiban-syntax
+-   crate: tree-sitter-toml-ng
+    reason: static grammars stay isolated in kiban-syntax
+    wrappers:
+    - kiban-syntax
+-   crate: tree-sitter-typescript
+    reason: static grammars stay isolated in kiban-syntax
+    wrappers:
+    - kiban-syntax
+-   crate: tree-sitter-yaml
+    reason: static grammars stay isolated in kiban-syntax
+    wrappers:
+    - kiban-syntax
+-   crate: rayon
+    reason: parallel file walks live in kiban-engine
+    wrappers:
+    - kiban-engine
+-   crate: ignore
+    reason: repository file walking lives in kiban-engine
+    wrappers:
+    - kiban-engine
+-   crate: globset
+    reason: glob matching lives in kiban-engine and transitively via ignore
+    wrappers:
+    - kiban-engine
+    - ignore
 deny_ignore: []
 deny_licenses:
 -   license: Zlib
@@ -28,8 +85,7 @@ feature_sets: []
 generated_paths: []
 github_owner: victor-software-house
 layer: whole
-layout: crate
-library: false
+layout: workspace
 linux_image: ubuntu-26.04
 max_width: 100
 merge_queue: true

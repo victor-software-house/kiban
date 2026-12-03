@@ -37,6 +37,20 @@ deny = [
     { crate = "rustls", reason = "kiban embeds no TLS stack" },
     { crate = "regorus", reason = "policies run natively in Rust and Luau" },
     { crate = "wasmtime", reason = "static C Tree-sitter grammars avoid Cranelift/Wasmtime bloat" },
+    { crate = "mlua", wrappers = ["kiban-luau"], reason = "only kiban-luau embeds the Luau VM" },
+    { crate = "tree-sitter", wrappers = ["kiban-syntax"], reason = "only kiban-syntax links Tree-sitter directly" },
+    { crate = "tree-sitter-bash", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
+    { crate = "tree-sitter-go", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
+    { crate = "tree-sitter-luau", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
+    { crate = "tree-sitter-nix", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
+    { crate = "tree-sitter-rust", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
+    { crate = "tree-sitter-swift", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
+    { crate = "tree-sitter-toml-ng", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
+    { crate = "tree-sitter-typescript", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
+    { crate = "tree-sitter-yaml", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
+    { crate = "rayon", wrappers = ["kiban-engine"], reason = "parallel file walks live in kiban-engine" },
+    { crate = "ignore", wrappers = ["kiban-engine"], reason = "repository file walking lives in kiban-engine" },
+    { crate = "globset", wrappers = ["kiban-engine", "ignore"], reason = "glob matching lives in kiban-engine and transitively via ignore" },
 ]
 
 # Declarations repeated outside [workspace.dependencies], and unused entries.
