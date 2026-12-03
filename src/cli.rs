@@ -183,10 +183,10 @@ where
                 plan.sources.len(),
                 plan.packs.len(),
                 plan.rules.len(),
-        plan.checks.len(),
-        plan.tools.len(),
-        plan.elapsed_micros
-    )
+                plan.checks.len(),
+                plan.tools.len(),
+                plan.elapsed_micros
+            )
             .is_err()
             {
                 return ExitCode::FAILURE;
