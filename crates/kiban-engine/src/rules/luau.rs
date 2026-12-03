@@ -61,11 +61,7 @@ fn extract_require_specifier(after_require: &str) -> Option<&str> {
     let arg = after_require
         .strip_prefix('(')
         .map_or(after_require, str::trim_start);
-    if let Some(rest) = arg.strip_prefix('"') {
-        rest.split('"').next()
-    } else if let Some(rest) = arg.strip_prefix('\'') {
-        rest.split('\'').next()
-    } else {
-        None
-    }
+    arg.strip_prefix('"')
+        .and_then(|rest| rest.split('"').next())
+        .or_else(|| arg.strip_prefix('\'').and_then(|rest| rest.split('\'').next()))
 }

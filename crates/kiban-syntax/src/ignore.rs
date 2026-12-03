@@ -179,17 +179,16 @@ fn parse_directive_text(comment_text: &str) -> Option<ParsedDirective> {
 }
 
 fn strip_comment_delimiter(comment: &str) -> &str {
-    if let Some(rest) = comment.strip_prefix("//") {
-        rest
-    } else if let Some(rest) = comment.strip_prefix("/*") {
-        rest.strip_suffix("*/").unwrap_or(rest)
-    } else if let Some(rest) = comment.strip_prefix("--") {
-        rest
-    } else if let Some(rest) = comment.strip_prefix('#') {
-        rest
-    } else {
-        comment
-    }
+    comment
+        .strip_prefix("//")
+        .or_else(|| {
+            comment
+                .strip_prefix("/*")
+                .map(|rest| rest.strip_suffix("*/").unwrap_or(rest))
+        })
+        .or_else(|| comment.strip_prefix("--"))
+        .or_else(|| comment.strip_prefix('#'))
+        .unwrap_or(comment)
 }
 
 fn is_rule_id_token(token: &str) -> bool {

@@ -24,19 +24,14 @@ impl RustString {
             return None;
         }
         let raw_source = node.utf8_text(source).ok()?.to_owned();
-        let (prefix, rest) = if let Some(after) = raw_source.strip_prefix("br") {
-            ("b", after)
-        } else if let Some(after) = raw_source.strip_prefix("cr") {
-            ("c", after)
-        } else if let Some(after) = raw_source.strip_prefix('r') {
-            ("", after)
-        } else if let Some(after) = raw_source.strip_prefix('b') {
-            ("b", after)
-        } else if let Some(after) = raw_source.strip_prefix('c') {
-            ("c", after)
-        } else {
-            ("", raw_source.as_str())
-        };
+        let (prefix, rest) = raw_source
+            .strip_prefix("br")
+            .map(|after| ("b", after))
+            .or_else(|| raw_source.strip_prefix("cr").map(|after| ("c", after)))
+            .or_else(|| raw_source.strip_prefix('r').map(|after| ("", after)))
+            .or_else(|| raw_source.strip_prefix('b').map(|after| ("b", after)))
+            .or_else(|| raw_source.strip_prefix('c').map(|after| ("c", after)))
+            .unwrap_or(("", raw_source.as_str()));
 
         let is_raw = kind == "raw_string_literal";
         let body = if is_raw {
