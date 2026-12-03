@@ -1,0 +1,2 @@
+[check]
+run = "mise run lint"

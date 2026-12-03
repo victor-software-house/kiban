@@ -1,0 +1,5 @@
+[tools]
+rust = "1.100.0"
+
+[env]
+OPENSPEC_BUDGETS = "proposal=600 design=2500 tasks=1500"

@@ -1,6 +1,7 @@
 //! Integration tests for `kiban`.
 
 mod common;
+mod consumers_gate;
 mod hooks_and_rust;
 mod lsp_and_ide;
 mod mise_and_specs;

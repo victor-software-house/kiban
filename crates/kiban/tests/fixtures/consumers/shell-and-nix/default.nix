@@ -1,0 +1,5 @@
+{
+  greeting = ''
+    hello "nix" consumer
+  '';
+}
