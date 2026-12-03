@@ -1,7 +1,12 @@
+use std::sync::LazyLock;
+
 use regex::Regex;
 use serde_json::Value;
 
 use super::{WorkflowConfig, WorkflowFinding, find_job_line, json_scalar_to_string, workflow_jobs};
+
+static MISE_ENV_PATTERNS: LazyLock<Result<MiseEnvPatterns, regex::Error>> =
+    LazyLock::new(MiseEnvPatterns::compile);
 
 pub(super) fn check_mise_env(
     doc: &Value,
@@ -10,7 +15,7 @@ pub(super) fn check_mise_env(
     config: &WorkflowConfig,
     out: &mut Vec<WorkflowFinding>,
 ) {
-    let Ok(patterns) = MiseEnvPatterns::compile() else {
+    let Ok(patterns) = MISE_ENV_PATTERNS.as_ref() else {
         return;
     };
 
@@ -91,7 +96,7 @@ pub(super) fn check_mise_env(
                 step_id.as_deref(),
                 step_name.as_deref(),
                 config,
-                &patterns,
+                patterns,
                 out,
             );
         }

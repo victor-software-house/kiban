@@ -172,8 +172,23 @@ fn check_tree(
     }
 
     let ignore_pattern = format!("{}/**/*.local.toml", escape_glob_root(&root_str));
-    let configs = git_ls_mise_profiles(tree_dir, git_env)?;
+    let base_configs = git_ls_files(
+        tree_dir,
+        &["mise.toml", ".config/mise/config.toml"],
+        git_env,
+    )?;
+    let configs = git_ls_files(tree_dir, &["mise.*.toml"], git_env)?;
     let mut locked = vec!["mise.lock".to_owned(), ".config/mise/mise.lock".to_owned()];
+
+    if !base_configs.is_empty() {
+        run_lock_for_profile(
+            tree_dir,
+            isolated_config_dir,
+            &root_str,
+            &ignore_pattern,
+            None,
+        )?;
+    }
 
     for config in configs {
         let Some(profile) = config
@@ -190,30 +205,12 @@ fn check_tree(
         {
             continue;
         }
-        let platforms_raw = run_isolated_mise(
+        run_lock_for_profile(
             tree_dir,
             isolated_config_dir,
             &root_str,
             &ignore_pattern,
-            profile,
-            &["settings", "get", "lockfile_platforms"],
-        )?;
-        let platforms: String = platforms_raw
-            .chars()
-            .filter(|ch| !matches!(ch, '[' | ']' | '"' | ' ' | '\n' | '\r'))
-            .collect();
-        if platforms.is_empty() {
-            return Err(KibanError::Eval(format!(
-                "lockfile_platforms is empty in the {profile} profile; list the platforms in mise.toml"
-            )));
-        }
-        run_isolated_mise(
-            tree_dir,
-            isolated_config_dir,
-            &root_str,
-            &ignore_pattern,
-            profile,
-            &["lock", "--platform", &platforms],
+            Some(profile),
         )?;
         locked.push(format!("mise.{profile}.lock"));
     }
@@ -221,22 +218,69 @@ fn check_tree(
     git_status_locked(tree_dir, &locked, git_env)
 }
 
+fn run_lock_for_profile(
+    tree_dir: &Path,
+    isolated_config_dir: &Path,
+    root_str: &str,
+    ignore_pattern: &str,
+    profile: Option<&str>,
+) -> Result<(), KibanError> {
+    let platforms_raw = run_isolated_mise(
+        tree_dir,
+        isolated_config_dir,
+        root_str,
+        ignore_pattern,
+        profile,
+        &["settings", "get", "lockfile_platforms"],
+    )?;
+    let platforms: String = platforms_raw
+        .chars()
+        .filter(|ch| !matches!(ch, '[' | ']' | '"' | ' ' | '\n' | '\r'))
+        .collect();
+    if platforms.is_empty() {
+        let label = profile.map_or_else(
+            || "the base mise config".to_owned(),
+            |name| format!("the {name} profile"),
+        );
+        return Err(KibanError::Eval(format!(
+            "lockfile_platforms is empty in {label}; list the platforms in mise.toml"
+        )));
+    }
+    run_isolated_mise(
+        tree_dir,
+        isolated_config_dir,
+        root_str,
+        ignore_pattern,
+        profile,
+        &["lock", "--platform", &platforms],
+    )?;
+    Ok(())
+}
+
 fn run_isolated_mise(
     cwd: &Path,
     config_dir: &Path,
     trusted_root: &str,
     ignore_pattern: &str,
-    profile: &str,
+    profile: Option<&str>,
     args: &[&str],
 ) -> Result<String, KibanError> {
-    let output = Command::new("mise")
-        .current_dir(cwd)
+    let mut cmd = Command::new("mise");
+    cmd.current_dir(cwd)
         .stdin(Stdio::null())
         .env("MISE_CONFIG_DIR", config_dir)
         .env("MISE_SYSTEM_CONFIG_DIR", config_dir)
         .env("MISE_TRUSTED_CONFIG_PATHS", trusted_root)
-        .env("MISE_IGNORED_CONFIG_PATHS", ignore_pattern)
-        .env("MISE_ENV", profile)
+        .env("MISE_IGNORED_CONFIG_PATHS", ignore_pattern);
+    match profile {
+        Some(name) => {
+            cmd.env("MISE_ENV", name);
+        }
+        None => {
+            cmd.env_remove("MISE_ENV");
+        }
+    }
+    let output = cmd
         .args(args)
         .output()
         .map_err(|err| KibanError::Eval(format!("failed to execute mise: {err}")))?;
@@ -248,16 +292,26 @@ fn run_isolated_mise(
         } else {
             stderr.trim()
         };
+        let label = profile.map_or_else(
+            || "base config".to_owned(),
+            |name| format!("profile {name}"),
+        );
         return Err(KibanError::Eval(format!(
-            "mise {} failed in profile {profile}: {detail}",
+            "mise {} failed in {label}: {detail}",
             args.join(" ")
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn git_ls_mise_profiles(tree_dir: &Path, git_env: KeepGitEnv) -> Result<Vec<String>, KibanError> {
-    let out = run_git_in_tree(tree_dir, &["ls-files", "--", "mise.*.toml"], git_env)?;
+fn git_ls_files(
+    tree_dir: &Path,
+    patterns: &[&str],
+    git_env: KeepGitEnv,
+) -> Result<Vec<String>, KibanError> {
+    let mut args = vec!["ls-files", "--"];
+    args.extend_from_slice(patterns);
+    let out = run_git_in_tree(tree_dir, &args, git_env)?;
     Ok(out
         .lines()
         .map(str::trim)

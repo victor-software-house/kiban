@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
@@ -73,6 +74,15 @@ impl MisePatterns {
     }
 }
 
+static MISE_PATTERNS: LazyLock<Result<MisePatterns, String>> =
+    LazyLock::new(|| MisePatterns::compile().map_err(|err| err.to_string()));
+
+fn mise_patterns() -> Result<&'static MisePatterns, KibanError> {
+    MISE_PATTERNS
+        .as_ref()
+        .map_err(|msg| KibanError::Eval(msg.clone()))
+}
+
 /// Evaluates all 9 native `mise/*` layout rules across discovered `mise`
 /// config files and `mise-tasks/` scripts.
 ///
@@ -88,18 +98,18 @@ pub fn evaluate_mise_layout(
     if !pack_or_selector_active(plan, selectors, MISE_PACKS, "mise") {
         return Ok(Vec::new());
     }
-    let patterns = MisePatterns::compile()?;
+    let patterns = mise_patterns()?;
     let mut out = Vec::new();
     for file in discovered {
         let norm = normalize_rel(&file.display_path);
         if is_mise_toml_target(&norm) {
             let source =
                 fs::read_to_string(&file.path).map_err(|err| KibanError::io(&file.path, err))?;
-            evaluate_toml_file(plan, selectors, &patterns, &norm, &source, &mut out);
+            evaluate_toml_file(plan, selectors, patterns, &norm, &source, &mut out);
         } else if is_mise_script_candidate(&norm) && is_executable_file(&file.path) {
             let source =
                 fs::read_to_string(&file.path).map_err(|err| KibanError::io(&file.path, err))?;
-            evaluate_script_file(plan, selectors, &patterns, &norm, &source, &mut out);
+            evaluate_script_file(plan, selectors, patterns, &norm, &source, &mut out);
         }
     }
     Ok(out)
@@ -121,12 +131,12 @@ pub fn evaluate_mise_buffer(
         return Ok(Vec::new());
     }
     let norm = normalize_rel(rel_path);
-    let patterns = MisePatterns::compile()?;
+    let patterns = mise_patterns()?;
     let mut out = Vec::new();
     if is_mise_toml_target(&norm) {
-        evaluate_toml_file(plan, &[], &patterns, &norm, source, &mut out);
+        evaluate_toml_file(plan, &[], patterns, &norm, source, &mut out);
     } else if is_mise_script_candidate(&norm) && script_mode == ScriptMode::Executable {
-        evaluate_script_file(plan, &[], &patterns, &norm, source, &mut out);
+        evaluate_script_file(plan, &[], patterns, &norm, source, &mut out);
     }
     Ok(out)
 }

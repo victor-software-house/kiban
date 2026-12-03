@@ -1,16 +1,18 @@
 //! Runs Tier 3 `--config` tools and parses their output.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::{env, fs, process};
+use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 use kiban_core::diagnostic::{Diagnostic, Span, TextEdit};
 use kiban_core::plan::Severity;
 use serde::Deserialize;
+use tempfile::{Builder, TempDir};
 
-static STAGE_COUNTER: AtomicU64 = AtomicU64::new(0);
+const ADAPTER_TIMEOUT: Duration = Duration::from_secs(30);
+const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 #[derive(Deserialize)]
 struct TyposEvent {
@@ -241,7 +243,7 @@ pub(super) fn run_hakkiri(
         return Vec::new();
     };
     let output = Command::new(bin)
-        .current_dir(&stage.dir)
+        .current_dir(stage.temp_dir.path())
         .args([
             "check",
             "--config",
@@ -525,10 +527,60 @@ fn run_stdin(repo_root: &Path, bin: &str, args: &[String], input: &str) -> Optio
         .stderr(Stdio::piped())
         .spawn()
         .ok()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(input.as_bytes());
-    }
-    child.wait_with_output().ok()
+
+    let stdin_pipe = child.stdin.take();
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let bytes = input.as_bytes().to_vec();
+
+    let writer = thread::spawn(move || {
+        if let Some(mut pipe) = stdin_pipe {
+            let _ = pipe.write_all(&bytes);
+        }
+    });
+    let out_reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stdout_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_reader = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let deadline = Instant::now() + ADAPTER_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                thread::sleep(POLL_INTERVAL);
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+
+    let _ = writer.join();
+    let stdout = out_reader.join().ok()?;
+    let stderr = err_reader.join().ok()?;
+    Some(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 fn line_offset_span(source: &str, line_num: usize, byte_offset: usize, byte_len: usize) -> Span {
@@ -595,32 +647,30 @@ fn line_col_to_byte(source: &str, line_num: usize, col: usize) -> usize {
 }
 
 struct StagedBuffer {
-    dir: PathBuf,
+    temp_dir: TempDir,
     config: PathBuf,
     file: PathBuf,
 }
 
 impl StagedBuffer {
     fn create(config_src: &Path, rel_path: &str, source: &str) -> Option<Self> {
-        let seq = STAGE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = env::temp_dir().join(format!("kiban-hakkiri-{}-{seq}", process::id()));
-        let config = dir.join("hakkiri.yaml");
         let safe_rel = rel_path.trim_start_matches('/');
         if safe_rel.is_empty() || safe_rel.contains("..") {
             return None;
         }
+        let temp_dir = Builder::new().prefix("kiban-hakkiri-").tempdir().ok()?;
+        let dir = temp_dir.path();
+        let config = dir.join("hakkiri.yaml");
         let file = dir.join(safe_rel);
         if let Some(parent) = file.parent() {
             fs::create_dir_all(parent).ok()?;
         }
         fs::copy(config_src, &config).ok()?;
         fs::write(&file, source.as_bytes()).ok()?;
-        Some(Self { dir, config, file })
-    }
-}
-
-impl Drop for StagedBuffer {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
+        Some(Self {
+            temp_dir,
+            config,
+            file,
+        })
     }
 }

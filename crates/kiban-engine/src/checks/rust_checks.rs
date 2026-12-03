@@ -14,7 +14,8 @@ use toml::Value as TomlValue;
 use toml::map::Map as TomlMap;
 
 use super::{
-    Selector, file_diag, line_span, lookup_override, pack_or_selector_active, rule_selected,
+    Selector, file_diag, line_span, lookup_override, normalize_id, pack_or_selector_active,
+    rule_selected,
 };
 use crate::files::DiscoveredFile;
 
@@ -93,8 +94,8 @@ fn should_run_in_process_rust_check(
 fn explicit_selector_match(selectors: &[Selector], plan: &Plan, rule_id: &str) -> bool {
     !selectors.is_empty()
         && selectors.iter().any(|sel| {
-            let text = sel.as_str();
-            text != "all" && text != "*" && !text.ends_with("/*") && sel.matches_id(rule_id)
+            let text = normalize_id(sel.as_str());
+            text != "all" && !text.ends_with('*') && sel.matches_id(rule_id)
         })
         && rule_selected(plan, selectors, rule_id)
 }

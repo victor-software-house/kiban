@@ -3,13 +3,15 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use kiban_core::diagnostic::Diagnostic as KibanDiagnostic;
 use kiban_core::error::KibanError;
 use kiban_core::pack::BuiltinPackSource;
 use kiban_core::plan::{Plan, TargetOs};
-use kiban_core::trust::{TrustLevel, TrustStore};
-use kiban_engine::buffer::{evaluate_buffer, format_buffer};
+use kiban_core::trust::{TrustLevel, TrustStore, default_trust_file};
+use kiban_engine::adapters::run_adapters_on_buffer;
+use kiban_engine::buffer::{evaluate_in_process_buffer, format_buffer};
 use kiban_engine::rules::CompiledRules;
 use kiban_luau::sandbox::evaluate_plan;
 use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
@@ -33,17 +35,49 @@ const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_PARAMS: i32 = -32602;
 const INTERNAL_ERROR: i32 = -32603;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EvalMode {
+    FastOnChange,
+    Full,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TrustStamp {
+    modified: SystemTime,
+    len: u64,
+    #[cfg(unix)]
+    ino: u64,
+}
+
+struct CachedTrust {
+    stamp: Option<TrustStamp>,
+    store: TrustStore,
+}
+
+impl CachedTrust {
+    fn load(path: Option<&Path>) -> Self {
+        let stamp = path.and_then(read_trust_stamp);
+        let store = match (path, stamp) {
+            (Some(file), Some(_)) => TrustStore::load(file),
+            _ => TrustStore::new(),
+        };
+        Self { stamp, store }
+    }
+}
+
 struct OpenDocument {
     uri: Uri,
     rel_path: String,
     text: String,
     version: Option<i32>,
     diagnostics: Vec<KibanDiagnostic>,
+    external_diagnostics: Vec<KibanDiagnostic>,
 }
 
 pub(super) struct LspSession {
     repo_root: PathBuf,
     trust_file: Option<PathBuf>,
+    cached_trust: CachedTrust,
     cfg_cache_dir: Option<PathBuf>,
     plan: Plan,
     rules: CompiledRules,
@@ -58,9 +92,12 @@ impl LspSession {
     ) -> Result<Self, KibanError> {
         let plan = load_workspace_plan(&repo_root);
         let rules = CompiledRules::from_plan(&plan)?;
+        let trust_path = trust_file.clone().or_else(default_trust_file);
+        let cached_trust = CachedTrust::load(trust_path.as_deref());
         Ok(Self {
             repo_root,
             trust_file,
+            cached_trust,
             cfg_cache_dir,
             plan,
             rules,
@@ -93,12 +130,13 @@ impl LspSession {
         Ok(())
     }
 
-    fn trust_level(&self) -> TrustLevel {
-        let store = self
-            .trust_file
-            .as_deref()
-            .map_or_else(TrustStore::load_default, TrustStore::load);
-        store.level_for(&self.repo_root)
+    fn trust_level(&mut self) -> TrustLevel {
+        let path = self.trust_file.clone().or_else(default_trust_file);
+        let stamp = path.as_deref().and_then(read_trust_stamp);
+        if stamp != self.cached_trust.stamp {
+            self.cached_trust = CachedTrust::load(path.as_deref());
+        }
+        self.cached_trust.store.level_for(&self.repo_root)
     }
 
     fn reload_plan(&mut self) {
@@ -138,7 +176,7 @@ impl LspSession {
         }
     }
 
-    fn handle_formatting(&self, req: Request) -> Response {
+    fn handle_formatting(&mut self, req: Request) -> Response {
         let params: DocumentFormattingParams = match serde_json::from_value(req.params) {
             Ok(parsed) => parsed,
             Err(err) => {
@@ -146,7 +184,11 @@ impl LspSession {
             }
         };
         let key = params.text_document.uri.as_str();
-        let Some(doc) = self.documents.get(key) else {
+        let Some((rel_path, text)) = self
+            .documents
+            .get(key)
+            .map(|doc| (doc.rel_path.clone(), doc.text.clone()))
+        else {
             return Response::new_ok(req.id, JsonValue::Null);
         };
         let trust = self.trust_level();
@@ -154,8 +196,8 @@ impl LspSession {
             &self.repo_root,
             &self.plan,
             &self.rules,
-            &doc.rel_path,
-            &doc.text,
+            &rel_path,
+            &text,
             trust,
             self.cfg_cache_dir.as_deref(),
         ) {
@@ -163,7 +205,7 @@ impl LspSession {
             Err(err) => return Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
         };
         let edits: Option<Vec<LspTextEdit>> =
-            formatted.map(|next| vec![full_document_edit(&doc.text, next)]);
+            formatted.map(|next| vec![full_document_edit(&text, next)]);
         match serde_json::to_value(edits) {
             Ok(val) => Response::new_ok(req.id, val),
             Err(err) => Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
@@ -186,6 +228,7 @@ impl LspSession {
                     params.text_document.uri,
                     params.text_document.text,
                     Some(params.text_document.version),
+                    EvalMode::Full,
                 )?;
             }
             DidChangeTextDocument::METHOD => {
@@ -199,6 +242,7 @@ impl LspSession {
                         params.text_document.uri,
                         last.text,
                         Some(params.text_document.version),
+                        EvalMode::FastOnChange,
                     )?;
                 }
             }
@@ -237,7 +281,7 @@ impl LspSession {
                 .map(|doc| (doc.uri.clone(), doc.text.clone(), doc.version))
                 .collect();
             for (uri, text, version) in uris {
-                self.open_or_update(connection, uri, text, version)?;
+                self.open_or_update(connection, uri, text, version, EvalMode::Full)?;
             }
             return Ok(());
         }
@@ -249,7 +293,13 @@ impl LspSession {
         });
         let version = self.documents.get(&key).and_then(|doc| doc.version);
         if let Some(text) = next_text {
-            self.open_or_update(connection, params.text_document.uri, text, version)?;
+            self.open_or_update(
+                connection,
+                params.text_document.uri,
+                text,
+                version,
+                EvalMode::Full,
+            )?;
         }
         Ok(())
     }
@@ -260,33 +310,54 @@ impl LspSession {
         uri: Uri,
         text: String,
         version: Option<i32>,
+        mode: EvalMode,
     ) -> Result<(), KibanError> {
         let Some(rel_path) = rel_path_for_uri(&self.repo_root, &uri) else {
             return Ok(());
         };
-        let trust = self.trust_level();
-        let mut diags = evaluate_buffer(
+        let key = uri.as_str().to_owned();
+        let mut diags = evaluate_in_process_buffer(
             &self.repo_root,
             &self.plan,
             &self.rules,
             &rel_path,
             &text,
             &[],
-            trust,
-            self.cfg_cache_dir.as_deref(),
         )
         .unwrap_or_default();
 
-        if trust == TrustLevel::Trusted {
-            diags.extend(self.run_trusted_luau_callbacks(&rel_path));
-        }
+        let external = match mode {
+            EvalMode::Full => {
+                let trust = self.trust_level();
+                let mut ext = run_adapters_on_buffer(
+                    &self.repo_root,
+                    &self.plan,
+                    &rel_path,
+                    &text,
+                    &[],
+                    trust,
+                    self.cfg_cache_dir.as_deref(),
+                )
+                .unwrap_or_default();
+                if trust == TrustLevel::Trusted {
+                    ext.extend(self.run_trusted_luau_callbacks(&rel_path));
+                }
+                ext
+            }
+            EvalMode::FastOnChange => self
+                .documents
+                .get(&key)
+                .map_or_else(Vec::new, |doc| doc.external_diagnostics.clone()),
+        };
+
+        diags.extend(external.iter().cloned());
+        sort_diagnostics(&mut diags);
 
         let lsp_diags = diags
             .iter()
             .filter_map(|diag| to_lsp_diagnostic(&text, diag))
             .collect();
 
-        let key = uri.as_str().to_owned();
         self.documents.insert(
             key,
             OpenDocument {
@@ -295,6 +366,7 @@ impl LspSession {
                 text,
                 version,
                 diagnostics: diags,
+                external_diagnostics: external,
             },
         );
         publish_diagnostics(connection, uri, version, lsp_diags)
@@ -361,4 +433,35 @@ fn load_workspace_plan(repo_root: &Path) -> Plan {
 
 fn is_kiban_config_path(rel_path: &str) -> bool {
     rel_path == "kiban.luau" || rel_path == ".luaurc" || rel_path.starts_with(".kiban/")
+}
+
+fn sort_diagnostics(diagnostics: &mut [KibanDiagnostic]) {
+    diagnostics.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then_with(|| a.span.line.cmp(&b.span.line))
+            .then_with(|| a.span.column.cmp(&b.span.column))
+            .then_with(|| a.rule_id.cmp(&b.rule_id))
+    });
+}
+
+fn read_trust_stamp(path: &Path) -> Option<TrustStamp> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        Some(TrustStamp {
+            modified,
+            len: meta.len(),
+            ino: meta.ino(),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        Some(TrustStamp {
+            modified,
+            len: meta.len(),
+        })
+    }
 }

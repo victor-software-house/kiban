@@ -7,7 +7,9 @@ use kiban_core::diagnostic::{Diagnostic, OutputFormat, write_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::pack::BuiltinPackSource;
 use kiban_core::plan::{Plan, Severity};
-use kiban_engine::checks::commit_msg::{CommitMsgConfig, validate_commit_message};
+use kiban_engine::checks::commit_msg::{
+    CommentHandling, CommitMsgConfig, validate_commit_message, validate_commit_message_with_mode,
+};
 use kiban_engine::hooks::{
     LockfileCaller, SecretScan, run_hook_head, run_hook_lockfile, run_hook_pushed,
 };
@@ -210,7 +212,12 @@ fn validate_git_revs(
     for sha in shas {
         let msg = run_git(repo_root, &["log", "-1", "--format=%B", &sha])?;
         let short = &sha[..sha.len().min(7)];
-        out.extend(validate_commit_message(short, &msg, config));
+        out.extend(validate_commit_message_with_mode(
+            short,
+            &msg,
+            config,
+            CommentHandling::Keep,
+        ));
     }
     Ok(out)
 }
