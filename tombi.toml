@@ -2,7 +2,7 @@
 toml-version = "v1.0.0"
 
 [files]
-exclude = ["target/**"]
+exclude = ["target/**", "crates/kiban/tests/fixtures/**"]
 
 [format.rules]
 indent-width = 2

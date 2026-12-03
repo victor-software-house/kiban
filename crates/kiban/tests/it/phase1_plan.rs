@@ -1,4 +1,3 @@
-use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use kiban::cli;
@@ -7,16 +6,11 @@ use kiban::core::pack::BuiltinPackSource;
 use kiban::core::plan::{PlanFilter, Severity, TargetOs};
 use kiban::luau::sandbox::evaluate_plan;
 
-fn fixture_dir(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("fixtures")
-        .join(name)
-}
+use crate::common::fixture_dir;
 
 #[test]
 fn loads_split_kiban_dir_and_filters_profiles() {
-    let plan = evaluate_plan(&fixture_dir("split-dir"), &BuiltinPackSource)
+    let plan = evaluate_plan(&fixture_dir("plan/split-dir"), &BuiltinPackSource)
         .expect("split-dir fixture must evaluate cleanly");
 
     assert_eq!(
@@ -110,7 +104,7 @@ fn loads_split_kiban_dir_and_filters_profiles() {
 
 #[test]
 fn attributes_required_module_rules_to_module_path() {
-    let plan = evaluate_plan(&fixture_dir("lib-registers-rule"), &BuiltinPackSource)
+    let plan = evaluate_plan(&fixture_dir("plan/lib-registers-rule"), &BuiltinPackSource)
         .expect("lib-registers-rule fixture must evaluate");
 
     assert_eq!(plan.rules.len(), 1, "rule from helper module must register");
@@ -122,7 +116,7 @@ fn attributes_required_module_rules_to_module_path() {
 
 #[test]
 fn rejects_parent_directory_require_traversal() {
-    let result = evaluate_plan(&fixture_dir("parent-require"), &BuiltinPackSource);
+    let result = evaluate_plan(&fixture_dir("plan/parent-require"), &BuiltinPackSource);
     assert!(
         result
             .as_ref()
@@ -134,7 +128,7 @@ fn rejects_parent_directory_require_traversal() {
 
 #[test]
 fn rejects_impure_top_level_os_and_enforces_cpu_cap() {
-    let os_res = evaluate_plan(&fixture_dir("impure-os"), &BuiltinPackSource);
+    let os_res = evaluate_plan(&fixture_dir("plan/impure-os"), &BuiltinPackSource);
     assert!(
         matches!(
             os_res,
@@ -146,7 +140,7 @@ fn rejects_impure_top_level_os_and_enforces_cpu_cap() {
         "calling os in Phase 1 must fail with Luau error"
     );
 
-    let cap_res = evaluate_plan(&fixture_dir("cpu-cap"), &BuiltinPackSource);
+    let cap_res = evaluate_plan(&fixture_dir("plan/cpu-cap"), &BuiltinPackSource);
     assert!(
         cap_res
             .as_ref()
@@ -158,7 +152,7 @@ fn rejects_impure_top_level_os_and_enforces_cpu_cap() {
 
 #[test]
 fn rejects_cyclic_table_in_configure_without_stack_overflow() {
-    let result = evaluate_plan(&fixture_dir("cyclic-config"), &BuiltinPackSource);
+    let result = evaluate_plan(&fixture_dir("plan/cyclic-config"), &BuiltinPackSource);
     assert!(
         result
             .as_ref()
@@ -170,8 +164,11 @@ fn rejects_cyclic_table_in_configure_without_stack_overflow() {
 
 #[test]
 fn allows_reentrant_builder_calls_from_metamethod_without_abort() {
-    let plan = evaluate_plan(&fixture_dir("reentrant-metamethod"), &BuiltinPackSource)
-        .expect("reentrant-metamethod fixture must evaluate without RefCell abort");
+    let plan = evaluate_plan(
+        &fixture_dir("plan/reentrant-metamethod"),
+        &BuiltinPackSource,
+    )
+    .expect("reentrant-metamethod fixture must evaluate without RefCell abort");
 
     assert_eq!(plan.packs, vec!["@std/rust"], "nested use must register");
     assert_eq!(plan.rules.len(), 1, "outer rule must register");
@@ -191,7 +188,7 @@ fn cli_plan_outputs_tools_for_selected_profile() {
             "kiban".into(),
             "plan".into(),
             "--dir".into(),
-            fixture_dir("cli-plan").display().to_string(),
+            fixture_dir("plan/cli-plan").display().to_string(),
             "--profile".into(),
             "fast".into(),
             "--tools".into(),

@@ -52,7 +52,7 @@ deny = [
     { crate = "tree-sitter-yaml", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
     { crate = "rayon", wrappers = ["kiban-engine"], reason = "parallel file walks live in kiban-engine" },
     { crate = "ignore", wrappers = ["kiban-engine"], reason = "repository file walking lives in kiban-engine" },
-    { crate = "globset", wrappers = ["kiban-engine", "ignore"], reason = "glob matching lives in kiban-engine and transitively via ignore" },
+    { crate = "globset", wrappers = ["kiban-engine", "ignore", "insta"], reason = "glob matching lives in kiban-engine and transitively via ignore and insta" },
 ]
 
 # Declarations repeated outside [workspace.dependencies], and unused entries.

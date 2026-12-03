@@ -1,0 +1,9 @@
+---
+source: crates/kiban/tests/it/std_rules_parity.rs
+expression: render_diagnostics(&report.diagnostics)
+---
+edges.nix:3:13 [error] nix/no-escaped-quote: Double-quoted Nix string escapes quotes instead of using an indented string
+edges.nix:4:12 [error] nix/no-escaped-quote: Double-quoted Nix string escapes quotes instead of using an indented string
+  fix: ''outer ${g "inner\"quote"} "tail"''
+edges.nix:4:23 [error] nix/no-escaped-quote: Double-quoted Nix string escapes quotes instead of using an indented string
+  fix: ''inner"quote''

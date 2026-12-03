@@ -1,0 +1,17 @@
+---
+source: crates/kiban/tests/it/std_rules_parity.rs
+expression: render_diagnostics(&report.diagnostics)
+---
+mise-tasks/invalid.sh:3:8 [error] shell/mise-task-no-inline-mise-env: Inline MISE_ENV assignment inside a mise task script
+mise-tasks/invalid.sh:4:1 [error] shell/mise-task-no-inline-mise-env: Inline MISE_ENV assignment inside a mise task script
+mise-tasks/invalid.sh:5:8 [error] shell/mise-task-usage-spec: Manual CLI argument or usage parsing in a mise task script
+mise-tasks/invalid.sh:7:1 [error] shell/mise-task-usage-spec: Manual CLI argument or usage parsing in a mise task script
+mise-tasks/invalid.sh:8:7 [error] shell/mise-task-usage-spec: Manual CLI argument or usage parsing in a mise task script
+mise-tasks/invalid.sh:11:10 [error] shell/mise-task-usage-spec: Manual CLI argument or usage parsing in a mise task script
+mise-tasks/invalid.sh:15:8 [error] shell/mise-task-usage-spec: Manual CLI argument or usage parsing in a mise task script
+scripts/invalid.sh:3:1 [error] shell/no-code-heredoc: Embedded source code heredoc inside a shell script
+scripts/invalid.sh:6:1 [error] shell/no-code-heredoc: Embedded source code heredoc inside a shell script
+scripts/invalid.sh:9:1 [error] shell/no-code-heredoc: Embedded source code heredoc inside a shell script
+scripts/invalid.sh:12:1 [error] shell/no-embedded-language: Embedded interpreter or inline awk program inside a shell script
+scripts/invalid.sh:13:1 [error] shell/no-embedded-language: Embedded interpreter or inline awk program inside a shell script
+scripts/invalid.sh:14:1 [error] shell/no-embedded-language: Embedded interpreter or inline awk program inside a shell script

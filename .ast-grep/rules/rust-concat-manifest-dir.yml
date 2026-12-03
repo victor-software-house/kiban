@@ -11,6 +11,7 @@ ignores:
   - "**/tests/**"
   - "**/benches/**"
   - "**/examples/**"
+  - "crates/kiban/tests/fixtures/**"
 rule:
   all:
     - kind: macro_invocation

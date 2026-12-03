@@ -19,6 +19,8 @@ repository = "https://github.com/victor-software-house/kiban"
 blake3 = { version = "1.8.9", default-features = false, features = ["std"] }
 globset = { version = "0.4.22", default-features = false }
 ignore = { version = "0.4.35", default-features = false }
+indoc = { version = "2.0.8", default-features = false }
+insta = { version = "=1.49.0", default-features = false, features = ["filters", "glob"] }
 kiban-core = { path = "crates/kiban-core", version = "=0.0.0", default-features = false }
 kiban-engine = { path = "crates/kiban-engine", version = "=0.0.0", default-features = false }
 kiban-luau = { path = "crates/kiban-luau", version = "=0.0.0", default-features = false }
@@ -28,6 +30,7 @@ rayon = { version = "1.12.0", default-features = false }
 saphyr = { version = "0.4.1", default-features = false }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+tempfile = { version = "3.27.0", default-features = false }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 tree-sitter = { version = "0.27.2", default-features = false, features = ["std"] }
 tree-sitter-bash = "0.25.1"

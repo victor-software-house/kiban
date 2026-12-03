@@ -1,0 +1,23 @@
+---
+source: crates/kiban/tests/it/std_rules_parity.rs
+expression: render_diagnostics(&report.diagnostics)
+---
+src/invalid.rs:2:35 [error] rust/long-inline-snapshot: Inline snapshot exceeds 10 lines
+src/invalid.rs:18:1 [error] rust/serde-buffered-input: Deserialize type uses serde buffering (untagged, enum tag, or flatten)
+src/invalid.rs:24:1 [error] rust/serde-buffered-input: Deserialize type uses serde buffering (untagged, enum tag, or flatten)
+src/invalid.rs:31:5 [error] rust/serde-buffered-input: Deserialize type uses serde buffering (untagged, enum tag, or flatten)
+src/invalid.rs:37:5 [error] rust/serde-buffered-input: Deserialize type uses serde buffering (untagged, enum tag, or flatten)
+src/invalid.rs:41:19 [error] rust/include-placement: File embed macro used outside an asset module or test code
+src/invalid.rs:44:30 [error] rust/include-placement: File embed macro used outside an asset module or test code
+src/invalid.rs:47:29 [error] rust/include-placement: File embed macro used outside an asset module or test code
+src/invalid.rs:49:21 [error] rust/include-parent-path: Include path climbs with .., uses backslashes, is absolute, or is computed
+src/invalid.rs:49:21 [error] rust/include-placement: File embed macro used outside an asset module or test code
+src/invalid.rs:50:25 [error] rust/concat-manifest-dir: CARGO_MANIFEST_DIR include path used outside test code
+src/invalid.rs:50:25 [error] rust/include-parent-path: Include path climbs with .., uses backslashes, is absolute, or is computed
+src/invalid.rs:50:25 [error] rust/include-placement: File embed macro used outside an asset module or test code
+src/invalid.rs:51:29 [error] rust/concat-manifest-dir: CARGO_MANIFEST_DIR include path used outside test code
+src/invalid.rs:51:29 [error] rust/include-placement: File embed macro used outside an asset module or test code
+src/invalid.rs:52:24 [error] rust/include-parent-path: Include path climbs with .., uses backslashes, is absolute, or is computed
+src/invalid.rs:52:24 [error] rust/include-placement: File embed macro used outside an asset module or test code
+src/invalid.rs:53:24 [error] rust/include-parent-path: Include path climbs with .., uses backslashes, is absolute, or is computed
+src/invalid.rs:53:24 [error] rust/include-placement: File embed macro used outside an asset module or test code

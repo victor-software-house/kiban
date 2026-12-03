@@ -14,3 +14,6 @@ CARGO_TERM_COLOR = "always"
 # cargo package's verify build cannot rewrite those, so restored outputs get a
 # copy.
 MBX_RESTORE_HARDLINK = "0"
+# A snapshot that differs fails the test and is never written: CI checks the
+# snapshots a reviewer accepted, it does not make new ones.
+INSTA_UPDATE = "no"

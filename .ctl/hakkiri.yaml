@@ -17,3 +17,5 @@ files:
   "target/**": {styles: []}
   # A tool writes CHANGELOG.md; nobody edits it by hand.
   "CHANGELOG.md": {styles: []}
+  # A tool writes crates/kiban/tests/fixtures/**; nobody edits it by hand.
+  "crates/kiban/tests/fixtures/**": {styles: []}

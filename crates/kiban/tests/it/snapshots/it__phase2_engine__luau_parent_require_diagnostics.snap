@@ -1,0 +1,5 @@
+---
+source: crates/kiban/tests/it/phase2_engine.rs
+expression: render_diagnostics(&report.diagnostics)
+---
+scripts/bad_import.luau:1:11 [error] luau/no-parent-require: parent-directory require('..') is forbidden; use a .luaurc @alias

@@ -8,9 +8,16 @@ pub fn is_in_rust_test_code(path: &str, node: Node<'_>, source: &[u8]) -> bool {
     if is_test_file_path(path) {
         return true;
     }
+    if root_has_cfg_test_inner_attribute(node, source) {
+        return true;
+    }
     let mut current = Some(node);
     while let Some(cur) = current {
-        if matches!(cur.kind(), "mod_item" | "function_item") && has_test_attribute(cur, source) {
+        if cur.kind() == "attribute_item" {
+            if adjacent_cfg_test_attribute(cur, source) {
+                return true;
+            }
+        } else if has_test_attribute(cur, source) {
             return true;
         }
         current = cur.parent();
@@ -79,12 +86,10 @@ pub fn has_test_attribute(item: Node<'_>, source: &[u8]) -> bool {
     while let Some(node) = sib {
         if node.kind() == "attribute_item" {
             if let Ok(text) = node.utf8_text(source) {
-                let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-                if compact.contains("cfg(test)")
-                    || compact == "#[test]"
-                    || compact.ends_with("::test]")
-                    || compact.contains("::test(")
-                {
+                if is_cfg_test_attribute(text) {
+                    return true;
+                }
+                if item.kind() == "function_item" && is_test_fn_attribute(text) {
                     return true;
                 }
             }
@@ -98,6 +103,155 @@ pub fn has_test_attribute(item: Node<'_>, source: &[u8]) -> bool {
         break;
     }
     false
+}
+
+/// Returns true when an outer or inner `#[cfg(...)]` attribute requires `test`
+/// or `doctest`.
+#[must_use]
+pub fn is_cfg_test_attribute(attr_text: &str) -> bool {
+    let trimmed = attr_text.trim();
+    let inner = trimmed
+        .strip_prefix("#![")
+        .or_else(|| trimmed.strip_prefix("#["))
+        .and_then(|rest| rest.strip_suffix(']'))
+        .map(str::trim);
+    let Some(body) = inner else {
+        return false;
+    };
+    let Some(after_cfg) = body.strip_prefix("cfg") else {
+        return false;
+    };
+    let after_cfg = after_cfg.trim();
+    let Some(expr) = after_cfg
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return false;
+    };
+    cfg_expr_requires_test(expr)
+}
+
+fn is_test_fn_attribute(attr_text: &str) -> bool {
+    let compact: String = attr_text.chars().filter(|c| !c.is_whitespace()).collect();
+    compact == "#[test]" || compact.ends_with("::test]") || compact.contains("::test(")
+}
+
+fn root_has_cfg_test_inner_attribute(node: Node<'_>, source: &[u8]) -> bool {
+    let mut root = node;
+    while let Some(parent) = root.parent() {
+        root = parent;
+    }
+    if root.kind() != "source_file" {
+        return false;
+    }
+    let mut cursor = root.walk();
+    for child in root.children(&mut cursor) {
+        if child.kind() == "inner_attribute_item"
+            && let Ok(text) = child.utf8_text(source)
+            && is_cfg_test_attribute(text)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn adjacent_cfg_test_attribute(attr: Node<'_>, source: &[u8]) -> bool {
+    let mut prev = attr.prev_sibling();
+    while let Some(node) = prev {
+        if node.kind() == "attribute_item" {
+            if node.utf8_text(source).is_ok_and(is_cfg_test_attribute) {
+                return true;
+            }
+            prev = node.prev_sibling();
+            continue;
+        }
+        if matches!(node.kind(), "line_comment" | "block_comment") {
+            prev = node.prev_sibling();
+            continue;
+        }
+        break;
+    }
+
+    let mut next = attr.next_sibling();
+    while let Some(node) = next {
+        if node.kind() == "attribute_item" {
+            if node.utf8_text(source).is_ok_and(is_cfg_test_attribute) {
+                return true;
+            }
+            next = node.next_sibling();
+            continue;
+        }
+        if matches!(node.kind(), "line_comment" | "block_comment") {
+            next = node.next_sibling();
+            continue;
+        }
+        break;
+    }
+
+    false
+}
+
+fn cfg_expr_requires_test(raw: &str) -> bool {
+    let expr = raw.trim();
+    if expr == "test" || expr == "doctest" {
+        return true;
+    }
+    if let Some(inner) = strip_call(expr, "all") {
+        return split_top_level_args(inner)
+            .into_iter()
+            .any(cfg_expr_requires_test);
+    }
+    if let Some(inner) = strip_call(expr, "any") {
+        let parts = split_top_level_args(inner);
+        return !parts.is_empty() && parts.into_iter().all(cfg_expr_requires_test);
+    }
+    false
+}
+
+fn strip_call<'a>(expr: &'a str, name: &str) -> Option<&'a str> {
+    let rest = expr.strip_prefix(name)?.trim();
+    rest.strip_prefix('(')?.strip_suffix(')')
+}
+
+fn split_top_level_args(input: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let bytes = input.as_bytes();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut start = 0usize;
+
+    for (idx, &byte) in bytes.iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                let piece = input[start..idx].trim();
+                if !piece.is_empty() {
+                    parts.push(piece);
+                }
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = input[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    parts
 }
 
 fn is_test_file_path(path: &str) -> bool {

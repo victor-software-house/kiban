@@ -1,0 +1,6 @@
+---
+source: crates/kiban/tests/it/phase2_workers.rs
+expression: render_diagnostics(&diagnostics)
+---
+config.toml:1:1 [warn] custom:secondary: confined fs rejected parent escape
+data.json:2:3 [error] custom:inspect: verified upvalue phase1-upvalue and structured parsers
