@@ -5,8 +5,8 @@
 //! without C or C++ runtime dependencies.
 //!
 //! - [`plan::Plan`] and [`plan::PlanFilter`] hold the Phase 1 execution plan.
-//! - [`diagnostic::Diagnostic`] and [`diagnostic::write_diagnostics`] model
-//!   and render findings for terminal, GitHub Actions, and JSON output.
+//! - [`diagnostic::Diagnostic`] and [`diagnostic::write_diagnostics`] model and
+//!   render findings for terminal, GitHub Actions, and JSON output.
 //! - [`cache::EvalCache`] stores per-file diagnostics keyed by path, BLAKE3
 //!   digest, crate version, and config digest.
 
