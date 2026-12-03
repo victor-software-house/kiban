@@ -50,9 +50,10 @@ mod tests {
         assert_eq!(code, ExitCode::SUCCESS, "--version must exit zero");
         assert!(err.is_empty(), "--version must write nothing to stderr");
         let text = String::from_utf8(out);
+        let expected = format!("kiban {}\n", kiban::VERSION);
         assert_eq!(
             text.as_deref(),
-            Ok("kiban 0.0.0\n"),
+            Ok(expected.as_str()),
             "--version must print the crate version"
         );
     }
