@@ -1,4 +1,4 @@
-//! Phase 1 pure Luau sandbox evaluator producing an immutable [`Plan`].
+//! Runs Phase 1 Luau files in a pure sandbox to build a [`Plan`].
 
 mod builders;
 
@@ -50,17 +50,16 @@ struct RequireState {
     required_digests: BTreeMap<String, String>,
 }
 
-/// Evaluates `kiban.luau` or `.kiban/` inside a pure Phase 1 Luau sandbox.
+/// Runs `kiban.luau` or `.kiban/` in a pure Phase 1 Luau sandbox.
 ///
-/// Phase 1 enforces `lua.sandbox(true)`, a `10 ms` CPU cap, and zero I/O
-/// globals (`os`, `io`, `git`, `fs`, `proc`, `cargo`, `env` are absent). `run`,
-/// `fix`, and `match` callbacks are recorded without executing.
+/// Sets `lua.sandbox(true)` and a `10 ms` CPU cap.
+///
+/// Strips `os`, `io`, `dofile`, `loadfile`, and `collectgarbage`. Records
+/// `run`, `fix`, and `match` callbacks without running them.
 ///
 /// # Errors
 ///
-/// Returns [`KibanError`] on missing or invalid config, `.luaurc` errors,
-/// forbidden `../` requires, unknown packs, duplicate IDs, or Luau runtime
-/// errors.
+/// Fails with [`KibanError`] on bad config, blocked imports, or Luau errors.
 pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<Plan, KibanError> {
     let start = Instant::now();
     let luaurc = LuauRc::load(repo_root)?;

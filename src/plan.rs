@@ -327,11 +327,12 @@ fn matches_component(
     let Some(comp) = component else {
         return true;
     };
-    let prefix = comp.path.trim_matches('/');
+    let prefix = comp.path.trim_start_matches("./").trim_matches('/');
     if prefix.is_empty() || globs.is_empty() {
         return true;
     }
-    if path_under_prefix(defined_in, prefix) {
+    let defined = defined_in.trim_start_matches("./");
+    if path_under_prefix(defined, prefix) {
         return true;
     }
     globs.iter().any(|glob| {
