@@ -77,9 +77,5 @@ where
     for msg in &report.errors {
         let _ = writeln!(err, "kiban fix: {msg}");
     }
-    if report.errors.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    if report.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

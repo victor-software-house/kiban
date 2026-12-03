@@ -113,11 +113,7 @@ impl CommitMsgConfig {
             };
         }
         if let Some(cap) = val.get("subject_capitalized").and_then(Value::as_bool) {
-            cfg.subject_case = if cap {
-                SubjectCase::Capitalized
-            } else {
-                SubjectCase::Lowercase
-            };
+            cfg.subject_case = if cap { SubjectCase::Capitalized } else { SubjectCase::Lowercase };
         }
         apply_usize(val, "subject_length", &mut cfg.subject_length);
         apply_switch(
@@ -313,18 +309,22 @@ fn validate_subject_description(
     out: &mut Vec<Diagnostic>,
 ) {
     if let Some(first) = desc.chars().next() {
-        if cfg.subject_case == SubjectCase::Capitalized && first.is_lowercase() {
-            out.push(commit_diag(
-                label,
-                1,
-                "subject description must start with a capital letter".to_owned(),
-            ));
-        } else if cfg.subject_case == SubjectCase::Lowercase && first.is_uppercase() {
-            out.push(commit_diag(
-                label,
-                1,
-                "subject description must not be capitalized".to_owned(),
-            ));
+        match cfg.subject_case {
+            SubjectCase::Capitalized if first.is_lowercase() => {
+                out.push(commit_diag(
+                    label,
+                    1,
+                    "subject description must start with a capital letter".to_owned(),
+                ));
+            }
+            SubjectCase::Lowercase if first.is_uppercase() => {
+                out.push(commit_diag(
+                    label,
+                    1,
+                    "subject description must not be capitalized".to_owned(),
+                ));
+            }
+            SubjectCase::Capitalized | SubjectCase::Lowercase => {}
         }
     }
 
@@ -460,11 +460,7 @@ fn commit_diag(label: &str, line: usize, message: String) -> Diagnostic {
 
 fn apply_switch(val: &Value, key: &str, slot: &mut RuleSwitch) {
     if let Some(enabled) = val.get(key).and_then(Value::as_bool) {
-        *slot = if enabled {
-            RuleSwitch::Enabled
-        } else {
-            RuleSwitch::Disabled
-        };
+        *slot = if enabled { RuleSwitch::Enabled } else { RuleSwitch::Disabled };
     }
 }
 

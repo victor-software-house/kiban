@@ -14,7 +14,7 @@
         "minimum": 1
       }
     },
-    "dirs": {
+    "directories": {
       "type": "object",
       "description": "Per-directory Rust source file count caps keyed by repository-relative POSIX path.",
       "additionalProperties": {

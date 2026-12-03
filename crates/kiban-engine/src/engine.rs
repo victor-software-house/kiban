@@ -207,11 +207,7 @@ fn resolve_structure_mode(plan: &Plan, options: &CheckOptions) -> StructureMode 
         } else {
             rule_selected(plan, &options.selectors, RUST_STRUCTURE_RULE)
         };
-    if enabled {
-        StructureMode::Enabled
-    } else {
-        StructureMode::Disabled
-    }
+    if enabled { StructureMode::Enabled } else { StructureMode::Disabled }
 }
 
 fn resolve_cache_path(repo_root: &Path, options: &CheckOptions) -> Option<PathBuf> {
@@ -251,11 +247,7 @@ fn save_cache_if_needed(
     if let Some(path) = cache_path
         && matches!(options.scope, FileScope::All)
     {
-        let pruned = if options.selectors.is_empty() {
-            cache.retain_paths(live_paths)
-        } else {
-            0
-        };
+        let pruned = if options.selectors.is_empty() { cache.retain_paths(live_paths) } else { 0 };
         if cache_state == CacheState::Dirty || pruned > 0 {
             cache.save(path)?;
         }

@@ -14,6 +14,29 @@ fn std_rust_remaining_five_rules_match_parity_fixtures() {
 }
 
 #[test]
+fn std_rust_enum_and_match_idioms_match_template_cases() {
+    let report =
+        check_dir(&fixture_dir("rules/rust/idioms")).expect("rules/rust/idioms check must succeed");
+    let invalid_hits: Vec<(&str, usize, &str)> = report
+        .diagnostics
+        .iter()
+        .map(|diag| (diag.path.as_str(), diag.span.line, diag.rule_id.as_str()))
+        .collect();
+    assert_eq!(
+        invalid_hits,
+        vec![
+            ("src/invalid.rs", 2, "rust/if-else-enum-chain"),
+            ("src/invalid.rs", 12, "rust/if-else-enum-chain"),
+            ("src/invalid.rs", 22, "rust/if-else-enum-chain"),
+            ("src/invalid.rs", 34, "rust/if-else-enum-chain"),
+            ("src/invalid.rs", 45, "rust/match-arm-if-else"),
+            ("src/invalid.rs", 57, "rust/match-arm-if-else"),
+        ],
+        "expected exact parity with template enum-chain and match-arm-if-else cases"
+    );
+}
+
+#[test]
 fn std_shell_rules_match_parity_fixtures() {
     let report = check_dir(&fixture_dir("rules/shell/parity"))
         .expect("rules/shell/parity check must succeed");

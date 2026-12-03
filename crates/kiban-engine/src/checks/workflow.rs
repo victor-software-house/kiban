@@ -290,11 +290,7 @@ impl WorkflowConfig {
         ] {
             let full = format!("workflow/{short}");
             if let Some(val) = lookup_override(plan, &full) {
-                let key = if short == "mise-env" {
-                    "mise_env"
-                } else {
-                    short
-                };
+                let key = if short == "mise-env" { "mise_env" } else { short };
                 if let Value::Object(map) = &mut merged {
                     let entry = map
                         .entry(key.to_owned())

@@ -272,6 +272,73 @@ fn enforces_directory_counts_and_dir_baseline() {
 }
 
 #[test]
+fn warns_on_flat_directory_threshold_and_rejects_unknown_baseline_keys() {
+    let suite = Suite::new("rust-structure").expect("must create suite");
+    let repo = suite.scenario("warn-dirs").expect("must create scenario");
+    repo.file("kiban.luau", r#"use { "@std/rust" }"#)
+        .expect("must write kiban.luau");
+    for idx in 1..=9 {
+        repo.file(format!("src/flat/m{idx}.rs"), "pub fn f() {}\n")
+            .expect("must write flat module");
+    }
+
+    let warn_only = check_dir(repo.path()).expect("check must succeed");
+    assert!(
+        !warn_only.has_errors(),
+        "9 files must only warn below max_dir_files=12: {:?}",
+        warn_only.diagnostics
+    );
+    assert!(
+        warn_only
+            .diagnostics
+            .iter()
+            .any(|diag| diag.message.contains("warns over 8, fails over 12")),
+        "expected directory warn diagnostic: {:?}",
+        warn_only.diagnostics
+    );
+
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            configure "rust/structure" {
+              warn_dir_files = 8,
+              max_dir_files = 0,
+            }
+        "#},
+    )
+    .expect("must update kiban.luau");
+    let warn_without_fail = check_dir(repo.path()).expect("check must succeed");
+    assert!(!warn_without_fail.has_errors());
+    assert!(
+        warn_without_fail
+            .diagnostics
+            .iter()
+            .any(|diag| diag.message.contains("warns over 8")),
+        "expected directory warning when max_dir_files=0: {:?}",
+        warn_without_fail.diagnostics
+    );
+
+    repo.file(
+        ".kiban/baseline.toml",
+        indoc! {r#"
+            [dirs]
+            "src/flat" = 9
+        "#},
+    )
+    .expect("must write unknown baseline key");
+    let bad_baseline = check_dir(repo.path()).expect("check must succeed");
+    assert!(
+        bad_baseline
+            .diagnostics
+            .iter()
+            .any(|diag| diag.message.contains("invalid .kiban/baseline.toml")),
+        "unknown [dirs] key must fail baseline parsing: {:?}",
+        bad_baseline.diagnostics
+    );
+}
+
+#[test]
 fn enforces_single_integration_binary_and_generated_exclusions() {
     let suite = Suite::new("rust-structure").expect("must create suite");
     let repo = suite.scenario("single-it").expect("must create scenario");

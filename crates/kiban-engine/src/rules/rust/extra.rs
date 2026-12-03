@@ -43,11 +43,7 @@ pub(super) fn check_serde_buffered_input(
     let Some(body) = node.child_by_field_name("body") else {
         return;
     };
-    let scope = if node.kind() == "enum_item" {
-        BodyScope::Enum
-    } else {
-        BodyScope::Struct
-    };
+    let scope = if node.kind() == "enum_item" { BodyScope::Enum } else { BodyScope::Struct };
     let mut stack = vec![body];
     while let Some(cur) = stack.pop() {
         if cur.kind() == "attribute_item"

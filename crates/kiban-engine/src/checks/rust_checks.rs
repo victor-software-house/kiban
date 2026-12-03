@@ -534,11 +534,7 @@ fn resolve_lib_root(repo_root: &Path, crate_dir: &str, doc: &toml::Value) -> Opt
 }
 
 fn join_rel(dir: &str, leaf: &str) -> String {
-    if dir.is_empty() {
-        leaf.to_owned()
-    } else {
-        format!("{dir}/{leaf}")
-    }
+    if dir.is_empty() { leaf.to_owned() } else { format!("{dir}/{leaf}") }
 }
 
 fn is_fixture_manifest(rel_path: &str) -> bool {

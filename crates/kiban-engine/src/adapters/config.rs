@@ -151,11 +151,7 @@ fn render_adapter_config(
         }
         AdapterId::Shellcheck => {
             let text = encode_shellcheckrc(&merged);
-            if text.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(("shellcheckrc", text)))
-            }
+            if text.is_empty() { Ok(None) } else { Ok(Some(("shellcheckrc", text))) }
         }
         AdapterId::Shfmt | AdapterId::Nixfmt => {
             let rendered = serde_json::to_string_pretty(&merged).map_err(|err| {

@@ -10,6 +10,7 @@ use serde::Deserialize;
 use super::{BASELINE_REL_PATH, StructureConfig, structure_diag};
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct BaselineFile {
     #[serde(default)]
     pub(super) files: BTreeMap<String, usize>,
@@ -156,66 +157,133 @@ pub(super) fn evaluate_dir_limits(
     out: &mut Vec<Diagnostic>,
 ) {
     if config.max_dir_files == 0 {
-        for dir in baseline.keys() {
+        evaluate_dir_limits_disabled(dir_counts, config, baseline, out);
+        return;
+    }
+
+    for (dir, &actual) in dir_counts {
+        evaluate_dir_entry(dir, actual, config, baseline, out);
+    }
+
+    check_stale_dir_baselines(dir_counts, config, baseline, out);
+}
+
+fn evaluate_dir_limits_disabled(
+    dir_counts: &BTreeMap<String, usize>,
+    config: &StructureConfig,
+    baseline: &BTreeMap<String, usize>,
+    out: &mut Vec<Diagnostic>,
+) {
+    if config.warn_dir_files > 0 {
+        for (dir, &actual) in dir_counts {
+            if config.allow.contains_key(dir) {
+                continue;
+            }
+            if actual > config.warn_dir_files {
+                out.push(structure_diag(
+                    dir,
+                    Severity::Warn,
+                    format!(
+                        "{dir}: {actual} source files (warns over {})",
+                        config.warn_dir_files
+                    ),
+                    Some(
+                        "Group cohesive modules into subdirectories rather than splitting mechanically."
+                            .to_owned(),
+                    ),
+                ));
+            }
+        }
+    }
+    for dir in baseline.keys() {
+        out.push(structure_diag(
+            BASELINE_REL_PATH,
+            Severity::Error,
+            format!("stale directory entry {dir} (directory limits disabled); remove it"),
+            None,
+        ));
+    }
+}
+
+fn evaluate_dir_entry(
+    dir: &str,
+    actual: usize,
+    config: &StructureConfig,
+    baseline: &BTreeMap<String, usize>,
+    out: &mut Vec<Diagnostic>,
+) {
+    if let Some(allowed) = config.allow.get(dir) {
+        if let Some(limit) = allowed.max_files
+            && actual > limit
+        {
             out.push(structure_diag(
-                BASELINE_REL_PATH,
+                dir,
                 Severity::Error,
-                format!("stale directory entry {dir} (directory limits disabled); remove it"),
+                format!(
+                    "{dir}: {actual} source files exceeds allowed limit {limit} ({})",
+                    allowed.reason
+                ),
                 None,
             ));
         }
         return;
     }
 
-    for (dir, &actual) in dir_counts {
-        if let Some(allowed) = config.allow.get(dir) {
-            if let Some(limit) = allowed.max_files
-                && actual > limit
-            {
-                out.push(structure_diag(
-                    dir,
-                    Severity::Error,
-                    format!(
-                        "{dir}: {actual} source files exceeds allowed limit {limit} ({})",
-                        allowed.reason
-                    ),
-                    None,
-                ));
-            }
-            continue;
-        }
-
-        if actual <= config.max_dir_files {
-            continue;
-        }
-        match baseline.get(dir) {
-            None => out.push(structure_diag(
+    if actual <= config.max_dir_files {
+        if config.warn_dir_files > 0 && actual > config.warn_dir_files {
+            out.push(structure_diag(
                 dir,
-                Severity::Error,
+                Severity::Warn,
                 format!(
-                    "{dir}: {actual} source files exceeds limit {}",
-                    config.max_dir_files
+                    "{dir}: {actual} source files (warns over {}, fails over {})",
+                    config.warn_dir_files, config.max_dir_files
                 ),
-                Some("Group related modules into subdirectories.".to_owned()),
-            )),
-            Some(&cap) if actual > cap => out.push(structure_diag(
-                dir,
-                Severity::Error,
-                format!("{dir}: {actual} source files grew past baseline {cap}"),
-                None,
-            )),
-            Some(&cap) if cap > actual => out.push(structure_diag(
-                BASELINE_REL_PATH,
-                Severity::Error,
-                format!(
-                    "loose directory baseline cap for {dir} (baseline {cap}, actual {actual}); tighten to {actual}"
+                Some(
+                    "Group cohesive modules into subdirectories rather than splitting mechanically."
+                        .to_owned(),
                 ),
-                None,
-            )),
-            Some(_) => {}
+            ));
         }
+        return;
     }
 
+    match baseline.get(dir) {
+        None => out.push(structure_diag(
+            dir,
+            Severity::Error,
+            format!(
+                "{dir}: {actual} source files exceeds limit {}",
+                config.max_dir_files
+            ),
+            Some(
+                "Group cohesive modules into subdirectories; flat directory counts signal missing boundaries."
+                    .to_owned(),
+            ),
+        )),
+        Some(&cap) if actual > cap => out.push(structure_diag(
+            dir,
+            Severity::Error,
+            format!("{dir}: {actual} source files grew past baseline {cap}"),
+            None,
+        )),
+        Some(&cap) if cap > actual => out.push(structure_diag(
+            BASELINE_REL_PATH,
+            Severity::Error,
+            format!(
+                "loose directory baseline cap for {dir} (baseline {cap}, actual {actual}); tighten to {actual}"
+            ),
+            None,
+        )),
+        Some(_) => {}
+    }
+}
+
+fn check_stale_dir_baselines(
+    dir_counts: &BTreeMap<String, usize>,
+    config: &StructureConfig,
+    baseline: &BTreeMap<String, usize>,
+    out: &mut Vec<Diagnostic>,
+) {
     for (dir, &cap) in baseline {
         if config.allow.contains_key(dir) {
             out.push(structure_diag(
