@@ -12,6 +12,7 @@ use std::{fs, mem};
 use blake3::Hasher;
 use mlua::{Error as LuaError, Lua, RegistryKey, Value, VmState};
 
+use self::builders::bind_phase1_builders;
 use crate::error::KibanError;
 use crate::loader::{ConfigSource, PackSource, discover_config_sources};
 use crate::luaurc::LuauRc;
@@ -19,7 +20,6 @@ use crate::plan::{
     CheckSpec, ComponentSpec, OverlaySpec, Plan, ProfileSpec, RepoSettings, RuleSpec,
     ToolAdapterSpec,
 };
-use self::builders::bind_phase1_builders;
 
 const PHASE1_CPU_CAP: Duration = Duration::from_millis(10);
 
