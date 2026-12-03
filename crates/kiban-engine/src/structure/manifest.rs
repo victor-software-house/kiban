@@ -8,15 +8,23 @@ use kiban_core::error::KibanError;
 use kiban_core::plan::Severity;
 use serde::Deserialize;
 
-use super::RUST_STRUCTURE_RULE;
+use super::{RUST_STRUCTURE_RULE, normalize_rel_path};
 use crate::files::DiscoveredFile;
 
 #[derive(Debug, Deserialize)]
 struct CargoManifest {
     package: Option<PackageSection>,
     workspace: Option<WorkspaceSection>,
+    lib: Option<TargetPathSection>,
+    #[serde(default)]
+    bin: Vec<TargetPathSection>,
     #[serde(default)]
     test: Vec<TestTargetSection>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TargetPathSection {
+    path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,6 +44,29 @@ struct WorkspaceSection {
 struct TestTargetSection {
     name: Option<String>,
     path: Option<String>,
+}
+
+pub(super) fn manifest_crate_roots(
+    repo_root: &Path,
+    discovered: &[DiscoveredFile],
+) -> Result<BTreeSet<String>, KibanError> {
+    let manifests = workspace_manifests(repo_root, discovered)?;
+    let mut roots = BTreeSet::new();
+    for manifest_rel in &manifests {
+        let Some(parsed) = read_manifest(&repo_root.join(manifest_rel)) else {
+            continue;
+        };
+        let dir = parent_dir(manifest_rel.as_str());
+        if let Some(path) = parsed.lib.and_then(|target| target.path) {
+            roots.insert(normalize_rel_path(dir, &path));
+        }
+        for target in parsed.bin {
+            if let Some(path) = target.path {
+                roots.insert(normalize_rel_path(dir, &path));
+            }
+        }
+    }
+    Ok(roots)
 }
 
 pub(super) fn evaluate_integration_binaries(

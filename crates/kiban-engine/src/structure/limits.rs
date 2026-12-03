@@ -247,9 +247,10 @@ pub(super) fn evaluate_dir_limits(
     }
 }
 
-pub(super) fn classify_test_only_files(
-    summaries: &BTreeMap<String, FileStructureSummary>,
-) -> BTreeSet<&str> {
+pub(super) fn classify_test_only_files<'a>(
+    summaries: &'a BTreeMap<String, FileStructureSummary>,
+    manifest_roots: &BTreeSet<String>,
+) -> BTreeSet<&'a str> {
     let direct_moved: BTreeSet<&str> = summaries
         .values()
         .flat_map(|summary| summary.moved_test_targets.iter().map(String::as_str))
@@ -269,7 +270,7 @@ pub(super) fn classify_test_only_files(
     let mut prod_queue: Vec<&str> = summaries
         .keys()
         .map(String::as_str)
-        .filter(|path| is_crate_root_file(path) || !all_mod_targets.contains(path))
+        .filter(|path| is_crate_root_file(path, manifest_roots) || !all_mod_targets.contains(path))
         .collect();
     while let Some(path) = prod_queue.pop() {
         let Some(summary) = summaries.get(path) else {
@@ -286,7 +287,7 @@ pub(super) fn classify_test_only_files(
     let mut test_only: BTreeSet<&str> = BTreeSet::new();
     let mut test_queue: Vec<&str> = direct_moved
         .into_iter()
-        .filter(|path| !is_crate_root_file(path) && !prod_reachable.contains(path))
+        .filter(|path| !is_crate_root_file(path, manifest_roots) && !prod_reachable.contains(path))
         .collect();
     while let Some(path) = test_queue.pop() {
         if !test_only.insert(path) {
@@ -301,7 +302,9 @@ pub(super) fn classify_test_only_files(
             .chain(&summary.moved_test_targets)
         {
             let target_str = target.as_str();
-            if !is_crate_root_file(target_str) && !prod_reachable.contains(target_str) {
+            if !is_crate_root_file(target_str, manifest_roots)
+                && !prod_reachable.contains(target_str)
+            {
                 test_queue.push(target_str);
             }
         }
@@ -310,9 +313,16 @@ pub(super) fn classify_test_only_files(
     test_only
 }
 
-fn is_crate_root_file(rel_path: &str) -> bool {
-    matches!(
-        rel_path.rsplit_once('/').map_or(rel_path, |(_, name)| name),
-        "lib.rs" | "main.rs"
-    )
+fn is_crate_root_file(rel_path: &str, manifest_roots: &BTreeSet<String>) -> bool {
+    if manifest_roots.contains(rel_path) {
+        return true;
+    }
+    let file_name = rel_path.rsplit_once('/').map_or(rel_path, |(_, name)| name);
+    if matches!(file_name, "lib.rs" | "main.rs") {
+        return true;
+    }
+    let after_bin = rel_path
+        .strip_prefix("src/bin/")
+        .or_else(|| rel_path.rsplit_once("/src/bin/").map(|(_, rest)| rest));
+    after_bin.is_some_and(|rest| !rest.contains('/'))
 }

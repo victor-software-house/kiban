@@ -17,7 +17,7 @@ use serde_json::Value;
 use self::limits::{
     classify_test_only_files, evaluate_dir_limits, evaluate_file_limits, load_baseline,
 };
-use self::manifest::evaluate_integration_binaries;
+use self::manifest::{evaluate_integration_binaries, manifest_crate_roots};
 use crate::files::DiscoveredFile;
 
 /// Rule ID emitted by native Rust structure checks.
@@ -161,7 +161,8 @@ pub fn evaluate_rust_structure(
         ));
     }
 
-    let test_only_files = classify_test_only_files(summaries);
+    let manifest_roots = manifest_crate_roots(repo_root, discovered)?;
+    let test_only_files = classify_test_only_files(summaries, &manifest_roots);
 
     let mut measured: BTreeMap<&str, usize> = BTreeMap::new();
     for (path, summary) in summaries {
@@ -415,7 +416,7 @@ fn resolve_module_candidates(
     ]
 }
 
-fn normalize_rel_path(base: &str, rel: &str) -> String {
+pub(super) fn normalize_rel_path(base: &str, rel: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for segment in base.split('/').chain(rel.split('/')) {
         match segment {
