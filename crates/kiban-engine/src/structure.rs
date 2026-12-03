@@ -3,7 +3,7 @@
 mod limits;
 mod manifest;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use kiban_core::cache::FileStructureSummary;
@@ -14,7 +14,9 @@ use kiban_syntax::rust_scope::is_cfg_test_only_attribute;
 use kiban_syntax::{Node, Tree};
 use serde_json::Value;
 
-use self::limits::{evaluate_dir_limits, evaluate_file_limits, load_baseline};
+use self::limits::{
+    classify_test_only_files, evaluate_dir_limits, evaluate_file_limits, load_baseline,
+};
 use self::manifest::evaluate_integration_binaries;
 use crate::files::DiscoveredFile;
 
@@ -159,21 +161,11 @@ pub fn evaluate_rust_structure(
         ));
     }
 
-    let moved_targets: BTreeSet<&str> = summaries
-        .values()
-        .flat_map(|summary| summary.moved_test_targets.iter().map(String::as_str))
-        .collect();
-    let prod_targets: BTreeSet<&str> = summaries
-        .values()
-        .flat_map(|summary| summary.prod_mod_targets.iter().map(String::as_str))
-        .collect();
+    let test_only_files = classify_test_only_files(summaries);
 
     let mut measured: BTreeMap<&str, usize> = BTreeMap::new();
     for (path, summary) in summaries {
-        let test_only_moved = moved_targets.contains(path.as_str())
-            && !prod_targets.contains(path.as_str())
-            && !is_crate_root_file(path);
-        if !has_src_component(path) || test_only_moved {
+        if !has_src_component(path) || test_only_files.contains(path.as_str()) {
             continue;
         }
         let non_test = summary
@@ -447,13 +439,6 @@ fn join_posix(dir: &str, leaf: &str) -> String {
 
 fn has_src_component(rel_path: &str) -> bool {
     rel_path.split('/').any(|part| part == "src")
-}
-
-fn is_crate_root_file(rel_path: &str) -> bool {
-    matches!(
-        rel_path.rsplit_once('/').map_or(rel_path, |(_, name)| name),
-        "lib.rs" | "main.rs"
-    )
 }
 
 fn parent_dir(rel_path: &str) -> &str {

@@ -1,7 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
+use kiban_core::cache::FileStructureSummary;
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::plan::Severity;
 use serde::Deserialize;
@@ -244,4 +245,74 @@ pub(super) fn evaluate_dir_limits(
             Some(_) => {}
         }
     }
+}
+
+pub(super) fn classify_test_only_files(
+    summaries: &BTreeMap<String, FileStructureSummary>,
+) -> BTreeSet<&str> {
+    let direct_moved: BTreeSet<&str> = summaries
+        .values()
+        .flat_map(|summary| summary.moved_test_targets.iter().map(String::as_str))
+        .collect();
+    let all_mod_targets: BTreeSet<&str> = summaries
+        .values()
+        .flat_map(|summary| {
+            summary
+                .prod_mod_targets
+                .iter()
+                .chain(&summary.moved_test_targets)
+                .map(String::as_str)
+        })
+        .collect();
+
+    let mut prod_reachable: BTreeSet<&str> = BTreeSet::new();
+    let mut prod_queue: Vec<&str> = summaries
+        .keys()
+        .map(String::as_str)
+        .filter(|path| is_crate_root_file(path) || !all_mod_targets.contains(path))
+        .collect();
+    while let Some(path) = prod_queue.pop() {
+        let Some(summary) = summaries.get(path) else {
+            continue;
+        };
+        for target in &summary.prod_mod_targets {
+            let target_str = target.as_str();
+            if prod_reachable.insert(target_str) {
+                prod_queue.push(target_str);
+            }
+        }
+    }
+
+    let mut test_only: BTreeSet<&str> = BTreeSet::new();
+    let mut test_queue: Vec<&str> = direct_moved
+        .into_iter()
+        .filter(|path| !is_crate_root_file(path) && !prod_reachable.contains(path))
+        .collect();
+    while let Some(path) = test_queue.pop() {
+        if !test_only.insert(path) {
+            continue;
+        }
+        let Some(summary) = summaries.get(path) else {
+            continue;
+        };
+        for target in summary
+            .prod_mod_targets
+            .iter()
+            .chain(&summary.moved_test_targets)
+        {
+            let target_str = target.as_str();
+            if !is_crate_root_file(target_str) && !prod_reachable.contains(target_str) {
+                test_queue.push(target_str);
+            }
+        }
+    }
+
+    test_only
+}
+
+fn is_crate_root_file(rel_path: &str) -> bool {
+    matches!(
+        rel_path.rsplit_once('/').map_or(rel_path, |(_, name)| name),
+        "lib.rs" | "main.rs"
+    )
 }

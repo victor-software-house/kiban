@@ -64,8 +64,12 @@ fn subtracts_inline_cfg_test_skips_moved_tests_and_rejects_cfg_not_test() {
         "},
     )
     .expect("must write src/git.rs");
-    repo.file("src/git/tests.rs", rust_fns(1770))
+    let mut git_tests = String::from("mod helpers;\n");
+    git_tests.push_str(&rust_fns(1770));
+    repo.file("src/git/tests.rs", git_tests)
         .expect("must write src/git/tests.rs");
+    repo.file("src/git/tests/helpers.rs", rust_fns(900))
+        .expect("must write src/git/tests/helpers.rs");
 
     let warn_only = check_dir(repo.path()).expect("check must succeed");
     assert!(!warn_only.has_errors(), "600-line warning must not fail");
