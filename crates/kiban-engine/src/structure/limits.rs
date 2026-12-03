@@ -155,6 +155,14 @@ pub(super) fn evaluate_dir_limits(
     out: &mut Vec<Diagnostic>,
 ) {
     if config.max_dir_files == 0 {
+        for dir in baseline.keys() {
+            out.push(structure_diag(
+                BASELINE_REL_PATH,
+                Severity::Error,
+                format!("stale directory entry {dir} (directory limits disabled); remove it"),
+                None,
+            ));
+        }
         return;
     }
 

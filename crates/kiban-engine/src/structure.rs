@@ -74,30 +74,35 @@ pub fn summarize_rust_file(path: &str, tree: &Tree, source: &[u8]) -> FileStruct
     let total_lines = lines.len();
     let mut inline_test_lines = 0usize;
     let mut moved_test_targets = Vec::new();
+    let mut prod_mod_targets = Vec::new();
 
     let mut cursor = tree.walk();
     loop {
         let node = cursor.node();
         let mut descend = true;
 
-        if node.kind() == "mod_item" && has_cfg_test_only_attr(node, source) {
+        if node.kind() == "mod_item" {
+            let is_test_mod = has_cfg_test_only_attr(node, source);
             if node.child_by_field_name("body").is_some() {
-                let mut start_row = node.start_position().row;
-                while start_row > 0 && lines[start_row - 1].trim_start().starts_with("#[") {
-                    start_row -= 1;
+                if is_test_mod {
+                    let mut start_row = node.start_position().row;
+                    while start_row > 0 && lines[start_row - 1].trim_start().starts_with("#[") {
+                        start_row -= 1;
+                    }
+                    let end_row = node.end_position().row;
+                    inline_test_lines += end_row.saturating_sub(start_row) + 1;
+                    descend = false;
                 }
-                let end_row = node.end_position().row;
-                inline_test_lines += end_row.saturating_sub(start_row) + 1;
-                descend = false;
             } else if let Some(name_node) = node.child_by_field_name("name")
                 && let Ok(mod_name) = name_node.utf8_text(source)
             {
                 let explicit = explicit_path_attr(node, source);
-                moved_test_targets.extend(resolve_module_candidates(
-                    path,
-                    mod_name,
-                    explicit.as_deref(),
-                ));
+                let candidates = resolve_module_candidates(path, mod_name, explicit.as_deref());
+                if is_test_mod {
+                    moved_test_targets.extend(candidates);
+                } else {
+                    prod_mod_targets.extend(candidates);
+                }
             }
         }
 
@@ -110,6 +115,7 @@ pub fn summarize_rust_file(path: &str, tree: &Tree, source: &[u8]) -> FileStruct
                     total_lines,
                     inline_test_lines,
                     moved_test_targets,
+                    prod_mod_targets,
                 };
             }
         }
@@ -154,10 +160,17 @@ pub fn evaluate_rust_structure(
         .values()
         .flat_map(|summary| summary.moved_test_targets.iter().map(String::as_str))
         .collect();
+    let prod_targets: BTreeSet<&str> = summaries
+        .values()
+        .flat_map(|summary| summary.prod_mod_targets.iter().map(String::as_str))
+        .collect();
 
     let mut measured: BTreeMap<&str, usize> = BTreeMap::new();
     for (path, summary) in summaries {
-        if !has_src_component(path) || moved_targets.contains(path.as_str()) {
+        let test_only_moved = moved_targets.contains(path.as_str())
+            && !prod_targets.contains(path.as_str())
+            && !is_crate_root_file(path);
+        if !has_src_component(path) || test_only_moved {
             continue;
         }
         let non_test = summary
@@ -375,6 +388,13 @@ fn join_posix(dir: &str, leaf: &str) -> String {
 
 fn has_src_component(rel_path: &str) -> bool {
     rel_path.split('/').any(|part| part == "src")
+}
+
+fn is_crate_root_file(rel_path: &str) -> bool {
+    matches!(
+        rel_path.rsplit_once('/').map_or(rel_path, |(_, name)| name),
+        "lib.rs" | "main.rs"
+    )
 }
 
 fn parent_dir(rel_path: &str) -> &str {

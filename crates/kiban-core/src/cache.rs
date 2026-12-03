@@ -32,6 +32,9 @@ pub struct FileStructureSummary {
     /// Repo-relative candidate paths declared by `#[cfg(test)] mod name;`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved_test_targets: Vec<String>,
+    /// Repo-relative candidate paths declared by non-test `mod name;`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prod_mod_targets: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
