@@ -40,11 +40,7 @@ pub fn discover_config_sources(repo_root: &Path) -> Result<Vec<ConfigSource>, Ki
     let dir = repo_root.join(".kiban");
 
     let has_single = single.is_file();
-    let dir_luau_paths = if dir.is_dir() {
-        collect_dir_luau_sources(&dir)?
-    } else {
-        Vec::new()
-    };
+    let dir_luau_paths = if dir.is_dir() { collect_dir_luau_sources(&dir)? } else { Vec::new() };
 
     if has_single && !dir_luau_paths.is_empty() {
         return Err(KibanError::config(

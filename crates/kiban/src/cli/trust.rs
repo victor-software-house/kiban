@@ -74,11 +74,7 @@ where
 
     match action {
         TrustAction::Status => {
-            let label = if store.is_trusted(&repo_root) {
-                "trusted"
-            } else {
-                "untrusted"
-            };
+            let label = if store.is_trusted(&repo_root) { "trusted" } else { "untrusted" };
             if writeln!(out, "{label}").is_err() {
                 return ExitCode::FAILURE;
             }

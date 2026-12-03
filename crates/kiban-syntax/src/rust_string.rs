@@ -171,11 +171,7 @@ impl RustString {
             .strip_suffix("\r\n")
             .or_else(|| without_trailing_indent.strip_suffix('\n'))
             .unwrap_or(trimmed_start);
-        if trimmed.is_empty() {
-            0
-        } else {
-            trimmed.lines().count()
-        }
+        if trimmed.is_empty() { 0 } else { trimmed.lines().count() }
     }
 }
 

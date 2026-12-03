@@ -75,11 +75,8 @@ impl CompiledRules {
             let Some(selector) = &spec.on else {
                 continue;
             };
-            let files = if spec.files.is_empty() {
-                None
-            } else {
-                Some(compile_glob_set(&spec.files)?)
-            };
+            let files =
+                if spec.files.is_empty() { None } else { Some(compile_glob_set(&spec.files)?) };
             let message = spec
                 .message
                 .clone()

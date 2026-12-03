@@ -128,6 +128,10 @@ if_then_some_else_none = "deny"
 option_if_let_else = "deny"
 # Pull shared statements out of if/else and match arms.
 branches_sharing_code = "deny"
+# Use Self inside impl blocks instead of repeating the concrete type name.
+use_self = "deny"
+# Fallible conversions belong in TryFrom, never panicking From impls.
+fallible_impl_from = "deny"
 # Catch clones whose source is unused and collections built only to iterate or count.
 redundant_clone = "deny"
 needless_collect = "deny"

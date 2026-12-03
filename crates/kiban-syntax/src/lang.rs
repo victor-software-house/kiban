@@ -101,11 +101,7 @@ impl Language {
         let mut parts = rest.split_whitespace();
         let cmd = parts.next()?;
         let bin = Path::new(cmd).file_name()?.to_str()?;
-        let effective = if bin == "env" {
-            parts.find(|arg| !arg.starts_with('-'))?
-        } else {
-            bin
-        };
+        let effective = if bin == "env" { parts.find(|arg| !arg.starts_with('-'))? } else { bin };
         matches!(effective, "sh" | "bash" | "dash" | "ash").then_some(Self::Bash)
     }
 

@@ -616,11 +616,7 @@ fn point_span(source: &str, line: usize, col: usize, end_line: usize, end_col: u
     let start_line = line.max(1);
     let start_col = col.max(1);
     let stop_line = end_line.max(start_line);
-    let stop_col = if stop_line == start_line {
-        end_col.max(start_col)
-    } else {
-        end_col.max(1)
-    };
+    let stop_col = if stop_line == start_line { end_col.max(start_col) } else { end_col.max(1) };
     let byte_start = line_col_to_byte(source, start_line, start_col);
     let byte_end = line_col_to_byte(source, stop_line, stop_col).max(byte_start);
     Span {

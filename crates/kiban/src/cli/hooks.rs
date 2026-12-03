@@ -172,11 +172,7 @@ fn evaluate_commit_source(
 ) -> Result<Vec<Diagnostic>, KibanError> {
     match source {
         CommitMsgSource::File(path) => {
-            let full = if path.is_absolute() {
-                path.clone()
-            } else {
-                repo_root.join(path)
-            };
+            let full = if path.is_absolute() { path.clone() } else { repo_root.join(path) };
             let raw = fs::read_to_string(&full).map_err(|err| KibanError::io(&full, err))?;
             let display = path.to_string_lossy().replace('\\', "/");
             Ok(validate_commit_message(&display, &raw, config))

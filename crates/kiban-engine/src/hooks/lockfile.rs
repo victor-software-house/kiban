@@ -288,11 +288,7 @@ fn run_isolated_mise(
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let detail = if stderr.trim().is_empty() {
-            stdout.trim()
-        } else {
-            stderr.trim()
-        };
+        let detail = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() };
         let label = profile.map_or_else(
             || "base config".to_owned(),
             |name| format!("profile {name}"),

@@ -144,14 +144,11 @@ fn inspect_nix_string_parts(node: Node<'_>, source: &[u8]) -> Option<NixStringMa
             "interpolation" => {
                 rebuilt.push_str(piece);
             }
-            "escape_sequence" => {
-                if piece == r#"\""# {
-                    saw_escaped_quote = true;
-                    rebuilt.push('"');
-                } else {
-                    return None;
-                }
+            "escape_sequence" if piece == r#"\""# => {
+                saw_escaped_quote = true;
+                rebuilt.push('"');
             }
+            "escape_sequence" => return None,
             "string_fragment" => {
                 if !append_unescaped_fragment(piece, &mut saw_escaped_quote, &mut rebuilt) {
                     return None;
@@ -340,9 +337,5 @@ fn ends_with_word(text: &str, suffix: &str) -> bool {
 }
 
 fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
-    if rule_enabled(&plan.disabled, id) {
-        RuleSwitch::On
-    } else {
-        RuleSwitch::Off
-    }
+    if rule_enabled(&plan.disabled, id) { RuleSwitch::On } else { RuleSwitch::Off }
 }

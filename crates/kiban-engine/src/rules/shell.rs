@@ -368,9 +368,5 @@ fn is_ignored_mise_script(path: &str) -> bool {
 }
 
 fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
-    if rule_enabled(&plan.disabled, id) {
-        RuleSwitch::On
-    } else {
-        RuleSwitch::Off
-    }
+    if rule_enabled(&plan.disabled, id) { RuleSwitch::On } else { RuleSwitch::Off }
 }

@@ -116,11 +116,7 @@ impl LuauRc {
                     specifier: specifier.to_owned(),
                     reason: format!("unknown alias '@{alias_raw}'; define it in .luaurc"),
                 })?;
-            if sub.is_empty() {
-                root.clone()
-            } else {
-                root.join(sub)
-            }
+            if sub.is_empty() { root.clone() } else { root.join(sub) }
         } else if let Some(rest) = specifier.strip_prefix("./") {
             let caller_dir = caller_file.parent().unwrap_or(repo_root);
             caller_dir.join(rest)
