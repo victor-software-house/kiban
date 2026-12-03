@@ -18,6 +18,7 @@ use self::luau::LuauRules;
 use self::nix::NixRules;
 use self::rust::RustRules;
 use self::shell::ShellRules;
+use crate::checks::Selector;
 use crate::files::compile_glob_set;
 
 #[derive(Debug)]
@@ -106,7 +107,35 @@ impl CompiledRules {
     /// Returns true when at least one rule targets `lang`.
     #[must_use]
     pub fn has_rules_for(&self, lang: Language) -> bool {
-        let builtin = match lang {
+        let builtin = self.has_builtin_for(lang);
+        builtin || self.custom.iter().any(|rule| rule.lang == lang)
+    }
+
+    /// Returns true when at least one active rule for `lang` can match
+    /// `selectors` (or any rule targets `lang` when `selectors` is empty).
+    #[must_use]
+    pub fn may_match_selectors(&self, lang: Language, selectors: &[Selector]) -> bool {
+        if selectors.is_empty() {
+            return self.has_rules_for(lang);
+        }
+        if self
+            .custom
+            .iter()
+            .any(|rule| rule.lang == lang && selectors.iter().any(|sel| sel.matches_id(&rule.id)))
+        {
+            return true;
+        }
+        if !self.has_builtin_for(lang) {
+            return false;
+        }
+        let Some(namespace) = builtin_namespace(lang) else {
+            return false;
+        };
+        selectors.iter().any(|sel| sel.matches_namespace(namespace))
+    }
+
+    fn has_builtin_for(&self, lang: Language) -> bool {
+        match lang {
             Language::Rust => self.rust.is_active(),
             Language::Luau => self.luau.is_active(),
             Language::Bash => self.shell.is_active(),
@@ -117,8 +146,7 @@ impl CompiledRules {
             | Language::Go
             | Language::TypeScript
             | Language::Tsx => false,
-        };
-        builtin || self.custom.iter().any(|rule| rule.lang == lang)
+        }
     }
 
     /// Evaluates every active rule for `lang` in one `TreeCursor` pass.
@@ -205,4 +233,19 @@ fn check_custom_node(
         note: None,
         fix: None,
     });
+}
+
+const fn builtin_namespace(lang: Language) -> Option<&'static str> {
+    match lang {
+        Language::Rust => Some("rust"),
+        Language::Luau => Some("luau"),
+        Language::Bash => Some("shell"),
+        Language::Nix => Some("nix"),
+        Language::Toml
+        | Language::Yaml
+        | Language::Swift
+        | Language::Go
+        | Language::TypeScript
+        | Language::Tsx => None,
+    }
 }

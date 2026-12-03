@@ -8,12 +8,14 @@ use kiban_core::diagnostic::{OutputFormat, write_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::pack::BuiltinPackSource;
 use kiban_core::plan::{Plan, TargetOs};
+use kiban_engine::checks::{Selector, rule_selected};
 use kiban_engine::engine::{CheckOptions, CheckReport, run_check};
 use kiban_engine::files::{FileScope, discover_files};
 use kiban_engine::fix::apply_fixes;
 use kiban_luau::sandbox::evaluate_plan;
 use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 
+use super::hooks::load_optional_plan;
 use super::{current_host_os, resolve_root, write_pretty_json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +39,7 @@ struct CheckInvocation {
     cache_file: Option<PathBuf>,
     changed_only: bool,
     fix_mode: FixMode,
+    selectors: Vec<Selector>,
 }
 
 enum ParsedCheck {
@@ -53,7 +56,7 @@ where
         ParsedCheck::Help => {
             if writeln!(
                 out,
-                "Usage: kiban check [--dir <path>] [--profile <name>] [--format terminal|github|json] [--fix] [--changed] [--no-cache] [--cache-file <path>]"
+                "Usage: kiban check [--dir <path>] [--profile <name>] [--format terminal|github|json] [--fix] [--changed] [--no-cache] [--cache-file <path>] [selector...]"
             )
             .is_err()
             {
@@ -72,7 +75,12 @@ where
         return ExitCode::FAILURE;
     };
 
-    let plan = match evaluate_plan(&repo_root, &BuiltinPackSource) {
+    let plan_result = if invocation.selectors.is_empty() {
+        evaluate_plan(&repo_root, &BuiltinPackSource)
+    } else {
+        load_optional_plan(&repo_root)
+    };
+    let plan = match plan_result {
         Ok(plan) => plan,
         Err(plan_err) => {
             let _ = writeln!(err, "kiban check: {plan_err}");
@@ -100,6 +108,7 @@ where
         scope: scope.clone(),
         cache_mode: invocation.cache_mode,
         cache_file: invocation.cache_file,
+        selectors: invocation.selectors.clone(),
     };
 
     let mut report = match run_check(&repo_root, &plan, &options) {
@@ -123,6 +132,7 @@ where
         &repo_root,
         &plan,
         invocation.profile.as_deref(),
+        &invocation.selectors,
         &scope,
         &mut report,
         err,
@@ -192,11 +202,12 @@ fn run_active_luau_checks(
     repo_root: &Path,
     plan: &Plan,
     profile_name: Option<&str>,
+    selectors: &[Selector],
     scope: &FileScope,
     report: &mut CheckReport,
     err: &mut impl Write,
 ) -> bool {
-    let active_luau_checks = select_luau_checks(plan, profile_name, current_host_os());
+    let active_luau_checks = select_luau_checks(plan, profile_name, selectors, current_host_os());
     if active_luau_checks.is_empty() {
         return true;
     }
@@ -238,6 +249,7 @@ fn run_active_luau_checks(
 fn select_luau_checks(
     plan: &Plan,
     profile_name: Option<&str>,
+    selectors: &[Selector],
     host_os: Option<TargetOs>,
 ) -> Vec<String> {
     let mut selected: Option<BTreeSet<&str>> = None;
@@ -267,6 +279,7 @@ fn select_luau_checks(
                 .as_ref()
                 .is_none_or(|set| set.contains(check.id.as_str()))
         })
+        .filter(|check| selectors.is_empty() || rule_selected(plan, selectors, &check.id))
         .map(|check| check.id.clone())
         .collect()
 }
@@ -302,6 +315,7 @@ where
     let mut cache_file: Option<PathBuf> = None;
     let mut changed_only = false;
     let mut fix_mode = FixMode::CheckOnly;
+    let mut selectors = Vec::new();
 
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
@@ -329,7 +343,10 @@ where
                 Some(val) => cache_file = Some(PathBuf::from(val)),
                 None => return ParsedCheck::UsageError("--cache-file requires a value".to_owned()),
             },
-            other => return ParsedCheck::UsageError(format!("unknown option '{other}'")),
+            other if other.starts_with('-') => {
+                return ParsedCheck::UsageError(format!("unknown option '{other}'"));
+            }
+            selector => selectors.push(Selector::parse(selector)),
         }
     }
 
@@ -341,5 +358,6 @@ where
         cache_file,
         changed_only,
         fix_mode,
+        selectors,
     })
 }

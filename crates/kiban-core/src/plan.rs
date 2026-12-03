@@ -171,7 +171,7 @@ pub struct OverlaySpec {
 }
 
 /// Immutable output of Phase 1 planning.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct Plan {
     /// Source files evaluated in deterministic order.
     pub sources: Vec<String>,

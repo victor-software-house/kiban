@@ -6,7 +6,8 @@ use kiban::core::cache::CacheMode;
 use kiban::core::diagnostic::Diagnostic;
 use kiban::core::error::KibanError;
 use kiban::core::pack::BuiltinPackSource;
-use kiban::core::plan::Severity;
+use kiban::core::plan::{Plan, Severity};
+use kiban::engine::checks::Selector;
 use kiban::engine::engine::{CheckOptions, CheckReport, run_check};
 use kiban::engine::files::FileScope;
 use kiban::luau::sandbox::evaluate_plan;
@@ -20,7 +21,18 @@ pub(crate) fn fixture_dir(rel: &str) -> PathBuf {
 }
 
 pub(crate) fn check_dir(dir: &Path) -> Result<CheckReport, KibanError> {
-    let plan = evaluate_plan(dir, &BuiltinPackSource)?;
+    check_dir_with_selectors(dir, &[])
+}
+
+pub(crate) fn check_dir_with_selectors(
+    dir: &Path,
+    selectors: &[&str],
+) -> Result<CheckReport, KibanError> {
+    let plan = if dir.join("kiban.luau").is_file() || dir.join(".kiban").is_dir() {
+        evaluate_plan(dir, &BuiltinPackSource)?
+    } else {
+        Plan::default()
+    };
     run_check(
         dir,
         &plan,
@@ -28,6 +40,7 @@ pub(crate) fn check_dir(dir: &Path) -> Result<CheckReport, KibanError> {
             scope: FileScope::All,
             cache_mode: CacheMode::Disabled,
             cache_file: None,
+            selectors: selectors.iter().map(|s| Selector::parse(s)).collect(),
         },
     )
 }

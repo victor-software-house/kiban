@@ -16,9 +16,12 @@ use kiban_syntax::lang::Language;
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 use serde::Serialize;
 
+use crate::checks::{Selector, evaluate_native_checks, rule_selected};
 use crate::files::{DiscoveredFile, FileScope, discover_files};
 use crate::rules::CompiledRules;
-use crate::structure::{evaluate_rust_structure, is_structure_active, summarize_rust_file};
+use crate::structure::{
+    RUST_STRUCTURE_RULE, evaluate_rust_structure, is_structure_active, summarize_rust_file,
+};
 
 const SHEBANG_PEEK_BYTES: usize = 256;
 
@@ -26,6 +29,12 @@ const SHEBANG_PEEK_BYTES: usize = 256;
 enum StructureMode {
     Disabled,
     Enabled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CacheState {
+    Clean,
+    Dirty,
 }
 
 /// Options controlling one `kiban check` evaluation pass.
@@ -37,6 +46,10 @@ pub struct CheckOptions {
     pub cache_mode: CacheMode,
     /// Optional cache file path overriding the default.
     pub cache_file: Option<PathBuf>,
+    /// Optional rule/check selectors (for example `rust:structure`,
+    /// `workflow/*`). When empty, every rule and native check enabled by the
+    /// plan runs.
+    pub selectors: Vec<Selector>,
 }
 
 /// Summary and findings produced by [`run_check`].
@@ -86,20 +99,10 @@ pub fn run_check(
 ) -> Result<CheckReport, KibanError> {
     let start = Instant::now();
     let rules = CompiledRules::from_plan(plan)?;
-    let structure_mode = if matches!(options.scope, FileScope::All) && is_structure_active(plan) {
-        StructureMode::Enabled
-    } else {
-        StructureMode::Disabled
-    };
+    let structure_mode = resolve_structure_mode(plan, options);
     let discovered = discover_files(repo_root, &plan.repo.generated, &options.scope)?;
 
-    let cache_path = match options.cache_mode {
-        CacheMode::Enabled => options
-            .cache_file
-            .clone()
-            .or_else(|| default_cache_file(repo_root)),
-        CacheMode::Disabled => None,
-    };
+    let cache_path = resolve_cache_path(repo_root, options);
     let mut cache = cache_path.as_deref().map_or_else(
         || EvalCache::new(&plan.config_digest),
         |path| EvalCache::load(path, &plan.config_digest),
@@ -108,13 +111,20 @@ pub fn run_check(
     let outcomes: Vec<Option<FileOutcome>> = discovered
         .par_iter()
         .map_init(Parser::new, |parser, file| {
-            evaluate_one_file(parser, file, &rules, structure_mode, &cache)
+            evaluate_one_file(
+                parser,
+                file,
+                &rules,
+                &options.selectors,
+                structure_mode,
+                &cache,
+            )
         })
         .collect::<Result<Vec<_>, KibanError>>()?;
 
     let mut files_scanned = 0usize;
     let mut cache_hits = 0usize;
-    let mut cache_dirty = false;
+    let mut cache_state = CacheState::Clean;
     let mut diagnostics = Vec::new();
     let mut live_paths = BTreeSet::new();
     let mut rust_summaries = BTreeMap::new();
@@ -128,7 +138,7 @@ pub fn run_check(
         if outcome.hit_cache {
             cache_hits += 1;
         } else {
-            cache_dirty = true;
+            cache_state = CacheState::Dirty;
             cache.record_with_structure(
                 outcome.display_path,
                 outcome.blake3,
@@ -136,7 +146,12 @@ pub fn run_check(
                 outcome.structure,
             );
         }
-        diagnostics.extend(outcome.diagnostics);
+        collect_selected_diagnostics(
+            &mut diagnostics,
+            outcome.diagnostics,
+            plan,
+            &options.selectors,
+        );
     }
 
     if structure_mode == StructureMode::Enabled {
@@ -148,22 +163,22 @@ pub fn run_check(
         )?);
     }
 
-    if let Some(path) = cache_path.as_deref()
-        && matches!(options.scope, FileScope::All)
-    {
-        let pruned = cache.retain_paths(&live_paths);
-        if cache_dirty || pruned > 0 {
-            cache.save(path)?;
-        }
-    }
+    diagnostics.extend(evaluate_native_checks(
+        repo_root,
+        plan,
+        &discovered,
+        &options.selectors,
+    )?);
 
-    diagnostics.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.span.line.cmp(&b.span.line))
-            .then_with(|| a.span.column.cmp(&b.span.column))
-            .then_with(|| a.rule_id.cmp(&b.rule_id))
-    });
+    save_cache_if_needed(
+        cache_path.as_deref(),
+        &mut cache,
+        options,
+        &live_paths,
+        cache_state,
+    )?;
+
+    sort_diagnostics(&mut diagnostics);
 
     let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
     Ok(CheckReport {
@@ -174,14 +189,88 @@ pub fn run_check(
     })
 }
 
+fn resolve_structure_mode(plan: &Plan, options: &CheckOptions) -> StructureMode {
+    let enabled = matches!(options.scope, FileScope::All)
+        && if options.selectors.is_empty() {
+            is_structure_active(plan)
+        } else {
+            rule_selected(plan, &options.selectors, RUST_STRUCTURE_RULE)
+        };
+    if enabled {
+        StructureMode::Enabled
+    } else {
+        StructureMode::Disabled
+    }
+}
+
+fn resolve_cache_path(repo_root: &Path, options: &CheckOptions) -> Option<PathBuf> {
+    match options.cache_mode {
+        CacheMode::Enabled => options
+            .cache_file
+            .clone()
+            .or_else(|| default_cache_file(repo_root)),
+        CacheMode::Disabled => None,
+    }
+}
+
+fn collect_selected_diagnostics(
+    out: &mut Vec<Diagnostic>,
+    file_diags: Vec<Diagnostic>,
+    plan: &Plan,
+    selectors: &[Selector],
+) {
+    if selectors.is_empty() {
+        out.extend(file_diags);
+    } else {
+        out.extend(
+            file_diags
+                .into_iter()
+                .filter(|diag| rule_selected(plan, selectors, &diag.rule_id)),
+        );
+    }
+}
+
+fn save_cache_if_needed(
+    cache_path: Option<&Path>,
+    cache: &mut EvalCache,
+    options: &CheckOptions,
+    live_paths: &BTreeSet<String>,
+    cache_state: CacheState,
+) -> Result<(), KibanError> {
+    if let Some(path) = cache_path
+        && matches!(options.scope, FileScope::All)
+    {
+        let pruned = if options.selectors.is_empty() {
+            cache.retain_paths(live_paths)
+        } else {
+            0
+        };
+        if cache_state == CacheState::Dirty || pruned > 0 {
+            cache.save(path)?;
+        }
+    }
+    Ok(())
+}
+
+fn sort_diagnostics(diagnostics: &mut [Diagnostic]) {
+    diagnostics.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then_with(|| a.span.line.cmp(&b.span.line))
+            .then_with(|| a.span.column.cmp(&b.span.column))
+            .then_with(|| a.rule_id.cmp(&b.rule_id))
+    });
+}
+
 fn evaluate_one_file(
     parser: &mut Parser,
     file: &DiscoveredFile,
     rules: &CompiledRules,
+    selectors: &[Selector],
     structure_mode: StructureMode,
     cache: &EvalCache,
 ) -> Result<Option<FileOutcome>, KibanError> {
-    let Some(lang) = detect_active_language(&file.path, rules, structure_mode)? else {
+    let Some(lang) = detect_active_language(&file.path, rules, selectors, structure_mode)? else {
         return Ok(None);
     };
 
@@ -230,14 +319,15 @@ fn evaluate_one_file(
 fn detect_active_language(
     path: &Path,
     rules: &CompiledRules,
+    selectors: &[Selector],
     structure_mode: StructureMode,
 ) -> Result<Option<Language>, KibanError> {
     if let Some(lang) = Language::from_path(path) {
-        let active = rules.has_rules_for(lang)
+        let active = rules.may_match_selectors(lang, selectors)
             || (lang == Language::Rust && structure_mode == StructureMode::Enabled);
         return Ok(active.then_some(lang));
     }
-    if path.extension().is_some() || !rules.has_rules_for(Language::Bash) {
+    if path.extension().is_some() || !rules.may_match_selectors(Language::Bash, selectors) {
         return Ok(None);
     }
     let mut handle = File::open(path).map_err(|err| KibanError::io(path, err))?;

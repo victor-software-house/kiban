@@ -301,6 +301,8 @@ dependencies = [
  "kiban-core",
  "kiban-syntax",
  "rayon",
+ "regex",
+ "saphyr",
  "serde",
  "serde_json",
  "toml",

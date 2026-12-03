@@ -25,7 +25,9 @@ pub fn is_in_rust_test_code(path: &str, node: Node<'_>, source: &[u8]) -> bool {
     false
 }
 
-/// Returns true when `node` sits directly inside an `indoc!`/`dedent!` macro.
+/// Returns true when `node` sits directly inside an `indoc!`/`dedent!` macro,
+/// including calls nested inside an outer macro such as `assert_eq!` or
+/// `bail!`.
 #[must_use]
 pub fn is_inside_dedent_macro(node: Node<'_>, source: &[u8]) -> bool {
     let Some(token_tree) = node.parent() else {
@@ -34,19 +36,29 @@ pub fn is_inside_dedent_macro(node: Node<'_>, source: &[u8]) -> bool {
     if token_tree.kind() != "token_tree" {
         return false;
     }
-    let Some(mac) = token_tree.parent() else {
+    if let Some(mac) = token_tree.parent()
+        && mac.kind() == "macro_invocation"
+        && let Some(name_node) = mac.child_by_field_name("macro")
+        && let Ok(name) = name_node.utf8_text(source)
+    {
+        let leaf = name.rsplit("::").next().unwrap_or(name);
+        return is_dedent_macro_leaf(leaf);
+    }
+    // Inside an outer macro's token tree, tree-sitter-rust represents a nested
+    // macro call as sibling tokens: `identifier`, `!`, `token_tree`.
+    let Some(bang) = token_tree.prev_sibling() else {
         return false;
     };
-    if mac.kind() != "macro_invocation" {
+    if bang.utf8_text(source).ok() != Some("!") {
         return false;
     }
-    let Some(name_node) = mac.child_by_field_name("macro") else {
+    let Some(ident) = bang.prev_sibling() else {
         return false;
     };
-    let Ok(name) = name_node.utf8_text(source) else {
-        return false;
-    };
-    let leaf = name.rsplit("::").next().unwrap_or(name);
+    ident.kind() == "identifier" && ident.utf8_text(source).is_ok_and(is_dedent_macro_leaf)
+}
+
+fn is_dedent_macro_leaf(leaf: &str) -> bool {
     matches!(
         leaf,
         "indoc" | "formatdoc" | "writedoc" | "printdoc" | "eprintdoc" | "concatdoc" | "dedent"

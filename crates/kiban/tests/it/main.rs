@@ -1,8 +1,11 @@
 //! Integration tests for `kiban`.
 
 mod common;
+mod hooks_and_rust;
+mod mise_and_specs;
 mod phase1_plan;
 mod phase2_engine;
 mod phase2_workers;
 mod rust_structure;
 mod std_rules_parity;
+mod workflow_policy;

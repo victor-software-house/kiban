@@ -1,0 +1,21 @@
+[tasks."check:one"]
+run = "echo a && echo b"
+
+[tasks."check:nested"]
+run = "mise run check:one"
+
+[tasks."check:inline-env"]
+run = "MISE_ENV=ci cargo test"
+
+[tasks."check:tera"]
+run = "echo {{arg(name='x')}}"
+
+[tasks."check:long"]
+run = """
+echo 1
+echo 2
+echo 3
+echo 4
+echo 5
+echo 6
+"""
