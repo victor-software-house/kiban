@@ -5,17 +5,64 @@ use std::path::Path;
 use kiban_core::cache::FileStructureSummary;
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::plan::Severity;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use super::{BASELINE_REL_PATH, StructureConfig, structure_diag};
 
-#[derive(Debug, Default, Deserialize)]
+/// Parsed `.kiban/baseline.toml` file storing temporary caps.
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BaselineFile {
+pub struct BaselineFile {
+    /// Line caps per file, keyed by relative POSIX path.
     #[serde(default)]
-    pub(super) files: BTreeMap<String, usize>,
+    pub files: BTreeMap<String, usize>,
+    /// File caps per folder, keyed by relative POSIX path.
     #[serde(default)]
-    pub(super) directories: BTreeMap<String, usize>,
+    pub directories: BTreeMap<String, usize>,
+}
+
+impl BaselineFile {
+    /// Renders the JSON Schema for `.kiban/baseline.toml` from
+    /// [`BaselineFile`].
+    #[must_use]
+    pub fn render_json_schema() -> String {
+        // Exhaustive match keeps this schema synced with BaselineFile fields.
+        let Self {
+            files: _,
+            directories: _,
+        } = Self::default();
+
+        let schema = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://github.com/victor-software-house/kiban/schemas/baseline.schema.json",
+            "title": "kiban structure baseline",
+            "description": "Strict shrinking caps for temporary rust:structure baseline entries in .kiban/baseline.toml.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "files": {
+                    "type": "object",
+                    "description": "Per-file non-test line count caps keyed by repository-relative POSIX path.",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                },
+                "directories": {
+                    "type": "object",
+                    "description": "Per-directory Rust source file count caps keyed by repository-relative POSIX path.",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                }
+            }
+        });
+        let mut out = serde_json::to_string_pretty(&schema).unwrap_or_default();
+        out.push('\n');
+        out
+    }
 }
 
 pub(super) fn load_baseline(repo_root: &Path, out: &mut Vec<Diagnostic>) -> BaselineFile {

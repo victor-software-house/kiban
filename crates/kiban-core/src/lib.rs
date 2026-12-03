@@ -13,6 +13,7 @@
 pub mod cache;
 pub mod diagnostic;
 pub mod error;
+pub mod luau_api;
 pub mod pack;
 pub mod plan;
 pub mod trust;
