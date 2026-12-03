@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::Value;
@@ -256,8 +257,11 @@ fn strip_single_quoted(input: &str) -> String {
     out
 }
 
+static EMPTY_FN_CALL_RE: LazyLock<Result<Regex, regex::Error>> =
+    LazyLock::new(|| Regex::new(r"\w+\s*\(\s*\)"));
+
 fn strip_empty_fn_calls(input: &str) -> String {
-    if let Ok(re) = Regex::new(r"\w+\s*\(\s*\)") {
+    if let Ok(re) = EMPTY_FN_CALL_RE.as_ref() {
         return re.replace_all(input, "").into_owned();
     }
     input.to_owned()

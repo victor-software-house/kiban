@@ -36,11 +36,10 @@ pub fn run_stdio(options: &LspOptions) -> Result<(), KibanError> {
     let (connection, io_threads) = Connection::stdio();
     let result = serve_connection(&connection, options);
     drop(connection);
-    let join_res = io_threads
-        .join()
-        .map_err(|err| KibanError::Eval(format!("LSP I/O thread failed: {err}")));
     result?;
-    join_res
+    io_threads
+        .join()
+        .map_err(|err| KibanError::Eval(format!("LSP I/O thread failed: {err}")))
 }
 
 /// Runs the LSP server loop over any `lsp_server::Connection` (stdio or

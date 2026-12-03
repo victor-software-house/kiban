@@ -176,30 +176,24 @@ pub struct ResolvedAdapter {
     pub globs: Vec<String>,
     /// Materialized hashed config file under `${XDG_CACHE_HOME}/kiban/cfg/`.
     pub config_path: Option<PathBuf>,
+    matcher: GlobSet,
+    typos_excludes: Option<GlobSet>,
 }
 
 impl ResolvedAdapter {
-    fn matches_path(&self, rel_path: &str, source: &str) -> Result<bool, KibanError> {
-        let mut builder = GlobSetBuilder::new();
-        for pattern in &self.globs {
-            let glob = Glob::new(pattern).map_err(|err| {
-                KibanError::Plan(format!("invalid adapter glob {pattern:?}: {err}"))
-            })?;
-            builder.add(glob);
+    fn matches_path(&self, rel_path: &str, source: &str) -> bool {
+        if self.matcher.is_match(rel_path) {
+            return true;
         }
-        let set: GlobSet = builder
-            .build()
-            .map_err(|err| KibanError::Plan(format!("failed to compile adapter globs: {err}")))?;
-        if set.is_match(rel_path) {
-            return Ok(true);
-        }
-        if matches!(self.id, AdapterId::Shellcheck | AdapterId::Shfmt)
+        matches!(self.id, AdapterId::Shellcheck | AdapterId::Shfmt)
             && !rel_path.contains('.')
             && has_shell_shebang(source)
-        {
-            return Ok(true);
-        }
-        Ok(false)
+    }
+
+    fn is_typos_excluded(&self, rel_path: &str) -> bool {
+        self.typos_excludes
+            .as_ref()
+            .is_some_and(|set| set.is_match(rel_path))
     }
 }
 
@@ -267,12 +261,25 @@ pub fn resolve_active_adapters(
             },
             |spec| spec.globs.clone(),
         );
+        let matcher = compile_glob_set(&globs, "adapter glob")?;
+        let typos_excludes = if id == AdapterId::Typos {
+            let excludes = typos_excludes(plan);
+            if excludes.is_empty() {
+                None
+            } else {
+                Some(compile_glob_set(&excludes, "typos exclude")?)
+            }
+        } else {
+            None
+        };
         let config_path = materialize_adapter_config(id, plan, cache_dir)?;
         out.push(ResolvedAdapter {
             id,
             bin,
             globs,
             config_path,
+            matcher,
+            typos_excludes,
         });
     }
     Ok(out)
@@ -293,7 +300,9 @@ pub fn run_adapters_on_buffer(
     cache_dir: Option<&Path>,
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let adapters = resolve_active_adapters(plan, selectors, trust_level, cache_dir)?;
-    run_resolved_on_buffer(repo_root, plan, &adapters, rel_path, source)
+    Ok(run_resolved_on_buffer(
+        repo_root, plan, &adapters, selectors, rel_path, source,
+    ))
 }
 
 /// Runs active Tier 3 adapters across all discovered files in parallel.
@@ -318,11 +327,18 @@ pub fn run_adapters_on_files(
         .par_iter()
         .map(|file| {
             let Ok(source) = fs::read_to_string(&file.path) else {
-                return Ok(Vec::new());
+                return Vec::new();
             };
-            run_resolved_on_buffer(repo_root, plan, &adapters, &file.display_path, &source)
+            run_resolved_on_buffer(
+                repo_root,
+                plan,
+                &adapters,
+                selectors,
+                &file.display_path,
+                &source,
+            )
         })
-        .collect::<Result<Vec<_>, KibanError>>()?;
+        .collect();
 
     let mut out = Vec::new();
     for diags in per_file {
@@ -348,11 +364,28 @@ pub fn format_with_adapters(
     cache_dir: Option<&Path>,
 ) -> Result<Option<String>, KibanError> {
     let adapters = resolve_active_adapters(plan, &[], trust_level, cache_dir)?;
+    Ok(format_with_resolved_adapters(
+        repo_root, plan, &adapters, rel_path, source,
+    ))
+}
+
+/// Formats one buffer using pre-resolved Tier 3 adapters.
+///
+/// Returns `Some(text)` when formatting changed the buffer, or `None` when
+/// unchanged or no formatter applies.
+#[must_use]
+pub fn format_with_resolved_adapters(
+    repo_root: &Path,
+    plan: &Plan,
+    adapters: &[ResolvedAdapter],
+    rel_path: &str,
+    source: &str,
+) -> Option<String> {
     let mut current = source.to_owned();
     let mut changed = false;
 
-    for adapter in &adapters {
-        if !adapter.id.is_formatter() || !adapter.matches_path(rel_path, &current)? {
+    for adapter in adapters {
+        if !adapter.id.is_formatter() || !adapter.matches_path(rel_path, &current) {
             continue;
         }
         let formatted = match adapter.id {
@@ -387,22 +420,23 @@ pub fn format_with_adapters(
         }
     }
 
-    Ok(changed.then_some(current))
+    changed.then_some(current)
 }
 
 fn run_resolved_on_buffer(
     repo_root: &Path,
     plan: &Plan,
     adapters: &[ResolvedAdapter],
+    selectors: &[Selector],
     rel_path: &str,
     source: &str,
-) -> Result<Vec<Diagnostic>, KibanError> {
+) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for adapter in adapters {
-        if !adapter.matches_path(rel_path, source)? {
+        if !adapter.matches_path(rel_path, source) {
             continue;
         }
-        if adapter.id == AdapterId::Typos && is_typos_excluded(plan, rel_path)? {
+        if adapter.id == AdapterId::Typos && adapter.is_typos_excluded(rel_path) {
             continue;
         }
         let diags = match adapter.id {
@@ -453,9 +487,42 @@ fn run_resolved_on_buffer(
             ),
             AdapterId::Nixfmt => run_nixfmt_check(repo_root, &adapter.bin, rel_path, source),
         };
-        out.extend(diags);
+        out.extend(
+            diags
+                .into_iter()
+                .filter(|diag| adapter_diag_selected(plan, selectors, adapter.id, &diag.rule_id)),
+        );
     }
-    Ok(out)
+    out
+}
+
+fn adapter_diag_selected(
+    plan: &Plan,
+    selectors: &[Selector],
+    adapter_id: AdapterId,
+    rule_id: &str,
+) -> bool {
+    if is_disabled(plan, rule_id) || is_disabled(plan, adapter_id.as_str()) {
+        return false;
+    }
+    if selectors.is_empty() {
+        return true;
+    }
+    selectors
+        .iter()
+        .any(|sel| sel.matches_id(rule_id) || normalize_id(sel.as_str()) == adapter_id.as_str())
+}
+
+fn compile_glob_set(patterns: &[String], label: &str) -> Result<GlobSet, KibanError> {
+    let mut builder = GlobSetBuilder::new();
+    for pattern in patterns {
+        let glob = Glob::new(pattern)
+            .map_err(|err| KibanError::Plan(format!("invalid {label} {pattern:?}: {err}")))?;
+        builder.add(glob);
+    }
+    builder
+        .build()
+        .map_err(|err| KibanError::Plan(format!("failed to compile {label}s: {err}")))
 }
 
 fn resolve_adapter_bin(id: AdapterId, configured: Option<&str>, trust_level: TrustLevel) -> String {
@@ -466,23 +533,6 @@ fn resolve_adapter_bin(id: AdapterId, configured: Option<&str>, trust_level: Tru
         return id.default_bin().to_owned();
     }
     custom.to_owned()
-}
-
-fn is_typos_excluded(plan: &Plan, rel_path: &str) -> Result<bool, KibanError> {
-    let excludes = typos_excludes(plan);
-    if excludes.is_empty() {
-        return Ok(false);
-    }
-    let mut builder = GlobSetBuilder::new();
-    for pattern in excludes {
-        let glob = Glob::new(&pattern)
-            .map_err(|err| KibanError::Plan(format!("invalid typos exclude {pattern:?}: {err}")))?;
-        builder.add(glob);
-    }
-    let set = builder
-        .build()
-        .map_err(|err| KibanError::Plan(format!("failed to compile typos excludes: {err}")))?;
-    Ok(set.is_match(rel_path))
 }
 
 fn has_shell_shebang(source: &str) -> bool {

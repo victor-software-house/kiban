@@ -118,7 +118,9 @@ impl SpecsBudgets {
     }
 
     fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
-        let mut budgets = if let Ok(raw) = env::var("OPENSPEC_BUDGETS") {
+        let mut budgets = if let Ok(raw) = env::var("OPENSPEC_BUDGETS")
+            && !raw.trim().is_empty()
+        {
             Self::parse_env_spec(&raw)?
         } else {
             Self::default()

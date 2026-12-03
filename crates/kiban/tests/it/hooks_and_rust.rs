@@ -6,7 +6,10 @@ use std::{env, fs, io};
 use indoc::{formatdoc, indoc};
 use kiban::cli;
 use kiban::core::plan::Plan;
-use kiban::engine::checks::commit_msg::{CommitMsgConfig, validate_commit_message};
+use kiban::engine::checks::commit_msg::{
+    CommentHandling, CommitMsgConfig, validate_commit_message, validate_commit_message_with_mode,
+};
+use kiban::engine::checks::{Selector, line_span};
 use kiban::engine::hooks::{SecretScan, run_hook_head, run_hook_pushed};
 
 use crate::common::{Suite, check_dir_with_selectors, render_diagnostics};
@@ -355,5 +358,71 @@ fn rust_toolchain_docs_and_cli_selector_invocation_work_offline() {
         ExitCode::SUCCESS,
         "offline selector check must succeed: stderr={}",
         String::from_utf8_lossy(&err)
+    );
+}
+
+#[test]
+fn review_regressions_selectors_spans_comments_and_base_lockfile() {
+    let source = "only one line";
+    let eof_span = line_span(source, 99);
+    assert!(eof_span.byte_start <= eof_span.byte_end);
+    assert_eq!(eof_span.byte_start, source.len());
+    assert_eq!(eof_span.byte_end, source.len());
+
+    assert!(Selector::parse("rust*").matches_namespace("rust"));
+    assert!(Selector::parse("r*").matches_namespace("rust"));
+    assert!(!Selector::parse("go*").matches_namespace("rust"));
+
+    let cfg = CommitMsgConfig::from_plan(&Plan::default());
+    let long_tail = "x".repeat(cfg.line_length + 10);
+    let long_hash = formatdoc! {"
+        fix: keep hash lines
+
+        # {long_tail}
+    "};
+    assert!(
+        validate_commit_message("EDITMSG", &long_hash, &cfg).is_empty(),
+        "editor mode must ignore git comment lines"
+    );
+    assert!(
+        !validate_commit_message_with_mode("abc1234", &long_hash, &cfg, CommentHandling::Keep)
+            .is_empty(),
+        "committed log mode must validate # lines instead of stripping them"
+    );
+
+    let suite = Suite::new("base-lockfile").expect("must create suite");
+    let repo = suite.scenario("repo").expect("must create scenario");
+    let bin_dir = repo.path().join(".stub-bin");
+    write_stub_mise(&bin_dir).expect("must write stub mise");
+
+    init_git_repo(repo.path()).expect("init git");
+    repo.file(
+        "mise.toml",
+        indoc! {"
+            # drift = true
+            [tools]
+        "},
+    )
+    .expect("must write mise.toml");
+    repo.file("mise.lock", "clean = true\n")
+        .expect("must write mise.lock");
+    repo.file(".gitignore", ".stub-bin/\n")
+        .expect("must write .gitignore");
+    git(
+        repo.path(),
+        &["add", "mise.toml", "mise.lock", ".gitignore"],
+    )
+    .expect("git add");
+    git(repo.path(), &["commit", "-m", "chore: base-only drift"]).expect("git commit");
+    let sha = git(repo.path(), &["rev-parse", "HEAD"]).expect("rev-parse");
+
+    let zero = "0000000000000000000000000000000000000000";
+    let base_path = env::var("PATH").unwrap_or_default();
+    let test_path = format!("{}:{base_path}", bin_dir.display());
+    let line = format!("refs/heads/main {sha} refs/heads/main {zero}\n");
+    let out = run_lockfile_pre_push(repo.path(), &test_path, &line).expect("run lockfile");
+    assert!(
+        !out.status.success(),
+        "base mise.toml drift without mise.*.toml profiles must fail"
     );
 }

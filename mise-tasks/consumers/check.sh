@@ -130,7 +130,9 @@ run_ide_and_lsp_smoke() {
 
   append_rpc() {
     local body="$1"
-    printf 'Content-Length: %d\r\n\r\n%s' "${#body}" "$body" >>"$lsp_in"
+    local byte_len
+    byte_len="$(printf '%s' "$body" | wc -c | tr -d '[:space:]')"
+    printf 'Content-Length: %s\r\n\r\n%s' "$byte_len" "$body" >>"$lsp_in"
   }
 
   append_rpc "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{},\"workspaceFolders\":[{\"uri\":\"${root_uri}\",\"name\":\"repo\"}]}}"

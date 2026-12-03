@@ -70,6 +70,9 @@ impl Selector {
         if let Some(prefix) = self.normalized.strip_suffix("/*") {
             return prefix == ns;
         }
+        if let Some(prefix) = self.normalized.strip_suffix('*') {
+            return ns.starts_with(prefix) || prefix.starts_with(&format!("{ns}/"));
+        }
         self.normalized == ns
             || self
                 .normalized
@@ -139,15 +142,13 @@ pub fn pack_or_selector_active(
 pub fn line_span(source: &str, line_num: usize) -> Span {
     let target = line_num.max(1);
     let mut byte_start = 0usize;
-    let mut byte_end = 0usize;
-    let mut col_end = 1usize;
 
     for (idx, line) in source.split_inclusive('\n').enumerate() {
         let current = idx + 1;
         if current == target {
             let trimmed = line.trim_end_matches(['\r', '\n']);
-            byte_end = byte_start + trimmed.len();
-            col_end = trimmed.len() + 1;
+            let byte_end = byte_start + trimmed.len();
+            let col_end = trimmed.len() + 1;
             return Span {
                 line: target,
                 column: 1,
@@ -160,13 +161,14 @@ pub fn line_span(source: &str, line_num: usize) -> Span {
         byte_start += line.len();
     }
 
+    let clamped = byte_start.min(source.len());
     Span {
         line: target,
         column: 1,
         end_line: target,
-        end_column: col_end,
-        byte_start: byte_start.min(source.len()),
-        byte_end: byte_end.min(source.len()),
+        end_column: 1,
+        byte_start: clamped,
+        byte_end: clamped,
     }
 }
 

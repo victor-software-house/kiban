@@ -10,7 +10,8 @@ use kiban_core::error::KibanError;
 use kiban_core::plan::Plan;
 use kiban_core::trust::TrustLevel;
 
-use crate::buffer::format_buffer;
+use crate::adapters::resolve_active_adapters;
+use crate::buffer::format_buffer_with_adapters;
 use crate::files::DiscoveredFile;
 use crate::rules::CompiledRules;
 
@@ -99,8 +100,8 @@ pub fn apply_text_edits(source: &str, edits: &[&TextEdit]) -> Option<String> {
     apply_text_edits_counted(source, edits).map(|(text, _)| text)
 }
 
-/// Runs [`format_buffer`] across all discovered repository files and writes
-/// changed files atomically on disk.
+/// Runs [`format_buffer_with_adapters`] across all discovered repository files
+/// and writes changed files atomically on disk.
 ///
 /// # Errors
 ///
@@ -114,6 +115,7 @@ pub fn format_repo_files(
     cache_dir: Option<&Path>,
 ) -> Result<FixReport, KibanError> {
     let rules = CompiledRules::from_plan(plan)?;
+    let adapters = resolve_active_adapters(plan, &[], trust_level, cache_dir)?;
     let canonical_root =
         fs::canonicalize(repo_root).map_err(|err| KibanError::io(repo_root, err))?;
     let mut report = FixReport::default();
@@ -126,14 +128,13 @@ pub fn format_repo_files(
         let Ok(source) = fs::read_to_string(&resolved) else {
             continue;
         };
-        match format_buffer(
+        match format_buffer_with_adapters(
             repo_root,
             plan,
             &rules,
+            &adapters,
             &file.display_path,
             &source,
-            trust_level,
-            cache_dir,
         ) {
             Ok(Some(formatted)) => match atomic_write(&resolved, formatted.as_bytes()) {
                 Ok(()) => {

@@ -10,7 +10,9 @@ use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
 
 pub use self::lockfile::{LockfileCaller, run_hook_lockfile};
-use crate::checks::commit_msg::{CommitMsgConfig, validate_commit_message};
+use crate::checks::commit_msg::{
+    CommentHandling, CommitMsgConfig, validate_commit_message_with_mode,
+};
 use crate::checks::file_diag;
 
 /// Rule ID emitted by `kiban hook head`.
@@ -201,7 +203,12 @@ pub fn run_hook_pushed(
         for sha in commits {
             let raw_msg = git_raw_stdout(repo_root, &["log", "-1", "--format=%B", &sha])?;
             let short = &sha[..sha.len().min(7)];
-            out.extend(validate_commit_message(short, &raw_msg, &commit_cfg));
+            out.extend(validate_commit_message_with_mode(
+                short,
+                &raw_msg,
+                &commit_cfg,
+                CommentHandling::Keep,
+            ));
         }
     }
 

@@ -651,3 +651,73 @@ fn lsp_publishes_live_workflow_mise_and_specs_diagnostics() {
 
     lsp.shutdown().expect("shutdown");
 }
+
+#[test]
+fn adapter_rule_disable_and_large_stdin_formatting_do_not_deadlock() {
+    let suite = Suite::new("adapter-regressions").expect("suite");
+    let sc = suite.scenario("repo").expect("scenario");
+    let sandbox = EnvSandbox::create(sc.path().parent().expect("parent")).expect("sandbox");
+
+    install_parity_mocks(&sandbox).expect("install mocks");
+    sandbox
+        .install_executable(
+            "shfmt",
+            indoc! {r"
+                #!/usr/bin/env sh
+                sed 's/BAD_TOKEN/GOOD_TOKEN/g'
+            "},
+        )
+        .expect("stub shfmt");
+
+    sc.file(
+        "kiban.luau",
+        indoc! {r#"
+            disable { "typos/spelling" }
+            configure "typos" {
+              default = {
+                ["extend-words"] = {
+                  kiban = "kiban",
+                },
+              },
+            }
+            tool "shfmt" {
+              bin = "shfmt",
+              globs = { "**/*.sh" },
+            }
+        "#},
+    )
+    .expect("kiban.luau");
+    sc.file("README.md", "florb should be suppressed\n")
+        .expect("README.md");
+
+    let mut big_script = String::from("#!/usr/bin/env sh");
+    big_script.push('\n');
+    for _ in 0..4000 {
+        big_script.push_str("echo BAD_TOKEN_LINE_PADDING_0123456789");
+        big_script.push('\n');
+    }
+    assert!(big_script.len() > 140_000);
+    sc.file("scripts/big.sh", &big_script)
+        .expect("scripts/big.sh");
+
+    let repo_str = sc.path().to_string_lossy().into_owned();
+    let check_out =
+        run_kiban(&sandbox, &["check", "--no-cache", "--dir", &repo_str]).expect("kiban check");
+    let check_stdout = String::from_utf8_lossy(&check_out.stdout);
+    assert!(
+        !check_stdout.contains("typos/spelling"),
+        "disabled adapter rule typos/spelling must be suppressed: {check_stdout}"
+    );
+
+    let fix_out = run_kiban(&sandbox, &["fix", "--dir", &repo_str]).expect("kiban fix");
+    assert!(
+        fix_out.status.success(),
+        "large-stdin shfmt fix must succeed without deadlocking: stderr={}",
+        String::from_utf8_lossy(&fix_out.stderr)
+    );
+    let updated = sc.read("scripts/big.sh").expect("read updated big.sh");
+    assert!(
+        updated.contains("GOOD_TOKEN") && !updated.contains("BAD_TOKEN"),
+        "large-stdin formatted file must be rewritten cleanly"
+    );
+}

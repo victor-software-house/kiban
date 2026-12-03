@@ -10,13 +10,41 @@ use kiban_syntax::Parser;
 use kiban_syntax::ignore::{apply_suppressions, collect_suppressions};
 use kiban_syntax::lang::Language;
 
-use crate::adapters::{format_with_adapters, run_adapters_on_buffer};
+use crate::adapters::{
+    ResolvedAdapter, format_with_adapters, format_with_resolved_adapters, run_adapters_on_buffer,
+};
 use crate::checks::mise_layout::{ScriptMode, evaluate_mise_buffer};
 use crate::checks::specs::evaluate_specs_buffer;
 use crate::checks::workflow::evaluate_workflow_buffer;
 use crate::checks::{Selector, rule_selected};
 use crate::fix::apply_text_edits;
 use crate::rules::CompiledRules;
+
+/// Runs only in-process Tree-sitter and native policy checks on one buffer
+/// without spawning external Tier 3 tools.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] if a grammar or internal regex fails to load.
+pub fn evaluate_in_process_buffer(
+    repo_root: &Path,
+    plan: &Plan,
+    rules: &CompiledRules,
+    rel_path: &str,
+    source: &str,
+    selectors: &[Selector],
+) -> Result<Vec<Diagnostic>, KibanError> {
+    let mut diagnostics = evaluate_tree_sitter_buffer(rules, rel_path, source, selectors)?;
+
+    diagnostics.extend(evaluate_workflow_buffer(repo_root, plan, rel_path, source)?);
+    let script_mode = script_mode_for_path(repo_root, rel_path, source);
+    diagnostics.extend(evaluate_mise_buffer(plan, rel_path, source, script_mode)?);
+    diagnostics.extend(evaluate_specs_buffer(plan, rel_path, source)?);
+
+    diagnostics.retain(|diag| rule_selected(plan, selectors, &diag.rule_id));
+    sort_buffer_diagnostics(&mut diagnostics);
+    Ok(diagnostics)
+}
 
 /// Runs in-process rules, native checks, and Tier 3 tools on one buffer.
 ///
@@ -37,12 +65,8 @@ pub fn evaluate_buffer(
     trust_level: TrustLevel,
     cache_dir: Option<&Path>,
 ) -> Result<Vec<Diagnostic>, KibanError> {
-    let mut diagnostics = evaluate_tree_sitter_buffer(rules, rel_path, source, selectors)?;
-
-    diagnostics.extend(evaluate_workflow_buffer(repo_root, plan, rel_path, source)?);
-    let script_mode = script_mode_for_path(repo_root, rel_path, source);
-    diagnostics.extend(evaluate_mise_buffer(plan, rel_path, source, script_mode)?);
-    diagnostics.extend(evaluate_specs_buffer(plan, rel_path, source)?);
+    let mut diagnostics =
+        evaluate_in_process_buffer(repo_root, plan, rules, rel_path, source, selectors)?;
 
     diagnostics.extend(run_adapters_on_buffer(
         repo_root,
@@ -54,17 +78,7 @@ pub fn evaluate_buffer(
         cache_dir,
     )?);
 
-    if !selectors.is_empty() {
-        diagnostics.retain(|diag| rule_selected(plan, selectors, &diag.rule_id));
-    }
-
-    diagnostics.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.span.line.cmp(&b.span.line))
-            .then_with(|| a.span.column.cmp(&b.span.column))
-            .then_with(|| a.rule_id.cmp(&b.rule_id))
-    });
+    sort_buffer_diagnostics(&mut diagnostics);
     Ok(diagnostics)
 }
 
@@ -104,6 +118,53 @@ pub fn format_buffer(
     }
 
     Ok(changed.then_some(current))
+}
+
+/// Formats one buffer with quick-fixes and pre-resolved Tier 3 formatters.
+///
+/// Returns `Ok(Some(text))` when the text changed, or `Ok(None)` when it did
+/// not change.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] if Tree-sitter parsing fails.
+pub fn format_buffer_with_adapters(
+    repo_root: &Path,
+    plan: &Plan,
+    rules: &CompiledRules,
+    adapters: &[ResolvedAdapter],
+    rel_path: &str,
+    source: &str,
+) -> Result<Option<String>, KibanError> {
+    let mut current = source.to_owned();
+    let mut changed = false;
+
+    let diags = evaluate_tree_sitter_buffer(rules, rel_path, &current, &[])?;
+    let edits: Vec<&TextEdit> = diags.iter().filter_map(|diag| diag.fix.as_ref()).collect();
+    if let Some(fixed) = apply_text_edits(&current, &edits) {
+        current = fixed;
+        changed = true;
+    }
+
+    if let Some(formatted) =
+        format_with_resolved_adapters(repo_root, plan, adapters, rel_path, &current)
+        && formatted != current
+    {
+        current = formatted;
+        changed = true;
+    }
+
+    Ok(changed.then_some(current))
+}
+
+fn sort_buffer_diagnostics(diagnostics: &mut [Diagnostic]) {
+    diagnostics.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then_with(|| a.span.line.cmp(&b.span.line))
+            .then_with(|| a.span.column.cmp(&b.span.column))
+            .then_with(|| a.rule_id.cmp(&b.rule_id))
+    });
 }
 
 fn evaluate_tree_sitter_buffer(
