@@ -1,9 +1,9 @@
 //! File edits for `kiban check --fix`.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::{fs, process};
+use std::{fs, io, process};
 
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::error::KibanError;
@@ -35,10 +35,13 @@ pub fn apply_fixes(repo_root: &Path, diagnostics: &[Diagnostic]) -> Result<FixRe
         }
     }
 
+    let canonical_root =
+        fs::canonicalize(repo_root).map_err(|err| KibanError::io(repo_root, err))?;
+
     let mut report = FixReport::default();
     for (rel_path, edits) in by_path {
         let full_path = repo_root.join(rel_path);
-        let applied = apply_file_edits(&full_path, edits)?;
+        let applied = apply_file_edits(&canonical_root, &full_path, edits)?;
         if applied > 0 {
             report.files_modified += 1;
             report.edits_applied += applied;
@@ -48,8 +51,13 @@ pub fn apply_fixes(repo_root: &Path, diagnostics: &[Diagnostic]) -> Result<FixRe
     Ok(report)
 }
 
-fn apply_file_edits(path: &Path, mut edits: Vec<&TextEdit>) -> Result<usize, KibanError> {
-    let original = fs::read(path).map_err(|err| KibanError::io(path, err))?;
+fn apply_file_edits(
+    canonical_root: &Path,
+    path: &Path,
+    mut edits: Vec<&TextEdit>,
+) -> Result<usize, KibanError> {
+    let resolved = resolve_confined_target(canonical_root, path)?;
+    let original = fs::read(&resolved).map_err(|err| KibanError::io(path, err))?;
 
     edits.sort_by(|a, b| {
         a.byte_start
@@ -86,12 +94,25 @@ fn apply_file_edits(path: &Path, mut edits: Vec<&TextEdit>) -> Result<usize, Kib
         return Ok(0);
     }
 
-    atomic_write(path, &updated)?;
+    atomic_write(&resolved, &updated)?;
     Ok(selected.len())
 }
 
-fn atomic_write(target: &Path, bytes: &[u8]) -> Result<(), KibanError> {
-    let resolved = fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+fn resolve_confined_target(canonical_root: &Path, target: &Path) -> Result<PathBuf, KibanError> {
+    let resolved = fs::canonicalize(target).map_err(|err| KibanError::io(target, err))?;
+    if !resolved.starts_with(canonical_root) {
+        return Err(KibanError::io(
+            target,
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "fix target resolves outside repository",
+            ),
+        ));
+    }
+    Ok(resolved)
+}
+
+fn atomic_write(resolved: &Path, bytes: &[u8]) -> Result<(), KibanError> {
     let parent = resolved.parent().unwrap_or_else(|| Path::new("."));
     let file_name = resolved
         .file_name()
@@ -101,7 +122,7 @@ fn atomic_write(target: &Path, bytes: &[u8]) -> Result<(), KibanError> {
     let pid = process::id();
     let temp_path = parent.join(format!(".{file_name}.kiban-fix.{pid}.{seq}"));
 
-    let original_perms = fs::metadata(&resolved).ok().map(|meta| meta.permissions());
+    let original_perms = fs::metadata(resolved).ok().map(|meta| meta.permissions());
 
     if let Err(err) = fs::write(&temp_path, bytes) {
         let _ = fs::remove_file(&temp_path);
@@ -112,9 +133,9 @@ fn atomic_write(target: &Path, bytes: &[u8]) -> Result<(), KibanError> {
         let _ = fs::set_permissions(&temp_path, perms);
     }
 
-    if let Err(err) = fs::rename(&temp_path, &resolved) {
+    if let Err(err) = fs::rename(&temp_path, resolved) {
         let _ = fs::remove_file(&temp_path);
-        return Err(KibanError::io(&resolved, err));
+        return Err(KibanError::io(resolved, err));
     }
 
     Ok(())
