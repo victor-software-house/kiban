@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::{fs, io, process};
+use std::{fs, process};
 
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::error::KibanError;
@@ -56,7 +56,9 @@ fn apply_file_edits(
     path: &Path,
     mut edits: Vec<&TextEdit>,
 ) -> Result<usize, KibanError> {
-    let resolved = resolve_confined_target(canonical_root, path)?;
+    let Some(resolved) = resolve_confined_target(canonical_root, path)? else {
+        return Ok(0);
+    };
     let original = fs::read(&resolved).map_err(|err| KibanError::io(path, err))?;
 
     edits.sort_by(|a, b| {
@@ -98,18 +100,12 @@ fn apply_file_edits(
     Ok(selected.len())
 }
 
-fn resolve_confined_target(canonical_root: &Path, target: &Path) -> Result<PathBuf, KibanError> {
+fn resolve_confined_target(
+    canonical_root: &Path,
+    target: &Path,
+) -> Result<Option<PathBuf>, KibanError> {
     let resolved = fs::canonicalize(target).map_err(|err| KibanError::io(target, err))?;
-    if !resolved.starts_with(canonical_root) {
-        return Err(KibanError::io(
-            target,
-            io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "fix target resolves outside repository",
-            ),
-        ));
-    }
-    Ok(resolved)
+    Ok(resolved.starts_with(canonical_root).then_some(resolved))
 }
 
 fn atomic_write(resolved: &Path, bytes: &[u8]) -> Result<(), KibanError> {
