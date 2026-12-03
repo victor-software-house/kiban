@@ -3,3 +3,4 @@ source: crates/kiban/tests/it/rust_structure.rs
 expression: render_diagnostics(&flat_stale.diagnostics)
 ---
 .kiban/baseline.toml:1:1 [error] rust/structure: stale directory entry src/flat (12 <= 12, was 13); remove it
+src/flat:1:1 [warn] rust/structure: src/flat: 12 source files (warns over 8, fails over 12)

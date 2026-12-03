@@ -10,6 +10,7 @@ use serde::Deserialize;
 use super::{BASELINE_REL_PATH, StructureConfig, structure_diag};
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct BaselineFile {
     #[serde(default)]
     pub(super) files: BTreeMap<String, usize>,
@@ -156,6 +157,27 @@ pub(super) fn evaluate_dir_limits(
     out: &mut Vec<Diagnostic>,
 ) {
     if config.max_dir_files == 0 {
+        if config.warn_dir_files > 0 {
+            for (dir, &actual) in dir_counts {
+                if config.allow.contains_key(dir) {
+                    continue;
+                }
+                if actual > config.warn_dir_files {
+                    out.push(structure_diag(
+                        dir,
+                        Severity::Warn,
+                        format!(
+                            "{dir}: {actual} source files (warns over {})",
+                            config.warn_dir_files
+                        ),
+                        Some(
+                            "Group cohesive modules into subdirectories rather than splitting mechanically."
+                                .to_owned(),
+                        ),
+                    ));
+                }
+            }
+        }
         for dir in baseline.keys() {
             out.push(structure_diag(
                 BASELINE_REL_PATH,
@@ -186,6 +208,20 @@ pub(super) fn evaluate_dir_limits(
         }
 
         if actual <= config.max_dir_files {
+            if config.warn_dir_files > 0 && actual > config.warn_dir_files {
+                out.push(structure_diag(
+                    dir,
+                    Severity::Warn,
+                    format!(
+                        "{dir}: {actual} source files (warns over {}, fails over {})",
+                        config.warn_dir_files, config.max_dir_files
+                    ),
+                    Some(
+                        "Group cohesive modules into subdirectories rather than splitting mechanically."
+                            .to_owned(),
+                    ),
+                ));
+            }
             continue;
         }
         match baseline.get(dir) {
@@ -196,7 +232,10 @@ pub(super) fn evaluate_dir_limits(
                     "{dir}: {actual} source files exceeds limit {}",
                     config.max_dir_files
                 ),
-                Some("Group related modules into subdirectories.".to_owned()),
+                Some(
+                    "Group cohesive modules into subdirectories; flat directory counts signal missing boundaries."
+                        .to_owned(),
+                ),
             )),
             Some(&cap) if actual > cap => out.push(structure_diag(
                 dir,

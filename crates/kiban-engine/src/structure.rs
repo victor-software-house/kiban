@@ -37,6 +37,7 @@ const RUST_PACKS: &[&str] = &[
 
 const DEFAULT_WARN_LINES: usize = 500;
 const DEFAULT_FAIL_LINES: usize = 800;
+const DEFAULT_WARN_DIR_FILES: usize = 8;
 const DEFAULT_MAX_DIR_FILES: usize = 12;
 
 #[derive(Debug)]
@@ -50,6 +51,7 @@ pub(super) struct AllowEntry {
 pub(super) struct StructureConfig {
     pub(super) warn_lines: usize,
     pub(super) fail_lines: usize,
+    pub(super) warn_dir_files: usize,
     pub(super) max_dir_files: usize,
     pub(super) single_integration_binary: bool,
     pub(super) allow: BTreeMap<String, AllowEntry>,
@@ -228,6 +230,7 @@ fn parse_structure_config(plan: &Plan) -> StructureConfig {
     let fail_lines = read_opt_usize(raw, "fail")
         .or_else(|| read_opt_usize(raw, "max_lines"))
         .unwrap_or(DEFAULT_FAIL_LINES);
+    let warn_dir_files = read_opt_usize(raw, "warn_dir_files").unwrap_or(DEFAULT_WARN_DIR_FILES);
     let max_dir_files = read_opt_usize(raw, "max_dir_files").unwrap_or(DEFAULT_MAX_DIR_FILES);
     let single_integration_binary = raw
         .and_then(|val| val.get("single_integration_binary"))
@@ -272,6 +275,7 @@ fn parse_structure_config(plan: &Plan) -> StructureConfig {
     StructureConfig {
         warn_lines,
         fail_lines,
+        warn_dir_files,
         max_dir_files,
         single_integration_binary,
         allow,
@@ -403,11 +407,7 @@ fn resolve_module_candidates(
         base = normalize_rel_path(&base, segment);
     }
     if let Some(rel) = explicit {
-        let explicit_base = if enclosing_mods.is_empty() {
-            owner_dir
-        } else {
-            &base
-        };
+        let explicit_base = if enclosing_mods.is_empty() { owner_dir } else { &base };
         return vec![normalize_rel_path(explicit_base, rel)];
     }
     vec![
@@ -431,11 +431,7 @@ pub(super) fn normalize_rel_path(base: &str, rel: &str) -> String {
 }
 
 fn join_posix(dir: &str, leaf: &str) -> String {
-    if dir.is_empty() {
-        leaf.to_owned()
-    } else {
-        format!("{dir}/{leaf}")
-    }
+    if dir.is_empty() { leaf.to_owned() } else { format!("{dir}/{leaf}") }
 }
 
 fn has_src_component(rel_path: &str) -> bool {

@@ -78,33 +78,27 @@ export type SyntaxNode = {
 }
 
 export type ProcResult = {
-	status: number,
+	code: number,
 	ok: boolean,
 	stdout: string,
 	stderr: string,
 }
 
 export type GitApi = {
-	changed_files: (base_branch: string?) -> { string },
-	tracked_files: () -> { string },
-	head_sha: () -> string,
-	status: () -> { string },
+	run: (args: { string }) -> ProcResult,
 }
 
 export type FsApi = {
 	read: (path: string) -> string,
 	exists: (path: string) -> boolean,
-	glob: (pattern: string) -> { string },
-	stat: (path: string) -> { size: number, is_file: boolean, is_dir: boolean },
 }
 
 export type ProcApi = {
-	run: (argv: { string }, opts: { cwd: string?, env: { [string]: string }? }?) -> ProcResult,
+	run: (argv: { string }) -> ProcResult,
 }
 
 export type CargoApi = {
-	metadata: () -> { [string]: any },
-	workspace_members: () -> { string },
+	run: (args: { string }) -> ProcResult,
 }
 
 export type TomlApi = {
@@ -117,7 +111,7 @@ export type YamlApi = {
 
 export type JsonApi = {
 	parse: (input: string) -> any,
-	encode: (input: any) -> string,
+	stringify: (input: any) -> string,
 }
 
 export type EnvApi = {

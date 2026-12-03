@@ -1,4 +1,5 @@
 mod extra;
+mod idioms;
 
 use globset::GlobSet;
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
@@ -15,6 +16,7 @@ use self::extra::{
     check_concat_manifest_dir, check_include_parent_path, check_include_placement,
     check_serde_buffered_input,
 };
+use self::idioms::{check_if_else_enum_chain, check_match_arm_if_else};
 use super::{pack_enabled, rule_enabled};
 use crate::files::compile_glob_set;
 
@@ -55,6 +57,8 @@ pub(super) struct RustRules {
     include_placement: Option<GlobSet>,
     include_parent_path: RuleSwitch,
     concat_manifest_dir: RuleSwitch,
+    if_else_enum_chain: RuleSwitch,
+    match_arm_if_else: RuleSwitch,
 }
 
 impl RustRules {
@@ -108,6 +112,8 @@ impl RustRules {
             include_placement,
             include_parent_path: switch_for(plan, "rust/include-parent-path"),
             concat_manifest_dir: switch_for(plan, "rust/concat-manifest-dir"),
+            if_else_enum_chain: switch_for(plan, "rust/if-else-enum-chain"),
+            match_arm_if_else: switch_for(plan, "rust/match-arm-if-else"),
         })
     }
 
@@ -124,6 +130,8 @@ impl RustRules {
             || self.include_placement.is_some()
             || matches!(self.include_parent_path, RuleSwitch::On)
             || matches!(self.concat_manifest_dir, RuleSwitch::On)
+            || matches!(self.if_else_enum_chain, RuleSwitch::On)
+            || matches!(self.match_arm_if_else, RuleSwitch::On)
     }
 
     pub(super) fn check_node(
@@ -169,6 +177,16 @@ impl RustRules {
                     check_concat_manifest_dir(path, node, source, out);
                 }
             }
+            "if_expression" => {
+                if matches!(self.if_else_enum_chain, RuleSwitch::On) {
+                    check_if_else_enum_chain(path, node, source, out);
+                }
+            }
+            "match_arm" => {
+                if matches!(self.match_arm_if_else, RuleSwitch::On) {
+                    check_match_arm_if_else(path, node, out);
+                }
+            }
             _ => {}
         }
     }
@@ -187,6 +205,8 @@ impl RustRules {
             include_placement: None,
             include_parent_path: RuleSwitch::Off,
             concat_manifest_dir: RuleSwitch::Off,
+            if_else_enum_chain: RuleSwitch::Off,
+            match_arm_if_else: RuleSwitch::Off,
         }
     }
 
@@ -368,11 +388,7 @@ fn check_concat_macro(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<D
 }
 
 fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
-    if rule_enabled(&plan.disabled, id) {
-        RuleSwitch::On
-    } else {
-        RuleSwitch::Off
-    }
+    if rule_enabled(&plan.disabled, id) { RuleSwitch::On } else { RuleSwitch::Off }
 }
 
 fn read_usize_override(plan: &Plan, rule_id: &str, key: &str, default: usize) -> usize {

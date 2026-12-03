@@ -550,6 +550,8 @@ fn tombi_fixed_root_config_stays_unshadowed_and_ide_setup_is_idempotent() {
     let types_body = fs::read_to_string(&types_file).expect("read types.d.luau");
     assert!(types_body.contains("declare function configure"));
     assert!(types_body.contains("declare proc: ProcApi"));
+    assert!(types_body.contains("code: number"));
+    assert!(types_body.contains("stringify:"));
 
     let schema_path = PathBuf::from(report["schema_path"].as_str().expect("schema_path"));
     let schema: Value =
@@ -557,7 +559,7 @@ fn tombi_fixed_root_config_stays_unshadowed_and_ide_setup_is_idempotent() {
             .expect("valid json schema");
     assert_eq!(schema["additionalProperties"], Value::Bool(false));
     assert!(schema["properties"]["files"].is_object());
-    assert!(schema["properties"]["dirs"].is_object());
+    assert!(schema["properties"]["directories"].is_object());
 
     let setup_second =
         run_kiban(&sandbox, &["ide", "setup", "--dir", &repo_str]).expect("second ide setup");
