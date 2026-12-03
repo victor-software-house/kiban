@@ -3,11 +3,19 @@
 //!
 //! Runs repo rules, policies, and hooks in one pass.
 
+pub mod ast_helpers;
+pub mod cache;
 pub mod cli;
+pub mod diagnostic;
+pub mod engine;
 pub mod error;
+pub mod files;
+pub mod ignore;
+pub mod lang;
 pub mod loader;
 pub mod luaurc;
 pub mod plan;
+pub mod rules;
 pub mod sandbox;
 
 /// Crate version built into the binary.

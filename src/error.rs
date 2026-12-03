@@ -4,7 +4,7 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::{fmt, io};
 
-/// Error returned while reading config, loading modules, or building a plan.
+/// Error returned while reading config, loading modules, or running checks.
 #[derive(Debug)]
 pub enum KibanError {
     /// File read or dir scan failed.
@@ -37,6 +37,8 @@ pub enum KibanError {
     },
     /// Invalid plan option, duplicate ID, or unknown name.
     Plan(String),
+    /// Tree-sitter setup, glob compile, or check run failed.
+    Eval(String),
 }
 
 impl KibanError {
@@ -72,7 +74,7 @@ impl fmt::Display for KibanError {
                 source,
             } => write!(f, "{}: {source}", path.display()),
             Self::Luau { path: None, source } => write!(f, "luau: {source}"),
-            Self::Plan(message) => f.write_str(message),
+            Self::Plan(message) | Self::Eval(message) => f.write_str(message),
         }
     }
 }
@@ -90,7 +92,8 @@ impl Error for KibanError {
                 specifier: _,
                 reason: _,
             }
-            | Self::Plan(_) => None,
+            | Self::Plan(_)
+            | Self::Eval(_) => None,
         }
     }
 }
