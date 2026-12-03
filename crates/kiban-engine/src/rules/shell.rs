@@ -56,20 +56,18 @@ impl ShellRules {
         let ignored_script = is_ignored_mise_script(path);
 
         match node.kind() {
-            "variable_assignment" => {
-                if is_mise_task && matches!(self.mise_task_no_inline_mise_env, RuleSwitch::On) {
-                    check_inline_mise_env(path, node, source, out);
-                }
+            "variable_assignment"
+                if is_mise_task && matches!(self.mise_task_no_inline_mise_env, RuleSwitch::On) =>
+            {
+                check_inline_mise_env(path, node, source, out);
             }
-            "simple_expansion" | "expansion" => {
-                if is_mise_task && matches!(self.mise_task_usage_spec, RuleSwitch::On) {
-                    check_usage_expansion(path, node, source, out);
-                }
+            "simple_expansion" | "expansion"
+                if is_mise_task && matches!(self.mise_task_usage_spec, RuleSwitch::On) =>
+            {
+                check_usage_expansion(path, node, source, out);
             }
-            "string" => {
-                if is_mise_task && matches!(self.mise_task_usage_spec, RuleSwitch::On) {
-                    check_usage_string(path, node, source, out);
-                }
+            "string" if is_mise_task && matches!(self.mise_task_usage_spec, RuleSwitch::On) => {
+                check_usage_string(path, node, source, out);
             }
             "command" => {
                 if is_mise_task && matches!(self.mise_task_usage_spec, RuleSwitch::On) {
@@ -79,10 +77,10 @@ impl ShellRules {
                     check_embedded_language(path, node, source, out);
                 }
             }
-            "redirected_statement" => {
-                if !ignored_script && matches!(self.no_code_heredoc, RuleSwitch::On) {
-                    check_code_heredoc(path, node, source, out);
-                }
+            "redirected_statement"
+                if !ignored_script && matches!(self.no_code_heredoc, RuleSwitch::On) =>
+            {
+                check_code_heredoc(path, node, source, out);
             }
             _ => {}
         }
@@ -127,11 +125,7 @@ fn check_usage_expansion(path: &str, node: Node<'_>, source: &[u8], out: &mut Ve
     }
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        if child.kind() == "variable_name"
-            && child
-                .utf8_text(source)
-                .ok()
-                .is_some_and(is_positional_index)
+        if child.kind() == "variable_name" && child.utf8_text(source).is_ok_and(is_positional_index)
         {
             push_usage_diag(path, node, out);
             return;

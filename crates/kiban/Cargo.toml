@@ -22,6 +22,11 @@ kiban-syntax.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+indoc.workspace = true
+insta.workspace = true
+tempfile.workspace = true
+
 [[test]]
 name = "it"
 path = "tests/it/main.rs"

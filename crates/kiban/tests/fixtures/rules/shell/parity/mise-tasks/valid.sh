@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -euo pipefail
 echo "run with MISE_ENV=dev,bench" >&2
 echo "${MISE_ENV:-}"

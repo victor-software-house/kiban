@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -euo pipefail
 cat <<'PY' > script.py
 print("hello")

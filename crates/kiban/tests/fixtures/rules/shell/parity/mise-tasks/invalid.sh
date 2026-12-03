@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -euo pipefail
 export MISE_ENV=ci
 MISE_ENV=dev,bench cargo test

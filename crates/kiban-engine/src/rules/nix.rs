@@ -43,9 +43,9 @@ enum RuleSwitch {
 
 #[derive(Debug)]
 pub(super) struct NixRules {
-    no_escaped_quote: RuleSwitch,
-    no_inline_shell: RuleSwitch,
-    no_parent_path: RuleSwitch,
+    escaped_quote: RuleSwitch,
+    inline_shell: RuleSwitch,
+    parent_path: RuleSwitch,
 }
 
 impl NixRules {
@@ -54,16 +54,16 @@ impl NixRules {
             return Self::disabled();
         }
         Self {
-            no_escaped_quote: switch_for(plan, "nix/no-escaped-quote"),
-            no_inline_shell: switch_for(plan, "nix/no-inline-shell"),
-            no_parent_path: switch_for(plan, "nix/no-parent-path"),
+            escaped_quote: switch_for(plan, "nix/no-escaped-quote"),
+            inline_shell: switch_for(plan, "nix/no-inline-shell"),
+            parent_path: switch_for(plan, "nix/no-parent-path"),
         }
     }
 
     pub(super) const fn is_active(&self) -> bool {
-        matches!(self.no_escaped_quote, RuleSwitch::On)
-            || matches!(self.no_inline_shell, RuleSwitch::On)
-            || matches!(self.no_parent_path, RuleSwitch::On)
+        matches!(self.escaped_quote, RuleSwitch::On)
+            || matches!(self.inline_shell, RuleSwitch::On)
+            || matches!(self.parent_path, RuleSwitch::On)
     }
 
     pub(super) fn check_node(
@@ -74,25 +74,17 @@ impl NixRules {
         out: &mut Vec<Diagnostic>,
     ) {
         match node.kind() {
-            "string_expression" => {
-                if matches!(self.no_escaped_quote, RuleSwitch::On) {
-                    check_no_escaped_quote(path, node, source, out);
-                }
+            "string_expression" if matches!(self.escaped_quote, RuleSwitch::On) => {
+                check_no_escaped_quote(path, node, source, out);
             }
-            "apply_expression" => {
-                if matches!(self.no_inline_shell, RuleSwitch::On) {
-                    check_inline_shell_apply(path, node, source, out);
-                }
+            "apply_expression" if matches!(self.inline_shell, RuleSwitch::On) => {
+                check_inline_shell_apply(path, node, source, out);
             }
-            "binding" => {
-                if matches!(self.no_inline_shell, RuleSwitch::On) {
-                    check_inline_shell_binding(path, node, source, out);
-                }
+            "binding" if matches!(self.inline_shell, RuleSwitch::On) => {
+                check_inline_shell_binding(path, node, source, out);
             }
-            "path_expression" => {
-                if matches!(self.no_parent_path, RuleSwitch::On) {
-                    check_no_parent_path(path, node, source, out);
-                }
+            "path_expression" if matches!(self.parent_path, RuleSwitch::On) => {
+                check_no_parent_path(path, node, source, out);
             }
             _ => {}
         }
@@ -100,29 +92,20 @@ impl NixRules {
 
     fn disabled() -> Self {
         Self {
-            no_escaped_quote: RuleSwitch::Off,
-            no_inline_shell: RuleSwitch::Off,
-            no_parent_path: RuleSwitch::Off,
+            escaped_quote: RuleSwitch::Off,
+            inline_shell: RuleSwitch::Off,
+            parent_path: RuleSwitch::Off,
         }
     }
 }
 
 fn check_no_escaped_quote(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    let Ok(text) = node.utf8_text(source) else {
+    let Some(parts) = inspect_nix_string_parts(node, source) else {
         return;
     };
-    let Some(inner) = text
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-    else {
-        return;
-    };
-    if !has_only_escaped_quotes(inner) {
-        return;
-    }
 
     let span = node_span(node);
-    let fix = indented_string_rewrite(inner).map(|replacement| TextEdit {
+    let fix = parts.indented_replacement.map(|replacement| TextEdit {
         byte_start: span.byte_start,
         byte_end: span.byte_end,
         replacement,
@@ -142,36 +125,89 @@ fn check_no_escaped_quote(path: &str, node: Node<'_>, source: &[u8], out: &mut V
     });
 }
 
-fn has_only_escaped_quotes(inner: &str) -> bool {
-    let bytes = inner.as_bytes();
-    let mut idx = 0usize;
-    let mut saw_escaped_quote = false;
+struct NixStringMatch {
+    indented_replacement: Option<String>,
+}
 
+fn inspect_nix_string_parts(node: Node<'_>, source: &[u8]) -> Option<NixStringMatch> {
+    let mut saw_escaped_quote = false;
+    let mut can_rewrite = true;
+    let mut rebuilt = String::new();
+    let mut cursor = node.walk();
+
+    for child in node.children(&mut cursor) {
+        let Ok(piece) = child.utf8_text(source) else {
+            return None;
+        };
+        match child.kind() {
+            r#"""# => {}
+            "interpolation" => {
+                rebuilt.push_str(piece);
+            }
+            "escape_sequence" => {
+                if piece == r#"\""# {
+                    saw_escaped_quote = true;
+                    rebuilt.push('"');
+                } else {
+                    return None;
+                }
+            }
+            "string_fragment" => {
+                if !append_unescaped_fragment(piece, &mut saw_escaped_quote, &mut rebuilt) {
+                    return None;
+                }
+                if piece.contains('\n') || piece.contains('\r') || piece.contains("''") {
+                    can_rewrite = false;
+                }
+            }
+            _ => {
+                can_rewrite = false;
+                rebuilt.push_str(piece);
+            }
+        }
+    }
+
+    if !saw_escaped_quote {
+        return None;
+    }
+
+    if rebuilt.starts_with([' ', '\t']) || rebuilt.ends_with('\'') {
+        can_rewrite = false;
+    }
+
+    let indented_replacement = can_rewrite.then(|| format!("''{rebuilt}''"));
+    Some(NixStringMatch {
+        indented_replacement,
+    })
+}
+
+fn append_unescaped_fragment(
+    piece: &str,
+    saw_escaped_quote: &mut bool,
+    rebuilt: &mut String,
+) -> bool {
+    let bytes = piece.as_bytes();
+    let mut idx = 0usize;
     while idx < bytes.len() {
         if bytes[idx] == b'\\' {
             let Some(&next) = bytes.get(idx + 1) else {
                 return false;
             };
             if next == b'"' {
-                saw_escaped_quote = true;
+                *saw_escaped_quote = true;
+                rebuilt.push('"');
                 idx += 2;
                 continue;
             }
             return false;
         }
-        idx += 1;
+        let Some(ch) = piece[idx..].chars().next() else {
+            return false;
+        };
+        rebuilt.push(ch);
+        idx += ch.len_utf8();
     }
-
-    saw_escaped_quote
-}
-
-fn indented_string_rewrite(inner: &str) -> Option<String> {
-    if inner.contains('\n') || inner.contains('\r') || inner.contains("''") || inner.ends_with('\'')
-    {
-        return None;
-    }
-    let unescaped = inner.replace(r#"\""#, r#"""#);
-    Some(format!("''{unescaped}''"))
+    true
 }
 
 fn check_inline_shell_apply(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {

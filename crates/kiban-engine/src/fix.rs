@@ -91,8 +91,9 @@ fn apply_file_edits(path: &Path, mut edits: Vec<&TextEdit>) -> Result<usize, Kib
 }
 
 fn atomic_write(target: &Path, bytes: &[u8]) -> Result<(), KibanError> {
-    let parent = target.parent().unwrap_or_else(|| Path::new("."));
-    let file_name = target
+    let resolved = fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+    let parent = resolved.parent().unwrap_or_else(|| Path::new("."));
+    let file_name = resolved
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("file");
@@ -100,7 +101,7 @@ fn atomic_write(target: &Path, bytes: &[u8]) -> Result<(), KibanError> {
     let pid = process::id();
     let temp_path = parent.join(format!(".{file_name}.kiban-fix.{pid}.{seq}"));
 
-    let original_perms = fs::metadata(target).ok().map(|meta| meta.permissions());
+    let original_perms = fs::metadata(&resolved).ok().map(|meta| meta.permissions());
 
     if let Err(err) = fs::write(&temp_path, bytes) {
         let _ = fs::remove_file(&temp_path);
@@ -111,9 +112,9 @@ fn atomic_write(target: &Path, bytes: &[u8]) -> Result<(), KibanError> {
         let _ = fs::set_permissions(&temp_path, perms);
     }
 
-    if let Err(err) = fs::rename(&temp_path, target) {
+    if let Err(err) = fs::rename(&temp_path, &resolved) {
         let _ = fs::remove_file(&temp_path);
-        return Err(KibanError::io(target, err));
+        return Err(KibanError::io(&resolved, err));
     }
 
     Ok(())
