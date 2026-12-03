@@ -1,9 +1,8 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
-//! Command-line binary and workspace facade for `kiban`.
+//! Command-line tool and crate facade for `kiban`.
 //!
-//! Runs repository rules, policies, and hooks in one parallel pass via
-//! [`cli::run`], and re-exports the workspace crates (`core`, `luau`,
-//! `syntax`, and `engine`).
+//! [`cli::run`] checks repo rules, policies, and hooks in one pass. The crate
+//! also re-exports `core`, `luau`, `syntax`, and `engine`.
 
 pub mod cli;
 

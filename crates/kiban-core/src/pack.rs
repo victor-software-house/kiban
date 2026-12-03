@@ -1,4 +1,4 @@
-//! Named rule pack source boundary and built-in `@std` registry.
+//! Source trait for rule packs and built-in `@std` names.
 
 use std::fmt::Debug;
 

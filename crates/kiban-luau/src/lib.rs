@@ -1,9 +1,9 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
-//! Pure Phase 1 Luau planner, `.luaurc` resolver, and `.kiban/` loader.
+//! Phase 1 Luau planner, `.luaurc` loader, and `.kiban/` reader.
 //!
-//! [`sandbox::evaluate_plan`] runs `kiban.luau` or `.kiban/` inside a
-//! sandboxed Luau runtime with a 10 ms CPU cap and stripped I/O globals,
-//! producing an immutable [`kiban_core::plan::Plan`].
+//! [`sandbox::evaluate_plan`] runs `kiban.luau` or `.kiban/` in a pure Luau
+//! sandbox with a 10 ms CPU cap. It strips I/O globals and builds a
+//! [`kiban_core::plan::Plan`].
 //!
 //! ## Quick start
 //!
