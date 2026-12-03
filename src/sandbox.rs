@@ -124,7 +124,7 @@ pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<P
     Ok(Plan {
         sources: sources.into_iter().map(|s| s.display_path).collect(),
         config_digest,
-        plan_micros: elapsed_micros,
+        elapsed_micros,
         repo: built.repo.clone(),
         packs: built.packs.clone(),
         disabled: built.disabled.clone(),

@@ -179,7 +179,7 @@ pub struct Plan {
     /// modules.
     pub config_digest: String,
     /// Elapsed Phase 1 planning time in microseconds.
-    pub plan_micros: u64,
+    pub elapsed_micros: u64,
     /// Top-level repository settings.
     pub repo: RepoSettings,
     /// Enabled pack references (`@std/...`, etc.).
@@ -328,7 +328,7 @@ fn matches_component(
         return true;
     };
     let prefix = comp.path.trim_start_matches("./").trim_matches('/');
-    if prefix.is_empty() || globs.is_empty() {
+    if prefix.is_empty() || prefix == "." || globs.is_empty() {
         return true;
     }
     let defined = defined_in.trim_start_matches("./");
