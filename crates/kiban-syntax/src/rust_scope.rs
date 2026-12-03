@@ -1,4 +1,4 @@
-//! Rust test-scope, dedenting-macro, and snapshot detection helpers.
+//! Rust test-scope, dedenting-macro, and inline-snapshot classification.
 
 use tree_sitter::Node;
 

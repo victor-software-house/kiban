@@ -1,5 +1,22 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
-//! Static Tree-sitter grammars, syntax helpers, and `kiban-ignore` parsing.
+//! Static Tree-sitter grammars, syntax queries, and `kiban-ignore` parsing.
+//!
+//! `kiban-syntax` isolates `tree-sitter` and the compiled-in C grammars behind
+//! [`lang::Language`], [`rust_string::RustString`], [`rust_scope`], and
+//! [`ignore::collect_suppressions`].
+//!
+//! ## Quick start
+//!
+//! ```
+//! use kiban_syntax::Parser;
+//! use kiban_syntax::lang::Language;
+//!
+//! let mut parser = Parser::new();
+//! parser.set_language(&Language::Rust.grammar())?;
+//! let tree = parser.parse("pub fn ok() {}", None);
+//! assert!(tree.is_some(), "valid Rust code must produce a tree");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 pub mod ignore;
 pub mod lang;
@@ -7,6 +24,7 @@ pub mod rust_scope;
 pub mod rust_string;
 
 use kiban_core::diagnostic::Span;
+#[doc(no_inline)]
 pub use tree_sitter::{Node, Parser, Tree};
 
 /// Builds a 1-indexed [`Span`] from a Tree-sitter node.

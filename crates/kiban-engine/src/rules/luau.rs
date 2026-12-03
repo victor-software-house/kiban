@@ -1,5 +1,3 @@
-//! Built-in `@std/luau` rules for parsed Luau syntax trees.
-
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::{Node, node_span};

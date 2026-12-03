@@ -1,5 +1,3 @@
-//! CLI entrypoint for `kiban`.
-
 use std::process::ExitCode;
 use std::{env, io};
 

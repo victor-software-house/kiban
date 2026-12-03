@@ -1,5 +1,3 @@
-//! Tests for `.kiban/` loading, `.luaurc` aliases, and Phase 1 planning.
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -138,7 +136,13 @@ fn rejects_parent_directory_require_traversal() {
 fn rejects_impure_top_level_os_and_enforces_cpu_cap() {
     let os_res = evaluate_plan(&fixture_dir("impure-os"), &BuiltinPackSource);
     assert!(
-        matches!(os_res, Err(KibanError::Luau { path: _, message: _ })),
+        matches!(
+            os_res,
+            Err(KibanError::Luau {
+                path: _,
+                message: _
+            })
+        ),
         "calling os in Phase 1 must fail with Luau error"
     );
 

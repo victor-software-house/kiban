@@ -1,5 +1,3 @@
-//! `kiban plan` CLI subcommand.
-
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -1,5 +1,3 @@
-//! Phase 1 Luau builder bindings and JSON helpers.
-
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;

@@ -1,4 +1,4 @@
-//! Rust string literal parsing and raw-string formatting helpers.
+//! Rust string literal parsing and raw-string formatting.
 
 use tree_sitter::Node;
 

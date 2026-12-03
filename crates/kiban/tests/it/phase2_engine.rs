@@ -1,5 +1,3 @@
-//! Tests for static grammars, native rules, cache, and `kiban check`.
-
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -1,5 +1,3 @@
-//! Built-in `@std/rust` rules for parsed Rust syntax trees.
-
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::rust_scope::{
