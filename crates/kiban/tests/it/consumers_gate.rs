@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::{fs, io};
 
 use indoc::indoc;
@@ -11,6 +11,23 @@ const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
 fn repo_root() -> Option<PathBuf> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir.parent()?.parent().map(Path::to_path_buf)
+}
+
+fn run_consumers_gate(
+    root: &Path,
+    kiban_bin: &Path,
+    fixtures_dir: Option<&Path>,
+) -> io::Result<Output> {
+    let script = root.join("mise-tasks/consumers/check.nu");
+    let mut cmd = Command::new("nu");
+    cmd.arg(&script)
+        .current_dir(root)
+        .env("KIBAN_BIN", kiban_bin)
+        .env("KIBAN_SKIP_SIZE_CHECK", "1");
+    if let Some(dir) = fixtures_dir {
+        cmd.env("CONSUMERS_FIXTURES_DIR", dir);
+    }
+    cmd.output()
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
@@ -37,14 +54,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
 #[test]
 fn consumers_gate_passes_on_candidate_binary() {
     let root = repo_root().expect("workspace root");
-    let script = root.join("mise-tasks/consumers/check.sh");
-    let output = Command::new("bash")
-        .arg(&script)
-        .current_dir(&root)
-        .env("KIBAN_BIN", KIBAN_BIN)
-        .env("KIBAN_SKIP_SIZE_CHECK", "1")
-        .output()
-        .expect("run consumers gate");
+    let output = run_consumers_gate(&root, Path::new(KIBAN_BIN), None).expect("run consumers gate");
     assert!(
         output.status.success(),
         "consumers gate failed: stdout={} stderr={}",
@@ -77,14 +87,7 @@ fn consumers_gate_fails_on_seeded_consumer_regression() {
     )
     .expect("seed rust regression");
 
-    let script = root.join("mise-tasks/consumers/check.sh");
-    let output = Command::new("bash")
-        .arg(&script)
-        .current_dir(&root)
-        .env("KIBAN_BIN", KIBAN_BIN)
-        .env("KIBAN_SKIP_SIZE_CHECK", "1")
-        .env("CONSUMERS_FIXTURES_DIR", &copied_fixtures)
-        .output()
+    let output = run_consumers_gate(&root, Path::new(KIBAN_BIN), Some(&copied_fixtures))
         .expect("run consumers gate on seeded regression");
 
     assert!(
@@ -102,16 +105,10 @@ fn consumers_gate_fails_on_seeded_consumer_regression() {
 #[test]
 fn consumers_gate_fails_when_candidate_binary_misses_regression() {
     let root = repo_root().expect("workspace root");
-    let stub_bin = root.join("crates/kiban/tests/fixtures/consumers/fake-kiban.sh");
+    let stub_bin = root.join("crates/kiban/tests/stubs/silent-kiban.nu");
 
-    let script = root.join("mise-tasks/consumers/check.sh");
-    let output = Command::new("bash")
-        .arg(&script)
-        .current_dir(&root)
-        .env("KIBAN_BIN", &stub_bin)
-        .env("KIBAN_SKIP_SIZE_CHECK", "1")
-        .output()
-        .expect("run consumers gate with broken binary");
+    let output = run_consumers_gate(&root, &stub_bin, None)
+        .expect("run consumers gate with silent stub binary");
 
     assert!(
         !output.status.success(),
