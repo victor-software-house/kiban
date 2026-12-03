@@ -48,16 +48,13 @@ pub(super) fn resolve_root(
     cmd: &str,
     err: &mut impl Write,
 ) -> Option<PathBuf> {
-    match root {
-        Some(path) => Some(path),
-        None => match env::current_dir() {
-            Ok(dir) => Some(dir),
-            Err(io_err) => {
-                let _ = writeln!(err, "kiban {cmd}: cannot read current directory: {io_err}");
-                None
-            }
-        },
-    }
+    root.or_else(|| match env::current_dir() {
+        Ok(dir) => Some(dir),
+        Err(io_err) => {
+            let _ = writeln!(err, "kiban {cmd}: cannot read current directory: {io_err}");
+            None
+        }
+    })
 }
 
 pub(super) fn write_pretty_json<T: Serialize>(
