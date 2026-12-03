@@ -14,25 +14,11 @@ autotests = false
 all-features = true
 rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
-[dependencies.blake3]
-version = "1.8.9"
-default-features = false
-features = ["std"]
-
-[dependencies.mlua]
-version = "0.12.3"
-default-features = false
-features = ["luau", "vendored"]
-
-[dependencies.serde]
-version = "1.0.229"
-default-features = false
-features = ["derive", "std"]
-
-[dependencies.serde_json]
-version = "1.0.154"
-default-features = false
-features = ["std"]
+[dependencies]
+blake3 = { version = "1.8.9", default-features = false, features = ["std"] }
+mlua = { version = "0.12.3", default-features = false, features = ["luau", "vendored"] }
+serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 
 [[test]]
 name = "it"
