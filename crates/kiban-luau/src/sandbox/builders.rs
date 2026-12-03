@@ -7,7 +7,7 @@ use kiban_core::plan::{
     CheckSpec, ComponentSpec, OverlaySpec, ProfileSpec, RuleSpec, Severity, TargetOs,
     ToolAdapterSpec,
 };
-use mlua::{Error as LuaError, Function, Lua, Table, Value};
+use mlua::{Error as LuaError, Function, Integer, Lua, Table, Value};
 use serde_json::{Map, Number, Value as JsonValue};
 
 use crate::sandbox::{CaptureMode, CheckCallbacks, PlanBuilder};
@@ -384,7 +384,7 @@ pub(crate) fn json_to_lua(lua: &Lua, value: &JsonValue) -> mlua::Result<Value> {
         JsonValue::Bool(flag) => Ok(Value::Boolean(*flag)),
         JsonValue::Number(num) => {
             if let Some(int_val) = num.as_i64()
-                && let Ok(lua_int) = i32::try_from(int_val)
+                && let Ok(lua_int) = Integer::try_from(int_val)
             {
                 return Ok(Value::Integer(lua_int));
             }

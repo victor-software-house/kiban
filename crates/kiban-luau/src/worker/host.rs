@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use kiban_core::error::KibanError;
@@ -17,6 +19,7 @@ pub(super) fn bind_phase2_globals(
     lua: &Lua,
     repo_root: &Path,
     wall_timeout: Duration,
+    host_wait_nanos: &Arc<AtomicU64>,
 ) -> Result<(), KibanError> {
     let canonical_root = repo_root
         .canonicalize()
@@ -26,9 +29,9 @@ pub(super) fn bind_phase2_globals(
     bind_json(lua)?;
     bind_toml(lua)?;
     bind_yaml(lua)?;
-    bind_proc(lua, &canonical_root, wall_timeout)?;
-    bind_git(lua, &canonical_root, wall_timeout)?;
-    bind_cargo(lua, &canonical_root, wall_timeout)?;
+    bind_proc(lua, &canonical_root, wall_timeout, host_wait_nanos)?;
+    bind_git(lua, &canonical_root, wall_timeout, host_wait_nanos)?;
+    bind_cargo(lua, &canonical_root, wall_timeout, host_wait_nanos)?;
     Ok(())
 }
 
@@ -163,17 +166,22 @@ fn bind_yaml(lua: &Lua) -> Result<(), KibanError> {
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
-fn bind_proc(lua: &Lua, canonical_root: &Path, wall_timeout: Duration) -> Result<(), KibanError> {
+fn bind_proc(
+    lua: &Lua,
+    canonical_root: &Path,
+    wall_timeout: Duration,
+    host_wait_nanos: &Arc<AtomicU64>,
+) -> Result<(), KibanError> {
     let tbl = lua
         .create_table()
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     let cwd = canonical_root.to_path_buf();
+    let wait_nanos = Arc::clone(host_wait_nanos);
     tbl.set(
         "run",
         lua.create_function(move |lua, argv_tbl: Table| {
             let argv = read_string_list(&argv_tbl)?;
-            let output = run_argv(&argv, &cwd, wall_timeout)
-                .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+            let output = run_timed_subprocess(&argv, &cwd, wall_timeout, &wait_nanos)?;
             child_output_to_table(lua, &output)
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -184,18 +192,23 @@ fn bind_proc(lua: &Lua, canonical_root: &Path, wall_timeout: Duration) -> Result
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
-fn bind_git(lua: &Lua, canonical_root: &Path, wall_timeout: Duration) -> Result<(), KibanError> {
+fn bind_git(
+    lua: &Lua,
+    canonical_root: &Path,
+    wall_timeout: Duration,
+    host_wait_nanos: &Arc<AtomicU64>,
+) -> Result<(), KibanError> {
     let tbl = lua
         .create_table()
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     let cwd = canonical_root.to_path_buf();
+    let wait_nanos = Arc::clone(host_wait_nanos);
     tbl.set(
         "run",
         lua.create_function(move |lua, args_tbl: Table| {
             let mut argv = vec!["git".to_owned()];
             argv.extend(read_string_list(&args_tbl)?);
-            let output = run_argv(&argv, &cwd, wall_timeout)
-                .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+            let output = run_timed_subprocess(&argv, &cwd, wall_timeout, &wait_nanos)?;
             child_output_to_table(lua, &output)
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -206,18 +219,23 @@ fn bind_git(lua: &Lua, canonical_root: &Path, wall_timeout: Duration) -> Result<
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
-fn bind_cargo(lua: &Lua, canonical_root: &Path, wall_timeout: Duration) -> Result<(), KibanError> {
+fn bind_cargo(
+    lua: &Lua,
+    canonical_root: &Path,
+    wall_timeout: Duration,
+    host_wait_nanos: &Arc<AtomicU64>,
+) -> Result<(), KibanError> {
     let tbl = lua
         .create_table()
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     let cwd = canonical_root.to_path_buf();
+    let wait_nanos = Arc::clone(host_wait_nanos);
     tbl.set(
         "run",
         lua.create_function(move |lua, args_tbl: Table| {
             let mut argv = vec!["cargo".to_owned()];
             argv.extend(read_string_list(&args_tbl)?);
-            let output = run_argv(&argv, &cwd, wall_timeout)
-                .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+            let output = run_timed_subprocess(&argv, &cwd, wall_timeout, &wait_nanos)?;
             child_output_to_table(lua, &output)
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -226,6 +244,19 @@ fn bind_cargo(lua: &Lua, canonical_root: &Path, wall_timeout: Duration) -> Resul
     lua.globals()
         .set("cargo", tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))
+}
+
+fn run_timed_subprocess(
+    argv: &[String],
+    cwd: &Path,
+    wall_timeout: Duration,
+    host_wait_nanos: &AtomicU64,
+) -> mlua::Result<ChildOutput> {
+    let started = Instant::now();
+    let result = run_argv(argv, cwd, wall_timeout);
+    let elapsed_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+    host_wait_nanos.fetch_add(elapsed_nanos, Ordering::Relaxed);
+    result.map_err(|err| LuaError::RuntimeError(err.to_string()))
 }
 
 fn child_output_to_table(lua: &Lua, output: &ChildOutput) -> mlua::Result<Table> {

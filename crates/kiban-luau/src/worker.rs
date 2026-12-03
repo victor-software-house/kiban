@@ -6,7 +6,8 @@ mod proc;
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -170,10 +171,16 @@ fn invoke_check_callback(
 
     let collected = Rc::new(RefCell::new(Vec::new()));
     let ctx = build_callback_context(lua, check_id, request, &collected)?;
+    let host_wait_nanos = Arc::new(AtomicU64::new(0));
 
     lua.sandbox(false)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
-    let bind_res = bind_phase2_globals(lua, request.repo_root, request.budget.wall_timeout);
+    let bind_res = bind_phase2_globals(
+        lua,
+        request.repo_root,
+        request.budget.wall_timeout,
+        &host_wait_nanos,
+    );
     let reenable_res = lua
         .sandbox(true)
         .map_err(|err| KibanError::luau(None, err.to_string()));
@@ -182,8 +189,10 @@ fn invoke_check_callback(
 
     let cpu_cap = request.budget.cpu_cap;
     let cpu_start = Instant::now();
+    let wait_for_interrupt = Arc::clone(&host_wait_nanos);
     lua.set_interrupt(move |_| {
-        if cpu_start.elapsed() > cpu_cap {
+        let excluded = Duration::from_nanos(wait_for_interrupt.load(Ordering::Relaxed));
+        if cpu_start.elapsed().saturating_sub(excluded) > cpu_cap {
             Err(LuaError::RuntimeError(format!(
                 "Phase 2 CPU budget exceeded ({} ms)",
                 cpu_cap.as_millis()

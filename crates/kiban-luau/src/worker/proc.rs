@@ -20,14 +20,14 @@ pub(super) fn run_argv(
     cwd: &Path,
     wall_timeout: Duration,
 ) -> Result<ChildOutput, KibanError> {
-    let Some((program, args)) = argv.split_first() else {
+    let Some((program, tail)) = argv.split_first() else {
         return Err(KibanError::Eval(
             "proc.run requires a non-empty argv list".to_owned(),
         ));
     };
 
     let mut child = Command::new(program)
-        .args(args)
+        .args(tail)
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -49,8 +49,8 @@ pub(super) fn run_argv(
                 if started.elapsed() > wall_timeout {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = stdout_reader.join();
-                    let _ = stderr_reader.join();
+                    drop(stdout_reader);
+                    drop(stderr_reader);
                     return Err(KibanError::Eval(format!(
                         "command {argv:?} timed out after {} ms",
                         wall_timeout.as_millis()
@@ -61,8 +61,8 @@ pub(super) fn run_argv(
             Err(err) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = stdout_reader.join();
-                let _ = stderr_reader.join();
+                drop(stdout_reader);
+                drop(stderr_reader);
                 return Err(KibanError::Eval(format!(
                     "failed waiting for {argv:?}: {err}"
                 )));

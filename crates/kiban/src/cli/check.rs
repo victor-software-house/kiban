@@ -176,14 +176,20 @@ fn select_luau_checks(
     profile_name: Option<&str>,
     host_os: Option<TargetOs>,
 ) -> Vec<String> {
-    let selected: Option<BTreeSet<&str>> = profile_name.and_then(|name| {
-        let spec = plan.profiles.get(name)?;
-        if spec.run.iter().any(|entry| entry == "all") {
-            None
-        } else {
-            Some(spec.run.iter().map(String::as_str).collect())
+    let mut selected: Option<BTreeSet<&str>> = None;
+    if let Some(name) = profile_name {
+        let Some(spec) = plan.profiles.get(name) else {
+            return Vec::new();
+        };
+        if let (Some(profile_os), Some(current)) = (spec.os, host_os)
+            && profile_os != current
+        {
+            return Vec::new();
         }
-    });
+        if !spec.run.iter().any(|entry| entry == "all") {
+            selected = Some(spec.run.iter().map(String::as_str).collect());
+        }
+    }
 
     plan.checks
         .iter()
