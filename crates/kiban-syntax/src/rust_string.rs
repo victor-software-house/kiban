@@ -158,7 +158,7 @@ impl RustString {
         false
     }
 
-    /// Counts content lines inside the literal, ignoring a leading empty line.
+    /// Counts content lines inside the literal, ignoring delimiter-only lines.
     #[must_use]
     pub fn content_line_count(&self) -> usize {
         let trimmed_start = self
@@ -166,9 +166,10 @@ impl RustString {
             .strip_prefix("\r\n")
             .or_else(|| self.body.strip_prefix('\n'))
             .unwrap_or(&self.body);
-        let trimmed = trimmed_start
+        let without_trailing_indent = trimmed_start.trim_end_matches([' ', '\t']);
+        let trimmed = without_trailing_indent
             .strip_suffix("\r\n")
-            .or_else(|| trimmed_start.strip_suffix('\n'))
+            .or_else(|| without_trailing_indent.strip_suffix('\n'))
             .unwrap_or(trimmed_start);
         if trimmed.is_empty() {
             0

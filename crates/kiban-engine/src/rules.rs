@@ -1,7 +1,9 @@
 //! Native rules run over parsed Tree-sitter syntax trees.
 
 mod luau;
+mod nix;
 mod rust;
+mod shell;
 
 use std::collections::BTreeSet;
 
@@ -13,7 +15,9 @@ use kiban_syntax::lang::Language;
 use kiban_syntax::{Node, Tree, node_span};
 
 use self::luau::LuauRules;
+use self::nix::NixRules;
 use self::rust::RustRules;
+use self::shell::ShellRules;
 use crate::files::compile_glob_set;
 
 #[derive(Debug)]
@@ -32,6 +36,8 @@ struct CustomRule {
 pub struct CompiledRules {
     rust: RustRules,
     luau: LuauRules,
+    shell: ShellRules,
+    nix: NixRules,
     custom: Vec<CustomRule>,
 }
 
@@ -43,8 +49,10 @@ impl CompiledRules {
     /// Fails with [`KibanError::Eval`] when a custom rule names an unknown
     /// language or invalid file glob.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
-        let rust = RustRules::from_plan(plan);
+        let rust = RustRules::from_plan(plan)?;
         let luau = LuauRules::from_plan(plan);
+        let shell = ShellRules::from_plan(plan);
+        let nix = NixRules::from_plan(plan);
         let mut custom = Vec::new();
 
         for spec in &plan.rules {
@@ -86,7 +94,13 @@ impl CompiledRules {
             });
         }
 
-        Ok(Self { rust, luau, custom })
+        Ok(Self {
+            rust,
+            luau,
+            shell,
+            nix,
+            custom,
+        })
     }
 
     /// Returns true when at least one rule targets `lang`.
@@ -95,9 +109,9 @@ impl CompiledRules {
         let builtin = match lang {
             Language::Rust => self.rust.is_active(),
             Language::Luau => self.luau.is_active(),
-            Language::Bash
-            | Language::Nix
-            | Language::Toml
+            Language::Bash => self.shell.is_active(),
+            Language::Nix => self.nix.is_active(),
+            Language::Toml
             | Language::Yaml
             | Language::Swift
             | Language::Go
@@ -131,9 +145,9 @@ impl CompiledRules {
             match lang {
                 Language::Rust => self.rust.check_node(path, node, source, &mut out),
                 Language::Luau => self.luau.check_node(path, node, source, &mut out),
-                Language::Bash
-                | Language::Nix
-                | Language::Toml
+                Language::Bash => self.shell.check_node(path, node, source, &mut out),
+                Language::Nix => self.nix.check_node(path, node, source, &mut out),
+                Language::Toml
                 | Language::Yaml
                 | Language::Swift
                 | Language::Go

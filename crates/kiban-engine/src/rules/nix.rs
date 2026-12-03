@@ -1,0 +1,311 @@
+use kiban_core::diagnostic::{Diagnostic, TextEdit};
+use kiban_core::plan::{Plan, Severity};
+use kiban_syntax::{Node, node_span};
+
+use super::{pack_enabled, rule_enabled};
+
+const NIX_PACKS: &[&str] = &["@std/nix", "nix"];
+
+const SHELL_PHASE_ATTRS: &[&str] = &[
+    "preUnpack",
+    "postUnpack",
+    "prePatch",
+    "postPatch",
+    "preConfigure",
+    "postConfigure",
+    "preBuild",
+    "postBuild",
+    "preCheck",
+    "postCheck",
+    "preInstall",
+    "postInstall",
+    "preFixup",
+    "postFixup",
+    "preDist",
+    "postDist",
+    "unpackPhase",
+    "patchPhase",
+    "configurePhase",
+    "buildPhase",
+    "checkPhase",
+    "installPhase",
+    "fixupPhase",
+    "distPhase",
+    "buildCommand",
+    "extraCommands",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RuleSwitch {
+    Off,
+    On,
+}
+
+#[derive(Debug)]
+pub(super) struct NixRules {
+    no_escaped_quote: RuleSwitch,
+    no_inline_shell: RuleSwitch,
+    no_parent_path: RuleSwitch,
+}
+
+impl NixRules {
+    pub(super) fn from_plan(plan: &Plan) -> Self {
+        if !pack_enabled(&plan.packs, NIX_PACKS) {
+            return Self::disabled();
+        }
+        Self {
+            no_escaped_quote: switch_for(plan, "nix/no-escaped-quote"),
+            no_inline_shell: switch_for(plan, "nix/no-inline-shell"),
+            no_parent_path: switch_for(plan, "nix/no-parent-path"),
+        }
+    }
+
+    pub(super) const fn is_active(&self) -> bool {
+        matches!(self.no_escaped_quote, RuleSwitch::On)
+            || matches!(self.no_inline_shell, RuleSwitch::On)
+            || matches!(self.no_parent_path, RuleSwitch::On)
+    }
+
+    pub(super) fn check_node(
+        &self,
+        path: &str,
+        node: Node<'_>,
+        source: &[u8],
+        out: &mut Vec<Diagnostic>,
+    ) {
+        match node.kind() {
+            "string_expression" => {
+                if matches!(self.no_escaped_quote, RuleSwitch::On) {
+                    check_no_escaped_quote(path, node, source, out);
+                }
+            }
+            "apply_expression" => {
+                if matches!(self.no_inline_shell, RuleSwitch::On) {
+                    check_inline_shell_apply(path, node, source, out);
+                }
+            }
+            "binding" => {
+                if matches!(self.no_inline_shell, RuleSwitch::On) {
+                    check_inline_shell_binding(path, node, source, out);
+                }
+            }
+            "path_expression" => {
+                if matches!(self.no_parent_path, RuleSwitch::On) {
+                    check_no_parent_path(path, node, source, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn disabled() -> Self {
+        Self {
+            no_escaped_quote: RuleSwitch::Off,
+            no_inline_shell: RuleSwitch::Off,
+            no_parent_path: RuleSwitch::Off,
+        }
+    }
+}
+
+fn check_no_escaped_quote(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
+    let Ok(text) = node.utf8_text(source) else {
+        return;
+    };
+    let Some(inner) = text.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) else {
+        return;
+    };
+    if !has_only_escaped_quotes(inner) {
+        return;
+    }
+
+    let span = node_span(node);
+    let fix = indented_string_rewrite(inner).map(|replacement| TextEdit {
+        byte_start: span.byte_start,
+        byte_end: span.byte_end,
+        replacement,
+    });
+
+    out.push(Diagnostic {
+        rule_id: "nix/no-escaped-quote".to_owned(),
+        path: path.to_owned(),
+        span,
+        severity: Severity::Error,
+        message: "Double-quoted Nix string escapes quotes instead of using an indented string"
+            .to_owned(),
+        note: Some(
+            "Use a Nix ''...'' indented string literal instead of escaping quotes.".to_owned(),
+        ),
+        fix,
+    });
+}
+
+fn has_only_escaped_quotes(inner: &str) -> bool {
+    let bytes = inner.as_bytes();
+    let mut idx = 0usize;
+    let mut saw_escaped_quote = false;
+
+    while idx < bytes.len() {
+        if bytes[idx] == b'\\' {
+            let Some(&next) = bytes.get(idx + 1) else {
+                return false;
+            };
+            if next == b'"' {
+                saw_escaped_quote = true;
+                idx += 2;
+                continue;
+            }
+            return false;
+        }
+        idx += 1;
+    }
+
+    saw_escaped_quote
+}
+
+fn indented_string_rewrite(inner: &str) -> Option<String> {
+    if inner.contains('\n')
+        || inner.contains('\r')
+        || inner.contains("''")
+        || inner.ends_with('\'')
+    {
+        return None;
+    }
+    let unescaped = inner.replace(r#"\""#, r#"""#);
+    Some(format!("''{unescaped}''"))
+}
+
+fn check_inline_shell_apply(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
+    let Some(func) = node.child_by_field_name("function") else {
+        return;
+    };
+    let Some(arg) = node.child_by_field_name("argument") else {
+        return;
+    };
+
+    if is_multiline_nix_string(arg, source)
+        && func.kind() == "apply_expression"
+        && let Some(inner_fn) = func.child_by_field_name("function")
+        && let Ok(name) = inner_fn.utf8_text(source)
+        && (ends_with_word(name, "writeShellScript")
+            || ends_with_word(name, "writeShellScriptBin"))
+    {
+        push_inline_shell_diag(path, node, out);
+        return;
+    }
+
+    if let Ok(name) = func.utf8_text(source)
+        && ends_with_word(name, "writeShellApplication")
+        && arg.kind() == "attrset_expression"
+        && attrset_has_multiline_text_binding(arg, source)
+    {
+        push_inline_shell_diag(path, node, out);
+        return;
+    }
+
+    if is_multiline_nix_string(arg, source)
+        && func.kind() == "apply_expression"
+        && let Some(mid_fn) = func.child_by_field_name("function")
+        && mid_fn.kind() == "apply_expression"
+        && let Some(base_fn) = mid_fn.child_by_field_name("function")
+        && let Ok(name) = base_fn.utf8_text(source)
+        && (ends_with_word(name, "runCommand")
+            || ends_with_word(name, "runCommandLocal")
+            || ends_with_word(name, "runCommandCC")
+            || ends_with_word(name, "runCommandNoCC"))
+    {
+        push_inline_shell_diag(path, node, out);
+    }
+}
+
+fn check_inline_shell_binding(
+    path: &str,
+    node: Node<'_>,
+    source: &[u8],
+    out: &mut Vec<Diagnostic>,
+) {
+    let Some(attrpath) = node.child_by_field_name("attrpath") else {
+        return;
+    };
+    let Some(expr) = node.child_by_field_name("expression") else {
+        return;
+    };
+    let Ok(name) = attrpath.utf8_text(source) else {
+        return;
+    };
+    if SHELL_PHASE_ATTRS.contains(&name) && is_multiline_nix_string(expr, source) {
+        push_inline_shell_diag(path, node, out);
+    }
+}
+
+fn push_inline_shell_diag(path: &str, node: Node<'_>, out: &mut Vec<Diagnostic>) {
+    out.push(Diagnostic {
+        rule_id: "nix/no-inline-shell".to_owned(),
+        path: path.to_owned(),
+        span: node_span(node),
+        severity: Severity::Error,
+        message: "Multi-line shell script embedded inside a Nix expression".to_owned(),
+        note: Some(
+            "Move the script to a standalone .sh file loaded with builtins.readFile.".to_owned(),
+        ),
+        fix: None,
+    });
+}
+
+fn check_no_parent_path(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
+    let Ok(text) = node.utf8_text(source) else {
+        return;
+    };
+    if text.split('/').any(|seg| seg == "..") {
+        out.push(Diagnostic {
+            rule_id: "nix/no-parent-path".to_owned(),
+            path: path.to_owned(),
+            span: node_span(node),
+            severity: Severity::Error,
+            message: "Nix path climbs a parent directory with ..".to_owned(),
+            note: Some("Anchor paths from repoRoot = ./. in flake.nix instead of ../.".to_owned()),
+            fix: None,
+        });
+    }
+}
+
+fn attrset_has_multiline_text_binding(attrset: Node<'_>, source: &[u8]) -> bool {
+    let mut stack = vec![attrset];
+    while let Some(node) = stack.pop() {
+        if node.kind() == "binding"
+            && let Some(attrpath) = node.child_by_field_name("attrpath")
+            && attrpath.utf8_text(source).ok() == Some("text")
+            && let Some(expr) = node.child_by_field_name("expression")
+            && is_multiline_nix_string(expr, source)
+        {
+            return true;
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            stack.push(child);
+        }
+    }
+    false
+}
+
+fn is_multiline_nix_string(node: Node<'_>, source: &[u8]) -> bool {
+    matches!(node.kind(), "indented_string_expression" | "string_expression")
+        && node.utf8_text(source).is_ok_and(|text| text.contains('\n'))
+}
+
+fn ends_with_word(text: &str, suffix: &str) -> bool {
+    let Some(prefix) = text.strip_suffix(suffix) else {
+        return false;
+    };
+    prefix
+        .chars()
+        .next_back()
+        .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_')
+}
+
+fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
+    if rule_enabled(&plan.disabled, id) {
+        RuleSwitch::On
+    } else {
+        RuleSwitch::Off
+    }
+}

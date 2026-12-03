@@ -10,10 +10,17 @@ use kiban_core::pack::BuiltinPackSource;
 use kiban_core::plan::{Plan, TargetOs};
 use kiban_engine::engine::{CheckOptions, CheckReport, run_check};
 use kiban_engine::files::{FileScope, discover_files};
+use kiban_engine::fix::apply_fixes;
 use kiban_luau::sandbox::evaluate_plan;
 use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 
 use super::{current_host_os, resolve_root, write_pretty_json};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FixMode {
+    CheckOnly,
+    Apply,
+}
 
 struct CheckInvocation {
     root: Option<PathBuf>,
@@ -22,6 +29,7 @@ struct CheckInvocation {
     cache_mode: CacheMode,
     cache_file: Option<PathBuf>,
     changed_only: bool,
+    fix_mode: FixMode,
 }
 
 enum ParsedCheck {
@@ -38,7 +46,7 @@ where
         ParsedCheck::Help => {
             if writeln!(
                 out,
-                "Usage: kiban check [--dir <path>] [--profile <name>] [--format terminal|github|json] [--changed] [--no-cache] [--cache-file <path>]"
+                "Usage: kiban check [--dir <path>] [--profile <name>] [--format terminal|github|json] [--fix] [--changed] [--no-cache] [--cache-file <path>]"
             )
             .is_err()
             {
@@ -94,6 +102,25 @@ where
             return ExitCode::FAILURE;
         }
     };
+
+    if invocation.fix_mode == FixMode::Apply {
+        match apply_fixes(&repo_root, &report.diagnostics) {
+            Ok(fixed) if fixed.edits_applied > 0 => {
+                report = match run_check(&repo_root, &plan, &options) {
+                    Ok(updated) => updated,
+                    Err(check_err) => {
+                        let _ = writeln!(err, "kiban check: {check_err}");
+                        return ExitCode::FAILURE;
+                    }
+                };
+            }
+            Ok(_) => {}
+            Err(fix_err) => {
+                let _ = writeln!(err, "kiban check: {fix_err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
 
     if !run_active_luau_checks(
         &repo_root,
@@ -237,6 +264,7 @@ where
     let mut cache_mode = CacheMode::Enabled;
     let mut cache_file: Option<PathBuf> = None;
     let mut changed_only = false;
+    let mut fix_mode = FixMode::CheckOnly;
 
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
@@ -244,6 +272,7 @@ where
             "-h" | "--help" => return ParsedCheck::Help,
             "--no-cache" => cache_mode = CacheMode::Disabled,
             "--changed" => changed_only = true,
+            "--fix" => fix_mode = FixMode::Apply,
             "--dir" => match iter.next() {
                 Some(val) => root = Some(PathBuf::from(val)),
                 None => return ParsedCheck::UsageError("--dir requires a value".to_owned()),
@@ -274,5 +303,6 @@ where
         cache_mode,
         cache_file,
         changed_only,
+        fix_mode,
     })
 }

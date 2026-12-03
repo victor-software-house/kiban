@@ -1,4 +1,8 @@
+mod extra;
+
+use globset::GlobSet;
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
+use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::rust_scope::{
     has_test_attribute, is_in_rust_test_code, is_inside_dedent_macro, is_insta_inline_snapshot,
@@ -7,7 +11,12 @@ use kiban_syntax::rust_string::RustString;
 use kiban_syntax::{Node, node_line_count, node_span};
 use serde_json::Value;
 
+use self::extra::{
+    check_concat_manifest_dir, check_include_parent_path, check_include_placement,
+    check_serde_buffered_input,
+};
 use super::{pack_enabled, rule_enabled};
+use crate::files::compile_glob_set;
 
 const RUST_PACKS: &[&str] = &[
     "@std/rust",
@@ -24,6 +33,7 @@ const PLACEHOLDER_SUFFIXES: &[&str] = &[
 
 const DEFAULT_MAX_EMBEDDED_LINES: usize = 20;
 const DEFAULT_MAX_INLINE_TEST_LINES: usize = 40;
+const DEFAULT_MAX_INLINE_SNAPSHOT_LINES: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RuleSwitch {
@@ -37,15 +47,20 @@ pub(super) struct RustRules {
     no_escaped_newline: RuleSwitch,
     no_bare_multiline_string: RuleSwitch,
     long_embedded_text: Option<usize>,
+    long_inline_snapshot: Option<usize>,
     placeholder_name: RuleSwitch,
     inline_test_module: Option<usize>,
     concat_macro: RuleSwitch,
+    serde_buffered_input: RuleSwitch,
+    include_placement: Option<GlobSet>,
+    include_parent_path: RuleSwitch,
+    concat_manifest_dir: RuleSwitch,
 }
 
 impl RustRules {
-    pub(super) fn from_plan(plan: &Plan) -> Self {
+    pub(super) fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
         if !pack_enabled(&plan.packs, RUST_PACKS) {
-            return Self::disabled();
+            return Ok(Self::disabled());
         }
         let max_embedded = read_usize_override(
             plan,
@@ -59,18 +74,41 @@ impl RustRules {
             "max_lines",
             DEFAULT_MAX_INLINE_TEST_LINES,
         );
+        let max_inline_snapshot = read_usize_override(
+            plan,
+            "rust/long-inline-snapshot",
+            "max_lines",
+            DEFAULT_MAX_INLINE_SNAPSHOT_LINES,
+        );
+        let include_placement = if rule_enabled(&plan.disabled, "rust/include-placement") {
+            let patterns = read_string_list_override(
+                plan,
+                "rust/include-placement",
+                "asset_modules",
+                &["**/src/assets.rs"],
+            );
+            Some(compile_glob_set(&patterns)?)
+        } else {
+            None
+        };
 
-        Self {
+        Ok(Self {
             no_escaped_quote: switch_for(plan, "rust/no-escaped-quote"),
             no_escaped_newline: switch_for(plan, "rust/no-escaped-newline"),
             no_bare_multiline_string: switch_for(plan, "rust/no-bare-multiline-string"),
             long_embedded_text: rule_enabled(&plan.disabled, "rust/long-embedded-text")
                 .then_some(max_embedded),
+            long_inline_snapshot: rule_enabled(&plan.disabled, "rust/long-inline-snapshot")
+                .then_some(max_inline_snapshot),
             placeholder_name: switch_for(plan, "rust/placeholder-name"),
             inline_test_module: rule_enabled(&plan.disabled, "rust/inline-test-module")
                 .then_some(max_inline_tests),
             concat_macro: switch_for(plan, "rust/concat-macro"),
-        }
+            serde_buffered_input: switch_for(plan, "rust/serde-buffered-input"),
+            include_placement,
+            include_parent_path: switch_for(plan, "rust/include-parent-path"),
+            concat_manifest_dir: switch_for(plan, "rust/concat-manifest-dir"),
+        })
     }
 
     pub(super) const fn is_active(&self) -> bool {
@@ -78,9 +116,14 @@ impl RustRules {
             || matches!(self.no_escaped_newline, RuleSwitch::On)
             || matches!(self.no_bare_multiline_string, RuleSwitch::On)
             || self.long_embedded_text.is_some()
+            || self.long_inline_snapshot.is_some()
             || matches!(self.placeholder_name, RuleSwitch::On)
             || self.inline_test_module.is_some()
             || matches!(self.concat_macro, RuleSwitch::On)
+            || matches!(self.serde_buffered_input, RuleSwitch::On)
+            || self.include_placement.is_some()
+            || matches!(self.include_parent_path, RuleSwitch::On)
+            || matches!(self.concat_manifest_dir, RuleSwitch::On)
     }
 
     pub(super) fn check_node(
@@ -94,7 +137,15 @@ impl RustRules {
             "string_literal" | "raw_string_literal" => {
                 self.check_string_literal(path, node, source, out);
             }
-            "struct_item" | "enum_item" | "type_item" => {
+            "struct_item" | "enum_item" => {
+                if matches!(self.placeholder_name, RuleSwitch::On) {
+                    check_placeholder_name(path, node, source, out);
+                }
+                if matches!(self.serde_buffered_input, RuleSwitch::On) {
+                    check_serde_buffered_input(path, node, source, out);
+                }
+            }
+            "type_item" => {
                 if matches!(self.placeholder_name, RuleSwitch::On) {
                     check_placeholder_name(path, node, source, out);
                 }
@@ -108,6 +159,15 @@ impl RustRules {
                 if matches!(self.concat_macro, RuleSwitch::On) {
                     check_concat_macro(path, node, source, out);
                 }
+                if let Some(asset_modules) = &self.include_placement {
+                    check_include_placement(path, node, source, asset_modules, out);
+                }
+                if matches!(self.include_parent_path, RuleSwitch::On) {
+                    check_include_parent_path(path, node, source, out);
+                }
+                if matches!(self.concat_manifest_dir, RuleSwitch::On) {
+                    check_concat_manifest_dir(path, node, source, out);
+                }
             }
             _ => {}
         }
@@ -119,9 +179,14 @@ impl RustRules {
             no_escaped_newline: RuleSwitch::Off,
             no_bare_multiline_string: RuleSwitch::Off,
             long_embedded_text: None,
+            long_inline_snapshot: None,
             placeholder_name: RuleSwitch::Off,
             inline_test_module: None,
             concat_macro: RuleSwitch::Off,
+            serde_buffered_input: RuleSwitch::Off,
+            include_placement: None,
+            include_parent_path: RuleSwitch::Off,
+            concat_manifest_dir: RuleSwitch::Off,
         }
     }
 
@@ -203,6 +268,23 @@ impl RustRules {
                 severity: Severity::Error,
                 message: format!("embedded string literal exceeds {limit} lines"),
                 note: Some("Move long text into src/assets/ or tests/fixtures/.".to_owned()),
+                fix: None,
+            });
+        }
+
+        if let Some(limit) = self.long_inline_snapshot
+            && is_snapshot
+            && lit.content_line_count() > limit
+        {
+            out.push(Diagnostic {
+                rule_id: "rust/long-inline-snapshot".to_owned(),
+                path: path.to_owned(),
+                span,
+                severity: Severity::Error,
+                message: format!("Inline snapshot exceeds {limit} lines"),
+                note: Some(
+                    "Accept a file snapshot under snapshots/ instead of inline @.".to_owned(),
+                ),
                 fix: None,
             });
         }
@@ -300,4 +382,28 @@ fn read_usize_override(plan: &Plan, rule_id: &str, key: &str, default: usize) ->
         .and_then(Value::as_u64)
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or(default)
+}
+
+fn read_string_list_override(
+    plan: &Plan,
+    rule_id: &str,
+    key: &str,
+    default: &[&str],
+) -> Vec<String> {
+    if let Some(entries) = plan
+        .overrides
+        .get(rule_id)
+        .and_then(|val| val.get(key))
+        .and_then(Value::as_array)
+    {
+        let parsed: Vec<String> = entries
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        if !parsed.is_empty() {
+            return parsed;
+        }
+    }
+    default.iter().map(|pat| (*pat).to_owned()).collect()
 }
