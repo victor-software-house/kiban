@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::{env, fs};
+use std::{env, fs, io};
 
 use kiban::cli;
 use kiban::core::cache::CacheMode;
@@ -22,7 +22,7 @@ struct MaterializedFixture {
 }
 
 impl MaterializedFixture {
-    fn from_dir(name: &str) -> Self {
+    fn from_dir(name: &str) -> io::Result<Self> {
         let src = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
             .join("fixtures")
@@ -32,9 +32,9 @@ impl MaterializedFixture {
         let root = base.join("repo");
         let cache_dir = base.join("cache");
         let _ = fs::remove_dir_all(&base);
-        copy_tree_stripping_fixture_ext(&src, &root);
-        fs::create_dir_all(&cache_dir).expect("must create temp cache dir");
-        Self { root, cache_dir }
+        copy_tree_stripping_fixture_ext(&src, &root)?;
+        fs::create_dir_all(&cache_dir)?;
+        Ok(Self { root, cache_dir })
     }
 
     fn path(&self) -> &Path {
@@ -54,21 +54,22 @@ impl Drop for MaterializedFixture {
     }
 }
 
-fn copy_tree_stripping_fixture_ext(src: &Path, dst: &Path) {
-    fs::create_dir_all(dst).expect("must create materialized fixture dir");
-    for entry in fs::read_dir(src).expect("must read fixture dir") {
-        let entry = entry.expect("must read fixture entry");
+fn copy_tree_stripping_fixture_ext(src: &Path, dst: &Path) -> io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
         let path = entry.path();
         let file_name = entry.file_name();
         let raw_name = file_name.to_string_lossy();
         let target_name = raw_name.strip_suffix(".fixture").unwrap_or(&raw_name);
         let target_path = dst.join(target_name);
         if path.is_dir() {
-            copy_tree_stripping_fixture_ext(&path, &target_path);
+            copy_tree_stripping_fixture_ext(&path, &target_path)?;
         } else {
-            fs::copy(&path, &target_path).expect("must copy fixture file");
+            fs::copy(&path, &target_path)?;
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -104,7 +105,7 @@ fn all_ten_static_grammars_parse_cleanly() {
 
 #[test]
 fn evaluates_rust_rules_custom_rules_suppressions_and_generated_exclusions() {
-    let fixture = MaterializedFixture::from_dir("eval-rust");
+    let fixture = MaterializedFixture::from_dir("eval-rust").expect("must materialize eval-rust");
     let plan = evaluate_plan(fixture.path(), &BuiltinPackSource)
         .expect("eval-rust fixture plan must evaluate");
     let report = run_check(
@@ -188,7 +189,7 @@ fn evaluates_rust_rules_custom_rules_suppressions_and_generated_exclusions() {
 
 #[test]
 fn incremental_blake3_cache_hits_and_invalidates_on_config_change() {
-    let fixture = MaterializedFixture::from_dir("eval-rust");
+    let fixture = MaterializedFixture::from_dir("eval-rust").expect("must materialize eval-rust");
     let mut plan = evaluate_plan(fixture.path(), &BuiltinPackSource)
         .expect("eval-rust fixture plan must evaluate");
 
@@ -255,7 +256,7 @@ fn detects_parent_require_in_luau_via_treesitter() {
 
 #[test]
 fn cli_check_emits_github_annotations_and_nonzero_exit_on_errors() {
-    let fixture = MaterializedFixture::from_dir("eval-rust");
+    let fixture = MaterializedFixture::from_dir("eval-rust").expect("must materialize eval-rust");
     let mut out = Vec::new();
     let mut err = Vec::new();
     let code = cli::run(

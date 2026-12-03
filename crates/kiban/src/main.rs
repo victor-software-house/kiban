@@ -1,3 +1,5 @@
+//! Binary entrypoint for the `kiban` command-line tool.
+
 use std::process::ExitCode;
 use std::{env, io};
 
