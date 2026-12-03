@@ -196,7 +196,10 @@ fn invoke_check_callback(
             )));
         }
         let excluded = Duration::from_nanos(wait_for_interrupt.load(Ordering::Relaxed));
-        if now.saturating_duration_since(cpu_start).saturating_sub(excluded) > cpu_cap {
+        let vm_elapsed = now
+            .saturating_duration_since(cpu_start)
+            .saturating_sub(excluded);
+        if vm_elapsed > cpu_cap {
             Err(LuaError::RuntimeError(format!(
                 "Phase 2 CPU budget exceeded ({} ms)",
                 cpu_cap.as_millis()
