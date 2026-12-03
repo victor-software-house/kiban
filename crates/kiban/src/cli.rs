@@ -1,6 +1,7 @@
 //! Command-line argument parsing and subcommand dispatch.
 
 mod check;
+mod hooks;
 mod plan;
 
 use std::env;
@@ -12,6 +13,7 @@ use kiban_core::plan::TargetOs;
 use serde::Serialize;
 
 use self::check::run_check_cmd;
+use self::hooks::{run_commit_msg_cmd, run_hook_cmd};
 use self::plan::run_plan;
 
 /// Runs the `kiban` CLI with the given arguments and output writers.
@@ -36,6 +38,8 @@ where
         }
         Some("plan") => run_plan(iter, out, err),
         Some("check") => run_check_cmd(iter, out, err),
+        Some("commit-msg") => run_commit_msg_cmd(iter, out, err),
+        Some("hook") => run_hook_cmd(iter, out, err),
         Some(other) => {
             let _ = writeln!(err, "kiban: unknown command '{other}'");
             ExitCode::from(2)
@@ -93,11 +97,19 @@ fn write_help(out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "Commands:")?;
     writeln!(
         out,
-        "  check      Run native rules over repository files in one parallel pass"
+        "  check       Run native rules and checks over repository files"
     )?;
     writeln!(
         out,
-        "  plan       Evaluate Phase 1 config and print the plan or required tools"
+        "  commit-msg  Validate a commit message or Git revision range"
     )?;
-    writeln!(out, "  --version  Print the kiban version")
+    writeln!(
+        out,
+        "  hook        Run native Git pre-push hooks (head, pushed, lockfile)"
+    )?;
+    writeln!(
+        out,
+        "  plan        Evaluate Phase 1 config and print the plan or required tools"
+    )?;
+    writeln!(out, "  --version   Print the kiban version")
 }

@@ -27,6 +27,12 @@ kiban-luau = { path = "crates/kiban-luau", version = "=0.0.0", default-features 
 kiban-syntax = { path = "crates/kiban-syntax", version = "=0.0.0", default-features = false }
 mlua = { version = "0.12.3", default-features = false, features = ["luau", "vendored"] }
 rayon = { version = "1.12.0", default-features = false }
+regex = { version = "1.13.2", default-features = false, features = [
+  "std",
+  "perf",
+  "unicode-perl",
+  "unicode-case"
+] }
 saphyr = { version = "0.4.1", default-features = false }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }

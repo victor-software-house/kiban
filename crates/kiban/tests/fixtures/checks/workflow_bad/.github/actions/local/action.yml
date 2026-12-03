@@ -1,0 +1,8 @@
+name: Local helper
+runs:
+  using: composite
+  steps:
+    - uses: ./nested-action
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22

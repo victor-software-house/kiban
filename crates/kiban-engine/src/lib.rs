@@ -5,8 +5,10 @@
 //! no active rules. It parses each file once in parallel with
 //! [`rules::CompiledRules`] and stores findings in the cache.
 
+pub mod checks;
 pub mod engine;
 pub mod files;
 pub mod fix;
+pub mod hooks;
 pub mod rules;
 pub mod structure;

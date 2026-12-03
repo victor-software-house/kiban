@@ -1,0 +1,364 @@
+//! Native `OpenSpec` word-budget checks (`specs/budget`).
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::{env, fs};
+
+use kiban_core::diagnostic::Diagnostic;
+use kiban_core::error::KibanError;
+use kiban_core::plan::{Plan, Severity};
+use regex::Regex;
+use serde_json::Value;
+
+use super::{Selector, line_span, lookup_override, pack_or_selector_active, rule_selected};
+use crate::files::DiscoveredFile;
+
+/// Canonical rule ID for `OpenSpec` word budgets.
+pub const SPECS_BUDGET_RULE: &str = "specs/budget";
+
+const OPENSPEC_PACKS: &[&str] = &["@std/openspec", "openspec"];
+const BUDGET_NAMES: &[&str] = &["proposal", "design", "tasks", "note", "spec", "research"];
+
+/// Word limits applied to open `OpenSpec` change documents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpecsBudgets {
+    /// Max words for `openspec/changes/<name>/proposal.md`.
+    pub proposal: usize,
+    /// Max words for `openspec/changes/<name>/design.md`.
+    pub design: usize,
+    /// Max words for task text in `openspec/changes/<name>/tasks.md`.
+    pub tasks: usize,
+    /// Max words for each dated evidence note in `tasks.md`.
+    pub note: usize,
+    /// Max words for `openspec/changes/<name>/specs/**/spec.md`.
+    pub spec: usize,
+    /// Max words for `openspec/changes/<name>/research.md`.
+    pub research: usize,
+}
+
+impl Default for SpecsBudgets {
+    fn default() -> Self {
+        Self {
+            proposal: 600,
+            design: 2500,
+            tasks: 1500,
+            note: 60,
+            spec: 1200,
+            research: 2500,
+        }
+    }
+}
+
+impl SpecsBudgets {
+    /// Parses a space-separated `OPENSPEC_BUDGETS` string such as
+    /// `"proposal=600 design=2500 tasks=1500 note=60 spec=1200 research=2500"`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError::Plan`] when a pair is malformed, unknown,
+    /// duplicated, non-positive, or missing any required budget name.
+    pub fn parse_env_spec(raw: &str) -> Result<Self, KibanError> {
+        let pairs: Vec<&str> = raw.split_whitespace().collect();
+        if pairs.is_empty() {
+            return Err(KibanError::Plan(
+                "OPENSPEC_BUDGETS is not set; set name=words pairs, such as proposal=600"
+                    .to_owned(),
+            ));
+        }
+
+        let mut seen = BTreeSet::new();
+        let mut budgets = Self::default();
+        for pair in pairs {
+            let Some((name, words_raw)) = pair.split_once('=') else {
+                return Err(KibanError::Plan(format!(
+                    r#"OPENSPEC_BUDGETS has "{pair}", which needs =words after the name"#
+                )));
+            };
+            if !BUDGET_NAMES.contains(&name) {
+                return Err(KibanError::Plan(format!(
+                    r#"OPENSPEC_BUDGETS has the unknown budget "{name}"; the budgets are {}"#,
+                    BUDGET_NAMES.join(" ")
+                )));
+            }
+            if !seen.insert(name) {
+                return Err(KibanError::Plan(format!(
+                    "OPENSPEC_BUDGETS has more than one budget for {name}"
+                )));
+            }
+            if words_raw.is_empty()
+                || words_raw.starts_with('0')
+                || !words_raw.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Err(KibanError::Plan(format!(
+                    r#"OPENSPEC_BUDGETS has "{pair}"; words must be a positive whole number"#
+                )));
+            }
+            let words = words_raw.parse::<usize>().map_err(|err| {
+                KibanError::Plan(format!(r#"OPENSPEC_BUDGETS has invalid "{pair}": {err}"#))
+            })?;
+            match name {
+                "proposal" => budgets.proposal = words,
+                "design" => budgets.design = words,
+                "tasks" => budgets.tasks = words,
+                "note" => budgets.note = words,
+                "spec" => budgets.spec = words,
+                "research" => budgets.research = words,
+                _ => {}
+            }
+        }
+
+        for required in BUDGET_NAMES {
+            if !seen.contains(required) {
+                return Err(KibanError::Plan(format!(
+                    "OPENSPEC_BUDGETS has no budget for {required}"
+                )));
+            }
+        }
+        Ok(budgets)
+    }
+
+    fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
+        let mut budgets = if let Ok(raw) = env::var("OPENSPEC_BUDGETS") {
+            Self::parse_env_spec(&raw)?
+        } else {
+            Self::default()
+        };
+
+        if let Some(cfg) = lookup_override(plan, SPECS_BUDGET_RULE) {
+            apply_override_usize(cfg, "proposal", &mut budgets.proposal);
+            apply_override_usize(cfg, "design", &mut budgets.design);
+            apply_override_usize(cfg, "tasks", &mut budgets.tasks);
+            apply_override_usize(cfg, "note", &mut budgets.note);
+            apply_override_usize(cfg, "spec", &mut budgets.spec);
+            apply_override_usize(cfg, "research", &mut budgets.research);
+        }
+        Ok(budgets)
+    }
+
+    fn limit_for_path(self, rel_path: &str) -> Option<(usize, bool)> {
+        let rest = rel_path.strip_prefix("openspec/changes/")?;
+        if rest.starts_with("archive/") {
+            return None;
+        }
+        let (_change, tail) = rest.split_once('/')?;
+        match tail {
+            "proposal.md" => Some((self.proposal, false)),
+            "design.md" => Some((self.design, false)),
+            "tasks.md" => Some((self.tasks, true)),
+            "research.md" => Some((self.research, false)),
+            _ if tail.starts_with("specs/") && tail.ends_with("/spec.md") => {
+                Some((self.spec, false))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Evaluates `specs/budget` across open changes under `openspec/changes/`.
+///
+/// # Errors
+///
+/// Fails with [`KibanError`] when `OPENSPEC_BUDGETS` is invalid or a Markdown
+/// file cannot be read.
+pub fn evaluate_specs_budget(
+    _repo_root: &Path,
+    plan: &Plan,
+    discovered: &[DiscoveredFile],
+    selectors: &[Selector],
+) -> Result<Vec<Diagnostic>, KibanError> {
+    if !pack_or_selector_active(plan, selectors, OPENSPEC_PACKS, "specs")
+        || !rule_selected(plan, selectors, SPECS_BUDGET_RULE)
+    {
+        return Ok(Vec::new());
+    }
+    let budgets = SpecsBudgets::from_plan(plan)?;
+    let patterns = BudgetPatterns::compile()?;
+    let mut out = Vec::new();
+    for file in discovered {
+        if budgets.limit_for_path(&file.display_path).is_none() {
+            continue;
+        }
+        let source =
+            fs::read_to_string(&file.path).map_err(|err| KibanError::io(&file.path, err))?;
+        out.extend(check_one_budget_file(
+            &file.display_path,
+            &source,
+            budgets,
+            &patterns,
+        ));
+    }
+    Ok(out)
+}
+
+/// Evaluates `specs/budget` against one in-memory Markdown buffer (used by
+/// `kiban lsp`).
+///
+/// # Errors
+///
+/// Fails with [`KibanError`] when `OPENSPEC_BUDGETS` is invalid.
+pub fn evaluate_specs_buffer(
+    plan: &Plan,
+    rel_path: &str,
+    source: &str,
+) -> Result<Vec<Diagnostic>, KibanError> {
+    if !pack_or_selector_active(plan, &[], OPENSPEC_PACKS, "specs")
+        || !rule_selected(plan, &[], SPECS_BUDGET_RULE)
+    {
+        return Ok(Vec::new());
+    }
+    let budgets = SpecsBudgets::from_plan(plan)?;
+    if budgets.limit_for_path(rel_path).is_none() {
+        return Ok(Vec::new());
+    }
+    let patterns = BudgetPatterns::compile()?;
+    Ok(check_one_budget_file(rel_path, source, budgets, &patterns))
+}
+
+/// Evaluates one `OpenSpec` change file against explicit `budgets`.
+///
+/// # Errors
+///
+/// Fails with [`KibanError`] if internal patterns fail to compile.
+pub fn check_budget_text(
+    rel_path: &str,
+    source: &str,
+    budgets: SpecsBudgets,
+) -> Result<Vec<Diagnostic>, KibanError> {
+    let patterns = BudgetPatterns::compile()?;
+    Ok(check_one_budget_file(rel_path, source, budgets, &patterns))
+}
+
+struct BudgetPatterns {
+    ref_link_def: Regex,
+    evidence_note_start: Regex,
+}
+
+impl BudgetPatterns {
+    fn compile() -> Result<Self, KibanError> {
+        let map_err = |err: regex::Error| KibanError::Eval(format!("specs regex error: {err}"));
+        Ok(Self {
+            ref_link_def: Regex::new(
+                r#"^[ \t]*\[[^\]^][^\]]*\]:[ \t]*[^ \t]+([ \t]+("[^"]*"|\([^)]*\)))?[ \t]*$"#,
+            )
+            .map_err(map_err)?,
+            evidence_note_start: Regex::new(r"^[ \t]+[-*+][ \t]+\[?[0-9]{4}-[0-9]{2}-[0-9]{2}")
+                .map_err(map_err)?,
+        })
+    }
+}
+
+fn check_one_budget_file(
+    rel_path: &str,
+    source: &str,
+    budgets: SpecsBudgets,
+    patterns: &BudgetPatterns,
+) -> Vec<Diagnostic> {
+    let Some((limit, is_tasks)) = budgets.limit_for_path(rel_path) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut words = 0usize;
+    let mut active_note: Option<(usize, usize, usize)> = None;
+
+    for (idx, raw) in source.lines().enumerate() {
+        let line_num = idx + 1;
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        if patterns.ref_link_def.is_match(line) {
+            continue;
+        }
+        let token_count = line.split_whitespace().count();
+        if !is_tasks {
+            words += token_count;
+            continue;
+        }
+        let indent = line
+            .bytes()
+            .take_while(|&b| b == b' ' || b == b'\t')
+            .count();
+        if let Some((note_line, note_indent, note_words)) = active_note
+            && token_count > 0
+            && indent <= note_indent
+        {
+            flush_note(
+                rel_path,
+                source,
+                note_line,
+                note_words,
+                budgets.note,
+                &mut out,
+            );
+            active_note = None;
+        }
+        if active_note.is_none() && patterns.evidence_note_start.is_match(line) {
+            active_note = Some((line_num, indent, 0));
+        }
+        if let Some((_, _, ref mut note_words)) = active_note {
+            *note_words += token_count;
+        } else {
+            words += token_count;
+        }
+    }
+
+    if let Some((note_line, _, note_words)) = active_note {
+        flush_note(
+            rel_path,
+            source,
+            note_line,
+            note_words,
+            budgets.note,
+            &mut out,
+        );
+    }
+
+    if words > limit {
+        out.push(Diagnostic {
+            rule_id: SPECS_BUDGET_RULE.to_owned(),
+            path: rel_path.to_owned(),
+            span: line_span(source, 1),
+            severity: Severity::Error,
+            message: format!("{words} words, over its budget of {limit}"),
+            note: Some(
+                "Split each change over a budget into smaller changes, each with its own proposal."
+                    .to_owned(),
+            ),
+            fix: None,
+        });
+    }
+
+    out
+}
+
+fn flush_note(
+    rel_path: &str,
+    source: &str,
+    note_line: usize,
+    note_words: usize,
+    limit: usize,
+    out: &mut Vec<Diagnostic>,
+) {
+    if note_words > limit {
+        out.push(Diagnostic {
+            rule_id: SPECS_BUDGET_RULE.to_owned(),
+            path: rel_path.to_owned(),
+            span: line_span(source, note_line),
+            severity: Severity::Error,
+            message: format!("evidence note has {note_words} words, over its budget of {limit}"),
+            note: Some(
+                "Split each change over a budget into smaller changes, each with its own proposal."
+                    .to_owned(),
+            ),
+            fix: None,
+        });
+    }
+}
+
+fn apply_override_usize(val: &Value, key: &str, slot: &mut usize) {
+    if let Some(n) = val
+        .get(key)
+        .and_then(Value::as_u64)
+        .and_then(|v| usize::try_from(v).ok())
+        && n > 0
+    {
+        *slot = n;
+    }
+}

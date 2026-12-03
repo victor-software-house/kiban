@@ -64,6 +64,7 @@ fn incremental_blake3_cache_hits_and_invalidates_on_config_change() {
         scope: FileScope::All,
         cache_mode: CacheMode::Enabled,
         cache_file: Some(scenario.cache_file()),
+        selectors: Vec::new(),
     };
 
     let first = run_check(&fixture, &plan, &opts).expect("first run must succeed");

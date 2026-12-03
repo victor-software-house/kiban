@@ -1,0 +1,24 @@
+name: CI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+permissions: {}
+jobs:
+  build:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    env:
+      MISE_ENV: ci
+    steps:
+      - uses: actions/checkout@1111111111111111111111111111111111111111 # v4
+      - uses: example-org/actions/mise@2222222222222222222222222222222222222222 # v1
+        with:
+          env: ci
+      - run: mise run check

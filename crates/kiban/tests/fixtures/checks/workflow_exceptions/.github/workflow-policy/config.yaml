@@ -1,0 +1,10 @@
+workflow_policy:
+  exceptions:
+    - rule: scripts
+      file: ci.yml
+      job: deploy
+      step: Inline script
+      reason: one-off bootstrap script
+    - rule: permissions
+      file: ci.yml
+      job: deploy

@@ -1,0 +1,6 @@
+["check:tools"]
+tools = { ripgrep = "14.1.1" }
+run = "rg foo"
+
+["check:wrap"]
+run = "bash mise-tasks/check/short.sh"
