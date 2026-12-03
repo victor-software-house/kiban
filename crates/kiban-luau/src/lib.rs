@@ -1,5 +1,6 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
-//! Phase 1 Luau planner, `.luaurc` loader, `.kiban/` reader, and Phase 2 workers.
+//! Phase 1 Luau planner, `.luaurc` loader, `.kiban/` reader, and Phase 2
+//! workers.
 //!
 //! [`sandbox::evaluate_plan`] runs `kiban.luau` or `.kiban/` in a pure Luau
 //! sandbox with a 10 ms CPU cap. [`worker::run_luau_checks`] runs custom check

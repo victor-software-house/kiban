@@ -243,11 +243,15 @@ fn build_callback_context(
             let message: String = tbl.get("message")?;
             let line = tbl.get::<Option<usize>>("line")?.unwrap_or(1).max(1);
             let col = tbl.get::<Option<usize>>("col")?.unwrap_or(1).max(1);
-            let end_line = tbl.get::<Option<usize>>("end_line")?.unwrap_or(line).max(line);
+            let end_line = tbl
+                .get::<Option<usize>>("end_line")?
+                .unwrap_or(line)
+                .max(line);
             let end_col = tbl.get::<Option<usize>>("end_col")?.unwrap_or(col).max(1);
             let severity = match tbl.get::<Option<String>>("severity")? {
-                Some(raw) => Severity::parse(&raw)
-                    .map_err(|err| LuaError::RuntimeError(err.to_string()))?,
+                Some(raw) => {
+                    Severity::parse(&raw).map_err(|err| LuaError::RuntimeError(err.to_string()))?
+                }
                 None => Severity::Error,
             };
             let rule_id = tbl
