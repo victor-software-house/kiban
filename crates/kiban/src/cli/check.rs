@@ -103,31 +103,10 @@ where
         }
     };
 
-    if invocation.fix_mode == FixMode::Apply {
-        match apply_fixes(&repo_root, &report.diagnostics) {
-            Ok(fixed) => {
-                if fixed.files_skipped > 0 {
-                    let _ = writeln!(
-                        err,
-                        "kiban check: skipped {} fix target(s) outside repository root",
-                        fixed.files_skipped
-                    );
-                }
-                if fixed.edits_applied > 0 {
-                    report = match run_check(&repo_root, &plan, &options) {
-                        Ok(updated) => updated,
-                        Err(check_err) => {
-                            let _ = writeln!(err, "kiban check: {check_err}");
-                            return ExitCode::FAILURE;
-                        }
-                    };
-                }
-            }
-            Err(fix_err) => {
-                let _ = writeln!(err, "kiban check: {fix_err}");
-                return ExitCode::FAILURE;
-            }
-        }
+    if invocation.fix_mode == FixMode::Apply
+        && !apply_fix_pass(&repo_root, &plan, &options, &mut report, err)
+    {
+        return ExitCode::FAILURE;
     }
 
     if !run_active_luau_checks(
@@ -156,6 +135,42 @@ where
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+fn apply_fix_pass(
+    repo_root: &Path,
+    plan: &Plan,
+    options: &CheckOptions,
+    report: &mut CheckReport,
+    err: &mut impl Write,
+) -> bool {
+    let fixed = match apply_fixes(repo_root, &report.diagnostics) {
+        Ok(fixed) => fixed,
+        Err(fix_err) => {
+            let _ = writeln!(err, "kiban check: {fix_err}");
+            return false;
+        }
+    };
+    if fixed.files_skipped > 0 {
+        let _ = writeln!(
+            err,
+            "kiban check: skipped {} fix target(s) outside repository root",
+            fixed.files_skipped
+        );
+    }
+    if fixed.edits_applied == 0 {
+        return true;
+    }
+    match run_check(repo_root, plan, options) {
+        Ok(updated) => {
+            *report = updated;
+            true
+        }
+        Err(check_err) => {
+            let _ = writeln!(err, "kiban check: {check_err}");
+            false
+        }
     }
 }
 
