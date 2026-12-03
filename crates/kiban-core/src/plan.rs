@@ -1,0 +1,351 @@
+//! Immutable Phase 1 execution plan types and profile filtering.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::KibanError;
+
+/// Diagnostic severity for a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    /// Fails `kiban check`.
+    Error,
+    /// Reported without failing `kiban check`.
+    Warn,
+    /// Disabled rule.
+    Off,
+}
+
+impl Severity {
+    /// Parses a Luau severity string (`error`, `warn`, `warning`, or `off`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError::Plan`] when the string is not a recognized
+    /// severity.
+    pub fn parse(raw: &str) -> Result<Self, KibanError> {
+        match raw {
+            "error" => Ok(Self::Error),
+            "warn" | "warning" => Ok(Self::Warn),
+            "off" => Ok(Self::Off),
+            other => Err(KibanError::Plan(format!(
+                r#"unknown severity {other:?}; expected "error", "warn", or "off""#
+            ))),
+        }
+    }
+}
+
+/// Operating system filter on a check or profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TargetOs {
+    /// macOS (`darwin`).
+    Macos,
+    /// Linux.
+    Linux,
+}
+
+impl TargetOs {
+    /// Parses a Luau OS filter (`macos` or `linux`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError::Plan`] for unsupported OS names.
+    pub fn parse(raw: &str) -> Result<Self, KibanError> {
+        match raw {
+            "macos" => Ok(Self::Macos),
+            "linux" => Ok(Self::Linux),
+            other => Err(KibanError::Plan(format!(
+                r#"unknown os {other:?}; expected "macos" or "linux""#
+            ))),
+        }
+    }
+}
+
+/// Top-level repository settings declared via `repo { ... }`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct RepoSettings {
+    /// Default Git branch name (`main` when omitted).
+    pub default_branch: Option<String>,
+    /// Generated file globs skipped by linters.
+    pub generated: Vec<String>,
+}
+
+/// One structural or document rule declared via `rule "<id>" { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuleSpec {
+    /// Unique rule identifier (for example `rust/no-escaped-quote`).
+    pub id: String,
+    /// Tree-sitter language key, when targeting a source language.
+    pub lang: Option<String>,
+    /// File glob filter when targeting documents or restricted paths.
+    pub files: Vec<String>,
+    /// AST node or document selector (`string_literal`, `workflow.step`).
+    pub on: Option<String>,
+    /// Structural pattern string for pure native matching.
+    pub pattern: Option<String>,
+    /// Severity level (`error` by default).
+    pub severity: Severity,
+    /// Default diagnostic message.
+    pub message: Option<String>,
+    /// Whether the rule registered a Luau `match` callback (not run in Phase
+    /// 1).
+    pub has_callback: bool,
+    /// Source file that registered this rule.
+    pub defined_in: String,
+}
+
+/// One check declared via `check "<id>" { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckSpec {
+    /// Unique check identifier.
+    pub id: String,
+    /// Optional OS gate (`macos` or `linux`).
+    pub os: Option<TargetOs>,
+    /// File globs that activate this check.
+    pub globs: Vec<String>,
+    /// External `mise` tools required when this check runs.
+    pub tools: Vec<String>,
+    /// Optional external command argv (`cmd = { ... }`).
+    pub cmd: Vec<String>,
+    /// Whether a Luau `run` callback was registered (never executed in Phase
+    /// 1).
+    pub has_run: bool,
+    /// Whether a Luau `fix` callback was registered (never executed in Phase
+    /// 1).
+    pub has_fix: bool,
+    /// Source file that registered this check.
+    pub defined_in: String,
+}
+
+/// One external `--config` tool adapter declared via `tool "<id>" { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ToolAdapterSpec {
+    /// Adapter identifier (for example `typos` or `hakkiri`).
+    pub id: String,
+    /// Executable binary name.
+    pub bin: String,
+    /// File globs triggering this adapter.
+    pub globs: Vec<String>,
+    /// Source file that registered this adapter.
+    pub defined_in: String,
+}
+
+/// One monorepo component declared via `component "<name>" { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ComponentSpec {
+    /// Component name (for example `cli` or `worker`).
+    pub name: String,
+    /// Relative path inside the repository.
+    pub path: String,
+    /// Packs enabled for this component.
+    pub packs: Vec<String>,
+    /// Source file that registered this component.
+    pub defined_in: String,
+}
+
+/// One named execution profile declared via `profile "<name>" { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProfileSpec {
+    /// Profile name (`pre-push`, `ci`, etc.).
+    pub name: String,
+    /// Optional OS gate for the profile.
+    pub os: Option<TargetOs>,
+    /// Optional output format (`terminal` or `github`).
+    pub format: Option<String>,
+    /// Check, rule, or pack selectors to run.
+    pub run: Vec<String>,
+}
+
+/// One toggleable overlay declared via `overlay "<name>" { ... }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OverlaySpec {
+    /// Overlay name (`strict`, etc.).
+    pub name: String,
+    /// Disabled rule or check IDs added by this overlay.
+    pub disable: Vec<String>,
+    /// Extra check IDs enabled by this overlay.
+    pub run: Vec<String>,
+}
+
+/// Immutable output of Phase 1 planning.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Plan {
+    /// Source files evaluated in deterministic order.
+    pub sources: Vec<String>,
+    /// Combined BLAKE3 digest of `.luaurc`, discovered sources, and required
+    /// modules.
+    pub config_digest: String,
+    /// Elapsed Phase 1 planning time in microseconds.
+    pub elapsed_micros: u64,
+    /// Top-level repository settings.
+    pub repo: RepoSettings,
+    /// Enabled pack references (`@std/...`, etc.).
+    pub packs: Vec<String>,
+    /// Disabled rule or check IDs.
+    pub disabled: BTreeSet<String>,
+    /// Per-rule or per-tool JSON overrides declared via `configure "<id>" { ...
+    /// }`.
+    pub overrides: BTreeMap<String, serde_json::Value>,
+    /// Registered structural and document rules.
+    pub rules: Vec<RuleSpec>,
+    /// Registered custom checks.
+    pub checks: Vec<CheckSpec>,
+    /// Registered Tier 3 tool adapters.
+    pub tools: Vec<ToolAdapterSpec>,
+    /// Registered monorepo components.
+    pub components: Vec<ComponentSpec>,
+    /// Named profiles keyed by name.
+    pub profiles: BTreeMap<String, ProfileSpec>,
+    /// Named overlays keyed by name.
+    pub overlays: BTreeMap<String, OverlaySpec>,
+}
+
+/// Filter options applied to a [`Plan`] when resolving active checks and tools.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PlanFilter {
+    /// Optional profile name (`--profile`).
+    pub profile: Option<String>,
+    /// Optional component name (`--component`).
+    pub component: Option<String>,
+    /// Optional overlay name (`--overlay`).
+    pub overlay: Option<String>,
+    /// Optional host OS filter.
+    pub host_os: Option<TargetOs>,
+}
+
+impl Plan {
+    /// Resolves the sorted, deduplicated list of external `mise` tools required
+    /// by active checks.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError::Plan`] if `filter` names an unknown profile,
+    /// component, or overlay.
+    pub fn required_tools(&self, filter: &PlanFilter) -> Result<Vec<String>, KibanError> {
+        let mut disabled = self.disabled.clone();
+        let overlay = filter
+            .overlay
+            .as_deref()
+            .map(|name| {
+                self.overlays
+                    .get(name)
+                    .ok_or_else(|| KibanError::Plan(format!("unknown overlay {name:?}")))
+            })
+            .transpose()?;
+        if let Some(ov) = overlay {
+            disabled.extend(ov.disable.iter().cloned());
+        }
+
+        let component = filter
+            .component
+            .as_deref()
+            .map(|name| {
+                self.components
+                    .iter()
+                    .find(|c| c.name == name)
+                    .ok_or_else(|| KibanError::Plan(format!("unknown component {name:?}")))
+            })
+            .transpose()?;
+
+        let mut selected: Option<BTreeSet<&str>> = match &filter.profile {
+            Some(name) => {
+                let profile = self
+                    .profiles
+                    .get(name)
+                    .ok_or_else(|| KibanError::Plan(format!("unknown profile {name:?}")))?;
+                if let (Some(profile_os), Some(host_os)) = (profile.os, filter.host_os)
+                    && profile_os != host_os
+                {
+                    return Ok(Vec::new());
+                }
+                if profile.run.iter().any(|entry| entry == "all") {
+                    None
+                } else {
+                    Some(profile.run.iter().map(String::as_str).collect())
+                }
+            }
+            None => None,
+        };
+
+        if let Some(ov) = overlay {
+            if ov.run.iter().any(|entry| entry == "all") {
+                selected = None;
+            } else if let Some(set) = &mut selected {
+                set.extend(ov.run.iter().map(String::as_str));
+            }
+        }
+
+        let mut needed = BTreeSet::new();
+        for check in &self.checks {
+            if disabled.contains(&check.id) {
+                continue;
+            }
+            if let (Some(check_os), Some(host_os)) = (check.os, filter.host_os)
+                && check_os != host_os
+            {
+                continue;
+            }
+            if !matches_component(&check.globs, &check.defined_in, component) {
+                continue;
+            }
+            if let Some(set) = &selected
+                && !set.contains(check.id.as_str())
+            {
+                continue;
+            }
+            needed.extend(check.tools.iter().cloned());
+        }
+
+        for adapter in &self.tools {
+            if disabled.contains(&adapter.id) {
+                continue;
+            }
+            if !matches_component(&adapter.globs, &adapter.defined_in, component) {
+                continue;
+            }
+            if let Some(set) = &selected
+                && !set.contains(adapter.id.as_str())
+                && !set.contains("lint")
+            {
+                continue;
+            }
+            needed.insert(adapter.bin.clone());
+        }
+
+        Ok(needed.into_iter().collect())
+    }
+}
+
+fn matches_component(
+    globs: &[String],
+    defined_in: &str,
+    component: Option<&ComponentSpec>,
+) -> bool {
+    let Some(comp) = component else {
+        return true;
+    };
+    let prefix = comp.path.trim_start_matches("./").trim_matches('/');
+    if prefix.is_empty() || prefix == "." || globs.is_empty() {
+        return true;
+    }
+    let defined = defined_in.trim_start_matches("./");
+    if path_under_prefix(defined, prefix) {
+        return true;
+    }
+    globs.iter().any(|glob| {
+        let normalized = glob.trim_start_matches("./");
+        normalized.starts_with("**")
+            || normalized.starts_with('*')
+            || path_under_prefix(normalized, prefix)
+    })
+}
+
+fn path_under_prefix(path: &str, prefix: &str) -> bool {
+    path == prefix
+        || path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/'))
+}

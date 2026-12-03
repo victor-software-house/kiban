@@ -1,0 +1,22 @@
+[package]
+name = "kiban-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Core plan, diagnostic, cache, and pack types for kiban"
+license.workspace = true
+repository.workspace = true
+keywords = ["lint", "kiban", "diagnostics", "cache"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+blake3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

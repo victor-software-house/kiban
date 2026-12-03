@@ -1,0 +1,24 @@
+[package]
+name = "kiban-luau"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Phase 1 pure Luau sandbox, .luaurc resolver, and .kiban loader for kiban"
+license.workspace = true
+repository.workspace = true
+keywords = ["lint", "kiban", "luau", "sandbox"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+blake3.workspace = true
+kiban-core.workspace = true
+mlua.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,31 @@
+[package]
+name = "kiban-syntax"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Static Tree-sitter grammars, AST helpers, and kiban-ignore parser for kiban"
+license.workspace = true
+repository.workspace = true
+keywords = ["lint", "kiban", "tree-sitter", "syntax"]
+categories = ["development-tools", "parser-implementations"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+kiban-core.workspace = true
+serde.workspace = true
+tree-sitter.workspace = true
+tree-sitter-bash.workspace = true
+tree-sitter-go.workspace = true
+tree-sitter-luau.workspace = true
+tree-sitter-nix.workspace = true
+tree-sitter-rust.workspace = true
+tree-sitter-swift.workspace = true
+tree-sitter-toml-ng.workspace = true
+tree-sitter-typescript.workspace = true
+tree-sitter-yaml.workspace = true
+
+[lints]
+workspace = true

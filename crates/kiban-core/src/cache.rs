@@ -1,0 +1,154 @@
+//! File cache keyed by path, hash, and config digest.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::{env, fs, process};
+
+use serde::{Deserialize, Serialize};
+
+use crate::VERSION;
+use crate::diagnostic::Diagnostic;
+use crate::error::KibanError;
+
+const CACHE_SCHEMA_VERSION: u32 = 1;
+
+/// Controls whether incremental caching is used during `kiban check`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CacheMode {
+    /// Read and update the cache file on disk.
+    #[default]
+    Enabled,
+    /// Ignore any cached entries and write nothing to disk.
+    Disabled,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedFile {
+    blake3: String,
+    diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CacheDisk {
+    version: u32,
+    kiban_version: String,
+    config_digest: String,
+    entries: BTreeMap<String, CachedFile>,
+}
+
+/// Per-repository incremental cache keyed by `(path, blake3, config_digest)`.
+#[derive(Debug, Clone)]
+pub struct EvalCache {
+    config_digest: String,
+    entries: BTreeMap<String, CachedFile>,
+}
+
+impl EvalCache {
+    /// Creates an empty cache bound to `config_digest`.
+    #[must_use]
+    pub fn new(config_digest: impl Into<String>) -> Self {
+        Self {
+            config_digest: config_digest.into(),
+            entries: BTreeMap::new(),
+        }
+    }
+
+    /// Loads a cache file when schema, crate version, and config digest match.
+    ///
+    /// Corrupt, missing, or stale cache files return an empty cache.
+    #[must_use]
+    pub fn load(cache_file: &Path, config_digest: &str) -> Self {
+        let Ok(raw) = fs::read_to_string(cache_file) else {
+            return Self::new(config_digest);
+        };
+        let Ok(disk) = serde_json::from_str::<CacheDisk>(&raw) else {
+            return Self::new(config_digest);
+        };
+        if disk.version != CACHE_SCHEMA_VERSION
+            || disk.kiban_version != VERSION
+            || disk.config_digest != config_digest
+        {
+            return Self::new(config_digest);
+        }
+        Self {
+            config_digest: disk.config_digest,
+            entries: disk.entries,
+        }
+    }
+
+    /// Returns cached diagnostics when `path` matches `blake3`.
+    #[must_use]
+    pub fn lookup(&self, path: &str, blake3: &str) -> Option<&[Diagnostic]> {
+        let entry = self.entries.get(path)?;
+        (entry.blake3 == blake3).then_some(entry.diagnostics.as_slice())
+    }
+
+    /// Inserts or replaces one file's cached diagnostics.
+    pub fn record(&mut self, path: String, blake3: String, diagnostics: Vec<Diagnostic>) {
+        self.entries.insert(
+            path,
+            CachedFile {
+                blake3,
+                diagnostics,
+            },
+        );
+    }
+
+    /// Retains only entries present in `live_paths`, returning how many stale
+    /// entries were dropped.
+    pub fn retain_paths(&mut self, live_paths: &BTreeSet<String>) -> usize {
+        let before = self.entries.len();
+        self.entries.retain(|path, _| live_paths.contains(path));
+        before.saturating_sub(self.entries.len())
+    }
+
+    /// Writes the cache atomically to `cache_file`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError::Io`] or [`KibanError::Eval`] if creating the
+    /// parent dir, serializing, or renaming fails.
+    pub fn save(&self, cache_file: &Path) -> Result<(), KibanError> {
+        if let Some(parent) = cache_file.parent() {
+            fs::create_dir_all(parent).map_err(|err| KibanError::io(parent, err))?;
+        }
+        let disk = CacheDisk {
+            version: CACHE_SCHEMA_VERSION,
+            kiban_version: VERSION.to_owned(),
+            config_digest: self.config_digest.clone(),
+            entries: self.entries.clone(),
+        };
+        let encoded = serde_json::to_vec(&disk)
+            .map_err(|err| KibanError::Eval(format!("failed to encode cache: {err}")))?;
+        let tmp_name = format!(
+            "{}.tmp.{}",
+            cache_file
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("cache"),
+            process::id()
+        );
+        let tmp_path = cache_file.with_file_name(tmp_name);
+        fs::write(&tmp_path, encoded).map_err(|err| KibanError::io(&tmp_path, err))?;
+        fs::rename(&tmp_path, cache_file).map_err(|err| {
+            let _ = fs::remove_file(&tmp_path);
+            KibanError::io(cache_file, err)
+        })
+    }
+}
+
+/// Returns the default path under `$XDG_CACHE_HOME/kiban/eval/`.
+#[must_use]
+pub fn default_cache_file(repo_root: &Path) -> Option<PathBuf> {
+    let base = env::var_os("XDG_CACHE_HOME")
+        .filter(|val| !val.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
+    let canonical = repo_root
+        .canonicalize()
+        .unwrap_or_else(|_| repo_root.to_path_buf());
+    let key = blake3::hash(canonical.to_string_lossy().as_bytes())
+        .to_hex()
+        .to_string();
+    Some(base.join("kiban").join("eval").join(format!("{key}.json")))
+}

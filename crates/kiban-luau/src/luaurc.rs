@@ -1,0 +1,196 @@
+//! `.luaurc` reader and `@alias` path lookup.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use kiban_core::error::KibanError;
+use serde::Deserialize;
+
+/// Settings read from `.luaurc`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LuauRc {
+    /// Luau mode (`strict`, `nonstrict`, or `nocheck`).
+    pub language_mode: Option<String>,
+    /// Lowercase alias map from `.luaurc`, rooted at the repo.
+    pub aliases: BTreeMap<String, PathBuf>,
+    /// BLAKE3 digest of `.luaurc` when the file exists on disk.
+    pub digest: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawLuauRc {
+    #[serde(default)]
+    language_mode: Option<String>,
+    #[serde(default)]
+    aliases: BTreeMap<String, String>,
+}
+
+impl LuauRc {
+    /// Reads `<repo_root>/.luaurc` if it exists, or returns defaults.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError::Io`] on a read error, or
+    /// [`KibanError::Config`] on bad JSON or paths.
+    pub fn load(repo_root: &Path) -> Result<Self, KibanError> {
+        let rc_path = repo_root.join(".luaurc");
+        if !rc_path.is_file() {
+            return Ok(Self::default());
+        }
+        let raw = fs::read_to_string(&rc_path).map_err(|err| KibanError::io(&rc_path, err))?;
+        let digest = blake3::hash(raw.as_bytes()).to_hex().to_string();
+        let parsed: RawLuauRc = serde_json::from_str(&raw)
+            .map_err(|err| KibanError::config(&rc_path, format!("invalid JSON: {err}")))?;
+
+        let mut aliases = BTreeMap::new();
+        for (alias, target) in parsed.aliases {
+            if !is_valid_alias_name(&alias) {
+                return Err(KibanError::config(
+                    &rc_path,
+                    format!("invalid alias name {alias:?}"),
+                ));
+            }
+            let target_path = Path::new(&target);
+            if has_parent_dir(target_path) || target_path.is_absolute() {
+                return Err(KibanError::config(
+                    &rc_path,
+                    format!("alias {alias:?} must stay inside the repository: {target:?}"),
+                ));
+            }
+            let joined = normalize_inside(repo_root, &repo_root.join(target_path));
+            aliases.insert(alias.to_ascii_lowercase(), joined);
+        }
+
+        Ok(Self {
+            language_mode: parsed.language_mode,
+            aliases,
+            digest: Some(digest),
+        })
+    }
+
+    /// Resolves a Luau `require(...)` path from `.luaurc` aliases or the caller
+    /// dir.
+    ///
+    /// Blocks `..` climbs, root paths, and files outside `repo_root`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError::UnsafeRequire`] on blocked paths, unknown
+    /// aliases, or missing files.
+    pub fn resolve_require(
+        &self,
+        repo_root: &Path,
+        caller_file: &Path,
+        specifier: &str,
+    ) -> Result<PathBuf, KibanError> {
+        if specifier.is_empty() {
+            return Err(KibanError::UnsafeRequire {
+                specifier: specifier.to_owned(),
+                reason: "module specifier must not be empty".to_owned(),
+            });
+        }
+        if specifier.contains("..") {
+            return Err(KibanError::UnsafeRequire {
+                specifier: specifier.to_owned(),
+                reason:
+                    "parent-directory traversal ('..') is forbidden; declare an @alias in .luaurc"
+                        .to_owned(),
+            });
+        }
+        if specifier.starts_with('/') || specifier.starts_with('\\') {
+            return Err(KibanError::UnsafeRequire {
+                specifier: specifier.to_owned(),
+                reason: "absolute paths are forbidden in require(...)".to_owned(),
+            });
+        }
+
+        let base = if let Some(rest) = specifier.strip_prefix('@') {
+            let (alias_raw, sub) = rest.split_once('/').unwrap_or((rest, ""));
+            let key = alias_raw.to_ascii_lowercase();
+            let root = self
+                .aliases
+                .get(&key)
+                .ok_or_else(|| KibanError::UnsafeRequire {
+                    specifier: specifier.to_owned(),
+                    reason: format!("unknown alias '@{alias_raw}'; define it in .luaurc"),
+                })?;
+            if sub.is_empty() {
+                root.clone()
+            } else {
+                root.join(sub)
+            }
+        } else if let Some(rest) = specifier.strip_prefix("./") {
+            let caller_dir = caller_file.parent().unwrap_or(repo_root);
+            caller_dir.join(rest)
+        } else {
+            return Err(KibanError::UnsafeRequire {
+                specifier: specifier.to_owned(),
+                reason: "require(...) must start with '@alias/' or './'".to_owned(),
+            });
+        };
+
+        let resolved = find_luau_module(&base).ok_or_else(|| KibanError::UnsafeRequire {
+            specifier: specifier.to_owned(),
+            reason: format!("no .luau module found at {}", base.display()),
+        })?;
+
+        let canonical_root = repo_root
+            .canonicalize()
+            .map_err(|err| KibanError::io(repo_root, err))?;
+        let canonical_target = resolved
+            .canonicalize()
+            .map_err(|err| KibanError::io(&resolved, err))?;
+        if !canonical_target.starts_with(&canonical_root) {
+            return Err(KibanError::UnsafeRequire {
+                specifier: specifier.to_owned(),
+                reason: "resolved module escapes repository root".to_owned(),
+            });
+        }
+
+        Ok(canonical_target)
+    }
+}
+
+fn is_valid_alias_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+fn has_parent_dir(path: &Path) -> bool {
+    path.components()
+        .any(|component| matches!(component, Component::ParentDir))
+}
+
+fn normalize_inside(root: &Path, candidate: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in candidate.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if out != root {
+                    let _ = out.pop();
+                }
+            }
+            Component::Prefix(prefix) => out.push(prefix.as_os_str()),
+            Component::RootDir => out.push(component.as_os_str()),
+            Component::Normal(part) => out.push(part),
+        }
+    }
+    out
+}
+
+fn find_luau_module(base: &Path) -> Option<PathBuf> {
+    if base.extension().is_some_and(|ext| ext == "luau") && base.is_file() {
+        return Some(base.to_path_buf());
+    }
+    let with_ext = base.with_extension("luau");
+    if with_ext.is_file() {
+        return Some(with_ext);
+    }
+    let init = base.join("init.luau");
+    init.is_file().then_some(init)
+}

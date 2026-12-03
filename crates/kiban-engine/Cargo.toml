@@ -1,0 +1,27 @@
+[package]
+name = "kiban-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Parallel Tree-sitter rule evaluator and repository file walker for kiban"
+license.workspace = true
+repository.workspace = true
+keywords = ["lint", "kiban", "tree-sitter", "rules"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+blake3.workspace = true
+globset.workspace = true
+ignore.workspace = true
+kiban-core.workspace = true
+kiban-syntax.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

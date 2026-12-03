@@ -1,0 +1,145 @@
+//! Static Tree-sitter grammars and language detection.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use tree_sitter::Language as TsLanguage;
+
+/// Source language backed by a compiled-in Tree-sitter C grammar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    /// Rust (`*.rs`).
+    Rust,
+    /// POSIX shell and Bash (`*.sh`, `*.bash`, or shell shebang).
+    Bash,
+    /// Nix (`*.nix`).
+    Nix,
+    /// TOML (`*.toml`).
+    Toml,
+    /// YAML (`*.yml`, `*.yaml`).
+    Yaml,
+    /// Luau (`*.luau`).
+    Luau,
+    /// Swift (`*.swift`).
+    Swift,
+    /// Go (`*.go`).
+    Go,
+    /// TypeScript (`*.ts`, `*.mts`, `*.cts`).
+    TypeScript,
+    /// TypeScript XML syntax (`*.tsx`).
+    Tsx,
+}
+
+impl Language {
+    /// All built-in languages supported by `kiban`.
+    pub const ALL: [Self; 10] = [
+        Self::Rust,
+        Self::Bash,
+        Self::Nix,
+        Self::Toml,
+        Self::Yaml,
+        Self::Luau,
+        Self::Swift,
+        Self::Go,
+        Self::TypeScript,
+        Self::Tsx,
+    ];
+
+    /// Looks up a language from a rule's `lang = "..."` key.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key.to_ascii_lowercase().as_str() {
+            "rust" | "rs" => Some(Self::Rust),
+            "bash" | "sh" | "shell" => Some(Self::Bash),
+            "nix" => Some(Self::Nix),
+            "toml" => Some(Self::Toml),
+            "yaml" | "yml" => Some(Self::Yaml),
+            "luau" => Some(Self::Luau),
+            "swift" => Some(Self::Swift),
+            "go" | "golang" => Some(Self::Go),
+            "typescript" | "ts" => Some(Self::TypeScript),
+            "tsx" => Some(Self::Tsx),
+            _ => None,
+        }
+    }
+
+    /// Detects a language from a file extension or leading shebang line.
+    #[must_use]
+    pub fn detect(path: &Path, source: &[u8]) -> Option<Self> {
+        Self::from_path(path).or_else(|| Self::from_shebang(source))
+    }
+
+    /// Detects a language from a file path extension.
+    #[must_use]
+    pub fn from_path(path: &Path) -> Option<Self> {
+        let ext = path.extension()?.to_str()?;
+        match ext.to_ascii_lowercase().as_str() {
+            "rs" => Some(Self::Rust),
+            "sh" | "bash" => Some(Self::Bash),
+            "nix" => Some(Self::Nix),
+            "toml" => Some(Self::Toml),
+            "yml" | "yaml" => Some(Self::Yaml),
+            "luau" => Some(Self::Luau),
+            "swift" => Some(Self::Swift),
+            "go" => Some(Self::Go),
+            "ts" | "mts" | "cts" => Some(Self::TypeScript),
+            "tsx" => Some(Self::Tsx),
+            _ => None,
+        }
+    }
+
+    /// Detects shell scripts from a `#!` shebang when no extension matches.
+    #[must_use]
+    pub fn from_shebang(source: &[u8]) -> Option<Self> {
+        let first_end = source
+            .iter()
+            .position(|&b| b == b'\n')
+            .unwrap_or(source.len());
+        let first = str::from_utf8(&source[..first_end]).ok()?.trim();
+        let rest = first.strip_prefix("#!")?.trim();
+        let mut parts = rest.split_whitespace();
+        let cmd = parts.next()?;
+        let bin = Path::new(cmd).file_name()?.to_str()?;
+        let effective = if bin == "env" {
+            parts.find(|arg| !arg.starts_with('-'))?
+        } else {
+            bin
+        };
+        matches!(effective, "sh" | "bash" | "dash" | "ash").then_some(Self::Bash)
+    }
+
+    /// Returns the static Tree-sitter grammar for this language.
+    #[must_use]
+    pub fn grammar(self) -> TsLanguage {
+        match self {
+            Self::Rust => TsLanguage::from(tree_sitter_rust::LANGUAGE),
+            Self::Bash => TsLanguage::from(tree_sitter_bash::LANGUAGE),
+            Self::Nix => TsLanguage::from(tree_sitter_nix::LANGUAGE),
+            Self::Toml => TsLanguage::from(tree_sitter_toml_ng::LANGUAGE),
+            Self::Yaml => TsLanguage::from(tree_sitter_yaml::LANGUAGE),
+            Self::Luau => TsLanguage::from(tree_sitter_luau::LANGUAGE),
+            Self::Swift => TsLanguage::from(tree_sitter_swift::LANGUAGE),
+            Self::Go => TsLanguage::from(tree_sitter_go::LANGUAGE),
+            Self::TypeScript => TsLanguage::from(tree_sitter_typescript::LANGUAGE_TYPESCRIPT),
+            Self::Tsx => TsLanguage::from(tree_sitter_typescript::LANGUAGE_TSX),
+        }
+    }
+
+    /// Returns the short canonical key for diagnostics and rule routing.
+    #[must_use]
+    pub const fn as_key(self) -> &'static str {
+        match self {
+            Self::Rust => "rust",
+            Self::Bash => "bash",
+            Self::Nix => "nix",
+            Self::Toml => "toml",
+            Self::Yaml => "yaml",
+            Self::Luau => "luau",
+            Self::Swift => "swift",
+            Self::Go => "go",
+            Self::TypeScript => "typescript",
+            Self::Tsx => "tsx",
+        }
+    }
+}
