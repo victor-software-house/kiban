@@ -1,0 +1,5 @@
+---
+source: crates/kiban/tests/it/rust_structure.rs
+expression: render_diagnostics(&under_limit.diagnostics)
+---
+.kiban/baseline.toml:1:1 [error] rust/structure: stale entry src/big.rs (420 <= 800, was 900); remove it

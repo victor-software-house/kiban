@@ -1,0 +1,5 @@
+---
+source: crates/kiban/tests/it/rust_structure.rs
+expression: render_diagnostics(&unlisted.diagnostics)
+---
+src/big.rs:1:1 [error] rust/structure: src/big.rs: 900 lines exceeds limit 800

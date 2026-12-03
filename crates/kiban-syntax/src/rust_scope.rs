@@ -109,26 +109,32 @@ pub fn has_test_attribute(item: Node<'_>, source: &[u8]) -> bool {
 /// or `doctest`.
 #[must_use]
 pub fn is_cfg_test_attribute(attr_text: &str) -> bool {
+    parse_cfg_expr(attr_text).is_some_and(|expr| cfg_expr_requires(expr, TestTarget::TestOrDoctest))
+}
+
+/// Returns true when an outer or inner `#[cfg(...)]` attribute requires `test`.
+#[must_use]
+pub fn is_cfg_test_only_attribute(attr_text: &str) -> bool {
+    parse_cfg_expr(attr_text).is_some_and(|expr| cfg_expr_requires(expr, TestTarget::TestOnly))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TestTarget {
+    TestOrDoctest,
+    TestOnly,
+}
+
+fn parse_cfg_expr(attr_text: &str) -> Option<&str> {
     let trimmed = attr_text.trim();
-    let inner = trimmed
+    let body = trimmed
         .strip_prefix("#![")
         .or_else(|| trimmed.strip_prefix("#["))
         .and_then(|rest| rest.strip_suffix(']'))
-        .map(str::trim);
-    let Some(body) = inner else {
-        return false;
-    };
-    let Some(after_cfg) = body.strip_prefix("cfg") else {
-        return false;
-    };
-    let after_cfg = after_cfg.trim();
-    let Some(expr) = after_cfg
+        .map(str::trim)?;
+    let after_cfg = body.strip_prefix("cfg")?.trim();
+    after_cfg
         .strip_prefix('(')
         .and_then(|rest| rest.strip_suffix(')'))
-    else {
-        return false;
-    };
-    cfg_expr_requires_test(expr)
 }
 
 fn is_test_fn_attribute(attr_text: &str) -> bool {
@@ -192,19 +198,26 @@ fn adjacent_cfg_test_attribute(attr: Node<'_>, source: &[u8]) -> bool {
     false
 }
 
-fn cfg_expr_requires_test(raw: &str) -> bool {
+fn cfg_expr_requires(raw: &str, target: TestTarget) -> bool {
     let expr = raw.trim();
-    if expr == "test" || expr == "doctest" {
+    let direct = match target {
+        TestTarget::TestOrDoctest => expr == "test" || expr == "doctest",
+        TestTarget::TestOnly => expr == "test",
+    };
+    if direct {
         return true;
     }
     if let Some(inner) = strip_call(expr, "all") {
         return split_top_level_args(inner)
             .into_iter()
-            .any(cfg_expr_requires_test);
+            .any(|part| cfg_expr_requires(part, target));
     }
     if let Some(inner) = strip_call(expr, "any") {
         let parts = split_top_level_args(inner);
-        return !parts.is_empty() && parts.into_iter().all(cfg_expr_requires_test);
+        return !parts.is_empty()
+            && parts
+                .into_iter()
+                .all(|part| cfg_expr_requires(part, target));
     }
     false
 }

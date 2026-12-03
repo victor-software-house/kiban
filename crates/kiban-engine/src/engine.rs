@@ -1,12 +1,12 @@
 //! Parallel Tree-sitter check runner with file caching.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use kiban_core::cache::{CacheMode, EvalCache, default_cache_file};
+use kiban_core::cache::{CacheMode, EvalCache, FileStructureSummary, default_cache_file};
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
@@ -18,8 +18,15 @@ use serde::Serialize;
 
 use crate::files::{DiscoveredFile, FileScope, discover_files};
 use crate::rules::CompiledRules;
+use crate::structure::{evaluate_rust_structure, is_structure_active, summarize_rust_file};
 
 const SHEBANG_PEEK_BYTES: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StructureMode {
+    Disabled,
+    Enabled,
+}
 
 /// Options controlling one `kiban check` evaluation pass.
 #[derive(Debug, Clone, Default)]
@@ -59,6 +66,7 @@ struct FileOutcome {
     display_path: String,
     blake3: String,
     diagnostics: Vec<Diagnostic>,
+    structure: Option<FileStructureSummary>,
     hit_cache: bool,
 }
 
@@ -78,6 +86,11 @@ pub fn run_check(
 ) -> Result<CheckReport, KibanError> {
     let start = Instant::now();
     let rules = CompiledRules::from_plan(plan)?;
+    let structure_mode = if matches!(options.scope, FileScope::All) && is_structure_active(plan) {
+        StructureMode::Enabled
+    } else {
+        StructureMode::Disabled
+    };
     let discovered = discover_files(repo_root, &plan.repo.generated, &options.scope)?;
 
     let cache_path = match options.cache_mode {
@@ -95,7 +108,7 @@ pub fn run_check(
     let outcomes: Vec<Option<FileOutcome>> = discovered
         .par_iter()
         .map_init(Parser::new, |parser, file| {
-            evaluate_one_file(parser, file, &rules, &cache)
+            evaluate_one_file(parser, file, &rules, structure_mode, &cache)
         })
         .collect::<Result<Vec<_>, KibanError>>()?;
 
@@ -104,21 +117,35 @@ pub fn run_check(
     let mut cache_dirty = false;
     let mut diagnostics = Vec::new();
     let mut live_paths = BTreeSet::new();
+    let mut rust_summaries = BTreeMap::new();
 
     for outcome in outcomes.into_iter().flatten() {
         files_scanned += 1;
         live_paths.insert(outcome.display_path.clone());
+        if let Some(summary) = &outcome.structure {
+            rust_summaries.insert(outcome.display_path.clone(), summary.clone());
+        }
         if outcome.hit_cache {
             cache_hits += 1;
         } else {
             cache_dirty = true;
-            cache.record(
+            cache.record_with_structure(
                 outcome.display_path,
                 outcome.blake3,
                 outcome.diagnostics.clone(),
+                outcome.structure,
             );
         }
         diagnostics.extend(outcome.diagnostics);
+    }
+
+    if structure_mode == StructureMode::Enabled {
+        diagnostics.extend(evaluate_rust_structure(
+            repo_root,
+            plan,
+            &discovered,
+            &rust_summaries,
+        )?);
     }
 
     if let Some(path) = cache_path.as_deref()
@@ -151,22 +178,28 @@ fn evaluate_one_file(
     parser: &mut Parser,
     file: &DiscoveredFile,
     rules: &CompiledRules,
+    structure_mode: StructureMode,
     cache: &EvalCache,
 ) -> Result<Option<FileOutcome>, KibanError> {
-    let Some(lang) = detect_active_language(&file.path, rules)? else {
+    let Some(lang) = detect_active_language(&file.path, rules, structure_mode)? else {
         return Ok(None);
     };
 
     let source = fs::read(&file.path).map_err(|err| KibanError::io(&file.path, err))?;
     let digest = blake3::hash(&source).to_hex().to_string();
 
-    if let Some(cached) = cache.lookup(&file.display_path, &digest) {
-        return Ok(Some(FileOutcome {
-            display_path: file.display_path.clone(),
-            blake3: digest,
-            diagnostics: cached.to_vec(),
-            hit_cache: true,
-        }));
+    if let Some((cached_diags, cached_structure)) = cache.lookup_entry(&file.display_path, &digest)
+    {
+        let needs_summary = lang == Language::Rust && structure_mode == StructureMode::Enabled;
+        if !needs_summary || cached_structure.is_some() {
+            return Ok(Some(FileOutcome {
+                display_path: file.display_path.clone(),
+                blake3: digest,
+                diagnostics: cached_diags.to_vec(),
+                structure: cached_structure.cloned(),
+                hit_cache: true,
+            }));
+        }
     }
 
     parser.set_language(&lang.grammar()).map_err(|err| {
@@ -179,6 +212,8 @@ fn evaluate_one_file(
         )));
     };
 
+    let structure = (lang == Language::Rust && structure_mode == StructureMode::Enabled)
+        .then(|| summarize_rust_file(&file.display_path, &tree, &source));
     let suppressions = collect_suppressions(&file.display_path, &tree, &source);
     let raw_diags = rules.evaluate_tree(lang, &file.display_path, &tree, &source);
     let diagnostics = apply_suppressions(&file.display_path, &suppressions, raw_diags);
@@ -187,6 +222,7 @@ fn evaluate_one_file(
         display_path: file.display_path.clone(),
         blake3: digest,
         diagnostics,
+        structure,
         hit_cache: false,
     }))
 }
@@ -194,9 +230,12 @@ fn evaluate_one_file(
 fn detect_active_language(
     path: &Path,
     rules: &CompiledRules,
+    structure_mode: StructureMode,
 ) -> Result<Option<Language>, KibanError> {
     if let Some(lang) = Language::from_path(path) {
-        return Ok(rules.has_rules_for(lang).then_some(lang));
+        let active = rules.has_rules_for(lang)
+            || (lang == Language::Rust && structure_mode == StructureMode::Enabled);
+        return Ok(active.then_some(lang));
     }
     if path.extension().is_some() || !rules.has_rules_for(Language::Bash) {
         return Ok(None);

@@ -1,0 +1,5 @@
+---
+source: crates/kiban/tests/it/rust_structure.rs
+expression: render_diagnostics(&loose.diagnostics)
+---
+.kiban/baseline.toml:1:1 [error] rust/structure: loose baseline cap for src/big.rs (baseline 900, actual 850); tighten to 850
