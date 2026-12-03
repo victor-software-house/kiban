@@ -1,0 +1,414 @@
+//! Phase 1 declarative Luau DSL builder bindings and JSON conversion.
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+use mlua::{Error as LuaError, Function, Lua, Table, Value};
+use serde_json::{Map, Number, Value as JsonValue};
+
+use crate::error::KibanError;
+use crate::plan::{
+    CheckSpec, ComponentSpec, OverlaySpec, ProfileSpec, RuleSpec, Severity, TargetOs,
+    ToolAdapterSpec,
+};
+use crate::sandbox::PlanBuilder;
+
+const MAX_CONFIG_DEPTH: usize = 64;
+
+pub(super) fn bind_phase1_builders(
+    lua: &Lua,
+    state: &Rc<RefCell<PlanBuilder>>,
+) -> Result<(), KibanError> {
+    bind_repo(lua, state)?;
+    bind_use(lua, state)?;
+    bind_disable(lua, state)?;
+    bind_configure(lua, state)?;
+    bind_rule(lua, state)?;
+    bind_check(lua, state)?;
+    bind_tool(lua, state)?;
+    bind_component(lua, state)?;
+    bind_profile(lua, state)?;
+    bind_overlay(lua, state)?;
+    Ok(())
+}
+
+fn bind_repo(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "repo",
+            lua.create_function(move |_, tbl: Table| {
+                let branch = tbl.get::<Option<String>>("default_branch")?;
+                let generated = match tbl.get::<Option<Table>>("generated")? {
+                    Some(gen_tbl) => read_string_list(&gen_tbl)?,
+                    None => Vec::new(),
+                };
+                let mut builder = st.borrow_mut();
+                if let Some(name) = branch {
+                    builder.repo.default_branch = Some(name);
+                }
+                builder.repo.generated.extend(generated);
+                Ok(())
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn bind_use(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "use",
+            lua.create_function(move |_, tbl: Table| {
+                let packs = read_string_list(&tbl)?;
+                st.borrow_mut().packs.extend(packs);
+                Ok(())
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn bind_disable(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "disable",
+            lua.create_function(move |_, tbl: Table| {
+                let ids = read_string_list(&tbl)?;
+                st.borrow_mut().disabled.extend(ids);
+                Ok(())
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn bind_configure(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "configure",
+            lua.create_function(move |lua, id: String| {
+                let inner = Rc::clone(&st);
+                lua.create_function(move |_, tbl: Table| {
+                    let mut visited = BTreeSet::new();
+                    let json = lua_table_to_json(&tbl, 0, &mut visited)?;
+                    inner.borrow_mut().overrides.insert(id.clone(), json);
+                    Ok(())
+                })
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn bind_rule(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "rule",
+            lua.create_function(move |lua, id: String| {
+                let inner = Rc::clone(&st);
+                lua.create_function(move |_, tbl: Table| {
+                    let severity = match tbl.get::<Option<String>>("severity")? {
+                        Some(raw) => Severity::parse(&raw)
+                            .map_err(|err| LuaError::RuntimeError(err.to_string()))?,
+                        None => Severity::Error,
+                    };
+                    let lang: Option<String> = tbl.get("lang")?;
+                    let files = read_string_or_list(&tbl, "files")?;
+                    let on: Option<String> = tbl.get("on")?;
+                    let pattern: Option<String> = tbl.get("pattern")?;
+                    let message: Option<String> = tbl.get("message")?;
+                    let has_callback = tbl.get::<Option<Function>>("match")?.is_some();
+
+                    let mut builder = inner.borrow_mut();
+                    if !builder.seen_rule_ids.insert(id.clone()) {
+                        return Err(LuaError::RuntimeError(format!("duplicate rule id {id:?}")));
+                    }
+                    let defined_in = builder.current_source.clone();
+                    builder.rules.push(RuleSpec {
+                        id: id.clone(),
+                        lang,
+                        files,
+                        on,
+                        pattern,
+                        severity,
+                        message,
+                        has_callback,
+                        defined_in,
+                    });
+                    Ok(())
+                })
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn bind_check(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "check",
+            lua.create_function(move |lua, id: String| {
+                let inner = Rc::clone(&st);
+                lua.create_function(move |_, tbl: Table| {
+                    let os = parse_optional_os(&tbl)?;
+                    let globs = read_string_or_list(&tbl, "globs")?;
+                    let tools = read_string_or_list(&tbl, "tools")?;
+                    let cmd = read_string_or_list(&tbl, "cmd")?;
+                    let has_run = tbl.get::<Option<Function>>("run")?.is_some();
+                    let has_fix = tbl.get::<Option<Function>>("fix")?.is_some();
+
+                    let mut builder = inner.borrow_mut();
+                    if !builder.seen_check_ids.insert(id.clone()) {
+                        return Err(LuaError::RuntimeError(format!("duplicate check id {id:?}")));
+                    }
+                    let defined_in = builder.current_source.clone();
+                    builder.checks.push(CheckSpec {
+                        id: id.clone(),
+                        os,
+                        globs,
+                        tools,
+                        cmd,
+                        has_run,
+                        has_fix,
+                        defined_in,
+                    });
+                    Ok(())
+                })
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn bind_tool(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "tool",
+            lua.create_function(move |lua, id: String| {
+                let inner = Rc::clone(&st);
+                lua.create_function(move |_, tbl: Table| {
+                    let bin = tbl
+                        .get::<Option<String>>("bin")?
+                        .unwrap_or_else(|| id.clone());
+                    let globs = read_string_or_list(&tbl, "globs")?;
+
+                    let mut builder = inner.borrow_mut();
+                    let defined_in = builder.current_source.clone();
+                    builder.tools.push(ToolAdapterSpec {
+                        id: id.clone(),
+                        bin,
+                        globs,
+                        defined_in,
+                    });
+                    Ok(())
+                })
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn bind_component(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "component",
+            lua.create_function(move |lua, name: String| {
+                let inner = Rc::clone(&st);
+                lua.create_function(move |_, tbl: Table| {
+                    let path: String = tbl.get("path")?;
+                    let packs = read_string_or_list(&tbl, "use")?;
+
+                    let mut builder = inner.borrow_mut();
+                    let defined_in = builder.current_source.clone();
+                    builder.components.push(ComponentSpec {
+                        name: name.clone(),
+                        path,
+                        packs,
+                        defined_in,
+                    });
+                    Ok(())
+                })
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn bind_profile(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "profile",
+            lua.create_function(move |lua, name: String| {
+                let inner = Rc::clone(&st);
+                lua.create_function(move |_, tbl: Table| {
+                    let os = parse_optional_os(&tbl)?;
+                    let format: Option<String> = tbl.get("format")?;
+                    let run = read_string_or_list(&tbl, "run")?;
+                    inner.borrow_mut().profiles.insert(
+                        name.clone(),
+                        ProfileSpec {
+                            name: name.clone(),
+                            os,
+                            format,
+                            run,
+                        },
+                    );
+                    Ok(())
+                })
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn bind_overlay(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            "overlay",
+            lua.create_function(move |lua, name: String| {
+                let inner = Rc::clone(&st);
+                lua.create_function(move |_, tbl: Table| {
+                    let disable = read_string_or_list(&tbl, "disable")?;
+                    let run = read_string_or_list(&tbl, "run")?;
+                    inner.borrow_mut().overlays.insert(
+                        name.clone(),
+                        OverlaySpec {
+                            name: name.clone(),
+                            disable,
+                            run,
+                        },
+                    );
+                    Ok(())
+                })
+            })
+            .map_err(|source| KibanError::Luau { path: None, source })?,
+        )
+        .map_err(|source| KibanError::Luau { path: None, source })
+}
+
+fn parse_optional_os(tbl: &Table) -> mlua::Result<Option<TargetOs>> {
+    tbl.get::<Option<String>>("os")?
+        .map(|raw| TargetOs::parse(&raw).map_err(|err| LuaError::RuntimeError(err.to_string())))
+        .transpose()
+}
+
+fn read_string_list(tbl: &Table) -> mlua::Result<Vec<String>> {
+    let mut out = Vec::new();
+    for entry in tbl.sequence_values::<String>() {
+        out.push(entry?);
+    }
+    Ok(out)
+}
+
+fn read_string_or_list(tbl: &Table, key: &str) -> mlua::Result<Vec<String>> {
+    match tbl.get::<Value>(key)? {
+        Value::Nil => Ok(Vec::new()),
+        Value::String(s) => Ok(vec![s.to_str()?.to_owned()]),
+        Value::Table(list) => read_string_list(&list),
+        other @ (Value::Boolean(_)
+        | Value::LightUserData(_)
+        | Value::Integer(_)
+        | Value::Number(_)
+        | Value::Vector(_)
+        | Value::Function(_)
+        | Value::Thread(_)
+        | Value::UserData(_)
+        | Value::Buffer(_)
+        | Value::Error(_)
+        | Value::Other(..)) => Err(LuaError::RuntimeError(format!(
+            "field {key:?} must be a string or list of strings, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn lua_value_to_json(
+    val: Value,
+    depth: usize,
+    visited: &mut BTreeSet<usize>,
+) -> mlua::Result<JsonValue> {
+    match val {
+        Value::Nil => Ok(JsonValue::Null),
+        Value::Boolean(b) => Ok(JsonValue::Bool(b)),
+        Value::Integer(n) => Ok(JsonValue::Number(n.into())),
+        Value::Number(n) => Number::from_f64(n)
+            .map(JsonValue::Number)
+            .ok_or_else(|| LuaError::RuntimeError("non-finite number in config".to_owned())),
+        Value::String(s) => Ok(JsonValue::String(s.to_str()?.to_owned())),
+        Value::Table(tbl) => lua_table_to_json(&tbl, depth + 1, visited),
+        other @ (Value::LightUserData(_)
+        | Value::Vector(_)
+        | Value::Function(_)
+        | Value::Thread(_)
+        | Value::UserData(_)
+        | Value::Buffer(_)
+        | Value::Error(_)
+        | Value::Other(..)) => Err(LuaError::RuntimeError(format!(
+            "unsupported config value type {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn lua_table_to_json(
+    tbl: &Table,
+    depth: usize,
+    visited: &mut BTreeSet<usize>,
+) -> mlua::Result<JsonValue> {
+    if depth > MAX_CONFIG_DEPTH {
+        return Err(LuaError::RuntimeError(format!(
+            "config table nesting exceeds limit ({MAX_CONFIG_DEPTH})"
+        )));
+    }
+    let ptr = tbl.to_pointer().addr();
+    if !visited.insert(ptr) {
+        return Err(LuaError::RuntimeError("cyclic table in config".to_owned()));
+    }
+
+    let converted = convert_table_entries(tbl, depth, visited);
+    visited.remove(&ptr);
+    converted
+}
+
+fn convert_table_entries(
+    tbl: &Table,
+    depth: usize,
+    visited: &mut BTreeSet<usize>,
+) -> mlua::Result<JsonValue> {
+    let len = tbl.raw_len();
+    let mut pairs_count = 0usize;
+    let mut is_seq = true;
+    for pair in tbl.pairs::<Value, Value>() {
+        let (k, _) = pair?;
+        pairs_count += 1;
+        if !matches!(k, Value::Integer(idx) if idx >= 1 && usize::try_from(idx).ok() == Some(pairs_count))
+        {
+            is_seq = false;
+        }
+    }
+    if is_seq && pairs_count == len && len > 0 {
+        let mut arr = Vec::with_capacity(len);
+        for item in tbl.sequence_values::<Value>() {
+            arr.push(lua_value_to_json(item?, depth, visited)?);
+        }
+        return Ok(JsonValue::Array(arr));
+    }
+
+    let mut map = Map::new();
+    for pair in tbl.pairs::<String, Value>() {
+        let (k, v) = pair?;
+        map.insert(k, lua_value_to_json(v, depth, visited)?);
+    }
+    Ok(JsonValue::Object(map))
+}

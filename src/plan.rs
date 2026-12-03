@@ -175,7 +175,8 @@ pub struct OverlaySpec {
 pub struct Plan {
     /// Source files evaluated in deterministic order.
     pub sources: Vec<String>,
-    /// Combined BLAKE3 digest of all evaluated source files.
+    /// Combined BLAKE3 digest of `.luaurc`, discovered sources, and required
+    /// modules.
     pub config_digest: String,
     /// Elapsed Phase 1 planning time in microseconds.
     pub plan_micros: u64,
@@ -225,38 +226,57 @@ impl Plan {
     /// component, or overlay.
     pub fn required_tools(&self, filter: &PlanFilter) -> Result<Vec<String>, KibanError> {
         let mut disabled = self.disabled.clone();
-        if let Some(overlay_name) = &filter.overlay {
-            let overlay = self
-                .overlays
-                .get(overlay_name)
-                .ok_or_else(|| KibanError::Plan(format!("unknown overlay {overlay_name:?}")))?;
-            disabled.extend(overlay.disable.iter().cloned());
+        let overlay = filter
+            .overlay
+            .as_deref()
+            .map(|name| {
+                self.overlays
+                    .get(name)
+                    .ok_or_else(|| KibanError::Plan(format!("unknown overlay {name:?}")))
+            })
+            .transpose()?;
+        if let Some(ov) = overlay {
+            disabled.extend(ov.disable.iter().cloned());
         }
 
-        if let Some(comp_name) = &filter.component
-            && !self.components.iter().any(|c| &c.name == comp_name)
-        {
-            return Err(KibanError::Plan(format!("unknown component {comp_name:?}")));
-        }
+        let component = filter
+            .component
+            .as_deref()
+            .map(|name| {
+                self.components
+                    .iter()
+                    .find(|c| c.name == name)
+                    .ok_or_else(|| KibanError::Plan(format!("unknown component {name:?}")))
+            })
+            .transpose()?;
 
-        let selected: Option<BTreeSet<&str>> = if let Some(profile_name) = &filter.profile {
-            let profile = self
-                .profiles
-                .get(profile_name)
-                .ok_or_else(|| KibanError::Plan(format!("unknown profile {profile_name:?}")))?;
-            if let (Some(profile_os), Some(host_os)) = (profile.os, filter.host_os)
-                && profile_os != host_os
-            {
-                return Ok(Vec::new());
+        let mut selected: Option<BTreeSet<&str>> = match &filter.profile {
+            Some(name) => {
+                let profile = self
+                    .profiles
+                    .get(name)
+                    .ok_or_else(|| KibanError::Plan(format!("unknown profile {name:?}")))?;
+                if let (Some(profile_os), Some(host_os)) = (profile.os, filter.host_os)
+                    && profile_os != host_os
+                {
+                    return Ok(Vec::new());
+                }
+                if profile.run.iter().any(|entry| entry == "all") {
+                    None
+                } else {
+                    Some(profile.run.iter().map(String::as_str).collect())
+                }
             }
-            if profile.run.iter().any(|entry| entry == "all") {
-                None
-            } else {
-                Some(profile.run.iter().map(String::as_str).collect())
-            }
-        } else {
-            None
+            None => None,
         };
+
+        if let Some(ov) = overlay {
+            if ov.run.iter().any(|entry| entry == "all") {
+                selected = None;
+            } else if let Some(set) = &mut selected {
+                set.extend(ov.run.iter().map(String::as_str));
+            }
+        }
 
         let mut needed = BTreeSet::new();
         for check in &self.checks {
@@ -266,6 +286,9 @@ impl Plan {
             if let (Some(check_os), Some(host_os)) = (check.os, filter.host_os)
                 && check_os != host_os
             {
+                continue;
+            }
+            if !matches_component(&check.globs, &check.defined_in, component) {
                 continue;
             }
             if let Some(set) = &selected
@@ -280,6 +303,9 @@ impl Plan {
             if disabled.contains(&adapter.id) {
                 continue;
             }
+            if !matches_component(&adapter.globs, &adapter.defined_in, component) {
+                continue;
+            }
             if let Some(set) = &selected
                 && !set.contains(adapter.id.as_str())
                 && !set.contains("lint")
@@ -291,4 +317,34 @@ impl Plan {
 
         Ok(needed.into_iter().collect())
     }
+}
+
+fn matches_component(
+    globs: &[String],
+    defined_in: &str,
+    component: Option<&ComponentSpec>,
+) -> bool {
+    let Some(comp) = component else {
+        return true;
+    };
+    let prefix = comp.path.trim_matches('/');
+    if prefix.is_empty() || globs.is_empty() {
+        return true;
+    }
+    if path_under_prefix(defined_in, prefix) {
+        return true;
+    }
+    globs.iter().any(|glob| {
+        let normalized = glob.trim_start_matches("./");
+        normalized.starts_with("**")
+            || normalized.starts_with('*')
+            || path_under_prefix(normalized, prefix)
+    })
+}
+
+fn path_under_prefix(path: &str, prefix: &str) -> bool {
+    path == prefix
+        || path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/'))
 }

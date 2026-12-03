@@ -15,6 +15,8 @@ pub struct LuauRc {
     pub language_mode: Option<String>,
     /// Lowercase alias map from `.luaurc`, rooted at the repo.
     pub aliases: BTreeMap<String, PathBuf>,
+    /// BLAKE3 digest of `.luaurc` when the file exists on disk.
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,6 +41,7 @@ impl LuauRc {
             return Ok(Self::default());
         }
         let raw = fs::read_to_string(&rc_path).map_err(|err| KibanError::io(&rc_path, err))?;
+        let digest = blake3::hash(raw.as_bytes()).to_hex().to_string();
         let parsed: RawLuauRc = serde_json::from_str(&raw)
             .map_err(|err| KibanError::config(&rc_path, format!("invalid JSON: {err}")))?;
 
@@ -64,6 +67,7 @@ impl LuauRc {
         Ok(Self {
             language_mode: parsed.language_mode,
             aliases,
+            digest: Some(digest),
         })
     }
 
@@ -104,7 +108,7 @@ impl LuauRc {
         }
 
         let base = if let Some(rest) = specifier.strip_prefix('@') {
-            let (alias_raw, sub) = rest.split_once('/').map_or((rest, ""), |(a, b)| (a, b));
+            let (alias_raw, sub) = rest.split_once('/').unwrap_or((rest, ""));
             let key = alias_raw.to_ascii_lowercase();
             let root = self
                 .aliases

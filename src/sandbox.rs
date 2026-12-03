@@ -1,47 +1,53 @@
 //! Phase 1 pure Luau sandbox evaluator producing an immutable [`Plan`].
 
+mod builders;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use std::{fs, mem};
 
-use mlua::{Function, Lua, RegistryKey, Table, Value, VmState};
+use blake3::Hasher;
+use mlua::{Error as LuaError, Lua, RegistryKey, Value, VmState};
 
 use crate::error::KibanError;
 use crate::loader::{ConfigSource, PackSource, discover_config_sources};
 use crate::luaurc::LuauRc;
 use crate::plan::{
-    CheckSpec, ComponentSpec, OverlaySpec, Plan, ProfileSpec, RepoSettings, RuleSpec, Severity,
-    TargetOs, ToolAdapterSpec,
+    CheckSpec, ComponentSpec, OverlaySpec, Plan, ProfileSpec, RepoSettings, RuleSpec,
+    ToolAdapterSpec,
 };
+use self::builders::bind_phase1_builders;
 
 const PHASE1_CPU_CAP: Duration = Duration::from_millis(10);
 
 #[derive(Default)]
-struct PlanBuilder {
-    repo: RepoSettings,
-    packs: Vec<String>,
-    disabled: BTreeSet<String>,
-    overrides: BTreeMap<String, serde_json::Value>,
-    rules: Vec<RuleSpec>,
-    checks: Vec<CheckSpec>,
-    tools: Vec<ToolAdapterSpec>,
-    components: Vec<ComponentSpec>,
-    profiles: BTreeMap<String, ProfileSpec>,
-    overlays: BTreeMap<String, OverlaySpec>,
-    seen_rule_ids: BTreeSet<String>,
-    seen_check_ids: BTreeSet<String>,
-    current_source: String,
+pub(super) struct PlanBuilder {
+    pub(super) repo: RepoSettings,
+    pub(super) packs: Vec<String>,
+    pub(super) disabled: BTreeSet<String>,
+    pub(super) overrides: BTreeMap<String, serde_json::Value>,
+    pub(super) rules: Vec<RuleSpec>,
+    pub(super) checks: Vec<CheckSpec>,
+    pub(super) tools: Vec<ToolAdapterSpec>,
+    pub(super) components: Vec<ComponentSpec>,
+    pub(super) profiles: BTreeMap<String, ProfileSpec>,
+    pub(super) overlays: BTreeMap<String, OverlaySpec>,
+    pub(super) seen_rule_ids: BTreeSet<String>,
+    pub(super) seen_check_ids: BTreeSet<String>,
+    pub(super) current_source: String,
 }
 
 struct RequireState {
     repo_root: PathBuf,
+    canonical_root: PathBuf,
     luaurc: LuauRc,
     caller_stack: Vec<PathBuf>,
     loading: BTreeSet<PathBuf>,
     cached: BTreeMap<PathBuf, RegistryKey>,
+    required_digests: BTreeMap<String, String>,
 }
 
 /// Evaluates `kiban.luau` or `.kiban/` inside a pure Phase 1 Luau sandbox.
@@ -58,29 +64,26 @@ struct RequireState {
 pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<Plan, KibanError> {
     let start = Instant::now();
     let luaurc = LuauRc::load(repo_root)?;
+    let luaurc_digest = luaurc.digest.clone();
     let sources = discover_config_sources(repo_root)?;
-
-    let mut hasher = blake3::Hasher::new();
-    for src in &sources {
-        hasher.update(src.display_path.as_bytes());
-        hasher.update(b"\0");
-        hasher.update(src.digest.as_bytes());
-        hasher.update(b"\n");
-    }
-    let config_digest = hasher.finalize().to_hex().to_string();
+    let canonical_root = repo_root
+        .canonicalize()
+        .unwrap_or_else(|_| repo_root.to_path_buf());
 
     let lua = Lua::new();
     let state = Rc::new(RefCell::new(PlanBuilder::default()));
     let req_state = Rc::new(RefCell::new(RequireState {
         repo_root: repo_root.to_path_buf(),
+        canonical_root,
         luaurc,
         caller_stack: Vec::new(),
         loading: BTreeSet::new(),
         cached: BTreeMap::new(),
+        required_digests: BTreeMap::new(),
     }));
 
     strip_impure_globals(&lua)?;
-    bind_require(&lua, &req_state)?;
+    bind_require(&lua, &state, &req_state)?;
     bind_phase1_builders(&lua, &state)?;
 
     lua.sandbox(true)
@@ -89,7 +92,7 @@ pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<P
     let cpu_start = Instant::now();
     lua.set_interrupt(move |_| {
         if cpu_start.elapsed() > PHASE1_CPU_CAP {
-            Err(mlua::Error::RuntimeError(
+            Err(LuaError::RuntimeError(
                 "Phase 1 CPU budget exceeded (10 ms)".to_owned(),
             ))
         } else {
@@ -102,6 +105,12 @@ pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<P
     }
 
     lua.remove_interrupt();
+
+    let config_digest = compute_config_digest(
+        luaurc_digest.as_deref(),
+        &sources,
+        &req_state.borrow().required_digests,
+    );
 
     let built = state.borrow();
     for pack in &built.packs {
@@ -128,6 +137,33 @@ pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<P
         profiles: built.profiles.clone(),
         overlays: built.overlays.clone(),
     })
+}
+
+fn compute_config_digest(
+    luaurc_digest: Option<&str>,
+    sources: &[ConfigSource],
+    required_digests: &BTreeMap<String, String>,
+) -> String {
+    let mut hasher = Hasher::new();
+    if let Some(rc_digest) = luaurc_digest {
+        hasher.update(b".luaurc\0");
+        hasher.update(rc_digest.as_bytes());
+        hasher.update(b"\n");
+    }
+    for src in sources {
+        hasher.update(src.display_path.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(src.digest.as_bytes());
+        hasher.update(b"\n");
+    }
+    for (display_path, digest) in required_digests {
+        hasher.update(b"require:");
+        hasher.update(display_path.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(digest.as_bytes());
+        hasher.update(b"\n");
+    }
+    hasher.finalize().to_hex().to_string()
 }
 
 fn strip_impure_globals(lua: &Lua) -> Result<(), KibanError> {
@@ -162,19 +198,31 @@ fn eval_config_source(
     })
 }
 
-fn bind_require(lua: &Lua, req_state: &Rc<RefCell<RequireState>>) -> Result<(), KibanError> {
+fn bind_require(
+    lua: &Lua,
+    state: &Rc<RefCell<PlanBuilder>>,
+    req_state: &Rc<RefCell<RequireState>>,
+) -> Result<(), KibanError> {
+    let state_ref = Rc::clone(state);
     let req_ref = Rc::clone(req_state);
     let require_fn = lua
         .create_function(move |lua, specifier: String| {
-            let target = {
+            let (target, display_path) = {
                 let st = req_ref.borrow();
                 let caller = st
                     .caller_stack
                     .last()
                     .map_or(st.repo_root.as_path(), PathBuf::as_path);
-                st.luaurc
+                let resolved = st
+                    .luaurc
                     .resolve_require(&st.repo_root, caller, &specifier)
-                    .map_err(|err| mlua::Error::RuntimeError(err.to_string()))?
+                    .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+                let display = resolved
+                    .strip_prefix(&st.canonical_root)
+                    .unwrap_or(&resolved)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                (resolved, display)
             };
 
             if let Some(val) = {
@@ -189,9 +237,8 @@ fn bind_require(lua: &Lua, req_state: &Rc<RefCell<RequireState>>) -> Result<(), 
             {
                 let mut st = req_ref.borrow_mut();
                 if !st.loading.insert(target.clone()) {
-                    return Err(mlua::Error::RuntimeError(format!(
-                        "circular require detected: {}",
-                        target.display()
+                    return Err(LuaError::RuntimeError(format!(
+                        "circular require detected: {display_path}"
                     )));
                 }
                 st.caller_stack.push(target.clone());
@@ -201,14 +248,26 @@ fn bind_require(lua: &Lua, req_state: &Rc<RefCell<RequireState>>) -> Result<(), 
                 let mut st = req_ref.borrow_mut();
                 let _ = st.caller_stack.pop();
                 st.loading.remove(&target);
-                mlua::Error::RuntimeError(format!("{}: {err}", target.display()))
+                LuaError::RuntimeError(format!("{display_path}: {err}"))
             })?;
+
+            let digest = blake3::hash(source.as_bytes()).to_hex().to_string();
+            req_ref
+                .borrow_mut()
+                .required_digests
+                .insert(display_path.clone(), digest);
+
+            let previous_source = {
+                let mut builder = state_ref.borrow_mut();
+                mem::replace(&mut builder.current_source, display_path.clone())
+            };
 
             let eval_result: mlua::Result<Value> = lua
                 .load(&source)
-                .set_name(format!("@{}", target.display()))
+                .set_name(format!("@{display_path}"))
                 .eval();
 
+            state_ref.borrow_mut().current_source = previous_source;
             {
                 let mut st = req_ref.borrow_mut();
                 let _ = st.caller_stack.pop();
@@ -225,340 +284,4 @@ fn bind_require(lua: &Lua, req_state: &Rc<RefCell<RequireState>>) -> Result<(), 
     lua.globals()
         .set("require", require_fn)
         .map_err(|source| KibanError::Luau { path: None, source })
-}
-
-fn bind_phase1_builders(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
-    let globals = lua.globals();
-
-    // repo { default_branch = "main", generated = { ... } }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "repo",
-            lua.create_function(move |_, tbl: Table| {
-                let mut b = st.borrow_mut();
-                if let Some(branch) = tbl.get::<Option<String>>("default_branch")? {
-                    b.repo.default_branch = Some(branch);
-                }
-                if let Some(gen_tbl) = tbl.get::<Option<Table>>("generated")? {
-                    b.repo.generated.extend(read_string_list(&gen_tbl)?);
-                }
-                Ok(())
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    // use { "@std/rust-workspace", ... }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "use",
-            lua.create_function(move |_, tbl: Table| {
-                let packs = read_string_list(&tbl)?;
-                st.borrow_mut().packs.extend(packs);
-                Ok(())
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    // disable { "rust/placeholder-name", ... }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "disable",
-            lua.create_function(move |_, tbl: Table| {
-                let ids = read_string_list(&tbl)?;
-                st.borrow_mut().disabled.extend(ids);
-                Ok(())
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    bind_named_builders(lua, state)?;
-    Ok(())
-}
-
-fn bind_named_builders(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
-    let globals = lua.globals();
-
-    // configure "<id>" { ... }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "configure",
-            lua.create_function(move |lua, id: String| {
-                let inner = Rc::clone(&st);
-                lua.create_function(move |_, tbl: Table| {
-                    let json = lua_table_to_json(&tbl)?;
-                    inner.borrow_mut().overrides.insert(id.clone(), json);
-                    Ok(())
-                })
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    // rule "<id>" { ... }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "rule",
-            lua.create_function(move |lua, id: String| {
-                let inner = Rc::clone(&st);
-                lua.create_function(move |_, tbl: Table| {
-                    let mut b = inner.borrow_mut();
-                    if !b.seen_rule_ids.insert(id.clone()) {
-                        return Err(mlua::Error::RuntimeError(format!(
-                            "duplicate rule id {id:?}"
-                        )));
-                    }
-                    let severity = match tbl.get::<Option<String>>("severity")? {
-                        Some(raw) => Severity::parse(&raw)
-                            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?,
-                        None => Severity::Error,
-                    };
-                    let files = read_string_or_list(&tbl, "files")?;
-                    let has_callback = tbl.get::<Option<Function>>("match")?.is_some();
-                    let defined_in = b.current_source.clone();
-                    b.rules.push(RuleSpec {
-                        id: id.clone(),
-                        lang: tbl.get("lang")?,
-                        files,
-                        on: tbl.get("on")?,
-                        pattern: tbl.get("pattern")?,
-                        severity,
-                        message: tbl.get("message")?,
-                        has_callback,
-                        defined_in,
-                    });
-                    Ok(())
-                })
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    // check "<id>" { ... }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "check",
-            lua.create_function(move |lua, id: String| {
-                let inner = Rc::clone(&st);
-                lua.create_function(move |_, tbl: Table| {
-                    let mut b = inner.borrow_mut();
-                    if !b.seen_check_ids.insert(id.clone()) {
-                        return Err(mlua::Error::RuntimeError(format!(
-                            "duplicate check id {id:?}"
-                        )));
-                    }
-                    let os = match tbl.get::<Option<String>>("os")? {
-                        Some(raw) => Some(
-                            TargetOs::parse(&raw)
-                                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?,
-                        ),
-                        None => None,
-                    };
-                    let globs = read_string_or_list(&tbl, "globs")?;
-                    let tools = read_string_or_list(&tbl, "tools")?;
-                    let cmd = read_string_or_list(&tbl, "cmd")?;
-                    let has_run = tbl.get::<Option<Function>>("run")?.is_some();
-                    let has_fix = tbl.get::<Option<Function>>("fix")?.is_some();
-                    let defined_in = b.current_source.clone();
-                    b.checks.push(CheckSpec {
-                        id: id.clone(),
-                        os,
-                        globs,
-                        tools,
-                        cmd,
-                        has_run,
-                        has_fix,
-                        defined_in,
-                    });
-                    Ok(())
-                })
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    // tool "<id>" { bin = "...", globs = { ... } }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "tool",
-            lua.create_function(move |lua, id: String| {
-                let inner = Rc::clone(&st);
-                lua.create_function(move |_, tbl: Table| {
-                    let mut b = inner.borrow_mut();
-                    let bin = tbl
-                        .get::<Option<String>>("bin")?
-                        .unwrap_or_else(|| id.clone());
-                    let globs = read_string_or_list(&tbl, "globs")?;
-                    let defined_in = b.current_source.clone();
-                    b.tools.push(ToolAdapterSpec {
-                        id: id.clone(),
-                        bin,
-                        globs,
-                        defined_in,
-                    });
-                    Ok(())
-                })
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    // component "<name>" { path = "...", use = { ... } }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "component",
-            lua.create_function(move |lua, name: String| {
-                let inner = Rc::clone(&st);
-                lua.create_function(move |_, tbl: Table| {
-                    let mut b = inner.borrow_mut();
-                    let path: String = tbl.get("path")?;
-                    let packs = read_string_or_list(&tbl, "use")?;
-                    let defined_in = b.current_source.clone();
-                    b.components.push(ComponentSpec {
-                        name: name.clone(),
-                        path,
-                        packs,
-                        defined_in,
-                    });
-                    Ok(())
-                })
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    // profile "<name>" { os = "...", format = "...", run = { ... } }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "profile",
-            lua.create_function(move |lua, name: String| {
-                let inner = Rc::clone(&st);
-                lua.create_function(move |_, tbl: Table| {
-                    let os = match tbl.get::<Option<String>>("os")? {
-                        Some(raw) => Some(
-                            TargetOs::parse(&raw)
-                                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?,
-                        ),
-                        None => None,
-                    };
-                    let format: Option<String> = tbl.get("format")?;
-                    let run = read_string_or_list(&tbl, "run")?;
-                    inner.borrow_mut().profiles.insert(
-                        name.clone(),
-                        ProfileSpec {
-                            name: name.clone(),
-                            os,
-                            format,
-                            run,
-                        },
-                    );
-                    Ok(())
-                })
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    // overlay "<name>" { disable = { ... }, run = { ... } }
-    let st = Rc::clone(state);
-    globals
-        .set(
-            "overlay",
-            lua.create_function(move |lua, name: String| {
-                let inner = Rc::clone(&st);
-                lua.create_function(move |_, tbl: Table| {
-                    let disable = read_string_or_list(&tbl, "disable")?;
-                    let run = read_string_or_list(&tbl, "run")?;
-                    inner.borrow_mut().overlays.insert(
-                        name.clone(),
-                        OverlaySpec {
-                            name: name.clone(),
-                            disable,
-                            run,
-                        },
-                    );
-                    Ok(())
-                })
-            })
-            .map_err(|source| KibanError::Luau { path: None, source })?,
-        )
-        .map_err(|source| KibanError::Luau { path: None, source })?;
-
-    Ok(())
-}
-
-fn read_string_list(tbl: &Table) -> mlua::Result<Vec<String>> {
-    let mut out = Vec::new();
-    for entry in tbl.sequence_values::<String>() {
-        out.push(entry?);
-    }
-    Ok(out)
-}
-
-fn read_string_or_list(tbl: &Table, key: &str) -> mlua::Result<Vec<String>> {
-    match tbl.get::<Value>(key)? {
-        Value::Nil => Ok(Vec::new()),
-        Value::String(s) => Ok(vec![s.to_str()?.to_owned()]),
-        Value::Table(list) => read_string_list(&list),
-        other => Err(mlua::Error::RuntimeError(format!(
-            "field {key:?} must be a string or list of strings, got {}",
-            other.type_name()
-        ))),
-    }
-}
-
-fn lua_value_to_json(val: Value) -> mlua::Result<serde_json::Value> {
-    match val {
-        Value::Nil => Ok(serde_json::Value::Null),
-        Value::Boolean(b) => Ok(serde_json::Value::Bool(b)),
-        Value::Integer(n) => Ok(serde_json::Value::Number(n.into())),
-        Value::Number(n) => serde_json::Number::from_f64(n)
-            .map(serde_json::Value::Number)
-            .ok_or_else(|| mlua::Error::RuntimeError("non-finite number in config".to_owned())),
-        Value::String(s) => Ok(serde_json::Value::String(s.to_str()?.to_owned())),
-        Value::Table(tbl) => lua_table_to_json(&tbl),
-        other => Err(mlua::Error::RuntimeError(format!(
-            "unsupported config value type {}",
-            other.type_name()
-        ))),
-    }
-}
-
-fn lua_table_to_json(tbl: &Table) -> mlua::Result<serde_json::Value> {
-    let len = tbl.raw_len();
-    let mut pairs_count = 0usize;
-    let mut is_seq = true;
-    for pair in tbl.pairs::<Value, Value>() {
-        let (k, _) = pair?;
-        pairs_count += 1;
-        if !matches!(k, Value::Integer(idx) if idx >= 1 && usize::try_from(idx).ok() == Some(pairs_count))
-        {
-            is_seq = false;
-        }
-    }
-    if is_seq && pairs_count == len && len > 0 {
-        let mut arr = Vec::with_capacity(len);
-        for item in tbl.sequence_values::<Value>() {
-            arr.push(lua_value_to_json(item?)?);
-        }
-        return Ok(serde_json::Value::Array(arr));
-    }
-
-    let mut map = serde_json::Map::new();
-    for pair in tbl.pairs::<String, Value>() {
-        let (k, v) = pair?;
-        map.insert(k, lua_value_to_json(v)?);
-    }
-    Ok(serde_json::Value::Object(map))
 }

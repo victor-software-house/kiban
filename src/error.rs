@@ -80,9 +80,17 @@ impl fmt::Display for KibanError {
 impl Error for KibanError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Io { source, .. } => Some(source),
-            Self::Luau { source, .. } => Some(source),
-            Self::Config { .. } | Self::UnsafeRequire { .. } | Self::Plan(_) => None,
+            Self::Io { path: _, source } => Some(source),
+            Self::Luau { path: _, source } => Some(source),
+            Self::Config {
+                path: _,
+                message: _,
+            }
+            | Self::UnsafeRequire {
+                specifier: _,
+                reason: _,
+            }
+            | Self::Plan(_) => None,
         }
     }
 }
