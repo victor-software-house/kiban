@@ -38,6 +38,8 @@ deny = [
     { crate = "regorus", reason = "policies run natively in Rust and Luau" },
     { crate = "wasmtime", reason = "static C Tree-sitter grammars avoid Cranelift/Wasmtime bloat" },
     { crate = "mlua", wrappers = ["kiban-luau"], reason = "only kiban-luau embeds the Luau VM" },
+    { crate = "saphyr", wrappers = ["kiban-luau"], reason = "YAML parsing for Luau workers stays isolated in kiban-luau" },
+    { crate = "toml", wrappers = ["kiban-luau"], reason = "TOML parsing for Luau workers stays isolated in kiban-luau" },
     { crate = "tree-sitter", wrappers = ["kiban-syntax"], reason = "only kiban-syntax links Tree-sitter directly" },
     { crate = "tree-sitter-bash", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
     { crate = "tree-sitter-go", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },

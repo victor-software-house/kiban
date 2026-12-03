@@ -24,6 +24,14 @@ deny_bans:
     reason: only kiban-luau embeds the Luau VM
     wrappers:
     - kiban-luau
+-   crate: saphyr
+    reason: YAML parsing for Luau workers stays isolated in kiban-luau
+    wrappers:
+    - kiban-luau
+-   crate: toml
+    reason: TOML parsing for Luau workers stays isolated in kiban-luau
+    wrappers:
+    - kiban-luau
 -   crate: tree-sitter
     reason: only kiban-syntax links Tree-sitter directly
     wrappers:

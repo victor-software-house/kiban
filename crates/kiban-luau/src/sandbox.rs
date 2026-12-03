@@ -1,6 +1,6 @@
 //! Runs Phase 1 Luau files in a pure sandbox to build a [`Plan`].
 
-mod builders;
+pub(crate) mod builders;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,6 +24,22 @@ use crate::luaurc::LuauRc;
 
 const PHASE1_CPU_CAP: Duration = Duration::from_millis(10);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CaptureMode {
+    PlanOnly,
+    WithCallbacks,
+}
+
+pub(crate) struct CheckCallbacks {
+    pub(crate) run: Option<RegistryKey>,
+}
+
+pub(crate) struct EvaluatedSandbox {
+    pub(crate) lua: Lua,
+    pub(crate) plan: Plan,
+    pub(crate) check_callbacks: BTreeMap<String, CheckCallbacks>,
+}
+
 #[derive(Default)]
 pub(super) struct PlanBuilder {
     pub(super) repo: RepoSettings,
@@ -38,6 +54,7 @@ pub(super) struct PlanBuilder {
     pub(super) overlays: BTreeMap<String, OverlaySpec>,
     pub(super) seen_rule_ids: BTreeSet<String>,
     pub(super) seen_check_ids: BTreeSet<String>,
+    pub(super) check_callbacks: BTreeMap<String, CheckCallbacks>,
     pub(super) current_source: String,
 }
 
@@ -62,6 +79,15 @@ struct RequireState {
 ///
 /// Fails with [`KibanError`] on bad config, blocked imports, or Luau errors.
 pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<Plan, KibanError> {
+    let evaluated = evaluate_sandbox(repo_root, pack_source, CaptureMode::PlanOnly)?;
+    Ok(evaluated.plan)
+}
+
+pub(crate) fn evaluate_sandbox(
+    repo_root: &Path,
+    pack_source: &dyn PackSource,
+    capture_mode: CaptureMode,
+) -> Result<EvaluatedSandbox, KibanError> {
     let start = Instant::now();
     let luaurc = LuauRc::load(repo_root)?;
     let luaurc_digest = luaurc.digest.clone();
@@ -84,7 +110,7 @@ pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<P
 
     strip_impure_globals(&lua)?;
     bind_require(&lua, &state, &req_state)?;
-    bind_phase1_builders(&lua, &state)?;
+    bind_phase1_builders(&lua, &state, capture_mode)?;
 
     lua.sandbox(true)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
@@ -112,30 +138,44 @@ pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<P
         &req_state.borrow().required_digests,
     );
 
-    let built = state.borrow();
-    for pack in &built.packs {
-        if !pack_source.has_pack(pack) {
-            return Err(KibanError::Plan(format!(
-                "unknown pack {pack:?}; built-in packs start with '@std/' or a known stack name"
-            )));
+    let (plan, check_callbacks) = {
+        let mut built = state.borrow_mut();
+        for pack in &built.packs {
+            if !pack_source.has_pack(pack) {
+                return Err(KibanError::Plan(format!(
+                    "unknown pack {pack:?}; built-in packs start with '@std/' or a known stack name"
+                )));
+            }
         }
-    }
 
-    let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
-    Ok(Plan {
-        sources: sources.into_iter().map(|s| s.display_path).collect(),
-        config_digest,
-        elapsed_micros,
-        repo: built.repo.clone(),
-        packs: built.packs.clone(),
-        disabled: built.disabled.clone(),
-        overrides: built.overrides.clone(),
-        rules: built.rules.clone(),
-        checks: built.checks.clone(),
-        tools: built.tools.clone(),
-        components: built.components.clone(),
-        profiles: built.profiles.clone(),
-        overlays: built.overlays.clone(),
+        let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let plan = Plan {
+            sources: sources.into_iter().map(|s| s.display_path).collect(),
+            config_digest,
+            elapsed_micros,
+            repo: built.repo.clone(),
+            packs: built.packs.clone(),
+            disabled: built.disabled.clone(),
+            overrides: built.overrides.clone(),
+            rules: built.rules.clone(),
+            checks: built.checks.clone(),
+            tools: built.tools.clone(),
+            components: built.components.clone(),
+            profiles: built.profiles.clone(),
+            overlays: built.overlays.clone(),
+        };
+        let callbacks = mem::take(&mut built.check_callbacks);
+        (plan, callbacks)
+    };
+
+    req_state.borrow_mut().cached.clear();
+    drop(req_state);
+    drop(state);
+
+    Ok(EvaluatedSandbox {
+        lua,
+        plan,
+        check_callbacks,
     })
 }
 
