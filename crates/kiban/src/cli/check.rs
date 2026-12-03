@@ -105,16 +105,24 @@ where
 
     if invocation.fix_mode == FixMode::Apply {
         match apply_fixes(&repo_root, &report.diagnostics) {
-            Ok(fixed) if fixed.edits_applied > 0 => {
-                report = match run_check(&repo_root, &plan, &options) {
-                    Ok(updated) => updated,
-                    Err(check_err) => {
-                        let _ = writeln!(err, "kiban check: {check_err}");
-                        return ExitCode::FAILURE;
-                    }
-                };
+            Ok(fixed) => {
+                if fixed.files_skipped > 0 {
+                    let _ = writeln!(
+                        err,
+                        "kiban check: skipped {} fix target(s) outside repository root",
+                        fixed.files_skipped
+                    );
+                }
+                if fixed.edits_applied > 0 {
+                    report = match run_check(&repo_root, &plan, &options) {
+                        Ok(updated) => updated,
+                        Err(check_err) => {
+                            let _ = writeln!(err, "kiban check: {check_err}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                }
             }
-            Ok(_) => {}
             Err(fix_err) => {
                 let _ = writeln!(err, "kiban check: {fix_err}");
                 return ExitCode::FAILURE;

@@ -17,6 +17,13 @@ pub struct FixReport {
     pub files_modified: usize,
     /// Text edits written to disk.
     pub edits_applied: usize,
+    /// Files skipped because they resolve outside the repository root.
+    pub files_skipped: usize,
+}
+
+enum FileFixOutcome {
+    SkippedOutsideRepo,
+    Applied(usize),
 }
 
 /// Writes [`TextEdit`] fixes to disk for each file.
@@ -41,10 +48,13 @@ pub fn apply_fixes(repo_root: &Path, diagnostics: &[Diagnostic]) -> Result<FixRe
     let mut report = FixReport::default();
     for (rel_path, edits) in by_path {
         let full_path = repo_root.join(rel_path);
-        let applied = apply_file_edits(&canonical_root, &full_path, edits)?;
-        if applied > 0 {
-            report.files_modified += 1;
-            report.edits_applied += applied;
+        match apply_file_edits(&canonical_root, &full_path, edits)? {
+            FileFixOutcome::SkippedOutsideRepo => report.files_skipped += 1,
+            FileFixOutcome::Applied(applied) if applied > 0 => {
+                report.files_modified += 1;
+                report.edits_applied += applied;
+            }
+            FileFixOutcome::Applied(_) => {}
         }
     }
 
@@ -55,9 +65,9 @@ fn apply_file_edits(
     canonical_root: &Path,
     path: &Path,
     mut edits: Vec<&TextEdit>,
-) -> Result<usize, KibanError> {
+) -> Result<FileFixOutcome, KibanError> {
     let Some(resolved) = resolve_confined_target(canonical_root, path)? else {
-        return Ok(0);
+        return Ok(FileFixOutcome::SkippedOutsideRepo);
     };
     let original = fs::read(&resolved).map_err(|err| KibanError::io(path, err))?;
 
@@ -81,7 +91,7 @@ fn apply_file_edits(
     }
 
     if selected.is_empty() {
-        return Ok(0);
+        return Ok(FileFixOutcome::Applied(0));
     }
 
     let mut updated = original.clone();
@@ -93,11 +103,11 @@ fn apply_file_edits(
     }
 
     if updated == original {
-        return Ok(0);
+        return Ok(FileFixOutcome::Applied(0));
     }
 
     atomic_write(&resolved, &updated)?;
-    Ok(selected.len())
+    Ok(FileFixOutcome::Applied(selected.len()))
 }
 
 fn resolve_confined_target(
