@@ -3,7 +3,7 @@ use kiban_core::plan::Severity;
 use kiban_syntax::{Node, node_span};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ChainKind {
+enum ChainForm {
     Compare,
     IfLet,
 }
@@ -56,13 +56,15 @@ pub(super) fn check_match_arm_if_else(path: &str, node: Node<'_>, out: &mut Vec<
     let Some(pattern) = node.child_by_field_name("pattern") else {
         return;
     };
-    if pattern.child_by_field_name("condition").is_some() || contains_kind(pattern, "or_pattern") {
+    if pattern.child_by_field_name("condition").is_some()
+        || has_descendant_node(pattern, "or_pattern")
+    {
         return;
     }
     let Some(value) = node.child_by_field_name("value") else {
         return;
     };
-    if value.kind() != "block" || contains_kind(value, "attribute_item") {
+    if value.kind() != "block" || has_descendant_node(value, "attribute_item") {
         return;
     }
     let Some(inner) = single_code_child(value) else {
@@ -75,7 +77,7 @@ pub(super) fn check_match_arm_if_else(path: &str, node: Node<'_>, out: &mut Vec<
     let Some(cond) = if_expr.child_by_field_name("condition") else {
         return;
     };
-    if cond.kind() == "let_condition" || contains_kind(cond, "let_condition") {
+    if cond.kind() == "let_condition" || has_descendant_node(cond, "let_condition") {
         return;
     }
     let Some(consequence) = if_expr.child_by_field_name("consequence") else {
@@ -107,7 +109,7 @@ pub(super) fn check_match_arm_if_else(path: &str, node: Node<'_>, out: &mut Vec<
     }
 }
 
-fn extract_enum_condition<'a>(if_node: Node<'_>, source: &'a [u8]) -> Option<(ChainKind, &'a str)> {
+fn extract_enum_condition<'a>(if_node: Node<'_>, source: &'a [u8]) -> Option<(ChainForm, &'a str)> {
     let cond = if_node.child_by_field_name("condition")?;
     match cond.kind() {
         "let_condition" => {
@@ -116,7 +118,7 @@ fn extract_enum_condition<'a>(if_node: Node<'_>, source: &'a [u8]) -> Option<(Ch
             if !pattern_is_enum_variant(pat, source) {
                 return None;
             }
-            Some((ChainKind::IfLet, val.utf8_text(source).ok()?.trim()))
+            Some((ChainForm::IfLet, val.utf8_text(source).ok()?.trim()))
         }
         "binary_expression" => {
             let left = cond.child_by_field_name("left")?;
@@ -125,14 +127,14 @@ fn extract_enum_condition<'a>(if_node: Node<'_>, source: &'a [u8]) -> Option<(Ch
             if op.utf8_text(source).ok()? != "==" || !is_scoped_enum_variant(right, source) {
                 return None;
             }
-            Some((ChainKind::Compare, left.utf8_text(source).ok()?.trim()))
+            Some((ChainForm::Compare, left.utf8_text(source).ok()?.trim()))
         }
         "macro_invocation" => extract_matches_macro(cond, source),
         _ => None,
     }
 }
 
-fn extract_matches_macro<'a>(node: Node<'_>, source: &'a [u8]) -> Option<(ChainKind, &'a str)> {
+fn extract_matches_macro<'a>(node: Node<'_>, source: &'a [u8]) -> Option<(ChainForm, &'a str)> {
     let mac = node.child_by_field_name("macro")?;
     let name = mac.utf8_text(source).ok()?.trim();
     if name.rsplit("::").next() != Some("matches") {
@@ -150,7 +152,7 @@ fn extract_matches_macro<'a>(node: Node<'_>, source: &'a [u8]) -> Option<(ChainK
         .or_else(|| raw.strip_prefix('{').and_then(|s| s.strip_suffix('}')))?;
     let (target, pat_part) = split_first_top_level_comma(inner)?;
     let first_arm = pat_part.split('|').next()?.trim();
-    text_starts_with_enum_variant(first_arm).then(|| (ChainKind::Compare, target.trim()))
+    text_starts_with_enum_variant(first_arm).then(|| (ChainForm::Compare, target.trim()))
 }
 
 fn pattern_is_enum_variant(pattern: Node<'_>, source: &[u8]) -> bool {
@@ -180,7 +182,7 @@ fn is_scoped_enum_variant(node: Node<'_>, source: &[u8]) -> bool {
         return false;
     };
     let enum_seg = path_text.trim().rsplit("::").next().unwrap_or("");
-    is_pascal_type(enum_seg) && is_variant_name(variant_text.trim())
+    starts_uppercase(enum_seg) && is_variant_name(variant_text.trim())
 }
 
 fn text_starts_with_enum_variant(text: &str) -> bool {
@@ -192,17 +194,17 @@ fn text_starts_with_enum_variant(text: &str) -> bool {
         return false;
     };
     let enum_seg = prefix.rsplit("::").next().unwrap_or("");
-    is_pascal_type(enum_seg) && is_variant_name(variant)
+    starts_uppercase(enum_seg) && is_variant_name(variant)
 }
 
-fn is_pascal_type(name: &str) -> bool {
+fn starts_uppercase(name: &str) -> bool {
     name.chars()
         .next()
         .is_some_and(|ch| ch.is_ascii_uppercase())
 }
 
 fn is_variant_name(name: &str) -> bool {
-    if !is_pascal_type(name) {
+    if !starts_uppercase(name) {
         return false;
     }
     let all_caps = name.len() >= 2
@@ -254,10 +256,10 @@ fn unwrap_expr_stmt(node: Node<'_>) -> Node<'_> {
     }
 }
 
-fn contains_kind(root: Node<'_>, kind: &str) -> bool {
+fn has_descendant_node(root: Node<'_>, syntax_name: &str) -> bool {
     let mut stack = vec![root];
     while let Some(cur) = stack.pop() {
-        if cur.kind() == kind {
+        if cur.kind() == syntax_name {
             return true;
         }
         let mut cursor = cur.walk();

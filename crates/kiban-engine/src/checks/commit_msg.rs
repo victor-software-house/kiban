@@ -324,7 +324,7 @@ fn validate_subject_description(
                     "subject description must not be capitalized".to_owned(),
                 ));
             }
-            SubjectCase::Any | SubjectCase::Capitalized | SubjectCase::Lowercase => {}
+            SubjectCase::Capitalized | SubjectCase::Lowercase => {}
         }
     }
 
