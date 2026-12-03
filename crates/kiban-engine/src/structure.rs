@@ -69,9 +69,7 @@ pub fn is_structure_active(plan: &Plan) -> bool {
 /// Collects line counts and moved test targets from one parsed Rust tree.
 #[must_use]
 pub fn summarize_rust_file(path: &str, tree: &Tree, source: &[u8]) -> FileStructureSummary {
-    let Ok(text) = str::from_utf8(source) else {
-        return FileStructureSummary::default();
-    };
+    let text = String::from_utf8_lossy(source);
     let lines: Vec<&str> = text.lines().collect();
     let total_lines = lines.len();
     let mut inline_test_lines = 0usize;
@@ -139,9 +137,13 @@ pub fn evaluate_rust_structure(
     let config = parse_structure_config(plan);
     let mut out = Vec::new();
 
+    let config_path = plan
+        .sources
+        .first()
+        .map_or(".kiban/init.luau", String::as_str);
     for path in &config.missing_reason_paths {
         out.push(structure_diag(
-            ".kiban/init.luau",
+            config_path,
             Severity::Error,
             format!("rust/structure allow entry for {path:?} requires a non-empty reason"),
             Some("Add a plain reason string explaining the permanent exception.".to_owned()),
