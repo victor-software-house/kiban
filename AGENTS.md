@@ -1,27 +1,27 @@
 # kiban: contributor and agent guidance
 
-`kiban` is a public, MIT-licensed Rust CLI and Language Server Protocol (LSP) server for repository checks, structural rules, policies, and hooks.
+`kiban` is a public MIT Rust CLI and Language Server Protocol (LSP) server for repo rules, policies, and hooks.
 
-## Core principles
+## Core rules
 
-1. **Public repository hygiene:** never mention private repositories, internal hosts, private caches, or private infrastructure in tracked files, commits, or pull requests.
-2. **Small, self-contained binary:** target `<= 3.5 MB` compressed (`<= 9 MB` unpacked) stripped link-time-optimized (LTO) releases.
-   Avoid `tokio`, `reqwest`, `rustls`, `regorus`, and `wasmtime`.
-   Choose hot-path dependencies by measuring stripped release size and wall time.
-3. **Zero CLI and editor drift:** any check or tool config that `kiban` owns runs identically in `kiban check`, `kiban fix`, and `kiban lsp`.
-   Never shadow fixed repo-root configs required by upstream LSPs that accept no `--config` flag (`tombi.toml`, `Cargo.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`).
-4. **Workspace trust in `kiban lsp`:** never run repository `.kiban/checks/*.luau` callbacks that request `proc` or `fs` access inside `kiban lsp` until the workspace is explicitly trusted.
-5. **Two-phase Luau isolation:** Phase 1 planning runs in a pure, I/O-free sandbox (`10 ms` cap) producing an immutable `Plan`.
-   Phase 2 workers re-run compiled chunks under the Phase 1 environment, abort on check-ID drift, and expose disjoint runtime helpers only while invoking callbacks.
-6. **Strict, non-mutating checks:** `kiban check` never edits or deletes tracked files.
-   Stale entries, loose caps above current counts, entries at or below limit, and empty `.kiban/baseline.toml` files hard-fail unchanged.
+1. **Public repo hygiene:** never name private repos, internal hosts, private caches, or private tools in tracked files, commits, or pull requests.
+2. **Small binary:** target `<= 3.5 MB` compressed (`<= 9 MB` unpacked) stripped link-time-optimized (LTO) releases.
+   Ban `tokio`, `reqwest`, `rustls`, `regorus`, and `wasmtime`.
+   Pick hot-path crates by measuring release size and speed.
+3. **Zero CLI and editor drift:** any check or tool config that `kiban` owns runs the same way in `kiban check`, `kiban fix`, and `kiban lsp`.
+   Keep fixed repo-root configs in place when upstream LSPs take no `--config` flag (`tombi.toml`, `Cargo.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`).
+4. **Workspace trust in `kiban lsp`:** do not run repo `.kiban/checks/*.luau` hooks that use `proc` or `fs` until the repo is trusted.
+5. **Two-phase Luau isolation:** Phase 1 runs in a pure sandbox (`10 ms` cap, no I/O) and emits a `Plan`.
+   Phase 2 workers re-run compiled chunks under Phase 1, stop on check-ID drift, and bind runtime helpers only inside callbacks.
+6. **Strict checks:** `kiban check` never edits or deletes tracked files.
+   Stale entries, loose caps, entries at or below limit, and empty `.kiban/baseline.toml` files hard-fail unchanged.
 
-## Versioning and releases
+## Releases
 
 - Starts at `0.0.0`; the first release is `0.0.1`.
-- Releases publish stripped static archives for `linux-x64-musl`, `linux-arm64-musl`, and `darwin-arm64` with signed `packslip.sigstore.json` bundles, shell usage specs, skills, and `luau-lsp` type files.
+- Releases ship static archives for `linux-x64-musl`, `linux-arm64-musl`, and `darwin-arm64` with `packslip.sigstore.json`, usage specs, skills, and `luau-lsp` types.
 
 ## Writing
 
-Use plain technical English across code comments, diagnostics, documentation, commit messages, and pull requests.
+Use plain technical English in comments, diagnostics, docs, commits, and pull requests.
 Start each Markdown sentence on its own line with no em-dashes and no emojis.
