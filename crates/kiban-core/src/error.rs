@@ -74,14 +74,14 @@ impl fmt::Display for KibanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
-            Self::Config { path, message } => write!(f, "{}: {message}", path.display()),
-            Self::UnsafeRequire { specifier, reason } => {
-                write!(f, "require({specifier:?}) rejected: {reason}")
-            }
-            Self::Luau {
+            Self::Config { path, message }
+            | Self::Luau {
                 path: Some(path),
                 message,
             } => write!(f, "{}: {message}", path.display()),
+            Self::UnsafeRequire { specifier, reason } => {
+                write!(f, "require({specifier:?}) rejected: {reason}")
+            }
             Self::Luau {
                 path: None,
                 message,
