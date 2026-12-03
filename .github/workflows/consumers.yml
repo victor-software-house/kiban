@@ -41,7 +41,7 @@ jobs:
           version: 2026.11.16
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
-          install_args: rust jq
+          install_args: rust nushell
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       - name: Run consumer release gate
         run: mise run consumers:check

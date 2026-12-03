@@ -33,7 +33,7 @@ rust = [
 mr-boxington = "1.31.0"
 "github:EmbarkStudios/cargo-deny" = "0.21.0"
 "github:bnjbvr/cargo-machete" = "0.10.1"
-jq = "1.8.2"
+nushell = "0.117.0"
 
 # The shared Rust tasks read their toolchains from here and name none.
 [env]
