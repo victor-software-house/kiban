@@ -10,12 +10,14 @@ use kiban_core::cache::{CacheMode, EvalCache, FileStructureSummary, default_cach
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
+use kiban_core::trust::TrustLevel;
 use kiban_syntax::Parser;
 use kiban_syntax::ignore::{apply_suppressions, collect_suppressions};
 use kiban_syntax::lang::Language;
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 use serde::Serialize;
 
+use crate::adapters::run_adapters_on_files;
 use crate::checks::{Selector, evaluate_native_checks, rule_selected};
 use crate::files::{DiscoveredFile, FileScope, discover_files};
 use crate::rules::CompiledRules;
@@ -168,6 +170,15 @@ pub fn run_check(
         plan,
         &discovered,
         &options.selectors,
+    )?);
+
+    diagnostics.extend(run_adapters_on_files(
+        repo_root,
+        plan,
+        &discovered,
+        &options.selectors,
+        TrustLevel::Trusted,
+        None,
     )?);
 
     save_cache_if_needed(

@@ -25,6 +25,8 @@ kiban-core = { path = "crates/kiban-core", version = "=0.0.0", default-features 
 kiban-engine = { path = "crates/kiban-engine", version = "=0.0.0", default-features = false }
 kiban-luau = { path = "crates/kiban-luau", version = "=0.0.0", default-features = false }
 kiban-syntax = { path = "crates/kiban-syntax", version = "=0.0.0", default-features = false }
+lsp-server = { version = "0.10.0", default-features = false }
+lsp-types = { version = "0.97.0", default-features = false }
 mlua = { version = "0.12.3", default-features = false, features = ["luau", "vendored"] }
 rayon = { version = "1.12.0", default-features = false }
 regex = { version = "1.13.2", default-features = false, features = [
@@ -37,7 +39,12 @@ saphyr = { version = "0.4.1", default-features = false }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 tempfile = { version = "3.27.0", default-features = false }
-toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2.3", default-features = false, features = [
+  "display",
+  "parse",
+  "serde",
+  "std"
+] }
 tree-sitter = { version = "0.27.2", default-features = false, features = ["std"] }
 tree-sitter-bash = "0.25.1"
 tree-sitter-go = "0.25.0"
