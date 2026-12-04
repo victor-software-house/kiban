@@ -1,10 +1,8 @@
 name: Release
 
-# Builds darwin-arm64, linux-x64, and linux-arm64 tarballs, signs
-# packslip.sigstore.json, ships the GitHub Release, and updates the Version PR.
+# Registers the release workflow on the default branch before release config
+# enables push-triggered Version PRs and signed multi-platform tarballs.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:

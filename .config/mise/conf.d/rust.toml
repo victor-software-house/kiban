@@ -77,7 +77,7 @@ file = ".config/mise/scripts/rust/semver.sh"
 
 [tasks.doc]
 description = "rustdoc on nightly with --cfg docsrs and every feature"
-run = "cargo +${RUST_NIGHTLY} doc --no-deps --all-features --locked"
+run = "cargo +${RUST_NIGHTLY} doc --no-deps --workspace --all-features --locked"
 env = { RUSTDOCFLAGS = "--cfg docsrs -D warnings", CARGO_TARGET_DIR = "target/rustdoc" }
 
 [tasks."check:docs"]

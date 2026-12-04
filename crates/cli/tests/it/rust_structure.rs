@@ -273,7 +273,7 @@ fn enforces_directory_counts_and_dir_baseline() {
 }
 
 #[test]
-fn warns_on_flat_directory_threshold_and_rejects_unknown_baseline_keys() {
+fn warns_on_flat_directory_threshold() {
     let suite = Suite::new("rust-structure").expect("must create suite");
     let repo = suite.scenario("warn-dirs").expect("must create scenario");
     repo.file("kiban.luau", r#"use { "@std/rust" }"#)
@@ -319,7 +319,16 @@ fn warns_on_flat_directory_threshold_and_rejects_unknown_baseline_keys() {
         "expected directory warning when max_dir_files=0: {:?}",
         warn_without_fail.diagnostics
     );
+}
 
+#[test]
+fn rejects_unknown_baseline_keys() {
+    let suite = Suite::new("rust-structure").expect("must create suite");
+    let repo = suite
+        .scenario("bad-baseline")
+        .expect("must create scenario");
+    repo.file("kiban.luau", r#"use { "@std/rust" }"#)
+        .expect("must write kiban.luau");
     repo.file(
         ".kiban/baseline.toml",
         indoc! {r#"
