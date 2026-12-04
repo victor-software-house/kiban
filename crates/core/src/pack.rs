@@ -29,7 +29,7 @@ pub struct ExternalPack {
     /// Pack entry file (`<root>/init.luau`).
     pub entry: PathBuf,
     /// Optional Luau types file (`<root>/types.d.luau`).
-    pub types: Option<PathBuf>,
+    pub luau_defs: Option<PathBuf>,
 }
 
 /// Read-only lookup for built-in `@std` or on-disk rule packs.
@@ -97,8 +97,8 @@ impl PackSource for DirectoryPackSource {
     }
 
     fn luau_defs(&self, pack_ref: &str) -> Option<Cow<'_, str>> {
-        let types_path = self.lookup(pack_ref)?.types.as_ref()?;
-        let text = fs::read_to_string(types_path).ok()?;
+        let defs_path = self.lookup(pack_ref)?.luau_defs.as_ref()?;
+        let text = fs::read_to_string(defs_path).ok()?;
         Some(Cow::Owned(text))
     }
 
@@ -268,12 +268,12 @@ fn register_external_pack(
     if BUILTIN_PACKS.contains(&pack_ref.as_str()) {
         return;
     }
-    let types_candidate = root.join("types.d.luau");
-    let types = types_candidate.is_file().then_some(types_candidate);
+    let defs_candidate = root.join("types.d.luau");
+    let luau_defs = defs_candidate.is_file().then_some(defs_candidate);
     out.entry(pack_ref.clone()).or_insert(ExternalPack {
         name: pack_ref,
         root,
         entry,
-        types,
+        luau_defs,
     });
 }

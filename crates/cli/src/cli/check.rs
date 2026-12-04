@@ -132,12 +132,16 @@ where
         }
     }
 
+    let luau_selection = LuauCheckSelection {
+        profile: invocation.profile.as_deref(),
+        selectors: &invocation.selectors,
+        scope: &scope,
+    };
     if !run_active_luau_checks(
         &repo_root,
         &plan,
         &pack_source,
-        &invocation,
-        &scope,
+        &luau_selection,
         &mut report,
         err,
     ) {
@@ -202,25 +206,30 @@ fn apply_fix_pass(
     }
 }
 
+struct LuauCheckSelection<'a> {
+    profile: Option<&'a str>,
+    selectors: &'a [Selector],
+    scope: &'a FileScope,
+}
+
 fn run_active_luau_checks(
     repo_root: &Path,
     plan: &Plan,
     pack_source: &dyn PackSource,
-    invocation: &CheckInvocation,
-    scope: &FileScope,
+    selection: &LuauCheckSelection<'_>,
     report: &mut CheckReport,
     err: &mut impl Write,
 ) -> bool {
     let active_luau_checks = select_luau_checks(
         plan,
-        invocation.profile.as_deref(),
-        &invocation.selectors,
+        selection.profile,
+        selection.selectors,
         current_host_os(),
     );
     if active_luau_checks.is_empty() {
         return true;
     }
-    let repo_files = match discover_files(repo_root, &plan.repo.generated, scope) {
+    let repo_files = match discover_files(repo_root, &plan.repo.generated, selection.scope) {
         Ok(files) => files
             .into_iter()
             .map(|file| file.display_path)
