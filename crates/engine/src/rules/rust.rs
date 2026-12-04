@@ -7,6 +7,7 @@ mod serde_buffering;
 use globset::GlobSet;
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::error::KibanError;
+use kiban_core::pack::RUST_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::rust_scope::{
     has_test_attribute, is_in_rust_test_code, is_inside_dedent_macro, is_insta_inline_snapshot,
@@ -26,15 +27,6 @@ use self::serde_buffering::check_serde_buffered_input;
 use super::{RuleSwitch, pack_enabled, rule_enabled, switch_for};
 use crate::checks::parse_rule_config;
 use crate::files::compile_glob_set;
-
-const RUST_PACKS: &[&str] = &[
-    "@std/rust",
-    "@std/rust-crate",
-    "@std/rust-workspace",
-    "rust",
-    "rust-crate",
-    "rust-workspace",
-];
 
 const PLACEHOLDER_SUFFIXES: &[&str] = &[
     "Kind", "Type", "Info", "Data", "Item", "Value", "Thing", "Helper", "Util", "Manager", "Misc",

@@ -10,6 +10,7 @@ use std::path::Path;
 use kiban_core::cache::FileStructureSummary;
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
+use kiban_core::pack::RUST_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::rust_scope::is_cfg_test_only_attribute;
 use kiban_syntax::{Node, Tree};
@@ -28,15 +29,6 @@ pub const RUST_STRUCTURE_RULE: &str = "rust/structure";
 pub(super) const BASELINE_REL_PATH: &str = ".kiban/baseline.toml";
 
 const RUST_STRUCTURE_ALIAS: &str = "rust:structure";
-const RUST_PACKS: &[&str] = &[
-    "@std/rust",
-    "@std/rust-crate",
-    "@std/rust-workspace",
-    "rust",
-    "rust-crate",
-    "rust-workspace",
-];
-
 const DEFAULT_WARN_LINES: usize = 500;
 const DEFAULT_FAIL_LINES: usize = 800;
 const DEFAULT_WARN_DIR_FILES: usize = 8;

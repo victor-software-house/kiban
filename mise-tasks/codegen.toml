@@ -1,0 +1,7 @@
+[codegen]
+description = "Regenerate Rust pack tables from catalog/packs.toml"
+run = "cargo run --locked --manifest-path codegen/Cargo.toml"
+
+["codegen:check"]
+description = "Verify generated Rust pack tables match catalog/packs.toml"
+run = "cargo run --locked --manifest-path codegen/Cargo.toml -- --check"

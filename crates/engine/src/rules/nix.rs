@@ -1,10 +1,9 @@
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
+use kiban_core::pack::NIX_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::{Node, node_span};
 
 use super::{RuleSwitch, pack_enabled, switch_for};
-
-const NIX_PACKS: &[&str] = &["@std/nix", "nix"];
 
 const SHELL_PHASE_ATTRS: &[&str] = &[
     "preUnpack",

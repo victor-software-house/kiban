@@ -8,13 +8,13 @@ use std::collections::BTreeSet;
 
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
+use kiban_core::pack::RUST_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::ignore::is_ignore_directive_comment;
 use kiban_syntax::{Node, Tree, node_span};
 use serde::Deserialize;
 
 use super::super::{pack_enabled, rule_enabled};
-use super::RUST_PACKS;
 use crate::checks::{ThresholdPair, ThresholdSpec, parse_rule_config};
 
 /// Rule ID for long comment blocks or high comment share in `Cargo.toml`.

@@ -1,0 +1,7 @@
+[general]
+dirs = ["templates"]
+default_escaper = "txt"
+
+[[escaper]]
+path = "::askama::filters::Text"
+extensions = ["j2", "txt"]

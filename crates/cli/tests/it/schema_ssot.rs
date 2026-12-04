@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
 
 use kiban::core::diagnostic::OutputFormat;
 use kiban::core::luau_api::{
     LUAU_TABLES, PHASE1_FUNCTIONS, PHASE2_GLOBALS, find_table, render_std_luau_defs,
 };
-use kiban::core::pack::BuiltinPackSource;
+use kiban::core::pack::{BUILTIN_PACKS, BuiltinPackSource};
 use kiban::core::plan::{Severity, TargetOs};
 use kiban::engine::structure::BaselineFile;
 use kiban::luau::sandbox::evaluate_plan;
@@ -179,4 +181,27 @@ fn json_string_set(val: &Value) -> Option<BTreeSet<String>> {
         .iter()
         .map(|entry| entry.as_str().map(str::to_owned))
         .collect()
+}
+
+#[test]
+fn generated_pack_tables_match_catalog_toml() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = manifest_dir
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root");
+    let raw = fs::read_to_string(root.join("catalog/packs.toml")).expect("read catalog/packs.toml");
+    let mut expected = BTreeSet::new();
+    for line in raw.lines() {
+        if let Some(rest) = line.trim().strip_prefix("name = ") {
+            let name = rest.trim_matches('"');
+            expected.insert(format!("@std/{name}"));
+            expected.insert(name.to_owned());
+        }
+    }
+    let actual: BTreeSet<String> = BUILTIN_PACKS.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(
+        actual, expected,
+        "crates/core/src/pack/generated.rs drifted from catalog/packs.toml; run `mise run codegen`"
+    );
 }

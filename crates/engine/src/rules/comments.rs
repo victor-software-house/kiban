@@ -2,6 +2,7 @@
 
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
+use kiban_core::pack::CODE_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::ignore::is_ignore_directive_comment;
 use kiban_syntax::{Node, node_span};
@@ -13,29 +14,6 @@ use crate::checks::parse_rule_config;
 
 /// Rule ID for historical, postmortem, and plan-phase comments.
 pub const COMMENTS_NO_HISTORY_RULE: &str = "comments/no-history";
-
-const CODE_PACKS: &[&str] = &[
-    "@std/core",
-    "core",
-    "@std/rust",
-    "@std/rust-crate",
-    "@std/rust-workspace",
-    "rust",
-    "rust-crate",
-    "rust-workspace",
-    "@std/bun",
-    "bun",
-    "@std/go",
-    "go",
-    "@std/swift",
-    "swift",
-    "@std/shell",
-    "shell",
-    "@std/nix",
-    "nix",
-    "@std/luau",
-    "luau",
-];
 
 const HISTORY_PHRASES: &[&str] = &[
     "previously ",
