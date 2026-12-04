@@ -3,6 +3,7 @@
 mod cargo_comments;
 mod common;
 mod consumers_gate;
+mod duplicates_and_rules;
 mod engine_rules;
 mod hooks_and_rust;
 mod lsp_and_ide;

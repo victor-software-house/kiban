@@ -1,5 +1,6 @@
 //! Native rules run over parsed Tree-sitter syntax trees.
 
+mod comments;
 mod luau;
 mod nix;
 mod rust;
@@ -14,6 +15,8 @@ use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::lang::Language;
 use kiban_syntax::{Node, Tree, node_span};
 
+pub use self::comments::COMMENTS_NO_HISTORY_RULE;
+use self::comments::CommentHistoryRules;
 use self::luau::LuauRules;
 use self::nix::NixRules;
 pub use self::rust::RUST_CARGO_COMMENTS_RULE;
@@ -38,6 +41,7 @@ struct CustomRule {
 pub struct CompiledRules {
     rust: RustRules,
     cargo_comments: CargoCommentRules,
+    comments: CommentHistoryRules,
     luau: LuauRules,
     shell: ShellRules,
     nix: NixRules,
@@ -54,6 +58,7 @@ impl CompiledRules {
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
         let rust = RustRules::from_plan(plan)?;
         let cargo_comments = CargoCommentRules::from_plan(plan)?;
+        let comments = CommentHistoryRules::from_plan(plan)?;
         let luau = LuauRules::from_plan(plan);
         let shell = ShellRules::from_plan(plan);
         let nix = NixRules::from_plan(plan);
@@ -98,6 +103,7 @@ impl CompiledRules {
         Ok(Self {
             rust,
             cargo_comments,
+            comments,
             luau,
             shell,
             nix,
@@ -108,8 +114,9 @@ impl CompiledRules {
     /// Returns true when at least one rule targets `lang`.
     #[must_use]
     pub fn has_rules_for(&self, lang: Language) -> bool {
-        let builtin = self.has_builtin_for(lang);
-        builtin || self.custom.iter().any(|rule| rule.lang == lang)
+        (self.comments.is_active() && is_code_language(lang))
+            || self.has_builtin_for(lang)
+            || self.custom.iter().any(|rule| rule.lang == lang)
     }
 
     /// Returns true when at least one active rule for `lang` can match
@@ -118,6 +125,14 @@ impl CompiledRules {
     pub fn may_match_selectors(&self, lang: Language, selectors: &[Selector]) -> bool {
         if selectors.is_empty() {
             return self.has_rules_for(lang);
+        }
+        if self.comments.is_active()
+            && is_code_language(lang)
+            && selectors.iter().any(|sel| {
+                sel.matches_namespace("comments") || sel.matches_id(COMMENTS_NO_HISTORY_RULE)
+            })
+        {
+            return true;
         }
         if self
             .custom
@@ -174,6 +189,9 @@ impl CompiledRules {
         let mut cursor = tree.walk();
         loop {
             let node = cursor.node();
+            if is_code_language(lang) {
+                self.comments.check_node(path, node, source, &mut out);
+            }
             match lang {
                 Language::Rust => self.rust.check_node(path, node, source, &mut out),
                 Language::Luau => self.luau.check_node(path, node, source, &mut out),
@@ -248,6 +266,10 @@ fn check_custom_node(
         note: None,
         fix: None,
     });
+}
+
+const fn is_code_language(lang: Language) -> bool {
+    !matches!(lang, Language::Toml | Language::Yaml)
 }
 
 const fn builtin_namespace(lang: Language) -> Option<&'static str> {

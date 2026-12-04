@@ -1,0 +1,23 @@
+[package]
+name = "kiban-duplicates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Language-agnostic Tree-sitter clone detection for kiban"
+license.workspace = true
+repository.workspace = true
+keywords = ["lint", "duplicates", "tree-sitter", "ast", "clones"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+blake3.workspace = true
+kiban-core.workspace = true
+kiban-syntax.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
