@@ -16,9 +16,8 @@ use kiban_syntax::{Node, Tree};
 use serde::Deserialize;
 
 pub use self::limits::BaselineFile;
-use self::limits::{
-    classify_test_only_files, evaluate_dir_limits, evaluate_file_limits, load_baseline,
-};
+pub(crate) use self::limits::load_baseline;
+use self::limits::{classify_test_only_files, evaluate_dir_limits, evaluate_file_limits};
 use self::manifest::{evaluate_integration_binaries, manifest_crate_roots};
 use crate::checks::{ThresholdPair, ThresholdSpec, parse_rule_config};
 use crate::files::DiscoveredFile;

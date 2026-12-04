@@ -20,6 +20,9 @@ pub struct BaselineFile {
     /// File caps per folder, keyed by relative POSIX path.
     #[serde(default)]
     pub directories: BTreeMap<String, usize>,
+    /// Copy caps per clone group, keyed by `<lang>:<hash>`.
+    #[serde(default)]
+    pub duplicates: BTreeMap<String, usize>,
 }
 
 impl BaselineFile {
@@ -27,17 +30,17 @@ impl BaselineFile {
     /// [`BaselineFile`].
     #[must_use]
     pub fn render_json_schema() -> String {
-        // Exhaustive match keeps this schema synced with BaselineFile fields.
         let Self {
             files: _,
             directories: _,
+            duplicates: _,
         } = Self::default();
 
         let schema = json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "$id": "https://github.com/victor-software-house/kiban/schemas/baseline.schema.json",
-            "title": "kiban structure baseline",
-            "description": "Strict shrinking caps for temporary rust:structure baseline entries in .kiban/baseline.toml.",
+            "title": "kiban baseline",
+            "description": "Strict shrinking caps for temporary baseline entries in .kiban/baseline.toml.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
@@ -56,6 +59,14 @@ impl BaselineFile {
                         "type": "integer",
                         "minimum": 1
                     }
+                },
+                "duplicates": {
+                    "type": "object",
+                    "description": "Per-clone occurrence caps keyed by <lang>:<hash>.",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 2
+                    }
                 }
             }
         });
@@ -65,7 +76,7 @@ impl BaselineFile {
     }
 }
 
-pub(super) fn load_baseline(repo_root: &Path, out: &mut Vec<Diagnostic>) -> BaselineFile {
+pub(crate) fn load_baseline(repo_root: &Path, out: &mut Vec<Diagnostic>) -> BaselineFile {
     let baseline_path = repo_root.join(BASELINE_REL_PATH);
     if !baseline_path.is_file() {
         return BaselineFile::default();
@@ -91,7 +102,7 @@ pub(super) fn load_baseline(repo_root: &Path, out: &mut Vec<Diagnostic>) -> Base
             return BaselineFile::default();
         }
     };
-    if parsed.files.is_empty() && parsed.directories.is_empty() {
+    if parsed.files.is_empty() && parsed.directories.is_empty() && parsed.duplicates.is_empty() {
         out.push(structure_diag(
             BASELINE_REL_PATH,
             Severity::Error,

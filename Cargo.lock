@@ -325,6 +325,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiban-duplicates"
+version = "0.0.0"
+dependencies = [
+ "blake3",
+ "kiban-core",
+ "kiban-syntax",
+ "serde",
+]
+
+[[package]]
 name = "kiban-engine"
 version = "0.0.0"
 dependencies = [
@@ -332,9 +342,11 @@ dependencies = [
  "globset",
  "ignore",
  "kiban-core",
+ "kiban-duplicates",
  "kiban-syntax",
  "rayon",
  "regex",
+ "regex-syntax",
  "saphyr",
  "serde",
  "serde_json",

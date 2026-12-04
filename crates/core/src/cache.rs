@@ -7,10 +7,10 @@ use std::{env, fs, process};
 use serde::{Deserialize, Serialize};
 
 use crate::VERSION;
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, Span};
 use crate::error::KibanError;
 
-const CACHE_SCHEMA_VERSION: u32 = 2;
+const CACHE_SCHEMA_VERSION: u32 = 3;
 
 /// Controls whether incremental caching is used during `kiban check`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -37,12 +37,29 @@ pub struct FileStructureSummary {
     pub prod_mod_targets: Vec<String>,
 }
 
+/// Cached structural clone fragment extracted from one source file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateFragment {
+    /// Canonical language key (for example `"rust"` or `"typescript"`).
+    pub language: String,
+    /// 128-bit BLAKE3 hex digest of the normalized syntax token stream.
+    pub digest: String,
+    /// Source span of the fragment in the file.
+    pub span: Span,
+    /// Normalized non-trivia token count.
+    pub tokens: usize,
+    /// Inclusive source line count.
+    pub lines: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedFile {
     blake3: String,
     diagnostics: Vec<Diagnostic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     structure: Option<FileStructureSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    duplicates: Vec<DuplicateFragment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,9 +127,29 @@ impl EvalCache {
         (entry.blake3 == blake3).then_some((entry.diagnostics.as_slice(), entry.structure.as_ref()))
     }
 
+    /// Returns cached diagnostics, structure summary, and clone fragments when
+    /// `blake3` matches.
+    #[must_use]
+    pub fn lookup_full(
+        &self,
+        path: &str,
+        blake3: &str,
+    ) -> Option<(
+        &[Diagnostic],
+        Option<&FileStructureSummary>,
+        &[DuplicateFragment],
+    )> {
+        let entry = self.entries.get(path)?;
+        (entry.blake3 == blake3).then_some((
+            entry.diagnostics.as_slice(),
+            entry.structure.as_ref(),
+            entry.duplicates.as_slice(),
+        ))
+    }
+
     /// Inserts or replaces one file's cached diagnostics.
     pub fn record(&mut self, path: String, blake3: String, diagnostics: Vec<Diagnostic>) {
-        self.record_with_structure(path, blake3, diagnostics, None);
+        self.record_full(path, blake3, diagnostics, None, Vec::new());
     }
 
     /// Inserts or replaces one file's cached diagnostics and structure metrics.
@@ -123,12 +160,26 @@ impl EvalCache {
         diagnostics: Vec<Diagnostic>,
         structure: Option<FileStructureSummary>,
     ) {
+        self.record_full(path, blake3, diagnostics, structure, Vec::new());
+    }
+
+    /// Inserts or replaces one file's diagnostics, structure metrics, and
+    /// duplicate fragments.
+    pub fn record_full(
+        &mut self,
+        path: String,
+        blake3: String,
+        diagnostics: Vec<Diagnostic>,
+        structure: Option<FileStructureSummary>,
+        duplicates: Vec<DuplicateFragment>,
+    ) {
         self.entries.insert(
             path,
             CachedFile {
                 blake3,
                 diagnostics,
                 structure,
+                duplicates,
             },
         );
     }

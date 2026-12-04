@@ -10,6 +10,7 @@ use kiban_syntax::Parser;
 use kiban_syntax::ignore::{apply_suppressions, collect_suppressions};
 use kiban_syntax::lang::Language;
 
+use super::duplicates::DuplicateRunner;
 use crate::adapters::{
     ResolvedAdapter, format_with_adapters, format_with_resolved_adapters, run_adapters_on_buffer,
 };
@@ -34,7 +35,14 @@ pub fn evaluate_in_process_buffer(
     source: &str,
     selectors: &[Selector],
 ) -> Result<Vec<Diagnostic>, KibanError> {
-    let mut diagnostics = evaluate_tree_sitter_buffer(rules, rel_path, source, selectors)?;
+    let duplicate_runner = DuplicateRunner::from_plan(plan, selectors)?;
+    let mut diagnostics = evaluate_tree_sitter_buffer(
+        rules,
+        duplicate_runner.as_ref(),
+        rel_path,
+        source,
+        selectors,
+    )?;
 
     diagnostics.extend(evaluate_workflow_buffer(repo_root, plan, rel_path, source)?);
     let script_mode = script_mode_for_path(repo_root, rel_path, source);
@@ -102,7 +110,7 @@ pub fn format_buffer(
     let mut current = source.to_owned();
     let mut changed = false;
 
-    let diags = evaluate_tree_sitter_buffer(rules, rel_path, &current, &[])?;
+    let diags = evaluate_tree_sitter_buffer(rules, None, rel_path, &current, &[])?;
     let edits: Vec<&TextEdit> = diags.iter().filter_map(|diag| diag.fix.as_ref()).collect();
     if let Some(fixed) = apply_text_edits(&current, &edits) {
         current = fixed;
@@ -139,7 +147,7 @@ pub fn format_buffer_with_adapters(
     let mut current = source.to_owned();
     let mut changed = false;
 
-    let diags = evaluate_tree_sitter_buffer(rules, rel_path, &current, &[])?;
+    let diags = evaluate_tree_sitter_buffer(rules, None, rel_path, &current, &[])?;
     let edits: Vec<&TextEdit> = diags.iter().filter_map(|diag| diag.fix.as_ref()).collect();
     if let Some(fixed) = apply_text_edits(&current, &edits) {
         current = fixed;
@@ -159,11 +167,13 @@ pub fn format_buffer_with_adapters(
 
 fn evaluate_tree_sitter_buffer(
     rules: &CompiledRules,
+    duplicate_runner: Option<&DuplicateRunner>,
     rel_path: &str,
     source: &str,
     selectors: &[Selector],
 ) -> Result<Vec<Diagnostic>, KibanError> {
-    let Some(lang) = detect_buffer_language(rel_path, source, rules, selectors) else {
+    let Some(lang) = detect_buffer_language(rel_path, source, rules, duplicate_runner, selectors)
+    else {
         return Ok(Vec::new());
     };
     let mut parser = Parser::new();
@@ -177,7 +187,10 @@ fn evaluate_tree_sitter_buffer(
         )));
     };
     let suppressions = collect_suppressions(rel_path, &tree, bytes);
-    let raw_diags = rules.evaluate_tree(lang, rel_path, &tree, bytes);
+    let mut raw_diags = rules.evaluate_tree(lang, rel_path, &tree, bytes);
+    if let Some(runner) = duplicate_runner {
+        raw_diags.extend(runner.detect_buffer(rel_path, lang, &tree, bytes));
+    }
     Ok(apply_suppressions(rel_path, &suppressions, raw_diags))
 }
 
@@ -185,13 +198,18 @@ fn detect_buffer_language(
     rel_path: &str,
     source: &str,
     rules: &CompiledRules,
+    duplicate_runner: Option<&DuplicateRunner>,
     selectors: &[Selector],
 ) -> Option<Language> {
     let path = Path::new(rel_path);
     if let Some(lang) = Language::from_path(path) {
-        return rules.may_match_selectors(lang, selectors).then_some(lang);
+        let active = rules.may_match_selectors(lang, selectors)
+            || duplicate_runner.is_some_and(|runner| runner.accepts(lang, rel_path));
+        return active.then_some(lang);
     }
-    if path.extension().is_some() || !rules.may_match_selectors(Language::Bash, selectors) {
+    let bash_needed = rules.may_match_selectors(Language::Bash, selectors)
+        || duplicate_runner.is_some_and(|runner| runner.accepts(Language::Bash, rel_path));
+    if path.extension().is_some() || !bash_needed {
         return None;
     }
     Language::from_shebang(source.as_bytes())

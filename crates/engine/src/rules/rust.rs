@@ -1,6 +1,7 @@
 mod cargo_comments;
 mod control_flow;
 mod includes;
+mod regex_quality;
 mod serde_buffering;
 
 use globset::GlobSet;
@@ -20,6 +21,7 @@ use self::control_flow::{check_if_else_enum_chain, check_match_arm_if_else};
 use self::includes::{
     check_concat_manifest_dir, check_include_parent_path, check_include_placement,
 };
+use self::regex_quality::check_regex_quality;
 use self::serde_buffering::check_serde_buffered_input;
 use super::{RuleSwitch, pack_enabled, rule_enabled, switch_for};
 use crate::checks::parse_rule_config;
@@ -71,6 +73,7 @@ pub(super) struct RustRules {
     concat_manifest_dir: RuleSwitch,
     if_else_enum_chain: RuleSwitch,
     match_arm_if_else: RuleSwitch,
+    regex_quality: RuleSwitch,
 }
 
 impl RustRules {
@@ -119,6 +122,7 @@ impl RustRules {
             concat_manifest_dir: switch_for(plan, "rust/concat-manifest-dir"),
             if_else_enum_chain: switch_for(plan, "rust/if-else-enum-chain"),
             match_arm_if_else: switch_for(plan, "rust/match-arm-if-else"),
+            regex_quality: switch_for(plan, "rust/regex-quality"),
         })
     }
 
@@ -137,6 +141,7 @@ impl RustRules {
             || matches!(self.concat_manifest_dir, RuleSwitch::On)
             || matches!(self.if_else_enum_chain, RuleSwitch::On)
             || matches!(self.match_arm_if_else, RuleSwitch::On)
+            || matches!(self.regex_quality, RuleSwitch::On)
     }
 
     pub(super) fn check_node(
@@ -192,6 +197,11 @@ impl RustRules {
                     check_match_arm_if_else(path, node, out);
                 }
             }
+            "call_expression" => {
+                if matches!(self.regex_quality, RuleSwitch::On) {
+                    check_regex_quality(path, node, source, out);
+                }
+            }
             _ => {}
         }
     }
@@ -212,6 +222,7 @@ impl RustRules {
             concat_manifest_dir: RuleSwitch::Off,
             if_else_enum_chain: RuleSwitch::Off,
             match_arm_if_else: RuleSwitch::Off,
+            regex_quality: RuleSwitch::Off,
         }
     }
 

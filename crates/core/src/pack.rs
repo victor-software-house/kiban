@@ -18,6 +18,7 @@ pub trait PackSource: Debug + Send + Sync {
 pub struct BuiltinPackSource;
 
 const BUILTIN_PACKS: &[&str] = &[
+    "@std/core",
     "@std/rust",
     "@std/rust-workspace",
     "@std/rust-crate",
@@ -31,6 +32,7 @@ const BUILTIN_PACKS: &[&str] = &[
     "@std/bun",
     "@std/swift",
     "@std/go",
+    "core",
     "rust",
     "rust-workspace",
     "rust-crate",

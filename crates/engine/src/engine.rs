@@ -1,6 +1,7 @@
 //! Parallel Tree-sitter check runner with file caching.
 
 pub mod buffer;
+mod duplicates;
 pub mod fix;
 pub mod ide;
 
@@ -10,7 +11,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use kiban_core::cache::{CacheMode, EvalCache, FileStructureSummary, default_cache_file};
+use kiban_core::cache::{
+    CacheMode, DuplicateFragment, EvalCache, FileStructureSummary, default_cache_file,
+};
 use kiban_core::diagnostic::{Diagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
@@ -21,6 +24,7 @@ use kiban_syntax::lang::Language;
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 use serde::Serialize;
 
+use self::duplicates::{BaselineErrors, DuplicateRunner, strip_duplicate_suppressions};
 use crate::adapters::run_adapters_on_files;
 use crate::checks::{Selector, evaluate_native_checks, rule_selected};
 use crate::files::{DiscoveredFile, FileScope, discover_files};
@@ -86,6 +90,7 @@ struct FileOutcome {
     blake3: String,
     diagnostics: Vec<Diagnostic>,
     structure: Option<FileStructureSummary>,
+    duplicates: Vec<DuplicateFragment>,
     hit_cache: bool,
 }
 
@@ -106,6 +111,11 @@ pub fn run_check(
     let start = Instant::now();
     let rules = CompiledRules::from_plan(plan)?;
     let structure_mode = resolve_structure_mode(plan, options);
+    let duplicate_runner = if matches!(options.scope, FileScope::All) {
+        DuplicateRunner::from_plan(plan, &options.selectors)?
+    } else {
+        None
+    };
     let discovered = discover_files(repo_root, &plan.repo.generated, &options.scope)?;
 
     let cache_path = resolve_cache_path(repo_root, options);
@@ -123,6 +133,7 @@ pub fn run_check(
                 &rules,
                 &options.selectors,
                 structure_mode,
+                duplicate_runner.as_ref(),
                 &cache,
             )
         })
@@ -134,6 +145,7 @@ pub fn run_check(
     let mut diagnostics = Vec::new();
     let mut live_paths = BTreeSet::new();
     let mut rust_summaries = BTreeMap::new();
+    let mut duplicate_fragments = BTreeMap::new();
 
     for outcome in outcomes.into_iter().flatten() {
         files_scanned += 1;
@@ -141,15 +153,19 @@ pub fn run_check(
         if let Some(summary) = &outcome.structure {
             rust_summaries.insert(outcome.display_path.clone(), summary.clone());
         }
+        if !outcome.duplicates.is_empty() {
+            duplicate_fragments.insert(outcome.display_path.clone(), outcome.duplicates.clone());
+        }
         if outcome.hit_cache {
             cache_hits += 1;
         } else {
             cache_state = CacheState::Dirty;
-            cache.record_with_structure(
+            cache.record_full(
                 outcome.display_path,
                 outcome.blake3,
                 outcome.diagnostics.clone(),
                 outcome.structure,
+                outcome.duplicates,
             );
         }
         collect_selected_diagnostics(
@@ -167,6 +183,19 @@ pub fn run_check(
             &discovered,
             &rust_summaries,
         )?);
+    }
+
+    if let Some(runner) = &duplicate_runner {
+        let baseline_errors = if structure_mode == StructureMode::Enabled {
+            BaselineErrors::Skip
+        } else {
+            BaselineErrors::Emit
+        };
+        diagnostics.extend(runner.detect_workspace(
+            repo_root,
+            &duplicate_fragments,
+            baseline_errors,
+        ));
     }
 
     diagnostics.extend(evaluate_native_checks(
@@ -265,16 +294,26 @@ fn evaluate_one_file(
     rules: &CompiledRules,
     selectors: &[Selector],
     structure_mode: StructureMode,
+    duplicate_runner: Option<&DuplicateRunner>,
     cache: &EvalCache,
 ) -> Result<Option<FileOutcome>, KibanError> {
-    let Some(lang) = detect_active_language(&file.path, rules, selectors, structure_mode)? else {
+    let Some(lang) = detect_active_language(
+        &file.path,
+        &file.display_path,
+        rules,
+        selectors,
+        structure_mode,
+        duplicate_runner,
+    )?
+    else {
         return Ok(None);
     };
 
     let source = fs::read(&file.path).map_err(|err| KibanError::io(&file.path, err))?;
     let digest = blake3::hash(&source).to_hex().to_string();
 
-    if let Some((cached_diags, cached_structure)) = cache.lookup_entry(&file.display_path, &digest)
+    if let Some((cached_diags, cached_structure, cached_dups)) =
+        cache.lookup_full(&file.display_path, &digest)
     {
         let needs_summary = lang == Language::Rust && structure_mode == StructureMode::Enabled;
         if !needs_summary || cached_structure.is_some() {
@@ -283,6 +322,7 @@ fn evaluate_one_file(
                 blake3: digest,
                 diagnostics: cached_diags.to_vec(),
                 structure: cached_structure.cloned(),
+                duplicates: cached_dups.to_vec(),
                 hit_cache: true,
             }));
         }
@@ -300,7 +340,13 @@ fn evaluate_one_file(
 
     let structure = (lang == Language::Rust && structure_mode == StructureMode::Enabled)
         .then(|| summarize_rust_file(&file.display_path, &tree, &source));
-    let suppressions = collect_suppressions(&file.display_path, &tree, &source);
+    let mut suppressions = collect_suppressions(&file.display_path, &tree, &source);
+    let duplicates = duplicate_runner.map_or_else(Vec::new, |runner| {
+        runner.extract(&file.display_path, lang, &tree, &source, &suppressions)
+    });
+    if duplicate_runner.is_some() {
+        strip_duplicate_suppressions(&mut suppressions);
+    }
     let raw_diags = rules.evaluate_tree(lang, &file.display_path, &tree, &source);
     let diagnostics = apply_suppressions(&file.display_path, &suppressions, raw_diags);
 
@@ -309,22 +355,28 @@ fn evaluate_one_file(
         blake3: digest,
         diagnostics,
         structure,
+        duplicates,
         hit_cache: false,
     }))
 }
 
 fn detect_active_language(
     path: &Path,
+    display_path: &str,
     rules: &CompiledRules,
     selectors: &[Selector],
     structure_mode: StructureMode,
+    duplicate_runner: Option<&DuplicateRunner>,
 ) -> Result<Option<Language>, KibanError> {
     if let Some(lang) = Language::from_path(path) {
         let active = rules.may_match_selectors(lang, selectors)
-            || (lang == Language::Rust && structure_mode == StructureMode::Enabled);
+            || (lang == Language::Rust && structure_mode == StructureMode::Enabled)
+            || duplicate_runner.is_some_and(|runner| runner.accepts(lang, display_path));
         return Ok(active.then_some(lang));
     }
-    if path.extension().is_some() || !rules.may_match_selectors(Language::Bash, selectors) {
+    let bash_needed = rules.may_match_selectors(Language::Bash, selectors)
+        || duplicate_runner.is_some_and(|runner| runner.accepts(Language::Bash, display_path));
+    if path.extension().is_some() || !bash_needed {
         return Ok(None);
     }
     let mut handle = File::open(path).map_err(|err| KibanError::io(path, err))?;
