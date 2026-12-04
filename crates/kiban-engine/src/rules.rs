@@ -55,7 +55,7 @@ impl CompiledRules {
     /// language or invalid file glob.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
         let rust = RustRules::from_plan(plan)?;
-        let cargo_comments = CargoCommentRules::from_plan(plan);
+        let cargo_comments = CargoCommentRules::from_plan(plan)?;
         let luau = LuauRules::from_plan(plan);
         let shell = ShellRules::from_plan(plan);
         let nix = NixRules::from_plan(plan);
@@ -202,6 +202,17 @@ impl CompiledRules {
             }
         }
     }
+}
+
+/// On/off toggle shared across built-in Tree-sitter rule groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RuleSwitch {
+    Off,
+    On,
+}
+
+pub(super) fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
+    if rule_enabled(&plan.disabled, id) { RuleSwitch::On } else { RuleSwitch::Off }
 }
 
 pub(super) fn pack_enabled(packs: &[String], names: &[&str]) -> bool {

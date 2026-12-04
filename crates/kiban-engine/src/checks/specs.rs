@@ -1,6 +1,7 @@
 //! Native `OpenSpec` word-budget checks (`specs/budget`).
 
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::{env, fs};
 
@@ -8,9 +9,9 @@ use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
 use regex::Regex;
-use serde_json::Value;
+use serde::Deserialize;
 
-use super::{Selector, line_span, lookup_override, pack_or_selector_active, rule_selected};
+use super::{Selector, line_span, pack_or_selector_active, parse_rule_config, rule_selected};
 use crate::files::DiscoveredFile;
 
 /// Canonical rule ID for `OpenSpec` word budgets.
@@ -126,13 +127,24 @@ impl SpecsBudgets {
             Self::default()
         };
 
-        if let Some(cfg) = lookup_override(plan, SPECS_BUDGET_RULE) {
-            apply_override_usize(cfg, "proposal", &mut budgets.proposal);
-            apply_override_usize(cfg, "design", &mut budgets.design);
-            apply_override_usize(cfg, "tasks", &mut budgets.tasks);
-            apply_override_usize(cfg, "note", &mut budgets.note);
-            apply_override_usize(cfg, "spec", &mut budgets.spec);
-            apply_override_usize(cfg, "research", &mut budgets.research);
+        let opts: SpecsBudgetOptions = parse_rule_config(plan, SPECS_BUDGET_RULE)?;
+        if let Some(n) = opts.proposal {
+            budgets.proposal = n.get();
+        }
+        if let Some(n) = opts.design {
+            budgets.design = n.get();
+        }
+        if let Some(n) = opts.tasks {
+            budgets.tasks = n.get();
+        }
+        if let Some(n) = opts.note {
+            budgets.note = n.get();
+        }
+        if let Some(n) = opts.spec {
+            budgets.spec = n.get();
+        }
+        if let Some(n) = opts.research {
+            budgets.research = n.get();
         }
         Ok(budgets)
     }
@@ -354,13 +366,13 @@ fn flush_note(
     }
 }
 
-fn apply_override_usize(val: &Value, key: &str, slot: &mut usize) {
-    if let Some(n) = val
-        .get(key)
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-        && n > 0
-    {
-        *slot = n;
-    }
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpecsBudgetOptions {
+    proposal: Option<NonZeroUsize>,
+    design: Option<NonZeroUsize>,
+    tasks: Option<NonZeroUsize>,
+    note: Option<NonZeroUsize>,
+    spec: Option<NonZeroUsize>,
+    research: Option<NonZeroUsize>,
 }

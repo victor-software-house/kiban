@@ -12,13 +12,14 @@ use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::rust_scope::is_cfg_test_only_attribute;
 use kiban_syntax::{Node, Tree};
-use serde_json::Value;
+use serde::Deserialize;
 
 pub use self::limits::BaselineFile;
 use self::limits::{
     classify_test_only_files, evaluate_dir_limits, evaluate_file_limits, load_baseline,
 };
 use self::manifest::{evaluate_integration_binaries, manifest_crate_roots};
+use crate::checks::parse_rule_config;
 use crate::files::DiscoveredFile;
 
 /// Rule ID emitted by native Rust structure checks.
@@ -148,7 +149,7 @@ pub fn evaluate_rust_structure(
         return Ok(Vec::new());
     }
 
-    let config = parse_structure_config(plan);
+    let config = parse_structure_config(plan)?;
     let mut out = Vec::new();
 
     let config_path = plan
@@ -219,75 +220,109 @@ pub(super) fn structure_diag(
     }
 }
 
-fn parse_structure_config(plan: &Plan) -> StructureConfig {
-    let raw = plan
-        .overrides
-        .get(RUST_STRUCTURE_RULE)
-        .or_else(|| plan.overrides.get(RUST_STRUCTURE_ALIAS));
+const fn default_warn_lines() -> usize {
+    DEFAULT_WARN_LINES
+}
 
-    let warn_lines = read_opt_usize(raw, "warn")
-        .or_else(|| read_opt_usize(raw, "warn_lines"))
-        .unwrap_or(DEFAULT_WARN_LINES);
-    let fail_lines = read_opt_usize(raw, "fail")
-        .or_else(|| read_opt_usize(raw, "max_lines"))
-        .unwrap_or(DEFAULT_FAIL_LINES);
-    let warn_dir_files = read_opt_usize(raw, "warn_dir_files").unwrap_or(DEFAULT_WARN_DIR_FILES);
-    let max_dir_files = read_opt_usize(raw, "max_dir_files").unwrap_or(DEFAULT_MAX_DIR_FILES);
-    let single_integration_binary = raw
-        .and_then(|val| val.get("single_integration_binary"))
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+const fn default_fail_lines() -> usize {
+    DEFAULT_FAIL_LINES
+}
 
-    let mut allow = BTreeMap::new();
-    let mut missing_reason_paths = Vec::new();
-    if let Some(entries) = raw
-        .and_then(|val| val.get("allow"))
-        .and_then(Value::as_object)
-    {
-        for (path, entry) in entries {
-            let reason = entry
-                .get("reason")
-                .and_then(Value::as_str)
-                .map_or_default(str::trim);
-            if reason.is_empty() {
-                missing_reason_paths.push(path.clone());
-                continue;
-            }
-            let max_lines = entry
-                .get("max_lines")
-                .or_else(|| entry.get("cap"))
-                .and_then(Value::as_u64)
-                .and_then(|n| usize::try_from(n).ok());
-            let max_files = entry
-                .get("max_files")
-                .and_then(Value::as_u64)
-                .and_then(|n| usize::try_from(n).ok());
-            allow.insert(
-                path.clone(),
-                AllowEntry {
-                    reason: reason.to_owned(),
-                    max_lines,
-                    max_files,
-                },
-            );
+const fn default_warn_dir_files() -> usize {
+    DEFAULT_WARN_DIR_FILES
+}
+
+const fn default_max_dir_files() -> usize {
+    DEFAULT_MAX_DIR_FILES
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AllowEntryOptions {
+    #[serde(default)]
+    reason: String,
+    #[serde(default, alias = "cap")]
+    max_lines: Option<usize>,
+    #[serde(default)]
+    max_files: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StructureOptions {
+    #[serde(default = "default_warn_lines", alias = "warn")]
+    warn_lines: usize,
+    #[serde(default = "default_fail_lines", alias = "fail")]
+    max_lines: usize,
+    #[serde(default = "default_warn_dir_files")]
+    warn_dir_files: usize,
+    #[serde(default = "default_max_dir_files")]
+    max_dir_files: usize,
+    #[serde(default = "default_true")]
+    single_integration_binary: bool,
+    #[serde(default)]
+    allow: BTreeMap<String, AllowEntryOptions>,
+}
+
+impl Default for StructureOptions {
+    fn default() -> Self {
+        Self {
+            warn_lines: DEFAULT_WARN_LINES,
+            max_lines: DEFAULT_FAIL_LINES,
+            warn_dir_files: DEFAULT_WARN_DIR_FILES,
+            max_dir_files: DEFAULT_MAX_DIR_FILES,
+            single_integration_binary: true,
+            allow: BTreeMap::new(),
         }
-    }
-
-    StructureConfig {
-        warn_lines,
-        fail_lines,
-        warn_dir_files,
-        max_dir_files,
-        single_integration_binary,
-        allow,
-        missing_reason_paths,
     }
 }
 
-fn read_opt_usize(val: Option<&Value>, key: &str) -> Option<usize> {
-    val?.get(key)?
-        .as_u64()
-        .and_then(|n| usize::try_from(n).ok())
+fn parse_structure_config(plan: &Plan) -> Result<StructureConfig, KibanError> {
+    let opts: StructureOptions = parse_rule_config(plan, RUST_STRUCTURE_RULE)?;
+    if opts.max_lines > 0 && opts.warn_lines > opts.max_lines {
+        return Err(KibanError::Plan(format!(
+            "{RUST_STRUCTURE_RULE}: max_lines ({}) must be at least warn_lines ({})",
+            opts.max_lines, opts.warn_lines
+        )));
+    }
+    if opts.max_dir_files > 0 && opts.warn_dir_files > opts.max_dir_files {
+        return Err(KibanError::Plan(format!(
+            "{RUST_STRUCTURE_RULE}: max_dir_files ({}) must be at least warn_dir_files ({})",
+            opts.max_dir_files, opts.warn_dir_files
+        )));
+    }
+
+    let mut allow = BTreeMap::new();
+    let mut missing_reason_paths = Vec::new();
+    for (path, entry) in opts.allow {
+        let reason = entry.reason.trim();
+        if reason.is_empty() {
+            missing_reason_paths.push(path);
+            continue;
+        }
+        allow.insert(
+            path,
+            AllowEntry {
+                reason: reason.to_owned(),
+                max_lines: entry.max_lines,
+                max_files: entry.max_files,
+            },
+        );
+    }
+
+    Ok(StructureConfig {
+        warn_lines: opts.warn_lines,
+        fail_lines: opts.max_lines,
+        warn_dir_files: opts.warn_dir_files,
+        max_dir_files: opts.max_dir_files,
+        single_integration_binary: opts.single_integration_binary,
+        allow,
+        missing_reason_paths,
+    })
 }
 
 fn has_cfg_test_only_attr(mod_node: Node<'_>, source: &[u8]) -> bool {

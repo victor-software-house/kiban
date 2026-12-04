@@ -87,7 +87,7 @@ fn run_lockfile_pre_push(repo_dir: &Path, test_path: &str, stdin_line: &str) -> 
 
 #[test]
 fn commit_msg_enforces_conventional_commits_rules() {
-    let cfg = CommitMsgConfig::from_plan(&Plan::default());
+    let cfg = CommitMsgConfig::from_plan(&Plan::default()).expect("default commit config");
 
     let with_body = indoc! {"
         fix: handle empty stdin
@@ -373,7 +373,7 @@ fn review_regressions_selectors_spans_comments_and_base_lockfile() {
     assert!(Selector::parse("r*").matches_namespace("rust"));
     assert!(!Selector::parse("go*").matches_namespace("rust"));
 
-    let cfg = CommitMsgConfig::from_plan(&Plan::default());
+    let cfg = CommitMsgConfig::from_plan(&Plan::default()).expect("default commit config");
     let long_tail = "x".repeat(cfg.line_length + 10);
     let long_hash = formatdoc! {"
         fix: keep hash lines

@@ -97,7 +97,13 @@ where
             return ExitCode::FAILURE;
         }
     };
-    let config = CommitMsgConfig::from_plan(&plan);
+    let config = match CommitMsgConfig::from_plan(&plan) {
+        Ok(cfg) => cfg,
+        Err(cfg_err) => {
+            let _ = writeln!(err, "kiban commit-msg: {cfg_err}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     let diagnostics = match evaluate_commit_source(&repo_root, &invocation.source, &config) {
         Ok(diags) => diags,

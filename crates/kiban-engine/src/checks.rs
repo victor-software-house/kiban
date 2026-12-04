@@ -12,6 +12,7 @@ use std::path::Path;
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
+use serde::de::DeserializeOwned;
 
 use crate::files::DiscoveredFile;
 
@@ -243,6 +244,24 @@ pub fn lookup_override<'a>(plan: &'a Plan, rule_id: &str) -> Option<&'a serde_js
         }
     }
     None
+}
+
+/// Deserializes a typed rule or check configuration from `plan.overrides`
+/// under `rule_id` (or its colon alias), returning `T::default()` when omitted.
+///
+/// # Errors
+///
+/// Fails with [`KibanError::Plan`] when the override contains unknown fields or
+/// values that do not match `T`.
+pub fn parse_rule_config<T: DeserializeOwned + Default>(
+    plan: &Plan,
+    rule_id: &str,
+) -> Result<T, KibanError> {
+    let Some(raw) = lookup_override(plan, rule_id) else {
+        return Ok(T::default());
+    };
+    serde_json::from_value(raw.clone())
+        .map_err(|err| KibanError::Plan(format!("invalid configuration for {rule_id}: {err}")))
 }
 
 /// Returns the set of normalized IDs disabled by `plan`.

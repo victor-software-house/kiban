@@ -2,7 +2,7 @@ use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::{Node, node_span};
 
-use super::{pack_enabled, rule_enabled};
+use super::{RuleSwitch, pack_enabled, switch_for};
 
 const NIX_PACKS: &[&str] = &["@std/nix", "nix"];
 
@@ -34,12 +34,6 @@ const SHELL_PHASE_ATTRS: &[&str] = &[
     "buildCommand",
     "extraCommands",
 ];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RuleSwitch {
-    Off,
-    On,
-}
 
 #[derive(Debug)]
 pub(super) struct NixRules {
@@ -334,8 +328,4 @@ fn ends_with_word(text: &str, suffix: &str) -> bool {
         .chars()
         .next_back()
         .is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_')
-}
-
-fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
-    if rule_enabled(&plan.disabled, id) { RuleSwitch::On } else { RuleSwitch::Off }
 }

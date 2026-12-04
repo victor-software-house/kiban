@@ -256,3 +256,63 @@ fn cargo_comments_honors_custom_thresholds_and_kiban_ignore() {
         ignored_report.diagnostics
     );
 }
+
+#[test]
+fn cargo_comments_rejects_unknown_keys_and_invalid_bounds() {
+    let suite = Suite::new("cargo-comments-invalid").expect("create suite");
+
+    let unknown = suite.scenario("unknown-key").expect("create scenario");
+    unknown
+        .file(
+            "kiban.luau",
+            indoc! {r#"
+                use { "@std/rust" }
+                configure "rust/cargo-comments" {
+                  warn_block_line = 3,
+                }
+            "#},
+        )
+        .expect("write kiban.luau");
+    let err = check_dir(unknown.path()).expect_err("unknown field must fail");
+    assert!(
+        err.to_string().contains("unknown field"),
+        "expected unknown field error, got: {err}"
+    );
+
+    let inverted = suite.scenario("inverted").expect("create scenario");
+    inverted
+        .file(
+            "kiban.luau",
+            indoc! {r#"
+                use { "@std/rust" }
+                configure "rust/cargo-comments" {
+                  warn_block_lines = 12,
+                  max_block_lines = 8,
+                }
+            "#},
+        )
+        .expect("write kiban.luau");
+    let err = check_dir(inverted.path()).expect_err("max < warn must fail");
+    assert!(
+        err.to_string().contains("max_block_lines"),
+        "expected inverted bound error, got: {err}"
+    );
+
+    let bad_pct = suite.scenario("bad-percent").expect("create scenario");
+    bad_pct
+        .file(
+            "kiban.luau",
+            indoc! {r#"
+                use { "@std/rust" }
+                configure "rust/cargo-comments" {
+                  max_comment_percent = 120,
+                }
+            "#},
+        )
+        .expect("write kiban.luau");
+    let err = check_dir(bad_pct.path()).expect_err("percent > 100 must fail");
+    assert!(
+        err.to_string().contains("100"),
+        "expected percentage upper bound error, got: {err}"
+    );
+}
