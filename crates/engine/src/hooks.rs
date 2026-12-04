@@ -269,18 +269,26 @@ pub(super) fn git_stdout(repo_root: &Path, args: &[&str]) -> Result<String, Kiba
     Ok(raw.trim().to_owned())
 }
 
-pub(super) fn git_raw_stdout(repo_root: &Path, args: &[&str]) -> Result<String, KibanError> {
-    let output = Command::new("git")
-        .current_dir(repo_root)
-        .stdin(Stdio::null())
-        .args(args)
+/// Runs `git` in `repo_root` with `args` and returns raw UTF-8 stdout.
+///
+/// # Errors
+///
+/// Fails with [`KibanError::Eval`] when spawning `git` fails or `git` exits
+/// with a non-zero status.
+pub fn git_raw_stdout(repo_root: &Path, args: &[&str]) -> Result<String, KibanError> {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(repo_root).stdin(Stdio::null()).args(args);
+    run_git_command(&mut cmd, &args.join(" "))
+}
+
+pub(super) fn run_git_command(cmd: &mut Command, label: &str) -> Result<String, KibanError> {
+    let output = cmd
         .output()
-        .map_err(|err| KibanError::Eval(format!("failed to run git {}: {err}", args.join(" "))))?;
+        .map_err(|err| KibanError::Eval(format!("failed to run git {label}: {err}")))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(KibanError::Eval(format!(
-            "git {} failed: {}",
-            args.join(" "),
+            "git {label} failed: {}",
             stderr.trim()
         )));
     }

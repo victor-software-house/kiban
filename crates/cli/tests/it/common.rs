@@ -162,3 +162,100 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// Temp repo builder for tests.
+pub(crate) struct Fixture {
+    _suite: Suite,
+    scenario: Scenario,
+}
+
+impl Fixture {
+    pub(crate) fn new(name: &str) -> Self {
+        let suite = Suite::new(name).expect("create test suite");
+        let scenario = suite.scenario("case").expect("create test scenario");
+        Self {
+            _suite: suite,
+            scenario,
+        }
+    }
+
+    pub(crate) fn with_luau(name: &str, luau: &str) -> Self {
+        Self::new(name).file("kiban.luau", luau)
+    }
+
+    pub(crate) fn rust(name: &str) -> Self {
+        Self::with_luau(name, r#"use { "@std/rust" }"#)
+    }
+
+    pub(crate) fn file(self, rel: impl AsRef<Path>, body: impl AsRef<[u8]>) -> Self {
+        self.scenario.file(rel, body).expect("write fixture file");
+        self
+    }
+
+    pub(crate) fn check(&self) -> CheckReport {
+        self.try_check().expect("kiban check")
+    }
+
+    pub(crate) fn try_check(&self) -> Result<CheckReport, KibanError> {
+        check_dir(self.scenario.path())
+    }
+
+    pub(crate) fn expect_plan_err(&self) -> String {
+        self.try_check()
+            .expect_err("expected plan error")
+            .to_string()
+    }
+}
+
+/// Rule checks on [`CheckReport`].
+pub(crate) trait ReportExt {
+    fn rule_diags(&self, rule_id: &str) -> Vec<&Diagnostic>;
+    fn assert_no_rule(&self, rule_id: &str);
+    fn assert_single_rule(&self, rule_id: &str, severity: Severity, needle: &str);
+    fn assert_has_rule(&self, rule_id: &str, severity: Severity, needle: &str);
+}
+
+impl ReportExt for CheckReport {
+    fn rule_diags(&self, rule_id: &str) -> Vec<&Diagnostic> {
+        self.diagnostics
+            .iter()
+            .filter(|diag| diag.rule_id == rule_id)
+            .collect()
+    }
+
+    fn assert_no_rule(&self, rule_id: &str) {
+        let matches = self.rule_diags(rule_id);
+        assert!(
+            matches.is_empty(),
+            "expected zero {rule_id} diagnostics, got: {matches:?}"
+        );
+    }
+
+    fn assert_single_rule(&self, rule_id: &str, severity: Severity, needle: &str) {
+        let matches = self.rule_diags(rule_id);
+        assert_eq!(
+            matches.len(),
+            1,
+            "expected 1 {rule_id} diagnostic, got: {matches:?}"
+        );
+        assert_eq!(
+            matches[0].severity, severity,
+            "unexpected severity: {matches:?}"
+        );
+        assert!(
+            matches[0].message.contains(needle),
+            "expected {needle:?} in {:?}",
+            matches[0].message
+        );
+    }
+
+    fn assert_has_rule(&self, rule_id: &str, severity: Severity, needle: &str) {
+        let matches = self.rule_diags(rule_id);
+        assert!(
+            matches
+                .iter()
+                .any(|d| d.severity == severity && d.message.contains(needle)),
+            "expected {rule_id} ({severity:?}) containing {needle:?}, got: {matches:?}"
+        );
+    }
+}

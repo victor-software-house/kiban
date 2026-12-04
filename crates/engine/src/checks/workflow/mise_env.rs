@@ -3,7 +3,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use super::{WorkflowConfig, WorkflowFinding, find_job_line, json_scalar_to_string, workflow_jobs};
+use super::WorkflowFinding;
+use super::config::{WorkflowConfig, find_job_line, json_scalar_to_string, workflow_jobs};
 
 static MISE_ENV_PATTERNS: LazyLock<Result<MiseEnvPatterns, regex::Error>> =
     LazyLock::new(MiseEnvPatterns::compile);
@@ -236,7 +237,7 @@ impl MiseEnvPatterns {
                 r"(^|[\s;&|(])unset\s(?:[^;&|\n]*\s)?MISE_ENV([\s;&|]|$)|(^|\s)(?:-u\s*|--unset[\s=]+)MISE_ENV([\s;&|]|$)",
             )?,
             env_ignore: Regex::new(
-                r#"(?:^|[\s;&|(])env(?:\s+-[^\s]*(?:\s+[^\s-][^\s]*)?)*\s+(?:-i|--ignore-environment|-)((?:[ \t]+(?:"[A-Za-z_][A-Za-z0-9_]*=[^"]*"|'[A-Za-z_][A-Za-z0-9_]*=[^']*'|[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s;&|)"']+)*))*)(?:[\s;&|)]|$)"#,
+                r#"(?:^|[\s;&|(])env(?:\s+-\S*(?:\s+[^\s-]\S*)?)*\s+(?:-i|--ignore-environment|-)((?:[ \t]+(?:"[A-Za-z_][A-Za-z0-9_]*=[^"]*"|'[A-Za-z_][A-Za-z0-9_]*=[^']*'|[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s;&|)"']+)*))*)(?:[\s;&|)]|$)"#,
             )?,
             reassigned_mise_env: Regex::new(r#"(^|\s)["']?MISE_ENV="#)?,
         })

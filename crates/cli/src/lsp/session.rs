@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use kiban_core::diagnostic::Diagnostic as KibanDiagnostic;
+use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::pack::BuiltinPackSource;
 use kiban_core::plan::{Plan, TargetOs};
@@ -402,13 +402,7 @@ impl LspSession {
 }
 
 fn active_callback_ids(plan: &Plan, host_os: Option<TargetOs>) -> Vec<String> {
-    plan.checks
-        .iter()
-        .filter(|check| check.has_run && !plan.disabled.contains(&check.id))
-        .filter(|check| match (check.os, host_os) {
-            (Some(check_os), Some(current)) => check_os == current,
-            (None, _) | (_, None) => true,
-        })
+    plan.active_callback_checks(host_os)
         .map(|check| check.id.clone())
         .collect()
 }
@@ -439,16 +433,6 @@ fn load_workspace_plan(repo_root: &Path) -> Plan {
 
 fn is_kiban_config_path(rel_path: &str) -> bool {
     rel_path == "kiban.luau" || rel_path == ".luaurc" || rel_path.starts_with(".kiban/")
-}
-
-fn sort_diagnostics(diagnostics: &mut [KibanDiagnostic]) {
-    diagnostics.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.span.line.cmp(&b.span.line))
-            .then_with(|| a.span.column.cmp(&b.span.column))
-            .then_with(|| a.rule_id.cmp(&b.rule_id))
-    });
 }
 
 fn read_trust_stamp(path: &Path) -> Option<TrustStamp> {

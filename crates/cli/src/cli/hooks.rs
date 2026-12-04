@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 
 use kiban_core::diagnostic::{Diagnostic, OutputFormat, write_diagnostics};
 use kiban_core::error::KibanError;
@@ -11,7 +11,7 @@ use kiban_engine::checks::commit_msg::{
     CommentHandling, CommitMsgConfig, validate_commit_message, validate_commit_message_with_mode,
 };
 use kiban_engine::hooks::{
-    LockfileCaller, SecretScan, run_hook_head, run_hook_lockfile, run_hook_pushed,
+    LockfileCaller, SecretScan, git_raw_stdout, run_hook_head, run_hook_lockfile, run_hook_pushed,
 };
 use kiban_luau::sandbox::evaluate_plan;
 
@@ -200,19 +200,23 @@ fn validate_git_revs(
     config: &CommitMsgConfig,
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let shas = if rev.contains("..") {
-        let out = run_git(repo_root, &["rev-list", "--topo-order", rev])?;
+        let out = git_raw_stdout(repo_root, &["rev-list", "--topo-order", rev])?;
         out.lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
             .map(str::to_owned)
             .collect::<Vec<_>>()
     } else {
-        vec![run_git(repo_root, &["rev-parse", rev])?.trim().to_owned()]
+        vec![
+            git_raw_stdout(repo_root, &["rev-parse", rev])?
+                .trim()
+                .to_owned(),
+        ]
     };
 
     let mut out = Vec::new();
     for sha in shas {
-        let msg = run_git(repo_root, &["log", "-1", "--format=%B", &sha])?;
+        let msg = git_raw_stdout(repo_root, &["log", "-1", "--format=%B", &sha])?;
         let short = &sha[..sha.len().min(7)];
         out.extend(validate_commit_message_with_mode(
             short,
@@ -222,24 +226,6 @@ fn validate_git_revs(
         ));
     }
     Ok(out)
-}
-
-fn run_git(repo_root: &Path, args: &[&str]) -> Result<String, KibanError> {
-    let output = Command::new("git")
-        .current_dir(repo_root)
-        .stdin(Stdio::null())
-        .args(args)
-        .output()
-        .map_err(|err| KibanError::Eval(format!("failed to run git {}: {err}", args.join(" "))))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KibanError::Eval(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            stderr.trim()
-        )));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn read_optional_stdin() -> io::Result<String> {

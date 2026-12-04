@@ -1,5 +1,9 @@
 //! Parallel Tree-sitter check runner with file caching.
 
+pub mod buffer;
+pub mod fix;
+pub mod ide;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
@@ -7,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use kiban_core::cache::{CacheMode, EvalCache, FileStructureSummary, default_cache_file};
-use kiban_core::diagnostic::Diagnostic;
+use kiban_core::diagnostic::{Diagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
 use kiban_core::trust::TrustLevel;
@@ -253,16 +257,6 @@ fn save_cache_if_needed(
         }
     }
     Ok(())
-}
-
-fn sort_diagnostics(diagnostics: &mut [Diagnostic]) {
-    diagnostics.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.span.line.cmp(&b.span.line))
-            .then_with(|| a.span.column.cmp(&b.span.column))
-            .then_with(|| a.rule_id.cmp(&b.rule_id))
-    });
 }
 
 fn evaluate_one_file(

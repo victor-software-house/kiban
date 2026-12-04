@@ -243,7 +243,6 @@ pub fn check_budget_text(
 }
 
 struct BudgetPatterns {
-    ref_link_def: Regex,
     evidence_note_start: Regex,
 }
 
@@ -251,14 +250,39 @@ impl BudgetPatterns {
     fn compile() -> Result<Self, KibanError> {
         let map_err = |err: regex::Error| KibanError::Eval(format!("specs regex error: {err}"));
         Ok(Self {
-            ref_link_def: Regex::new(
-                r#"^[ \t]*\[[^\]^][^\]]*\]:[ \t]*[^ \t]+([ \t]+("[^"]*"|\([^)]*\)))?[ \t]*$"#,
-            )
-            .map_err(map_err)?,
             evidence_note_start: Regex::new(r"^[ \t]+[-*+][ \t]+\[?[0-9]{4}-[0-9]{2}-[0-9]{2}")
                 .map_err(map_err)?,
         })
     }
+}
+
+fn is_ref_link_definition(line: &str) -> bool {
+    let trimmed = line.trim_matches([' ', '\t']);
+    let Some(after_open) = trimmed.strip_prefix('[') else {
+        return false;
+    };
+    let Some((label, after_colon)) = after_open.split_once("]:") else {
+        return false;
+    };
+    if label.is_empty() || label.starts_with('^') || label.contains(']') {
+        return false;
+    }
+    let rest = after_colon.trim_start_matches([' ', '\t']);
+    if rest.is_empty() {
+        return false;
+    }
+    let Some((_, tail)) = rest.split_once([' ', '\t']) else {
+        return true;
+    };
+    let title = tail.trim_start_matches([' ', '\t']);
+    title
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .is_some_and(|inner| !inner.contains('"'))
+        || title
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .is_some_and(|inner| !inner.contains(')'))
 }
 
 fn check_one_budget_file(
@@ -277,7 +301,7 @@ fn check_one_budget_file(
     for (idx, raw) in source.lines().enumerate() {
         let line_num = idx + 1;
         let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if patterns.ref_link_def.is_match(line) {
+        if is_ref_link_definition(line) {
             continue;
         }
         let token_count = line.split_whitespace().count();

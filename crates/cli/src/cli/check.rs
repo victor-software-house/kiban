@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use kiban_core::cache::CacheMode;
-use kiban_core::diagnostic::{OutputFormat, write_diagnostics};
+use kiban_core::diagnostic::{OutputFormat, sort_diagnostics, write_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::pack::BuiltinPackSource;
 use kiban_core::plan::{Plan, TargetOs};
@@ -236,13 +236,7 @@ fn run_active_luau_checks(
         }
     };
     report.diagnostics.extend(luau_diags);
-    report.diagnostics.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.span.line.cmp(&b.span.line))
-            .then_with(|| a.span.column.cmp(&b.span.column))
-            .then_with(|| a.rule_id.cmp(&b.rule_id))
-    });
+    sort_diagnostics(&mut report.diagnostics);
     true
 }
 
@@ -267,13 +261,7 @@ fn select_luau_checks(
         }
     }
 
-    plan.checks
-        .iter()
-        .filter(|check| check.has_run && !plan.disabled.contains(&check.id))
-        .filter(|check| match (check.os, host_os) {
-            (Some(check_os), Some(current)) => check_os == current,
-            (None, _) | (_, None) => true,
-        })
+    plan.active_callback_checks(host_os)
         .filter(|check| {
             selected
                 .as_ref()

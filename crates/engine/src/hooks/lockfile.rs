@@ -10,7 +10,7 @@ use kiban_core::plan::Severity;
 
 use super::{
     HOOK_LOCKFILE_RULE, git_raw_stdout, git_stdout, is_all_zero_sha, known_remote_commit,
-    parse_pre_push_lines,
+    parse_pre_push_lines, run_git_command,
 };
 use crate::checks::file_diag;
 
@@ -347,40 +347,16 @@ fn run_git_in_tree(
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE");
     }
-    let output = cmd
-        .output()
-        .map_err(|err| KibanError::Eval(format!("failed to run git {}: {err}", args.join(" "))))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KibanError::Eval(format!(
-            "git {} failed: {}",
-            args.join(" "),
-            stderr.trim()
-        )));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    run_git_command(&mut cmd, &args.join(" "))
 }
 
 fn git_empty_tree_hash(repo_root: &Path) -> Result<String, KibanError> {
-    let child = Command::new("git")
-        .current_dir(repo_root)
+    let mut cmd = Command::new("git");
+    cmd.current_dir(repo_root)
         .stdin(Stdio::null())
-        .args(["hash-object", "-t", "tree", "--stdin"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|err| KibanError::Eval(format!("failed to spawn git hash-object: {err}")))?;
-    let output = child
-        .wait_with_output()
-        .map_err(|err| KibanError::Eval(format!("git hash-object wait failed: {err}")))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KibanError::Eval(format!(
-            "git hash-object failed: {}",
-            stderr.trim()
-        )));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .args(["hash-object", "-t", "tree", "--stdin"]);
+    let out = run_git_command(&mut cmd, "hash-object")?;
+    Ok(out.trim().to_owned())
 }
 
 fn rev_list_parents(
