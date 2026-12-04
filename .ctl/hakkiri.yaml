@@ -19,3 +19,7 @@ files:
   "CHANGELOG.md": {styles: []}
   # A tool writes crates/cli/tests/fixtures/**; nobody edits it by hand.
   "crates/cli/tests/fixtures/**": {styles: []}
+  # Test fixtures live under tests/fixtures/**; skip prose lint.
+  "tests/fixtures/**": {styles: []}
+  # Test fixtures live under crates/*/tests/fixtures/**; skip prose lint.
+  "crates/*/tests/fixtures/**": {styles: []}

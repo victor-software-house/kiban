@@ -11,6 +11,8 @@ note: >-
   @r#"..."# inline snapshots and `\` line continuations are allowed.
 ignores:
   - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
 rule:
   all:
     - any:

@@ -63,6 +63,15 @@ impl EnvSandbox {
         }
         Ok(())
     }
+
+    fn write_config_file(&self, rel: &str, body: &str) -> io::Result<PathBuf> {
+        let path = self.config.join(rel);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&path, body)?;
+        Ok(path)
+    }
 }
 
 struct LspClient {
@@ -515,9 +524,9 @@ fn tombi_fixed_root_config_stays_unshadowed_and_ide_setup_is_idempotent() {
     )
     .expect("kiban.luau");
 
-    let user_tombi_path = sandbox.config.join("tombi").join("config.toml");
-    fs::create_dir_all(user_tombi_path.parent().expect("parent")).expect("mkdir tombi");
-    fs::write(&user_tombi_path, r#"toml-version = "v1.0.0""#).expect("seed user tombi");
+    let user_tombi_path = sandbox
+        .write_config_file("tombi/config.toml", r#"toml-version = "v1.0.0""#)
+        .expect("seed user tombi");
 
     let repo_str = sc.path().display().to_string();
     let check_out = run_kiban(&sandbox, &["check", "--dir", &repo_str]).expect("check");
@@ -548,10 +557,20 @@ fn tombi_fixed_root_config_stays_unshadowed_and_ide_setup_is_idempotent() {
 
     let types_file = sc.path().join(".kiban").join(".cache").join("types.d.luau");
     let types_body = fs::read_to_string(&types_file).expect("read types.d.luau");
-    assert!(types_body.contains("declare function configure"));
-    assert!(types_body.contains("declare proc: ProcApi"));
-    assert!(types_body.contains("code: number"));
-    assert!(types_body.contains("stringify:"));
+    let required_decls = [
+        "declare function configure",
+        "declare proc: ProcApi",
+        "code: number",
+        "stringify:",
+    ];
+    let missing_decls: Vec<&str> = required_decls
+        .into_iter()
+        .filter(|decl| !types_body.contains(decl))
+        .collect();
+    assert!(
+        missing_decls.is_empty(),
+        "types.d.luau missing expected declarations: {missing_decls:?}"
+    );
 
     let schema_path = PathBuf::from(report["schema_path"].as_str().expect("schema_path"));
     let schema: Value =

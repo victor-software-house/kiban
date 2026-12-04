@@ -8,6 +8,8 @@ note: >-
   INSTA_UPDATE=always so the expected output is reviewed as its own file.
 ignores:
   - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
 rule:
   all:
     - any:

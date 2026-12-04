@@ -10,6 +10,8 @@ note: >-
   enum or a nested struct instead.
 ignores:
   - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
 utils:
   attr-stop:
     not:

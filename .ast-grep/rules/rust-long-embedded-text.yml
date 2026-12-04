@@ -8,6 +8,8 @@ note: >-
   included from an asset module, or into fixture files under tests/fixtures/.
 ignores:
   - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
 rule:
   all:
     - any:

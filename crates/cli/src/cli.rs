@@ -23,6 +23,7 @@ use self::ide::run_ide_cmd;
 use self::lsp::run_lsp_cmd;
 use self::plan::run_plan;
 use self::trust::run_trust_cmd;
+use crate::assets::USAGE_SPEC;
 
 /// Runs the `kiban` CLI with the given arguments and output writers.
 pub fn run<I>(args: I, out: &mut impl Write, err: &mut impl Write) -> ExitCode
@@ -40,6 +41,12 @@ where
         }
         Some("-V" | "--version" | "version") => {
             if writeln!(out, "{}", crate::version_line()).is_err() {
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
+        Some("--usage-spec") => {
+            if out.write_all(USAGE_SPEC.as_bytes()).is_err() {
                 return ExitCode::FAILURE;
             }
             ExitCode::SUCCESS

@@ -1,0 +1,133 @@
+name kiban
+bin kiban
+about "Single-pass repository rule evaluator, LSP server, and pack runtime"
+usage "Usage: kiban <command>"
+
+cmd check help="Run native rules and checks over repository files" {
+    flag --dir help="Repository root directory" {
+        arg <PATH>
+    }
+    flag --profile help="Named profile from kiban configuration" {
+        arg <NAME>
+    }
+    flag --format help="Diagnostic output format" default=terminal {
+        arg <FORMAT> {
+            choices terminal github json
+        }
+    }
+    flag --fix help="Apply available quick-fixes before reporting"
+    flag --changed help="Check only files changed against the default branch"
+    flag --no-cache help="Bypass the local evaluation cache"
+    flag --cache-file help="Override the local cache file path" {
+        arg <PATH>
+    }
+    flag --cache-url help="Remote cache endpoint URL" {
+        arg <URL>
+    }
+    flag --cache-signing-key help="Signing key for remote cache entries" {
+        arg <KEY>
+    }
+    flag --cache-write help="Allow writing results to the remote cache"
+    arg "[SELECTOR]..." help="Rule, pack, or check selectors to run" var=#true required=#false
+}
+
+cmd fix help="Apply quick-fixes and formatters matching kiban lsp" {
+    flag --dir help="Repository root directory" {
+        arg <PATH>
+    }
+    flag --changed help="Format only files changed against the default branch"
+}
+
+cmd commit-msg help="Validate a commit message or Git revision range" {
+    flag --dir help="Repository root directory" {
+        arg <PATH>
+    }
+    flag --format help="Diagnostic output format" default=terminal {
+        arg <FORMAT> {
+            choices terminal github json
+        }
+    }
+    flag --stdin help="Read the commit message from standard input"
+    flag --rev help="Validate a Git revision or range" {
+        arg <REV>
+    }
+    arg "[FILE]" help="Path to a commit message file" required=#false
+}
+
+cmd hook help="Run native Git pre-push hooks" {
+    cmd head help="Verify the HEAD commit before pushing" {
+        flag --dir help="Repository root directory" {
+            arg <PATH>
+        }
+        flag --format help="Diagnostic output format" default=terminal {
+            arg <FORMAT> {
+                choices terminal github json
+            }
+        }
+    }
+    cmd pushed help="Run pushed-commit checks and optional gitleaks scan" {
+        flag --dir help="Repository root directory" {
+            arg <PATH>
+        }
+        flag --format help="Diagnostic output format" default=terminal {
+            arg <FORMAT> {
+                choices terminal github json
+            }
+        }
+        flag --no-gitleaks help="Skip the gitleaks secret scan"
+    }
+    cmd lockfile help="Verify mise lockfiles stay in sync before pushing" {
+        flag --dir help="Repository root directory" {
+            arg <PATH>
+        }
+        flag --format help="Diagnostic output format" default=terminal {
+            arg <FORMAT> {
+                choices terminal github json
+            }
+        }
+        flag --pre-push help="Run in Git pre-push hook mode"
+    }
+}
+
+cmd ide help="Generate merged Luau types and user-level tombi schema" {
+    cmd setup help="Write merged Luau types and baseline JSON Schema" {
+        flag --dir help="Repository root directory" {
+            arg <PATH>
+        }
+        flag --json help="Print the setup report as JSON"
+    }
+}
+
+cmd lsp help="Start the Language Server Protocol server over stdio" {
+    flag --dir help="Override the workspace root directory" {
+        arg <PATH>
+    }
+}
+
+cmd plan help="Evaluate Phase 1 config and print the plan or required tools" {
+    flag --dir help="Repository root directory" {
+        arg <PATH>
+    }
+    flag --json help="Print the plan or tool list as JSON"
+    flag --tools help="Print required tools instead of the full plan"
+    flag --profile help="Filter required tools by profile name" {
+        arg <NAME>
+    }
+    flag --component help="Filter required tools by component name" {
+        arg <NAME>
+    }
+    flag --overlay help="Apply a named profile overlay" {
+        arg <NAME>
+    }
+}
+
+cmd trust help="Manage workspace trust for repo-local LSP callbacks" {
+    flag --dir help="Repository root directory" {
+        arg <PATH>
+    }
+    flag --revoke help="Revoke trust for the workspace"
+    flag --status help="Print whether the workspace is trusted"
+    flag --list help="List all trusted workspace roots"
+}
+
+cmd version help="Print the kiban version"

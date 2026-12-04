@@ -75,8 +75,8 @@ fn consumers_gate_fails_on_seeded_consumer_regression() {
     )
     .expect("copy consumer fixtures");
 
-    fs::write(
-        copied_fixtures.join("rust-workspace/src/lib.rs"),
+    sc.file(
+        "fixtures/rust-workspace/src/lib.rs",
         indoc! {r#"
             //! Broken consumer source file.
 

@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rust_rule.json
+id: rust-no-contains-chain-assert
+language: rust
+severity: error
+message: Test chains three or more assert!(...contains(...)) checks instead of a snapshot or typed assertion
+note: >-
+  Replace repeated substring checks with insta::assert_snapshot! (inline up to
+  10 lines, file snapshot over 10 lines) or typed assert_eq! over structured
+  output. Keep one or two targeted contains checks only for short error probes.
+ignores:
+  - "**/test_support/**"
+  - "**/*-test-support/**"
+  - "**/tests/it/common.rs"
+  - "**/tests/it/common/**"
+  - "**/fixture.rs"
+  - "**/ctl-fixture/**"
+  - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
+utils:
+  test-fn-attr:
+    all:
+      - kind: attribute_item
+      - regex: '^\#\[(?:[A-Za-z0-9_]+::)*(?:test|rstest)(?:\s*\([^)]*\))?\]$'
+  attr-stop:
+    not:
+      any:
+        - kind: attribute_item
+        - kind: line_comment
+        - kind: block_comment
+  contains-assert-macro:
+    all:
+      - kind: macro_invocation
+      - has:
+          field: macro
+          regex: '^(?:(?:core|std)::)?assert$'
+      - has:
+          kind: token_tree
+          regex: '\.\s*contains\s*\('
+  contains-assert-stmt:
+    any:
+      - matches: contains-assert-macro
+      - all:
+          - kind: expression_statement
+          - has:
+              matches: contains-assert-macro
+              stopBy: neighbor
+rule:
+  all:
+    - kind: function_item
+    - follows:
+        matches: test-fn-attr
+        stopBy:
+          matches: attr-stop
+    - has:
+        field: body
+        kind: block
+        has:
+          all:
+            - matches: contains-assert-stmt
+            - follows:
+                all:
+                  - matches: contains-assert-stmt
+                  - follows:
+                      matches: contains-assert-stmt
+                      stopBy: end
+                stopBy: end
+          stopBy: end

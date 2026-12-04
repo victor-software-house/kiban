@@ -42,7 +42,7 @@ jobs:
   # It installs its tools through the release mirror with a session token.
   template:
     if: ${{ !github.event.pull_request.draft }}
-    uses: victor-software-house/actions/.github/workflows/template-check.yml@a83827af8d934111a4acbe21b6af91db40757756 # main, 2026-12-04
+    uses: victor-software-house/actions/.github/workflows/template-check.yml@40a798119f9c9545d4ec0f0d9d07facf6e3cffa5 # main, 2026-12-04
     permissions:
       contents: read
       # The mise action exchanges it for the mirror's session token.
@@ -58,6 +58,7 @@ jobs:
       paths: |
         .copier-answers.yml
         .changeset/config.json
+        .config/insta.yaml
         .config/mise/**
         .editorconfig
         .github/actionlint.yaml
