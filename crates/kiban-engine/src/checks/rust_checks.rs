@@ -3,18 +3,19 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::{env, fs};
+use std::{env, fmt, fs};
 
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
 use regex::Regex;
-use serde_json::Value;
+use serde::de::{self, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use toml::Value as TomlValue;
 use toml::map::Map as TomlMap;
 
 use super::{
-    Selector, file_diag, line_span, lookup_override, normalize_id, pack_or_selector_active,
+    Selector, file_diag, line_span, normalize_id, pack_or_selector_active, parse_rule_config,
     rule_selected,
 };
 use crate::files::DiscoveredFile;
@@ -292,31 +293,59 @@ fn check_manifest_docs_rs(
     Ok(())
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RustFeaturesOptions {
+    #[serde(default)]
+    sets: Vec<FeatureSetEntry>,
+}
+
+#[derive(Debug)]
+struct FeatureSetEntry(Vec<String>);
+
+impl<'de> Deserialize<'de> for FeatureSetEntry {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct EntryVisitor;
+
+        impl<'de> Visitor<'de> for EntryVisitor {
+            type Value = FeatureSetEntry;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a feature name string or list of feature names")
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(FeatureSetEntry(vec![v.to_owned()]))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut items = Vec::new();
+                while let Some(item) = seq.next_element::<String>()? {
+                    items.push(item);
+                }
+                Ok(FeatureSetEntry(items))
+            }
+        }
+
+        deserializer.deserialize_any(EntryVisitor)
+    }
+}
+
 /// Runs `cargo check --locked --workspace --all-targets --no-default-features`
 /// plus any feature sets configured under `configure "rust/features"`.
 ///
 /// # Errors
 ///
-/// Fails with [`KibanError`] if `cargo` cannot be spawned.
+/// Fails with [`KibanError`] if `configure "rust/features"` is invalid or
+/// `cargo` cannot be spawned.
 pub fn run_rust_features(repo_root: &Path, plan: &Plan) -> Result<Vec<Diagnostic>, KibanError> {
-    let mut sets: Vec<Vec<String>> = Vec::new();
-    if let Some(cfg) = lookup_override(plan, RUST_FEATURES_RULE)
-        && let Some(arr) = cfg.get("sets").and_then(Value::as_array)
-    {
-        for entry in arr {
-            if let Some(s) = entry.as_str() {
-                sets.push(vec![s.to_owned()]);
-            } else if let Some(list) = entry.as_array() {
-                let items: Vec<String> = list
-                    .iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect();
-                if !items.is_empty() {
-                    sets.push(items);
-                }
-            }
-        }
-    }
+    let opts: RustFeaturesOptions = parse_rule_config(plan, RUST_FEATURES_RULE)?;
+    let sets: Vec<Vec<String>> = opts
+        .sets
+        .into_iter()
+        .map(|entry| entry.0)
+        .filter(|items| !items.is_empty())
+        .collect();
 
     let mut out = Vec::new();
     if let Some(diag) = run_cargo_feature_check(repo_root, None)? {

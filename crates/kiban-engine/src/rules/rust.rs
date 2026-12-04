@@ -1,5 +1,7 @@
-mod extra;
-mod idioms;
+mod cargo_comments;
+mod control_flow;
+mod includes;
+mod serde_buffering;
 
 use globset::GlobSet;
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
@@ -10,14 +12,17 @@ use kiban_syntax::rust_scope::{
 };
 use kiban_syntax::rust_string::RustString;
 use kiban_syntax::{Node, node_line_count, node_span};
-use serde_json::Value;
+use serde::Deserialize;
 
-use self::extra::{
+pub(super) use self::cargo_comments::CargoCommentRules;
+pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
+use self::control_flow::{check_if_else_enum_chain, check_match_arm_if_else};
+use self::includes::{
     check_concat_manifest_dir, check_include_parent_path, check_include_placement,
-    check_serde_buffered_input,
 };
-use self::idioms::{check_if_else_enum_chain, check_match_arm_if_else};
-use super::{pack_enabled, rule_enabled};
+use self::serde_buffering::check_serde_buffered_input;
+use super::{RuleSwitch, pack_enabled, rule_enabled, switch_for};
+use crate::checks::parse_rule_config;
 use crate::files::compile_glob_set;
 
 const RUST_PACKS: &[&str] = &[
@@ -37,10 +42,17 @@ const DEFAULT_MAX_EMBEDDED_LINES: usize = 20;
 const DEFAULT_MAX_INLINE_TEST_LINES: usize = 40;
 const DEFAULT_MAX_INLINE_SNAPSHOT_LINES: usize = 10;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RuleSwitch {
-    Off,
-    On,
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MaxLinesOptions {
+    max_lines: Option<usize>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IncludePlacementOptions {
+    #[serde(default)]
+    asset_modules: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -66,31 +78,24 @@ impl RustRules {
         if !pack_enabled(&plan.packs, RUST_PACKS) {
             return Ok(Self::disabled());
         }
-        let max_embedded = read_usize_override(
-            plan,
-            "rust/long-embedded-text",
-            "max_lines",
-            DEFAULT_MAX_EMBEDDED_LINES,
-        );
-        let max_inline_tests = read_usize_override(
-            plan,
-            "rust/inline-test-module",
-            "max_lines",
-            DEFAULT_MAX_INLINE_TEST_LINES,
-        );
-        let max_inline_snapshot = read_usize_override(
-            plan,
-            "rust/long-inline-snapshot",
-            "max_lines",
-            DEFAULT_MAX_INLINE_SNAPSHOT_LINES,
-        );
+        let max_embedded = parse_rule_config::<MaxLinesOptions>(plan, "rust/long-embedded-text")?
+            .max_lines
+            .unwrap_or(DEFAULT_MAX_EMBEDDED_LINES);
+        let max_inline_tests =
+            parse_rule_config::<MaxLinesOptions>(plan, "rust/inline-test-module")?
+                .max_lines
+                .unwrap_or(DEFAULT_MAX_INLINE_TEST_LINES);
+        let max_inline_snapshot =
+            parse_rule_config::<MaxLinesOptions>(plan, "rust/long-inline-snapshot")?
+                .max_lines
+                .unwrap_or(DEFAULT_MAX_INLINE_SNAPSHOT_LINES);
         let include_placement = if rule_enabled(&plan.disabled, "rust/include-placement") {
-            let patterns = read_string_list_override(
-                plan,
-                "rust/include-placement",
-                "asset_modules",
-                &["**/src/assets.rs"],
-            );
+            let opts: IncludePlacementOptions = parse_rule_config(plan, "rust/include-placement")?;
+            let patterns = if opts.asset_modules.is_empty() {
+                vec!["**/src/assets.rs".to_owned()]
+            } else {
+                opts.asset_modules
+            };
             Some(compile_glob_set(&patterns)?)
         } else {
             None
@@ -385,41 +390,4 @@ fn check_concat_macro(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<D
         note: Some("Replace concat! with indoc!, formatdoc!, or a fixture file.".to_owned()),
         fix: None,
     });
-}
-
-fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
-    if rule_enabled(&plan.disabled, id) { RuleSwitch::On } else { RuleSwitch::Off }
-}
-
-fn read_usize_override(plan: &Plan, rule_id: &str, key: &str, default: usize) -> usize {
-    plan.overrides
-        .get(rule_id)
-        .and_then(|val| val.get(key))
-        .and_then(Value::as_u64)
-        .and_then(|n| usize::try_from(n).ok())
-        .unwrap_or(default)
-}
-
-fn read_string_list_override(
-    plan: &Plan,
-    rule_id: &str,
-    key: &str,
-    default: &[&str],
-) -> Vec<String> {
-    if let Some(entries) = plan
-        .overrides
-        .get(rule_id)
-        .and_then(|val| val.get(key))
-        .and_then(Value::as_array)
-    {
-        let parsed: Vec<String> = entries
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect();
-        if !parsed.is_empty() {
-            return parsed;
-        }
-    }
-    default.iter().map(|pat| (*pat).to_owned()).collect()
 }

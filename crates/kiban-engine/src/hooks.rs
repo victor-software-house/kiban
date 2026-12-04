@@ -154,7 +154,7 @@ pub fn run_hook_pushed(
     secret_scan: SecretScan,
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let refs = parse_pre_push_lines(stdin_text);
-    let commit_cfg = CommitMsgConfig::from_plan(plan);
+    let commit_cfg = CommitMsgConfig::from_plan(plan)?;
     let mut out = Vec::new();
 
     for entry in &refs {

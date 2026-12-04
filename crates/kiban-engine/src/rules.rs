@@ -1,6 +1,5 @@
 //! Native rules run over parsed Tree-sitter syntax trees.
 
-mod cargo_comments;
 mod luau;
 mod nix;
 mod rust;
@@ -15,11 +14,10 @@ use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::lang::Language;
 use kiban_syntax::{Node, Tree, node_span};
 
-use self::cargo_comments::CargoCommentRules;
-pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
 use self::luau::LuauRules;
 use self::nix::NixRules;
-use self::rust::RustRules;
+pub use self::rust::RUST_CARGO_COMMENTS_RULE;
+use self::rust::{CargoCommentRules, RustRules};
 use self::shell::ShellRules;
 use crate::checks::Selector;
 use crate::files::compile_glob_set;
@@ -55,7 +53,7 @@ impl CompiledRules {
     /// language or invalid file glob.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
         let rust = RustRules::from_plan(plan)?;
-        let cargo_comments = CargoCommentRules::from_plan(plan);
+        let cargo_comments = CargoCommentRules::from_plan(plan)?;
         let luau = LuauRules::from_plan(plan);
         let shell = ShellRules::from_plan(plan);
         let nix = NixRules::from_plan(plan);
@@ -202,6 +200,17 @@ impl CompiledRules {
             }
         }
     }
+}
+
+/// On/off toggle shared across built-in Tree-sitter rule groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RuleSwitch {
+    Off,
+    On,
+}
+
+pub(super) fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
+    if rule_enabled(&plan.disabled, id) { RuleSwitch::On } else { RuleSwitch::Off }
 }
 
 pub(super) fn pack_enabled(packs: &[String], names: &[&str]) -> bool {

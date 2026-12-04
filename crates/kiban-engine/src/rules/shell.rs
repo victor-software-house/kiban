@@ -2,7 +2,7 @@ use kiban_core::diagnostic::Diagnostic;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::{Node, node_span};
 
-use super::{pack_enabled, rule_enabled};
+use super::{RuleSwitch, pack_enabled, switch_for};
 
 const SHELL_PACKS: &[&str] = &["@std/shell", "shell"];
 
@@ -10,12 +10,6 @@ const CODE_HEREDOC_EXTENSIONS: &[&str] = &[
     ".py", ".java", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".sh", ".bash",
     ".nix", ".rb", ".pl", ".awk", ".sql", ".c", ".cc", ".cpp", ".h", ".hpp", ".swift",
 ];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RuleSwitch {
-    Off,
-    On,
-}
 
 #[derive(Debug)]
 pub(super) struct ShellRules {
@@ -365,8 +359,4 @@ fn is_mise_task_script(path: &str) -> bool {
 
 fn is_ignored_mise_script(path: &str) -> bool {
     path.starts_with(".config/mise/scripts/")
-}
-
-fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
-    if rule_enabled(&plan.disabled, id) { RuleSwitch::On } else { RuleSwitch::Off }
 }

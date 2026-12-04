@@ -6,11 +6,12 @@ mod verbs;
 use std::collections::BTreeSet;
 
 use kiban_core::diagnostic::{Diagnostic, Span};
+use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
-use serde_json::Value;
+use serde::{Deserialize, Deserializer};
 
 use self::verbs::NON_IMPERATIVE_LEADS;
-use super::lookup_override;
+use super::parse_rule_config;
 
 /// Rule ID emitted by native commit message validation.
 pub const COMMIT_MSG_RULE: &str = "git/commit-msg";
@@ -29,7 +30,8 @@ pub enum CommentHandling {
 }
 
 /// Subject style for commit checks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum CommitStyle {
     /// Require `<type>[(scope)][!]: <text>`.
     Conventional,
@@ -97,45 +99,85 @@ impl Default for CommitMsgConfig {
     }
 }
 
+fn deserialize_opt_switch<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<RuleSwitch>, D::Error> {
+    let raw = Option::<bool>::deserialize(deserializer)?;
+    Ok(raw.map(|enabled| if enabled { RuleSwitch::Enabled } else { RuleSwitch::Disabled }))
+}
+
+fn deserialize_opt_case<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<SubjectCase>, D::Error> {
+    let raw = Option::<bool>::deserialize(deserializer)?;
+    Ok(raw.map(|cap| if cap { SubjectCase::Capitalized } else { SubjectCase::Lowercase }))
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommitMsgOptions {
+    style: Option<CommitStyle>,
+    #[serde(default, deserialize_with = "deserialize_opt_case")]
+    subject_capitalized: Option<SubjectCase>,
+    subject_length: Option<usize>,
+    #[serde(default, deserialize_with = "deserialize_opt_switch")]
+    subject_not_punctuated: Option<RuleSwitch>,
+    #[serde(default, deserialize_with = "deserialize_opt_switch")]
+    imperative_subject: Option<RuleSwitch>,
+    #[serde(default, deserialize_with = "deserialize_opt_switch")]
+    no_fixup: Option<RuleSwitch>,
+    #[serde(default, deserialize_with = "deserialize_opt_switch")]
+    no_wip: Option<RuleSwitch>,
+    line_length: Option<usize>,
+    #[serde(default, deserialize_with = "deserialize_opt_switch")]
+    merge_commit: Option<RuleSwitch>,
+    #[serde(rename = "allowed_types")]
+    allowed_prefixes: Option<Vec<String>>,
+}
+
 impl CommitMsgConfig {
     /// Builds commit check settings from a [`Plan`].
-    #[must_use]
-    pub fn from_plan(plan: &Plan) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError::Plan`] when `configure "git/commit-msg"`
+    /// contains unknown fields or values of the wrong type.
+    pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
         let mut cfg = Self::default();
-        let Some(val) = lookup_override(plan, COMMIT_MSG_RULE) else {
-            return cfg;
-        };
-        if let Some(style) = val.get("style").and_then(Value::as_str) {
-            cfg.style = if style == "conventional" {
-                CommitStyle::Conventional
-            } else {
-                CommitStyle::Freeform
-            };
+        let opts: CommitMsgOptions = parse_rule_config(plan, COMMIT_MSG_RULE)?;
+        if let Some(style) = opts.style {
+            cfg.style = style;
         }
-        if let Some(cap) = val.get("subject_capitalized").and_then(Value::as_bool) {
-            cfg.subject_case = if cap { SubjectCase::Capitalized } else { SubjectCase::Lowercase };
+        if let Some(subject_case) = opts.subject_capitalized {
+            cfg.subject_case = subject_case;
         }
-        apply_usize(val, "subject_length", &mut cfg.subject_length);
-        apply_switch(
-            val,
-            "subject_not_punctuated",
-            &mut cfg.subject_not_punctuated,
-        );
-        apply_switch(val, "imperative_subject", &mut cfg.imperative_subject);
-        apply_switch(val, "no_fixup", &mut cfg.no_fixup);
-        apply_switch(val, "no_wip", &mut cfg.no_wip);
-        apply_usize(val, "line_length", &mut cfg.line_length);
-        apply_switch(val, "merge_commit", &mut cfg.merge_commit);
-        if let Some(arr) = val.get("allowed_types").and_then(Value::as_array) {
-            let parsed: BTreeSet<String> = arr
-                .iter()
-                .filter_map(|item| item.as_str().map(str::to_owned))
-                .collect();
-            if !parsed.is_empty() {
-                cfg.allowed_prefixes = parsed;
-            }
+        if let Some(len) = opts.subject_length {
+            cfg.subject_length = len;
         }
-        cfg
+        if let Some(switch) = opts.subject_not_punctuated {
+            cfg.subject_not_punctuated = switch;
+        }
+        if let Some(switch) = opts.imperative_subject {
+            cfg.imperative_subject = switch;
+        }
+        if let Some(switch) = opts.no_fixup {
+            cfg.no_fixup = switch;
+        }
+        if let Some(switch) = opts.no_wip {
+            cfg.no_wip = switch;
+        }
+        if let Some(len) = opts.line_length {
+            cfg.line_length = len;
+        }
+        if let Some(switch) = opts.merge_commit {
+            cfg.merge_commit = switch;
+        }
+        if let Some(prefixes) = opts.allowed_prefixes
+            && !prefixes.is_empty()
+        {
+            cfg.allowed_prefixes = prefixes.into_iter().collect();
+        }
+        Ok(cfg)
     }
 }
 
@@ -455,21 +497,5 @@ fn commit_diag(label: &str, line: usize, message: String) -> Diagnostic {
         message,
         note: None,
         fix: None,
-    }
-}
-
-fn apply_switch(val: &Value, key: &str, slot: &mut RuleSwitch) {
-    if let Some(enabled) = val.get(key).and_then(Value::as_bool) {
-        *slot = if enabled { RuleSwitch::Enabled } else { RuleSwitch::Disabled };
-    }
-}
-
-fn apply_usize(val: &Value, key: &str, slot: &mut usize) {
-    if let Some(n) = val
-        .get(key)
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-    {
-        *slot = n;
     }
 }

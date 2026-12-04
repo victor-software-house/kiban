@@ -7,11 +7,13 @@ pub mod specs;
 pub mod workflow;
 
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 use std::path::Path;
 
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
+use serde::de::DeserializeOwned;
 
 use crate::files::DiscoveredFile;
 
@@ -245,6 +247,99 @@ pub fn lookup_override<'a>(plan: &'a Plan, rule_id: &str) -> Option<&'a serde_js
     None
 }
 
+/// Deserializes a typed rule or check configuration from `plan.overrides`
+/// under `rule_id` (or its colon alias), returning `T::default()` when omitted.
+///
+/// # Errors
+///
+/// Fails with [`KibanError::Plan`] when the override contains unknown fields or
+/// values that do not match `T`.
+pub fn parse_rule_config<T: DeserializeOwned + Default>(
+    plan: &Plan,
+    rule_id: &str,
+) -> Result<T, KibanError> {
+    let Some(raw) = lookup_override(plan, rule_id) else {
+        return Ok(T::default());
+    };
+    serde_json::from_value(raw.clone())
+        .map_err(|err| KibanError::Plan(format!("invalid configuration for {rule_id}: {err}")))
+}
+
+/// Validated warning and failure threshold pair where `0` disables a limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ThresholdPair {
+    /// Warning threshold (`None` when disabled with `0`).
+    pub(crate) warn: Option<NonZeroUsize>,
+    /// Failure threshold (`None` when disabled with `0`).
+    pub(crate) fail: Option<NonZeroUsize>,
+}
+
+/// Inputs for resolving an optional warn/fail threshold pair against defaults.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ThresholdSpec<'a> {
+    pub(crate) rule: &'a str,
+    pub(crate) warn_key: &'a str,
+    pub(crate) fail_key: &'a str,
+    pub(crate) warn: Option<usize>,
+    pub(crate) fail: Option<usize>,
+    pub(crate) default_warn: usize,
+    pub(crate) default_fail: usize,
+    pub(crate) upper_bound: Option<usize>,
+}
+
+impl ThresholdPair {
+    /// Resolves optional `warn` and `fail` thresholds against defaults.
+    ///
+    /// Rejects values above `upper_bound` and explicit `warn > fail`, while
+    /// clamping a defaulted `warn` down to a smaller explicit `fail` so
+    /// tightening only the failure limit stays valid.
+    pub(crate) fn resolve(spec: ThresholdSpec<'_>) -> Result<Self, KibanError> {
+        if let Some(bound) = spec.upper_bound {
+            if let Some(warn) = spec.warn
+                && warn > bound
+            {
+                return Err(KibanError::Plan(format!(
+                    "{}: {} ({warn}) must be at most {bound}",
+                    spec.rule, spec.warn_key
+                )));
+            }
+            if let Some(fail) = spec.fail
+                && fail > bound
+            {
+                return Err(KibanError::Plan(format!(
+                    "{}: {} ({fail}) must be at most {bound}",
+                    spec.rule, spec.fail_key
+                )));
+            }
+        }
+
+        let fail_raw = spec.fail.unwrap_or(spec.default_fail);
+        let warn_raw = match spec.warn {
+            Some(warn) => warn,
+            None if fail_raw > 0 => spec.default_warn.min(fail_raw),
+            None => spec.default_warn,
+        };
+
+        let warn = NonZeroUsize::new(warn_raw);
+        let fail = NonZeroUsize::new(fail_raw);
+        if let (Some(warn_limit), Some(fail_limit)) = (warn, fail)
+            && fail_limit < warn_limit
+        {
+            return Err(KibanError::Plan(format!(
+                "{}: {} ({fail_limit}) must be at least {} ({warn_limit})",
+                spec.rule, spec.fail_key, spec.warn_key
+            )));
+        }
+
+        Ok(Self { warn, fail })
+    }
+
+    /// Returns true when at least one threshold is active.
+    pub(crate) const fn is_enabled(self) -> bool {
+        self.warn.is_some() || self.fail.is_some()
+    }
+}
+
 /// Returns the set of normalized IDs disabled by `plan`.
 #[must_use]
 pub fn normalized_disabled(plan: &Plan) -> BTreeSet<String> {
@@ -253,3 +348,6 @@ pub fn normalized_disabled(plan: &Plan) -> BTreeSet<String> {
         .map(|entry| normalize_id(entry))
         .collect()
 }
+
+#[cfg(test)]
+mod tests;
