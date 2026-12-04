@@ -89,7 +89,7 @@ const RUST_PROFILE: LanguageProfile = LanguageProfile {
 
 const TYPESCRIPT_PROFILE: LanguageProfile = LanguageProfile {
     comments: &["comment"],
-    skipped_subtrees: &["import_statement", "export_statement"],
+    skipped_subtrees: &["import_statement"],
     identifiers: &[
         "identifier",
         "shorthand_property_identifier",
