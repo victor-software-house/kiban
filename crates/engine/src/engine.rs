@@ -102,6 +102,63 @@ struct FileOutcome {
     hit_cache: bool,
 }
 
+struct AggregatedPass {
+    files_scanned: usize,
+    cache_hits: usize,
+    cache_state: CacheState,
+    diagnostics: Vec<Diagnostic>,
+    live_paths: BTreeSet<String>,
+    rust_summaries: BTreeMap<String, FileStructureSummary>,
+    duplicate_fragments: BTreeMap<String, Vec<DuplicateFragment>>,
+}
+
+fn aggregate_outcomes(
+    outcomes: Vec<Option<FileOutcome>>,
+    plan: &Plan,
+    selectors: &[Selector],
+    cache: &mut EvalCache,
+) -> AggregatedPass {
+    let mut pass = AggregatedPass {
+        files_scanned: 0,
+        cache_hits: 0,
+        cache_state: CacheState::Clean,
+        diagnostics: Vec::new(),
+        live_paths: BTreeSet::new(),
+        rust_summaries: BTreeMap::new(),
+        duplicate_fragments: BTreeMap::new(),
+    };
+
+    for outcome in outcomes.into_iter().flatten() {
+        pass.files_scanned += 1;
+        pass.live_paths.insert(outcome.display_path.clone());
+        if let Some(summary) = &outcome.structure {
+            pass.rust_summaries
+                .insert(outcome.display_path.clone(), summary.clone());
+        }
+        if let Some(frags) = &outcome.duplicates
+            && !frags.is_empty()
+        {
+            pass.duplicate_fragments
+                .insert(outcome.display_path.clone(), frags.clone());
+        }
+        if outcome.hit_cache {
+            pass.cache_hits += 1;
+        } else {
+            pass.cache_state = CacheState::Dirty;
+            cache.record_full(
+                outcome.display_path,
+                outcome.blake3,
+                outcome.diagnostics.clone(),
+                outcome.structure,
+                outcome.duplicates,
+            );
+        }
+        collect_selected_diagnostics(&mut pass.diagnostics, outcome.diagnostics, plan, selectors);
+    }
+
+    pass
+}
+
 /// Runs native Tree-sitter rules over the repository in parallel.
 ///
 /// Parses each uncached file once in memory, checks `kiban-ignore` directives,
@@ -153,51 +210,14 @@ pub fn run_check(
         })
         .collect::<Result<Vec<_>, KibanError>>()?;
 
-    let mut files_scanned = 0usize;
-    let mut cache_hits = 0usize;
-    let mut cache_state = CacheState::Clean;
-    let mut diagnostics = Vec::new();
-    let mut live_paths = BTreeSet::new();
-    let mut rust_summaries = BTreeMap::new();
-    let mut duplicate_fragments = BTreeMap::new();
-
-    for outcome in outcomes.into_iter().flatten() {
-        files_scanned += 1;
-        live_paths.insert(outcome.display_path.clone());
-        if let Some(summary) = &outcome.structure {
-            rust_summaries.insert(outcome.display_path.clone(), summary.clone());
-        }
-        if let Some(frags) = &outcome.duplicates
-            && !frags.is_empty()
-        {
-            duplicate_fragments.insert(outcome.display_path.clone(), frags.clone());
-        }
-        if outcome.hit_cache {
-            cache_hits += 1;
-        } else {
-            cache_state = CacheState::Dirty;
-            cache.record_full(
-                outcome.display_path,
-                outcome.blake3,
-                outcome.diagnostics.clone(),
-                outcome.structure,
-                outcome.duplicates,
-            );
-        }
-        collect_selected_diagnostics(
-            &mut diagnostics,
-            outcome.diagnostics,
-            plan,
-            &options.selectors,
-        );
-    }
+    let mut pass = aggregate_outcomes(outcomes, plan, &options.selectors, &mut cache);
 
     if structure_mode == StructureMode::Enabled {
-        diagnostics.extend(evaluate_rust_structure(
+        pass.diagnostics.extend(evaluate_rust_structure(
             repo_root,
             plan,
             &discovered,
-            &rust_summaries,
+            &pass.rust_summaries,
         )?);
     }
 
@@ -207,21 +227,21 @@ pub fn run_check(
         } else {
             BaselineErrors::Emit
         };
-        diagnostics.extend(runner.detect_workspace(
+        pass.diagnostics.extend(runner.detect_workspace(
             repo_root,
-            &duplicate_fragments,
+            &pass.duplicate_fragments,
             baseline_errors,
         ));
     }
 
-    diagnostics.extend(evaluate_native_checks(
+    pass.diagnostics.extend(evaluate_native_checks(
         repo_root,
         plan,
         &discovered,
         &options.selectors,
     )?);
 
-    diagnostics.extend(run_adapters_on_files(
+    pass.diagnostics.extend(run_adapters_on_files(
         repo_root,
         plan,
         &discovered,
@@ -234,18 +254,18 @@ pub fn run_check(
         cache_path.as_deref(),
         &mut cache,
         options,
-        &live_paths,
-        cache_state,
+        &pass.live_paths,
+        pass.cache_state,
     )?;
 
-    sort_diagnostics(&mut diagnostics);
+    sort_diagnostics(&mut pass.diagnostics);
 
     let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
     Ok(CheckReport {
-        files_scanned,
-        cache_hits,
+        files_scanned: pass.files_scanned,
+        cache_hits: pass.cache_hits,
         elapsed_micros,
-        diagnostics,
+        diagnostics: pass.diagnostics,
     })
 }
 
