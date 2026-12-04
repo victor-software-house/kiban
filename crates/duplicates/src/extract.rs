@@ -131,7 +131,6 @@ fn extract_statement_windows(container: Node<'_>, ctx: &mut ExtractCtx<'_>) {
         window_tokens.clear();
         window_tokens.extend_from_slice(&stmts[start].tokens);
         let max_end = (start + MAX_WINDOW_STMTS).min(stmts.len());
-        let mut recorded_warn = false;
         for end in (start + 1)..max_end {
             window_tokens.extend_from_slice(&stmts[end].tokens);
             let first = stmts[start].span;
@@ -140,23 +139,15 @@ fn extract_statement_windows(container: Node<'_>, ctx: &mut ExtractCtx<'_>) {
             if lines < ctx.config.warn_lines || window_tokens.len() < ctx.config.warn_tokens {
                 continue;
             }
-            let crosses_error =
-                lines >= ctx.config.error_lines || window_tokens.len() >= ctx.config.error_tokens;
-            if !recorded_warn || crosses_error {
-                let span = Span {
-                    line: first.line,
-                    column: first.column,
-                    end_line: last.end_line,
-                    end_column: last.end_column,
-                    byte_start: first.byte_start,
-                    byte_end: last.byte_end,
-                };
-                maybe_record(span, lines, &window_tokens, ctx);
-                recorded_warn = true;
-            }
-            if crosses_error {
-                break;
-            }
+            let span = Span {
+                line: first.line,
+                column: first.column,
+                end_line: last.end_line,
+                end_column: last.end_column,
+                byte_start: first.byte_start,
+                byte_end: last.byte_end,
+            };
+            maybe_record(span, lines, &window_tokens, ctx);
         }
     }
 }
