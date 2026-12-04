@@ -1,5 +1,6 @@
 //! Integration tests for `kiban`.
 
+mod cargo_comments;
 mod common;
 mod consumers_gate;
 mod hooks_and_rust;
