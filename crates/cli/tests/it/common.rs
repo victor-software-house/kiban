@@ -169,6 +169,7 @@ pub(crate) struct Fixture {
     scenario: Scenario,
 }
 
+#[expect(clippy::expect_used, reason = "integration test fixture helper")]
 impl Fixture {
     pub(crate) fn new(name: &str) -> Self {
         let suite = Suite::new(name).expect("create test suite");
