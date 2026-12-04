@@ -37,6 +37,19 @@ pub struct FileStructureSummary {
     pub prod_mod_targets: Vec<String>,
 }
 
+/// Borrowed view of one cached file entry returned by
+/// [`EvalCache::lookup_full`].
+#[derive(Debug, Clone, Copy)]
+pub struct CachedFileView<'a> {
+    /// Cached per-file diagnostics.
+    pub diagnostics: &'a [Diagnostic],
+    /// Optional Rust structure summary.
+    pub structure: Option<&'a FileStructureSummary>,
+    /// Optional extracted duplicate fragments (`None` if skipped in a partial
+    /// run).
+    pub duplicates: Option<&'a [DuplicateFragment]>,
+}
+
 /// Cached structural clone fragment extracted from one source file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DuplicateFragment {
@@ -130,21 +143,13 @@ impl EvalCache {
     /// Returns cached diagnostics, structure summary, and clone fragments when
     /// `blake3` matches.
     #[must_use]
-    pub fn lookup_full(
-        &self,
-        path: &str,
-        blake3: &str,
-    ) -> Option<(
-        &[Diagnostic],
-        Option<&FileStructureSummary>,
-        Option<&[DuplicateFragment]>,
-    )> {
+    pub fn lookup_full(&self, path: &str, blake3: &str) -> Option<CachedFileView<'_>> {
         let entry = self.entries.get(path)?;
-        (entry.blake3 == blake3).then_some((
-            entry.diagnostics.as_slice(),
-            entry.structure.as_ref(),
-            entry.duplicates.as_deref(),
-        ))
+        (entry.blake3 == blake3).then_some(CachedFileView {
+            diagnostics: entry.diagnostics.as_slice(),
+            structure: entry.structure.as_ref(),
+            duplicates: entry.duplicates.as_deref(),
+        })
     }
 
     /// Inserts or replaces one file's cached diagnostics.

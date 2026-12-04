@@ -333,19 +333,18 @@ fn evaluate_one_file(
     let source = fs::read(&file.path).map_err(|err| KibanError::io(&file.path, err))?;
     let digest = blake3::hash(&source).to_hex().to_string();
 
-    if let Some((cached_diags, cached_structure, cached_dups)) =
-        cache.lookup_full(&file.display_path, &digest)
-    {
+    if let Some(cached) = cache.lookup_full(&file.display_path, &digest) {
         let needs_summary = lang == Language::Rust && structure_mode == StructureMode::Enabled;
         let needs_dups = duplicate_runner.is_some_and(|r| r.accepts(lang, &file.display_path));
-        if (!needs_summary || cached_structure.is_some()) && (!needs_dups || cached_dups.is_some())
+        if (!needs_summary || cached.structure.is_some())
+            && (!needs_dups || cached.duplicates.is_some())
         {
             return Ok(Some(FileOutcome {
                 display_path: file.display_path.clone(),
                 blake3: digest,
-                diagnostics: cached_diags.to_vec(),
-                structure: cached_structure.cloned(),
-                duplicates: cached_dups.map(<[DuplicateFragment]>::to_vec),
+                diagnostics: cached.diagnostics.to_vec(),
+                structure: cached.structure.cloned(),
+                duplicates: cached.duplicates.map(<[DuplicateFragment]>::to_vec),
                 hit_cache: true,
             }));
         }
