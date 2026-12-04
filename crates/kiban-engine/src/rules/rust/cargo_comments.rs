@@ -5,7 +5,6 @@
 //! into rustdoc, so this rule skips them inside feature and dependency tables.
 
 use std::collections::BTreeSet;
-use std::num::NonZeroUsize;
 
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
@@ -16,7 +15,7 @@ use serde::Deserialize;
 
 use super::super::{pack_enabled, rule_enabled};
 use super::RUST_PACKS;
-use crate::checks::parse_rule_config;
+use crate::checks::{ThresholdPair, ThresholdSpec, parse_rule_config};
 
 /// Rule ID for long comment blocks or high comment share in `Cargo.toml`.
 pub const RUST_CARGO_COMMENTS_RULE: &str = "rust/cargo-comments";
@@ -28,18 +27,6 @@ const DEFAULT_WARN_COMMENT_PERCENT: usize = 40;
 const DEFAULT_MAX_COMMENT_PERCENT: usize = 50;
 const DEFAULT_MIN_LINES: usize = 20;
 
-const fn default_warn_block() -> usize {
-    DEFAULT_WARN_BLOCK_LINES
-}
-const fn default_max_block() -> usize {
-    DEFAULT_MAX_BLOCK_LINES
-}
-const fn default_warn_percent() -> usize {
-    DEFAULT_WARN_COMMENT_PERCENT
-}
-const fn default_max_percent() -> usize {
-    DEFAULT_MAX_COMMENT_PERCENT
-}
 const fn default_min_lines() -> usize {
     DEFAULT_MIN_LINES
 }
@@ -47,14 +34,14 @@ const fn default_min_lines() -> usize {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CargoCommentOptions {
-    #[serde(default = "default_warn_block")]
-    warn_block_lines: usize,
-    #[serde(default = "default_max_block")]
-    max_block_lines: usize,
-    #[serde(default = "default_warn_percent")]
-    warn_comment_percent: usize,
-    #[serde(default = "default_max_percent")]
-    max_comment_percent: usize,
+    #[serde(default)]
+    warn_block_lines: Option<usize>,
+    #[serde(default)]
+    max_block_lines: Option<usize>,
+    #[serde(default)]
+    warn_comment_percent: Option<usize>,
+    #[serde(default)]
+    max_comment_percent: Option<usize>,
     #[serde(default = "default_min_lines")]
     min_lines: usize,
 }
@@ -62,55 +49,12 @@ struct CargoCommentOptions {
 impl Default for CargoCommentOptions {
     fn default() -> Self {
         Self {
-            warn_block_lines: DEFAULT_WARN_BLOCK_LINES,
-            max_block_lines: DEFAULT_MAX_BLOCK_LINES,
-            warn_comment_percent: DEFAULT_WARN_COMMENT_PERCENT,
-            max_comment_percent: DEFAULT_MAX_COMMENT_PERCENT,
+            warn_block_lines: None,
+            max_block_lines: None,
+            warn_comment_percent: None,
+            max_comment_percent: None,
             min_lines: DEFAULT_MIN_LINES,
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ThresholdPair {
-    warn: Option<NonZeroUsize>,
-    fail: Option<NonZeroUsize>,
-}
-
-impl ThresholdPair {
-    fn from_limits(
-        warn_key: &str,
-        fail_key: &str,
-        warn: usize,
-        fail: usize,
-        upper_bound: Option<usize>,
-    ) -> Result<Self, KibanError> {
-        if let Some(bound) = upper_bound {
-            if warn > bound {
-                return Err(KibanError::Plan(format!(
-                    "{RUST_CARGO_COMMENTS_RULE}: {warn_key} ({warn}) must be at most {bound}"
-                )));
-            }
-            if fail > bound {
-                return Err(KibanError::Plan(format!(
-                    "{RUST_CARGO_COMMENTS_RULE}: {fail_key} ({fail}) must be at most {bound}"
-                )));
-            }
-        }
-        let warn = NonZeroUsize::new(warn);
-        let fail = NonZeroUsize::new(fail);
-        if let (Some(warn_limit), Some(fail_limit)) = (warn, fail)
-            && fail_limit < warn_limit
-        {
-            return Err(KibanError::Plan(format!(
-                "{RUST_CARGO_COMMENTS_RULE}: {fail_key} ({fail_limit}) must be at least {warn_key} ({warn_limit})"
-            )));
-        }
-        Ok(Self { warn, fail })
-    }
-
-    const fn is_enabled(self) -> bool {
-        self.warn.is_some() || self.fail.is_some()
     }
 }
 
@@ -138,20 +82,26 @@ impl CargoCommentRules {
         }
 
         let opts: CargoCommentOptions = parse_rule_config(plan, RUST_CARGO_COMMENTS_RULE)?;
-        let block = ThresholdPair::from_limits(
-            "warn_block_lines",
-            "max_block_lines",
-            opts.warn_block_lines,
-            opts.max_block_lines,
-            None,
-        )?;
-        let percent = ThresholdPair::from_limits(
-            "warn_comment_percent",
-            "max_comment_percent",
-            opts.warn_comment_percent,
-            opts.max_comment_percent,
-            Some(100),
-        )?;
+        let block = ThresholdPair::resolve(ThresholdSpec {
+            rule: RUST_CARGO_COMMENTS_RULE,
+            warn_key: "warn_block_lines",
+            fail_key: "max_block_lines",
+            warn: opts.warn_block_lines,
+            fail: opts.max_block_lines,
+            default_warn: DEFAULT_WARN_BLOCK_LINES,
+            default_fail: DEFAULT_MAX_BLOCK_LINES,
+            upper_bound: None,
+        })?;
+        let percent = ThresholdPair::resolve(ThresholdSpec {
+            rule: RUST_CARGO_COMMENTS_RULE,
+            warn_key: "warn_comment_percent",
+            fail_key: "max_comment_percent",
+            warn: opts.warn_comment_percent,
+            fail: opts.max_comment_percent,
+            default_warn: DEFAULT_WARN_COMMENT_PERCENT,
+            default_fail: DEFAULT_MAX_COMMENT_PERCENT,
+            upper_bound: Some(100),
+        })?;
 
         if !block.is_enabled() && !percent.is_enabled() {
             return Ok(Self(None));

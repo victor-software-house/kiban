@@ -14,7 +14,8 @@ use kiban_syntax::rust_string::RustString;
 use kiban_syntax::{Node, node_line_count, node_span};
 use serde::Deserialize;
 
-pub(super) use self::cargo_comments::{CargoCommentRules, RUST_CARGO_COMMENTS_RULE};
+pub(super) use self::cargo_comments::CargoCommentRules;
+pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
 use self::control_flow::{check_if_else_enum_chain, check_match_arm_if_else};
 use self::includes::{
     check_concat_manifest_dir, check_include_parent_path, check_include_placement,

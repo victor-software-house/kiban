@@ -4,6 +4,7 @@ mod limits;
 mod manifest;
 
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 use std::path::Path;
 
 use kiban_core::cache::FileStructureSummary;
@@ -19,7 +20,7 @@ use self::limits::{
     classify_test_only_files, evaluate_dir_limits, evaluate_file_limits, load_baseline,
 };
 use self::manifest::{evaluate_integration_binaries, manifest_crate_roots};
-use crate::checks::parse_rule_config;
+use crate::checks::{ThresholdPair, ThresholdSpec, parse_rule_config};
 use crate::files::DiscoveredFile;
 
 /// Rule ID emitted by native Rust structure checks.
@@ -220,22 +221,6 @@ pub(super) fn structure_diag(
     }
 }
 
-const fn default_warn_lines() -> usize {
-    DEFAULT_WARN_LINES
-}
-
-const fn default_fail_lines() -> usize {
-    DEFAULT_FAIL_LINES
-}
-
-const fn default_warn_dir_files() -> usize {
-    DEFAULT_WARN_DIR_FILES
-}
-
-const fn default_max_dir_files() -> usize {
-    DEFAULT_MAX_DIR_FILES
-}
-
 const fn default_true() -> bool {
     true
 }
@@ -254,14 +239,14 @@ struct AllowEntryOptions {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StructureOptions {
-    #[serde(default = "default_warn_lines", alias = "warn")]
-    warn_lines: usize,
-    #[serde(default = "default_fail_lines", alias = "fail")]
-    max_lines: usize,
-    #[serde(default = "default_warn_dir_files")]
-    warn_dir_files: usize,
-    #[serde(default = "default_max_dir_files")]
-    max_dir_files: usize,
+    #[serde(default, alias = "warn")]
+    warn_lines: Option<usize>,
+    #[serde(default, alias = "fail")]
+    max_lines: Option<usize>,
+    #[serde(default)]
+    warn_dir_files: Option<usize>,
+    #[serde(default)]
+    max_dir_files: Option<usize>,
     #[serde(default = "default_true")]
     single_integration_binary: bool,
     #[serde(default)]
@@ -271,10 +256,10 @@ struct StructureOptions {
 impl Default for StructureOptions {
     fn default() -> Self {
         Self {
-            warn_lines: DEFAULT_WARN_LINES,
-            max_lines: DEFAULT_FAIL_LINES,
-            warn_dir_files: DEFAULT_WARN_DIR_FILES,
-            max_dir_files: DEFAULT_MAX_DIR_FILES,
+            warn_lines: None,
+            max_lines: None,
+            warn_dir_files: None,
+            max_dir_files: None,
             single_integration_binary: true,
             allow: BTreeMap::new(),
         }
@@ -283,18 +268,26 @@ impl Default for StructureOptions {
 
 fn parse_structure_config(plan: &Plan) -> Result<StructureConfig, KibanError> {
     let opts: StructureOptions = parse_rule_config(plan, RUST_STRUCTURE_RULE)?;
-    if opts.max_lines > 0 && opts.warn_lines > opts.max_lines {
-        return Err(KibanError::Plan(format!(
-            "{RUST_STRUCTURE_RULE}: max_lines ({}) must be at least warn_lines ({})",
-            opts.max_lines, opts.warn_lines
-        )));
-    }
-    if opts.max_dir_files > 0 && opts.warn_dir_files > opts.max_dir_files {
-        return Err(KibanError::Plan(format!(
-            "{RUST_STRUCTURE_RULE}: max_dir_files ({}) must be at least warn_dir_files ({})",
-            opts.max_dir_files, opts.warn_dir_files
-        )));
-    }
+    let lines = ThresholdPair::resolve(ThresholdSpec {
+        rule: RUST_STRUCTURE_RULE,
+        warn_key: "warn_lines",
+        fail_key: "max_lines",
+        warn: opts.warn_lines,
+        fail: opts.max_lines,
+        default_warn: DEFAULT_WARN_LINES,
+        default_fail: DEFAULT_FAIL_LINES,
+        upper_bound: None,
+    })?;
+    let dirs = ThresholdPair::resolve(ThresholdSpec {
+        rule: RUST_STRUCTURE_RULE,
+        warn_key: "warn_dir_files",
+        fail_key: "max_dir_files",
+        warn: opts.warn_dir_files,
+        fail: opts.max_dir_files,
+        default_warn: DEFAULT_WARN_DIR_FILES,
+        default_fail: DEFAULT_MAX_DIR_FILES,
+        upper_bound: None,
+    })?;
 
     let mut allow = BTreeMap::new();
     let mut missing_reason_paths = Vec::new();
@@ -315,10 +308,10 @@ fn parse_structure_config(plan: &Plan) -> Result<StructureConfig, KibanError> {
     }
 
     Ok(StructureConfig {
-        warn_lines: opts.warn_lines,
-        fail_lines: opts.max_lines,
-        warn_dir_files: opts.warn_dir_files,
-        max_dir_files: opts.max_dir_files,
+        warn_lines: lines.warn.map_or(0, NonZeroUsize::get),
+        fail_lines: lines.fail.map_or(0, NonZeroUsize::get),
+        warn_dir_files: dirs.warn.map_or(0, NonZeroUsize::get),
+        max_dir_files: dirs.fail.map_or(0, NonZeroUsize::get),
         single_integration_binary: opts.single_integration_binary,
         allow,
         missing_reason_paths,
