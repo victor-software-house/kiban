@@ -9,6 +9,8 @@ note: >-
   env!("OUT_DIR"), or env!("CARGO_MANIFEST_DIR") in test code.
 ignores:
   - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
 rule:
   any:
     - all:

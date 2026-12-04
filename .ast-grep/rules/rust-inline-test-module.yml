@@ -8,6 +8,8 @@ note: >-
   replace the inline block with #[cfg(test)] mod tests;.
 ignores:
   - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
 rule:
   all:
     - kind: mod_item

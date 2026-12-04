@@ -172,6 +172,8 @@ multiple_crate_versions = "allow"
 [profile.dev]
 debug = "line-tables-only"
 
+# Compile insta and its diff engine with optimizations in debug tests so
+# snapshot diffs stay fast. Cargo ignores dependency profiles for consumers.
 [profile.dev.package.insta]
 opt-level = 3
 

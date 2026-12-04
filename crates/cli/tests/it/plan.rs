@@ -213,6 +213,22 @@ fn cli_plan_outputs_tools_for_selected_profile() {
 }
 
 #[test]
+fn cli_usage_spec_emits_kdl() {
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = cli::run(["kiban".into(), "--usage-spec".into()], &mut out, &mut err);
+    assert_eq!(code, ExitCode::SUCCESS, "kiban --usage-spec must succeed");
+    assert!(err.is_empty(), "stderr must be empty on success");
+    let spec = String::from_utf8(out).expect("usage spec must be valid UTF-8");
+    let header: Vec<&str> = spec.lines().take(2).collect();
+    assert_eq!(
+        header,
+        vec!["name kiban", "bin kiban"],
+        "usage spec must start with kiban header, got: {spec}"
+    );
+}
+
+#[test]
 fn loads_external_packs_from_kiban_packs_and_pm_dir() {
     let dir = fixture_dir("plan/external-packs");
     let pack_source = CompositePackSource::new(DirectoryPackSource::scan(&[

@@ -9,6 +9,8 @@ note: >-
   \t, or \u{...} stay double-quoted.
 ignores:
   - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
 rule:
   pattern: $STR
   all:

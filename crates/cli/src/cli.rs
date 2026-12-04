@@ -44,6 +44,12 @@ where
             }
             ExitCode::SUCCESS
         }
+        Some("--usage-spec") => {
+            if out.write_all(crate::assets::USAGE_SPEC.as_bytes()).is_err() {
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
         Some("plan") => run_plan(iter, out, err),
         Some("check") => run_check_cmd(iter, out, err),
         Some("fix") => run_fix_cmd(iter, out, err),

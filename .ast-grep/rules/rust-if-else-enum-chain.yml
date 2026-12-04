@@ -11,6 +11,8 @@ note: >-
   `#[expect(clippy::wildcard_enum_match_arm, reason = "...")]` on the match.
 ignores:
   - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
 rule:
   all:
     - kind: if_expression

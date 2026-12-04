@@ -9,6 +9,8 @@ note: >-
   Util, Manager, or Misc.
 ignores:
   - "crates/cli/tests/fixtures/**"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
 rule:
   all:
     - any:
