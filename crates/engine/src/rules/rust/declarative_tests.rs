@@ -251,15 +251,16 @@ fn token_tree_has_contains_call(tree: Node<'_>, source: &[u8]) -> bool {
             return true;
         }
         if child.kind() == "identifier"
-            && child.utf8_text(source).ok() == Some("contains")
+            && child.utf8_text(source).is_ok_and(|text| text == "contains")
             && idx > 0
-            && children[idx - 1].utf8_text(source).ok() == Some(".")
+            && children[idx - 1]
+                .utf8_text(source)
+                .is_ok_and(|text| text == ".")
             && let Some(args) = children.get(idx + 1)
             && args.kind() == "token_tree"
             && args
                 .utf8_text(source)
-                .ok()
-                .is_some_and(|text| text.starts_with('('))
+                .is_ok_and(|text| text.starts_with('('))
         {
             return true;
         }
