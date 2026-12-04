@@ -2,8 +2,9 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::{env, fs, process};
+use std::{fs, process};
 
+use kiban_core::cache::xdg_cache_dir;
 use kiban_core::error::KibanError;
 use kiban_core::plan::Plan;
 use serde_json::{Map, Value, json};
@@ -14,11 +15,7 @@ use crate::checks::lookup_override;
 /// Returns `${XDG_CACHE_HOME:-$HOME/.cache}/kiban/cfg`.
 #[must_use]
 pub fn default_cfg_cache_dir() -> Option<PathBuf> {
-    let base = env::var_os("XDG_CACHE_HOME")
-        .filter(|val| !val.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
-    Some(base.join("kiban").join("cfg"))
+    Some(xdg_cache_dir()?.join("kiban").join("cfg"))
 }
 
 /// Renders and caches the merged `--config` file for `adapter`.

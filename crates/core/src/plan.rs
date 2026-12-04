@@ -223,6 +223,21 @@ pub struct PlanFilter {
 }
 
 impl Plan {
+    /// Returns active callback-backed checks for `host_os` excluding disabled
+    /// check IDs.
+    pub fn active_callback_checks(
+        &self,
+        host_os: Option<TargetOs>,
+    ) -> impl Iterator<Item = &CheckSpec> {
+        self.checks
+            .iter()
+            .filter(|check| check.has_run && !self.disabled.contains(&check.id))
+            .filter(move |check| match (check.os, host_os) {
+                (Some(check_os), Some(current)) => check_os == current,
+                (None, _) | (_, None) => true,
+            })
+    }
+
     /// Resolves the sorted, deduplicated list of external `mise` tools required
     /// by active checks.
     ///

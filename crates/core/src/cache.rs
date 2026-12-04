@@ -176,13 +176,19 @@ impl EvalCache {
     }
 }
 
+/// Returns `${XDG_CACHE_HOME:-$HOME/.cache}` when set in the environment.
+#[must_use]
+pub fn xdg_cache_dir() -> Option<PathBuf> {
+    env::var_os("XDG_CACHE_HOME")
+        .filter(|val| !val.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+}
+
 /// Returns the default path under `$XDG_CACHE_HOME/kiban/eval/`.
 #[must_use]
 pub fn default_cache_file(repo_root: &Path) -> Option<PathBuf> {
-    let base = env::var_os("XDG_CACHE_HOME")
-        .filter(|val| !val.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
+    let base = xdg_cache_dir()?;
     let canonical = repo_root
         .canonicalize()
         .unwrap_or_else(|_| repo_root.to_path_buf());

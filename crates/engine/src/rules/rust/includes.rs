@@ -4,7 +4,7 @@
 use globset::GlobSet;
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::plan::Severity;
-use kiban_syntax::rust_scope::is_in_rust_test_code;
+use kiban_syntax::rust_scope::{is_in_rust_test_code, split_top_level_args};
 use kiban_syntax::{Node, node_span};
 
 pub(super) fn check_include_placement(
@@ -172,7 +172,7 @@ fn is_safe_include_tokens(tokens: &str) -> bool {
     let Some(raw_args) = strip_parens(rest) else {
         return false;
     };
-    let args = split_macro_args(raw_args.trim_end_matches(',').trim());
+    let args = split_top_level_args(raw_args.trim_end_matches(',').trim());
     let Some((first, tail)) = args.split_first() else {
         return false;
     };
@@ -218,45 +218,4 @@ fn is_safe_relative_path(path: &str) -> bool {
         return false;
     }
     !path.split('/').any(|seg| seg == "..")
-}
-
-fn split_macro_args(input: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let bytes = input.as_bytes();
-    let mut depth = 0usize;
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut start = 0usize;
-
-    for (idx, &byte) in bytes.iter().enumerate() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match byte {
-            b'"' => in_string = true,
-            b'(' | b'[' | b'{' => depth += 1,
-            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
-            b',' if depth == 0 => {
-                let piece = input[start..idx].trim();
-                if !piece.is_empty() {
-                    parts.push(piece);
-                }
-                start = idx + 1;
-            }
-            _ => {}
-        }
-    }
-
-    let tail = input[start..].trim();
-    if !tail.is_empty() {
-        parts.push(tail);
-    }
-    parts
 }

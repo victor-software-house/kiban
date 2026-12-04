@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kiban_core::diagnostic::{Diagnostic, Span};
+use kiban_core::diagnostic::{Diagnostic, Span, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::luau_api::phase2::{check_ctx, diag_input};
 use kiban_core::pack::PackSource;
@@ -101,13 +101,7 @@ pub fn run_luau_checks(request: &LuauCheckRequest<'_>) -> Result<Vec<Diagnostic>
         all_diagnostics.extend(result?);
     }
 
-    all_diagnostics.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.span.line.cmp(&b.span.line))
-            .then_with(|| a.span.column.cmp(&b.span.column))
-            .then_with(|| a.rule_id.cmp(&b.rule_id))
-    });
+    sort_diagnostics(&mut all_diagnostics);
     Ok(all_diagnostics)
 }
 

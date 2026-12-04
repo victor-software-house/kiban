@@ -239,7 +239,9 @@ fn strip_call<'a>(expr: &'a str, name: &str) -> Option<&'a str> {
     rest.strip_prefix('(')?.strip_suffix(')')
 }
 
-fn split_top_level_args(input: &str) -> Vec<&str> {
+/// Splits top-level comma args while skipping nested groups and strings.
+#[must_use]
+pub fn split_top_level_args(input: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let bytes = input.as_bytes();
     let mut depth = 0usize;
@@ -260,8 +262,8 @@ fn split_top_level_args(input: &str) -> Vec<&str> {
         }
         match byte {
             b'"' => in_string = true,
-            b'(' => depth += 1,
-            b')' => depth = depth.saturating_sub(1),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
             b',' if depth == 0 => {
                 let piece = input[start..idx].trim();
                 if !piece.is_empty() {

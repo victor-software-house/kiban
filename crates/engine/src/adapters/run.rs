@@ -1,219 +1,18 @@
-//! Runs Tier 3 `--config` tools and parses their output.
+//! Tool formatters, stdin runner, and span helpers.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use kiban_core::diagnostic::{Diagnostic, Span, TextEdit};
 use kiban_core::plan::Severity;
-use serde::Deserialize;
 use tempfile::{Builder, TempDir};
 
 const ADAPTER_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
-
-#[derive(Deserialize)]
-struct TyposEvent {
-    #[serde(rename = "type")]
-    event: String,
-    line_num: Option<usize>,
-    byte_offset: Option<usize>,
-    typo: Option<String>,
-    #[serde(default)]
-    corrections: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct RumdlFixRange {
-    start: usize,
-    end: usize,
-}
-
-#[derive(Deserialize)]
-struct RumdlFix {
-    range: RumdlFixRange,
-    replacement: String,
-}
-
-#[derive(Deserialize)]
-struct RumdlAlert {
-    line: usize,
-    column: usize,
-    rule: String,
-    message: String,
-    severity: Option<String>,
-    fix: Option<RumdlFix>,
-}
-
-#[derive(Deserialize)]
-struct HakkiriAlert {
-    line: usize,
-    column: usize,
-    end_line: Option<usize>,
-    end_column: Option<usize>,
-    level: Option<String>,
-    rule: String,
-    message: String,
-}
-
-#[derive(Deserialize)]
-struct HakkiriReport {
-    #[serde(default)]
-    alerts: Vec<HakkiriAlert>,
-}
-
-#[derive(Deserialize)]
-struct ShellcheckComment {
-    line: usize,
-    #[serde(rename = "endLine")]
-    end_line: Option<usize>,
-    column: usize,
-    #[serde(rename = "endColumn")]
-    end_column: Option<usize>,
-    level: String,
-    code: u64,
-    message: String,
-}
-
-#[derive(Deserialize)]
-struct JactionlintEdit {
-    start: usize,
-    end: usize,
-    new_text: String,
-}
-
-#[derive(Deserialize)]
-struct JactionlintFix {
-    #[serde(default)]
-    edits: Vec<JactionlintEdit>,
-}
-
-#[derive(Deserialize)]
-struct JactionlintFinding {
-    line: usize,
-    column: usize,
-    end_line: Option<usize>,
-    end_column: Option<usize>,
-    id: Option<String>,
-    #[serde(rename = "kind")]
-    category: Option<String>,
-    severity: Option<String>,
-    message: String,
-    fix: Option<JactionlintFix>,
-}
-
-pub(super) fn run_typos(
-    repo_root: &Path,
-    bin: &str,
-    config_path: Option<&Path>,
-    rel_path: &str,
-    source: &str,
-) -> Vec<Diagnostic> {
-    let mut args = vec![
-        "--isolated".to_owned(),
-        "--format".to_owned(),
-        "json".to_owned(),
-    ];
-    if let Some(cfg) = config_path {
-        args.push("--config".to_owned());
-        args.push(cfg.display().to_string());
-    }
-    args.push("-".to_owned());
-
-    let Some(output) = run_stdin(repo_root, bin, &args, source) else {
-        return Vec::new();
-    };
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut out = Vec::new();
-
-    for line in stdout.lines() {
-        let Ok(ev) = serde_json::from_str::<TyposEvent>(line) else {
-            continue;
-        };
-        if ev.event != "typo" {
-            continue;
-        }
-        let (Some(line_num), Some(byte_offset), Some(typo)) =
-            (ev.line_num, ev.byte_offset, ev.typo)
-        else {
-            continue;
-        };
-        let span = line_offset_span(source, line_num, byte_offset, typo.len());
-        let suggestion = if ev.corrections.is_empty() {
-            String::new()
-        } else {
-            format!("; should be {}", ev.corrections.join(" or "))
-        };
-        let fix = (ev.corrections.len() == 1).then(|| TextEdit {
-            byte_start: span.byte_start,
-            byte_end: span.byte_end,
-            replacement: ev.corrections[0].clone(),
-        });
-        out.push(Diagnostic {
-            rule_id: "typos/spelling".to_owned(),
-            path: rel_path.to_owned(),
-            span,
-            severity: Severity::Error,
-            message: format!("`{typo}` is a typo{suggestion}"),
-            note: None,
-            fix,
-        });
-    }
-    out
-}
-
-pub(super) fn run_rumdl_check(
-    repo_root: &Path,
-    bin: &str,
-    config_path: Option<&Path>,
-    rel_path: &str,
-    source: &str,
-) -> Vec<Diagnostic> {
-    let mut args = vec!["--isolated".to_owned()];
-    if let Some(cfg) = config_path {
-        args.push("--config".to_owned());
-        args.push(cfg.display().to_string());
-    }
-    args.extend([
-        "check".to_owned(),
-        "--output-format".to_owned(),
-        "json".to_owned(),
-        "--stdin".to_owned(),
-    ]);
-
-    let Some(output) = run_stdin(repo_root, bin, &args, source) else {
-        return Vec::new();
-    };
-    let Ok(alerts) = serde_json::from_slice::<Vec<RumdlAlert>>(&output.stdout) else {
-        return Vec::new();
-    };
-    alerts
-        .into_iter()
-        .map(|alert| {
-            let severity = match alert.severity.as_deref() {
-                Some("warning" | "warn" | "info") => Severity::Warn,
-                _ => Severity::Error,
-            };
-            let span = point_span(source, alert.line, alert.column, alert.line, alert.column);
-            let fix = alert.fix.map(|edit| TextEdit {
-                byte_start: edit.range.start.min(source.len()),
-                byte_end: edit.range.end.min(source.len()),
-                replacement: edit.replacement,
-            });
-            Diagnostic {
-                rule_id: format!("rumdl/{}", alert.rule),
-                path: rel_path.to_owned(),
-                span,
-                severity,
-                message: alert.message,
-                note: None,
-                fix,
-            }
-        })
-        .collect()
-}
 
 pub(super) fn format_rumdl(
     repo_root: &Path,
@@ -228,112 +27,6 @@ pub(super) fn format_rumdl(
     }
     args.extend(["fmt".to_owned(), "-".to_owned()]);
     run_formatter(repo_root, bin, &args, source)
-}
-
-pub(super) fn run_hakkiri(
-    bin: &str,
-    config_path: Option<&Path>,
-    rel_path: &str,
-    source: &str,
-) -> Vec<Diagnostic> {
-    let Some(cfg) = config_path else {
-        return Vec::new();
-    };
-    let Some(stage) = StagedBuffer::create(cfg, rel_path, source) else {
-        return Vec::new();
-    };
-    let output = Command::new(bin)
-        .current_dir(stage.temp_dir.path())
-        .args([
-            "check",
-            "--config",
-            &stage.config.display().to_string(),
-            "--format",
-            "json",
-            &stage.file.display().to_string(),
-        ])
-        .stdin(Stdio::null())
-        .output();
-    let Ok(output) = output else {
-        return Vec::new();
-    };
-    let Ok(report) = serde_json::from_slice::<HakkiriReport>(&output.stdout) else {
-        return Vec::new();
-    };
-    report
-        .alerts
-        .into_iter()
-        .map(|alert| {
-            let severity = match alert.level.as_deref() {
-                Some("error") => Severity::Error,
-                _ => Severity::Warn,
-            };
-            let span = point_span(
-                source,
-                alert.line,
-                alert.column,
-                alert.end_line.unwrap_or(alert.line),
-                alert.end_column.unwrap_or(alert.column),
-            );
-            Diagnostic {
-                rule_id: format!("hakkiri/{}", alert.rule),
-                path: rel_path.to_owned(),
-                span,
-                severity,
-                message: alert.message,
-                note: None,
-                fix: None,
-            }
-        })
-        .collect()
-}
-
-pub(super) fn run_shellcheck(
-    repo_root: &Path,
-    bin: &str,
-    config_path: Option<&Path>,
-    rel_path: &str,
-    source: &str,
-) -> Vec<Diagnostic> {
-    let mut args = vec!["--format=json".to_owned()];
-    if let Some(cfg) = config_path {
-        args.push(format!("--rcfile={}", cfg.display()));
-    } else {
-        args.push("--norc".to_owned());
-    }
-    args.push("-".to_owned());
-
-    let Some(output) = run_stdin(repo_root, bin, &args, source) else {
-        return Vec::new();
-    };
-    let Ok(comments) = serde_json::from_slice::<Vec<ShellcheckComment>>(&output.stdout) else {
-        return Vec::new();
-    };
-    comments
-        .into_iter()
-        .map(|item| {
-            let severity = match item.level.as_str() {
-                "error" => Severity::Error,
-                _ => Severity::Warn,
-            };
-            let span = point_span(
-                source,
-                item.line,
-                item.column,
-                item.end_line.unwrap_or(item.line),
-                item.end_column.unwrap_or(item.column),
-            );
-            Diagnostic {
-                rule_id: format!("shellcheck/SC{}", item.code),
-                path: rel_path.to_owned(),
-                span,
-                severity,
-                message: item.message,
-                note: None,
-                fix: None,
-            }
-        })
-        .collect()
 }
 
 pub(super) fn format_shfmt(
@@ -360,70 +53,6 @@ pub(super) fn run_shfmt_check(
         return Vec::new();
     };
     format_mismatch_diag("shfmt/format", rel_path, source, formatted)
-}
-
-pub(super) fn run_jactionlint(
-    repo_root: &Path,
-    bin: &str,
-    config_path: Option<&Path>,
-    rel_path: &str,
-    source: &str,
-) -> Vec<Diagnostic> {
-    let mut args = vec![
-        "--format".to_owned(),
-        "json".to_owned(),
-        format!("--stdin-filename={rel_path}"),
-    ];
-    if let Some(cfg) = config_path {
-        args.push(format!("--config-file={}", cfg.display()));
-    }
-    args.push("-".to_owned());
-
-    let Some(output) = run_stdin(repo_root, bin, &args, source) else {
-        return Vec::new();
-    };
-    let Ok(findings) = serde_json::from_slice::<Vec<JactionlintFinding>>(&output.stdout) else {
-        return Vec::new();
-    };
-    findings
-        .into_iter()
-        .map(|item| {
-            let severity = match item.severity.as_deref() {
-                Some("warn" | "warning" | "info") => Severity::Warn,
-                _ => Severity::Error,
-            };
-            let suffix = item
-                .id
-                .or(item.category)
-                .unwrap_or_else(|| "lint".to_owned());
-            let span = point_span(
-                source,
-                item.line,
-                item.column,
-                item.end_line.unwrap_or(item.line),
-                item.end_column.unwrap_or(item.column),
-            );
-            let fix = item.fix.and_then(|fix| {
-                (fix.edits.len() == 1).then(|| {
-                    let edit = &fix.edits[0];
-                    TextEdit {
-                        byte_start: edit.start.min(source.len()),
-                        byte_end: edit.end.min(source.len()),
-                        replacement: edit.new_text.clone(),
-                    }
-                })
-            });
-            Diagnostic {
-                rule_id: format!("jactionlint/{suffix}"),
-                path: rel_path.to_owned(),
-                span,
-                severity,
-                message: item.message,
-                note: None,
-                fix,
-            }
-        })
-        .collect()
 }
 
 pub(super) fn format_stylua(
@@ -518,7 +147,22 @@ fn run_formatter(repo_root: &Path, bin: &str, args: &[String], source: &str) -> 
     String::from_utf8(output.stdout).ok()
 }
 
-fn run_stdin(repo_root: &Path, bin: &str, args: &[String], input: &str) -> Option<Output> {
+fn spawn_pipe_reader<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut reader) = pipe {
+            let _ = reader.read_to_end(&mut buf);
+        }
+        buf
+    })
+}
+
+pub(super) fn run_stdin(
+    repo_root: &Path,
+    bin: &str,
+    args: &[String],
+    input: &str,
+) -> Option<Output> {
     let mut child = Command::new(bin)
         .current_dir(repo_root)
         .args(args)
@@ -538,20 +182,8 @@ fn run_stdin(repo_root: &Path, bin: &str, args: &[String], input: &str) -> Optio
             let _ = pipe.write_all(&bytes);
         }
     });
-    let out_reader = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut pipe) = stdout_pipe {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let err_reader = thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut pipe) = stderr_pipe {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        buf
-    });
+    let out_reader = spawn_pipe_reader(stdout_pipe);
+    let err_reader = spawn_pipe_reader(stderr_pipe);
 
     let deadline = Instant::now() + ADAPTER_TIMEOUT;
     let status = loop {
@@ -583,7 +215,12 @@ fn run_stdin(repo_root: &Path, bin: &str, args: &[String], input: &str) -> Optio
     })
 }
 
-fn line_offset_span(source: &str, line_num: usize, byte_offset: usize, byte_len: usize) -> Span {
+pub(super) fn line_offset_span(
+    source: &str,
+    line_num: usize,
+    byte_offset: usize,
+    byte_len: usize,
+) -> Span {
     let target = line_num.max(1);
     let mut line_start = 0usize;
     for (idx, line) in source.split_inclusive('\n').enumerate() {
@@ -612,7 +249,13 @@ fn line_offset_span(source: &str, line_num: usize, byte_offset: usize, byte_len:
     }
 }
 
-fn point_span(source: &str, line: usize, col: usize, end_line: usize, end_col: usize) -> Span {
+pub(super) fn point_span(
+    source: &str,
+    line: usize,
+    col: usize,
+    end_line: usize,
+    end_col: usize,
+) -> Span {
     let start_line = line.max(1);
     let start_col = col.max(1);
     let stop_line = end_line.max(start_line);
@@ -642,14 +285,14 @@ fn line_col_to_byte(source: &str, line_num: usize, col: usize) -> usize {
     source.len()
 }
 
-struct StagedBuffer {
-    temp_dir: TempDir,
-    config: PathBuf,
-    file: PathBuf,
+pub(super) struct StagedBuffer {
+    pub(super) temp_dir: TempDir,
+    pub(super) config: PathBuf,
+    pub(super) file: PathBuf,
 }
 
 impl StagedBuffer {
-    fn create(config_src: &Path, rel_path: &str, source: &str) -> Option<Self> {
+    pub(super) fn create(config_src: &Path, rel_path: &str, source: &str) -> Option<Self> {
         let safe_rel = rel_path.trim_start_matches('/');
         if safe_rel.is_empty() || safe_rel.contains("..") {
             return None;

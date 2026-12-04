@@ -54,6 +54,17 @@ pub struct Diagnostic {
     pub fix: Option<TextEdit>,
 }
 
+/// Sorts diagnostics stably by path, start line, start column, and rule ID.
+pub fn sort_diagnostics(diagnostics: &mut [Diagnostic]) {
+    diagnostics.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then_with(|| a.span.line.cmp(&b.span.line))
+            .then_with(|| a.span.column.cmp(&b.span.column))
+            .then_with(|| a.rule_id.cmp(&b.rule_id))
+    });
+}
+
 /// Output format for `kiban check`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum OutputFormat {

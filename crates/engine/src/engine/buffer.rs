@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use kiban_core::diagnostic::{Diagnostic, TextEdit};
+use kiban_core::diagnostic::{Diagnostic, TextEdit, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::plan::Plan;
 use kiban_core::trust::TrustLevel;
@@ -42,7 +42,7 @@ pub fn evaluate_in_process_buffer(
     diagnostics.extend(evaluate_specs_buffer(plan, rel_path, source)?);
 
     diagnostics.retain(|diag| rule_selected(plan, selectors, &diag.rule_id));
-    sort_buffer_diagnostics(&mut diagnostics);
+    sort_diagnostics(&mut diagnostics);
     Ok(diagnostics)
 }
 
@@ -78,7 +78,7 @@ pub fn evaluate_buffer(
         cache_dir,
     )?);
 
-    sort_buffer_diagnostics(&mut diagnostics);
+    sort_diagnostics(&mut diagnostics);
     Ok(diagnostics)
 }
 
@@ -155,16 +155,6 @@ pub fn format_buffer_with_adapters(
     }
 
     Ok(changed.then_some(current))
-}
-
-fn sort_buffer_diagnostics(diagnostics: &mut [Diagnostic]) {
-    diagnostics.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.span.line.cmp(&b.span.line))
-            .then_with(|| a.span.column.cmp(&b.span.column))
-            .then_with(|| a.rule_id.cmp(&b.rule_id))
-    });
 }
 
 fn evaluate_tree_sitter_buffer(
