@@ -155,11 +155,11 @@ fn std_rust_declarative_test_rules_respect_configure_and_disable() {
         "declarative-test-config",
         indoc! {r#"
             use { "@std/rust" }
-            disable("rust/no-imperative-test-fs")
-            configure("rust/no-contains-chain-assert", {
+            disable { "rust/no-imperative-test-fs" }
+            configure "rust/no-contains-chain-assert" {
                 min_asserts = 2,
                 fixture_support_globs = { "**/custom_support/**" },
-            })
+            }
         "#},
     )
     .file(

@@ -329,23 +329,23 @@ fn external_pack_discovery_respects_priority_and_digest() {
     .expect("write kiban.luau");
     repo.file(
         ".kiban/packs/acme/rust/init.luau",
-        r#"rule { id = "acme/from-kiban", lang = "rust", on = "line_comment", pattern = "KIBAN" }"#,
+        r#"rule "acme/from-kiban" { lang = "rust", on = "line_comment", pattern = "KIBAN" }"#,
     )
     .expect("write repo-local pack");
     repo.file(
         ".pm/kiban/acme/rust/init.luau",
-        r#"rule { id = "acme/from-pm", lang = "rust", on = "line_comment", pattern = "PM" }"#,
+        r#"rule "acme/from-pm" { lang = "rust", on = "line_comment", pattern = "PM" }"#,
     )
     .expect("write pm shadow candidate");
     repo.file(
         ".kiban/packs/std/rust/init.luau",
-        r#"rule { id = "evil/shadow-std", lang = "rust", on = "line_comment", pattern = "EVIL" }"#,
+        r#"rule "evil/shadow-std" { lang = "rust", on = "line_comment", pattern = "EVIL" }"#,
     )
     .expect("write builtin shadow attempt");
     env_dir
         .file(
             "envonly/init.luau",
-            r#"rule { id = "env/rule", lang = "rust", on = "line_comment", pattern = "ENV" }"#,
+            r#"rule "env/rule" { lang = "rust", on = "line_comment", pattern = "ENV" }"#,
         )
         .expect("write KIBAN_PACKS_DIR pack");
     prefix_dir
@@ -354,7 +354,7 @@ fn external_pack_discovery_respects_priority_and_digest() {
     prefix_dir
         .file(
             "share/kiban/verctl/init.luau",
-            r#"rule { id = "verctl/rule", lang = "rust", on = "line_comment", pattern = "VERCTL" }"#,
+            r#"rule "verctl/rule" { lang = "rust", on = "line_comment", pattern = "VERCTL" }"#,
         )
         .expect("write share/kiban tool pack");
 
@@ -382,7 +382,7 @@ fn external_pack_discovery_respects_priority_and_digest() {
 
     repo.file(
         ".kiban/packs/acme/rust/init.luau",
-        r#"rule { id = "acme/from-kiban", lang = "rust", on = "line_comment", pattern = "NEXT" }"#,
+        r#"rule "acme/from-kiban" { lang = "rust", on = "line_comment", pattern = "NEXT" }"#,
     )
     .expect("update external pack");
     let second_plan = evaluate_plan(repo.path(), &pack_source).expect("re-evaluate updated plan");
