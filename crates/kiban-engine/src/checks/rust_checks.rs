@@ -310,12 +310,12 @@ impl<'de> Deserialize<'de> for FeatureSetEntry {
         impl<'de> Visitor<'de> for EntryVisitor {
             type Value = FeatureSetEntry;
 
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a feature name string or list of feature names")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a feature name string or list of feature names")
             }
 
-            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                Ok(FeatureSetEntry(vec![value.to_owned()]))
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(FeatureSetEntry(vec![v.to_owned()]))
             }
 
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {

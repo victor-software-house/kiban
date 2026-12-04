@@ -1,6 +1,5 @@
 //! Native rules run over parsed Tree-sitter syntax trees.
 
-mod cargo_comments;
 mod luau;
 mod nix;
 mod rust;
@@ -15,11 +14,10 @@ use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::lang::Language;
 use kiban_syntax::{Node, Tree, node_span};
 
-use self::cargo_comments::CargoCommentRules;
-pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
 use self::luau::LuauRules;
 use self::nix::NixRules;
-use self::rust::RustRules;
+pub use self::rust::RUST_CARGO_COMMENTS_RULE;
+use self::rust::{CargoCommentRules, RustRules};
 use self::shell::ShellRules;
 use crate::checks::Selector;
 use crate::files::compile_glob_set;

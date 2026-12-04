@@ -1,5 +1,7 @@
-mod extra;
-mod idioms;
+mod cargo_comments;
+mod control_flow;
+mod includes;
+mod serde_buffering;
 
 use globset::GlobSet;
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
@@ -12,11 +14,12 @@ use kiban_syntax::rust_string::RustString;
 use kiban_syntax::{Node, node_line_count, node_span};
 use serde::Deserialize;
 
-use self::extra::{
+pub(super) use self::cargo_comments::{CargoCommentRules, RUST_CARGO_COMMENTS_RULE};
+use self::control_flow::{check_if_else_enum_chain, check_match_arm_if_else};
+use self::includes::{
     check_concat_manifest_dir, check_include_parent_path, check_include_placement,
-    check_serde_buffered_input,
 };
-use self::idioms::{check_if_else_enum_chain, check_match_arm_if_else};
+use self::serde_buffering::check_serde_buffered_input;
 use super::{RuleSwitch, pack_enabled, rule_enabled, switch_for};
 use crate::checks::parse_rule_config;
 use crate::files::compile_glob_set;
