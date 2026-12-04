@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; edit with `copier update --data`.
-_commit: v0.0.188
+_commit: v0.0.192
 _src_path: https://github.com/victor-software-house/templates.git
 build_os: linux
 cargo_min_publish_age: 3 days
@@ -102,7 +102,7 @@ deny_licenses:
     reason: foldhash transitive dependency of hashbrown and tree-sitter
 feature_sets: []
 generated_paths:
-- crates/kiban/tests/fixtures/**
+- crates/cli/tests/fixtures/**
 github_owner: victor-software-house
 layer: whole
 layout: workspace

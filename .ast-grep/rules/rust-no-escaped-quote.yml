@@ -8,7 +8,7 @@ note: >-
   r#"{"key": "value"}"#. Strings that also need backslash escapes such as \n,
   \t, or \u{...} stay double-quoted.
 ignores:
-  - "crates/kiban/tests/fixtures/**"
+  - "crates/cli/tests/fixtures/**"
 rule:
   pattern: $STR
   all:

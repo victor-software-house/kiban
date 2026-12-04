@@ -105,20 +105,20 @@ url_api = "https://api.github.com/repos/victor-software-house/hakkiri/releases/a
 provenance = "github-attestations"
 
 [[tools."github:victor-software-house/verctl"]]
-version = "0.9.5"
+version = "0.9.8"
 backend = "github:victor-software-house/verctl"
-specifiers = ["0.9.5"]
+specifiers = ["0.9.8"]
 
 [tools."github:victor-software-house/verctl"."platforms.linux-x64"]
-checksum = "sha256:0a7e9b57003b12773e6471a289c2b9bac8e8e12ce06ebcb636d74588455dc467"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.5/verctl_0.9.5_linux_x64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/829192971"
+checksum = "sha256:0611d9effd19be912f01b387f800eb289bb311f6c6c4f72462c5b1ee65fd6636"
+url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.8/verctl_0.9.8_linux_x64.tar.gz"
+url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/830337783"
 provenance = "github-attestations"
 
 [tools."github:victor-software-house/verctl"."platforms.macos-arm64"]
-checksum = "sha256:ec6b884832292c7aa1b5b157a2b0b1b434c0df27d9687d701e17830c8a67af46"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.5/verctl_0.9.5_macos_arm64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/829192694"
+checksum = "sha256:937772d875516e42f00c6c1df41a0c74df004777793373d303001326ef30ef27"
+url = "https://github.com/victor-software-house/verctl/releases/download/v0.9.8/verctl_0.9.8_macos_arm64.tar.gz"
+url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/830337510"
 provenance = "github-attestations"
 
 [[tools.jactionlint]]

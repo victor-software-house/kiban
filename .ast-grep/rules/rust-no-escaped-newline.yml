@@ -8,7 +8,7 @@ note: >-
   file under tests/fixtures/. Trailing newlines like "1.2.3\n", CRLF fixtures
   with \r, raw strings, and char literals are allowed.
 ignores:
-  - "crates/kiban/tests/fixtures/**"
+  - "crates/cli/tests/fixtures/**"
 rule:
   all:
     - kind: string_literal
