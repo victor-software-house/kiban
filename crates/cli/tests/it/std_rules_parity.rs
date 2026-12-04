@@ -3,8 +3,9 @@ use std::process::ExitCode;
 use indoc::indoc;
 use insta::assert_snapshot;
 use kiban::cli;
+use kiban::core::plan::Severity;
 
-use crate::common::{Suite, check_dir, fixture_dir, render_diagnostics};
+use crate::common::{Fixture, ReportExt as _, Suite, check_dir, fixture_dir, render_diagnostics};
 
 #[test]
 fn std_rust_remaining_five_rules_match_parity_fixtures() {
@@ -116,5 +117,78 @@ fn cli_check_fix_rewrites_rust_and_nix_escaped_quotes_atomically() {
         "autofix_nix",
         repo.read("default.nix")
             .expect("fixed Nix file must be readable")
+    );
+}
+
+#[test]
+fn std_rust_declarative_test_rules_flag_imperative_fs_and_contains_chains() {
+    let report = check_dir(&fixture_dir("rules/rust/declarative-tests"))
+        .expect("rules/rust/declarative-tests check must succeed");
+    let hits: Vec<(&str, usize, &str)> = report
+        .diagnostics
+        .iter()
+        .map(|diag| (diag.path.as_str(), diag.span.line, diag.rule_id.as_str()))
+        .collect();
+    assert_eq!(
+        hits,
+        vec![
+            ("src/lib.rs", 15, "rust/no-imperative-test-fs"),
+            ("src/lib.rs", 16, "rust/no-imperative-test-fs"),
+            ("src/lib.rs", 17, "rust/no-imperative-test-fs"),
+            ("src/lib.rs", 18, "rust/no-imperative-test-fs"),
+            ("src/lib.rs", 19, "rust/no-imperative-test-fs"),
+            ("tests/it/assertions.rs", 2, "rust/no-contains-chain-assert"),
+            (
+                "tests/it/assertions.rs",
+                10,
+                "rust/no-contains-chain-assert"
+            ),
+            ("tests/it/assertions.rs", 26, "rust/no-imperative-test-fs"),
+        ],
+        "expected exact hits for imperative test fs calls and >=3 contains-assert test functions"
+    );
+}
+
+#[test]
+fn std_rust_declarative_test_rules_respect_configure_and_disable() {
+    let report = Fixture::with_luau(
+        "declarative-test-config",
+        indoc! {r#"
+            use { "@std/rust" }
+            disable("rust/no-imperative-test-fs")
+            configure("rust/no-contains-chain-assert", {
+                min_asserts = 2,
+                fixture_support_globs = { "**/custom_support/**" },
+            })
+        "#},
+    )
+    .file(
+        "tests/it/spec.rs",
+        indoc! {r#"
+            #[test]
+            fn two_contains() {
+                let _ = std::fs::write("a", "b");
+                assert!(out.contains("a"));
+                assert!(out.contains("b"));
+            }
+        "#},
+    )
+    .file(
+        "tests/custom_support/helper.rs",
+        indoc! {r#"
+            #[test]
+            fn ignored_support() {
+                assert!(out.contains("a"));
+                assert!(out.contains("b"));
+            }
+        "#},
+    )
+    .check();
+
+    report.assert_no_rule("rust/no-imperative-test-fs");
+    report.assert_single_rule(
+        "rust/no-contains-chain-assert",
+        Severity::Error,
+        "2 assert!(...contains(...))",
     );
 }

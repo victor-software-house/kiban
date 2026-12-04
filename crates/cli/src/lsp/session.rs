@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
-use kiban_core::pack::BuiltinPackSource;
+use kiban_core::pack::CompositePackSource;
 use kiban_core::plan::{Plan, TargetOs};
 use kiban_core::trust::{TrustLevel, TrustStore, default_trust_file};
 use kiban_engine::adapters::run_adapters_on_buffer;
@@ -385,10 +385,11 @@ impl LspSession {
             return Vec::new();
         }
         let repo_files = vec![rel_path.to_owned()];
+        let pack_source = CompositePackSource::for_repo(&self.repo_root);
         let Ok(all) = run_luau_checks(&LuauCheckRequest {
             repo_root: &self.repo_root,
             plan: &self.plan,
-            pack_source: &BuiltinPackSource,
+            pack_source: &pack_source,
             check_ids: &check_ids,
             repo_files: &repo_files,
             budget: Phase2Budget::default(),
@@ -428,11 +429,15 @@ fn publish_diagnostics(
 }
 
 fn load_workspace_plan(repo_root: &Path) -> Plan {
-    evaluate_plan(repo_root, &BuiltinPackSource).unwrap_or_default()
+    let pack_source = CompositePackSource::for_repo(repo_root);
+    evaluate_plan(repo_root, &pack_source).unwrap_or_default()
 }
 
 fn is_kiban_config_path(rel_path: &str) -> bool {
-    rel_path == "kiban.luau" || rel_path == ".luaurc" || rel_path.starts_with(".kiban/")
+    rel_path == "kiban.luau"
+        || rel_path == ".luaurc"
+        || rel_path.starts_with(".kiban/")
+        || rel_path.starts_with(".pm/kiban/")
 }
 
 fn read_trust_stamp(path: &Path) -> Option<TrustStamp> {

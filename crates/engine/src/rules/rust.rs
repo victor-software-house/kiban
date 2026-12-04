@@ -1,5 +1,6 @@
 mod cargo_comments;
 mod control_flow;
+mod declarative_tests;
 mod includes;
 mod regex_quality;
 mod serde_buffering;
@@ -19,6 +20,10 @@ use serde::Deserialize;
 pub(super) use self::cargo_comments::CargoCommentRules;
 pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
 use self::control_flow::{check_if_else_enum_chain, check_match_arm_if_else};
+use self::declarative_tests::{
+    ContainsChainConfig, ImperativeTestFsConfig, check_no_contains_chain_assert,
+    check_no_imperative_test_fs, compile_contains_chain_assert, compile_imperative_test_fs,
+};
 use self::includes::{
     check_concat_manifest_dir, check_include_parent_path, check_include_placement,
 };
@@ -66,6 +71,8 @@ pub(super) struct RustRules {
     if_else_enum_chain: RuleSwitch,
     match_arm_if_else: RuleSwitch,
     regex_quality: RuleSwitch,
+    no_imperative_test_fs: Option<ImperativeTestFsConfig>,
+    no_contains_chain_assert: Option<ContainsChainConfig>,
 }
 
 impl RustRules {
@@ -96,6 +103,9 @@ impl RustRules {
             None
         };
 
+        let no_imperative_test_fs = compile_imperative_test_fs(plan)?;
+        let no_contains_chain_assert = compile_contains_chain_assert(plan)?;
+
         Ok(Self {
             no_escaped_quote: switch_for(plan, "rust/no-escaped-quote"),
             no_escaped_newline: switch_for(plan, "rust/no-escaped-newline"),
@@ -115,6 +125,8 @@ impl RustRules {
             if_else_enum_chain: switch_for(plan, "rust/if-else-enum-chain"),
             match_arm_if_else: switch_for(plan, "rust/match-arm-if-else"),
             regex_quality: switch_for(plan, "rust/regex-quality"),
+            no_imperative_test_fs,
+            no_contains_chain_assert,
         })
     }
 
@@ -134,6 +146,8 @@ impl RustRules {
             || matches!(self.if_else_enum_chain, RuleSwitch::On)
             || matches!(self.match_arm_if_else, RuleSwitch::On)
             || matches!(self.regex_quality, RuleSwitch::On)
+            || self.no_imperative_test_fs.is_some()
+            || self.no_contains_chain_assert.is_some()
     }
 
     pub(super) fn check_node(
@@ -193,6 +207,14 @@ impl RustRules {
                 if matches!(self.regex_quality, RuleSwitch::On) {
                     check_regex_quality(path, node, source, out);
                 }
+                if let Some(config) = &self.no_imperative_test_fs {
+                    check_no_imperative_test_fs(config, path, node, source, out);
+                }
+            }
+            "function_item" => {
+                if let Some(config) = &self.no_contains_chain_assert {
+                    check_no_contains_chain_assert(config, path, node, source, out);
+                }
             }
             _ => {}
         }
@@ -215,6 +237,8 @@ impl RustRules {
             if_else_enum_chain: RuleSwitch::Off,
             match_arm_if_else: RuleSwitch::Off,
             regex_quality: RuleSwitch::Off,
+            no_imperative_test_fs: None,
+            no_contains_chain_assert: None,
         }
     }
 

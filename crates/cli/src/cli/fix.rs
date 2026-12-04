@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use kiban_core::pack::BuiltinPackSource;
+use kiban_core::pack::CompositePackSource;
 use kiban_core::trust::TrustLevel;
 use kiban_engine::files::{FileScope, discover_files};
 use kiban_engine::fix::format_repo_files;
@@ -45,7 +45,8 @@ where
     let Some(repo_root) = resolve_root(root, "fix", err) else {
         return ExitCode::FAILURE;
     };
-    let plan = match evaluate_plan(&repo_root, &BuiltinPackSource) {
+    let pack_source = CompositePackSource::for_repo(&repo_root);
+    let plan = match evaluate_plan(&repo_root, &pack_source) {
         Ok(plan) => plan,
         Err(plan_err) => {
             let _ = writeln!(err, "kiban fix: {plan_err}");

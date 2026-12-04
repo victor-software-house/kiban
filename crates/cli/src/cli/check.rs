@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use kiban_core::cache::{CacheMode, RemoteCacheConfig, RemoteCacheWrite};
 use kiban_core::diagnostic::{OutputFormat, sort_diagnostics, write_diagnostics};
 use kiban_core::error::KibanError;
-use kiban_core::pack::BuiltinPackSource;
+use kiban_core::pack::{CompositePackSource, PackSource};
 use kiban_core::plan::{Plan, TargetOs};
 use kiban_engine::checks::{Selector, rule_selected};
 use kiban_engine::engine::{CheckOptions, CheckReport, run_check};
@@ -77,10 +77,11 @@ where
         return ExitCode::FAILURE;
     };
 
+    let pack_source = CompositePackSource::for_repo(&repo_root);
     let plan_result = if invocation.selectors.is_empty() {
-        evaluate_plan(&repo_root, &BuiltinPackSource)
+        evaluate_plan(&repo_root, &pack_source)
     } else {
-        load_optional_plan(&repo_root)
+        load_optional_plan(&repo_root, &pack_source)
     };
     let plan = match plan_result {
         Ok(plan) => plan,
@@ -134,8 +135,8 @@ where
     if !run_active_luau_checks(
         &repo_root,
         &plan,
-        invocation.profile.as_deref(),
-        &invocation.selectors,
+        &pack_source,
+        &invocation,
         &scope,
         &mut report,
         err,
@@ -204,13 +205,18 @@ fn apply_fix_pass(
 fn run_active_luau_checks(
     repo_root: &Path,
     plan: &Plan,
-    profile_name: Option<&str>,
-    selectors: &[Selector],
+    pack_source: &dyn PackSource,
+    invocation: &CheckInvocation,
     scope: &FileScope,
     report: &mut CheckReport,
     err: &mut impl Write,
 ) -> bool {
-    let active_luau_checks = select_luau_checks(plan, profile_name, selectors, current_host_os());
+    let active_luau_checks = select_luau_checks(
+        plan,
+        invocation.profile.as_deref(),
+        &invocation.selectors,
+        current_host_os(),
+    );
     if active_luau_checks.is_empty() {
         return true;
     }
@@ -227,7 +233,7 @@ fn run_active_luau_checks(
     let luau_diags = match run_luau_checks(&LuauCheckRequest {
         repo_root,
         plan,
-        pack_source: &BuiltinPackSource,
+        pack_source,
         check_ids: &active_luau_checks,
         repo_files: &repo_files,
         budget: Phase2Budget::default(),
