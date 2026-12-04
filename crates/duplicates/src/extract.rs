@@ -11,7 +11,7 @@ use kiban_syntax::{Node, Tree, node_line_count, node_span};
 use crate::config::{DuplicateConfig, IdentifierMode, LiteralMode, TestScope};
 use crate::profile::{LanguageProfile, profile_for};
 
-const MAX_WINDOW_STMTS: usize = 24;
+const MAX_WINDOW_STMTS: usize = 12;
 const MAX_CONTAINER_STMTS: usize = 256;
 
 #[derive(Debug, Clone, Copy)]

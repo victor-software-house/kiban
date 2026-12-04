@@ -82,9 +82,21 @@ pub fn detect_duplicates(
     });
 
     let mut accepted: Vec<CloneGroup<'_>> = Vec::new();
-    for candidate in groups {
-        if is_subsumed(&candidate, &accepted) {
+    let mut covered_by_file: BTreeMap<&str, Vec<(usize, usize)>> = BTreeMap::new();
+    for mut candidate in groups {
+        candidate.occurrences.retain(|occ| {
+            covered_by_file
+                .get(occ.path)
+                .is_none_or(|spans| !overlaps_any(occ.span.byte_start, occ.span.byte_end, spans))
+        });
+        if candidate.occurrences.len() < config.warn_occurrences {
             continue;
+        }
+        for occ in &candidate.occurrences {
+            covered_by_file
+                .entry(occ.path)
+                .or_default()
+                .push((occ.span.byte_start, occ.span.byte_end));
         }
         accepted.push(candidate);
     }
@@ -105,16 +117,10 @@ fn drop_overlapping(occs: Vec<Occurrence<'_>>) -> Vec<Occurrence<'_>> {
     kept
 }
 
-fn is_subsumed(candidate: &CloneGroup<'_>, accepted: &[CloneGroup<'_>]) -> bool {
-    accepted.iter().any(|outer| {
-        candidate.occurrences.iter().all(|inner| {
-            outer.occurrences.iter().any(|outer_occ| {
-                outer_occ.path == inner.path
-                    && outer_occ.span.byte_start <= inner.span.byte_start
-                    && inner.span.byte_end <= outer_occ.span.byte_end
-            })
-        })
-    })
+fn overlaps_any(start: usize, end: usize, spans: &[(usize, usize)]) -> bool {
+    spans
+        .iter()
+        .any(|&(acc_start, acc_end)| start < acc_end && acc_start < end)
 }
 
 fn emit_diagnostics(

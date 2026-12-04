@@ -4,6 +4,7 @@ pub mod buffer;
 mod duplicates;
 pub mod fix;
 pub mod ide;
+mod remote_cache;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -12,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use kiban_core::cache::{
-    CacheMode, DuplicateFragment, EvalCache, FileStructureSummary, default_cache_file,
+    CacheMode, CacheSource, DuplicateFragment, EvalCache, FileStructureSummary, RemoteCacheConfig,
+    default_cache_file,
 };
 use kiban_core::diagnostic::{Diagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
@@ -27,6 +29,7 @@ use serde::Serialize;
 use self::duplicates::{
     BaselineErrors, DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions,
 };
+use self::remote_cache::{load_eval_cache, open_remote_cache, save_cache_if_needed};
 use crate::adapters::run_adapters_on_files;
 use crate::checks::{Selector, evaluate_native_checks, rule_selected};
 use crate::files::{DiscoveredFile, FileScope, discover_files};
@@ -50,7 +53,7 @@ enum DuplicateMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CacheState {
+pub(super) enum CacheState {
     Clean,
     Dirty,
 }
@@ -64,6 +67,8 @@ pub struct CheckOptions {
     pub cache_mode: CacheMode,
     /// Optional cache file path overriding the default.
     pub cache_file: Option<PathBuf>,
+    /// Optional remote BLAKE3 cache consulted when the local cache is cold.
+    pub remote_cache: Option<RemoteCacheConfig>,
     /// Optional rule/check selectors (for example `rust:structure`,
     /// `workflow/*`). When empty, every rule and native check enabled by the
     /// plan runs.
@@ -77,6 +82,8 @@ pub struct CheckReport {
     pub files_scanned: usize,
     /// Files served from cache without parsing.
     pub cache_hits: usize,
+    /// Where the evaluation cache came from (`cold`, `local`, or `remote`).
+    pub cache_source: CacheSource,
     /// Elapsed wall time in microseconds.
     pub elapsed_micros: u64,
     /// Sorted findings across all scanned files.
@@ -189,9 +196,19 @@ pub fn run_check(
     let discovered = discover_files(repo_root, &plan.repo.generated, &options.scope)?;
 
     let cache_path = resolve_cache_path(repo_root, options);
-    let mut cache = cache_path.as_deref().map_or_else(
-        || EvalCache::new(&plan.config_digest),
-        |path| EvalCache::load(path, &plan.config_digest),
+    let remote = (options.cache_mode == CacheMode::Enabled)
+        .then(|| options.remote_cache.as_ref().and_then(open_remote_cache))
+        .flatten();
+    let signing_key = options
+        .remote_cache
+        .as_ref()
+        .map(|cfg| cfg.signing_key.as_str())
+        .filter(|key| !key.trim().is_empty());
+    let (mut cache, cache_source) = load_eval_cache(
+        cache_path.as_deref(),
+        remote.as_deref(),
+        &plan.config_digest,
+        signing_key,
     );
 
     let outcomes: Vec<Option<FileOutcome>> = discovered
@@ -252,10 +269,12 @@ pub fn run_check(
 
     save_cache_if_needed(
         cache_path.as_deref(),
+        remote.as_deref(),
         &mut cache,
         options,
         &pass.live_paths,
         pass.cache_state,
+        cache_source,
     )?;
 
     sort_diagnostics(&mut pass.diagnostics);
@@ -264,6 +283,7 @@ pub fn run_check(
     Ok(CheckReport {
         files_scanned: pass.files_scanned,
         cache_hits: pass.cache_hits,
+        cache_source,
         elapsed_micros,
         diagnostics: pass.diagnostics,
     })
@@ -304,24 +324,6 @@ fn collect_selected_diagnostics(
                 .filter(|diag| rule_selected(plan, selectors, &diag.rule_id)),
         );
     }
-}
-
-fn save_cache_if_needed(
-    cache_path: Option<&Path>,
-    cache: &mut EvalCache,
-    options: &CheckOptions,
-    live_paths: &BTreeSet<String>,
-    cache_state: CacheState,
-) -> Result<(), KibanError> {
-    if let Some(path) = cache_path
-        && matches!(options.scope, FileScope::All)
-    {
-        let pruned = if options.selectors.is_empty() { cache.retain_paths(live_paths) } else { 0 };
-        if cache_state == CacheState::Dirty || pruned > 0 {
-            cache.save(path)?;
-        }
-    }
-    Ok(())
 }
 
 #[expect(

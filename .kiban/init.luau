@@ -2,6 +2,7 @@ repo {
   default_branch = "main",
   generated = {
     "crates/cli/tests/fixtures/**",
+    "crates/core/src/pack/generated.rs",
   },
 }
 

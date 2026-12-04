@@ -1,6 +1,7 @@
 //! File cache keyed by path, hash, and config digest.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 use std::{env, fs, process};
 
@@ -11,6 +12,76 @@ use crate::diagnostic::{Diagnostic, Span};
 use crate::error::KibanError;
 
 const CACHE_SCHEMA_VERSION: u32 = 3;
+const MAC_KEY_CONTEXT: &str = "kiban remote eval cache snapshot v1";
+const MAC_PREFIX: &[u8] = b"kiban-mac-v1:";
+
+/// Source that populated the evaluation cache for a run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CacheSource {
+    /// No local or remote cache matched.
+    #[default]
+    Cold,
+    /// Loaded from the local disk cache.
+    Local,
+    /// Hydrated from the remote BLAKE3 cache.
+    Remote,
+}
+
+/// Controls whether remote cache uploads run after checking.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RemoteCacheWrite {
+    /// Read from remote cache only (safe default for untrusted branches).
+    #[default]
+    ReadOnly,
+    /// Upload updated snapshots back to the remote cache.
+    ReadWrite,
+}
+
+/// Settings for an optional remote BLAKE3 evaluation cache.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteCacheConfig {
+    /// Base cache endpoint (`https://...`, `http://...`, or `file:///...`).
+    pub endpoint: String,
+    /// Optional bearer token for HTTP endpoints.
+    pub token: Option<String>,
+    /// Required shared secret authenticating remote snapshots with a BLAKE3
+    /// keyed MAC. Unsigned, tampered, or unkeyed snapshots are always rejected.
+    pub signing_key: String,
+    /// Read-only vs read-write policy.
+    pub write: RemoteCacheWrite,
+    /// Per-request timeout in milliseconds (default `3000`).
+    pub timeout_ms: u64,
+}
+
+impl RemoteCacheConfig {
+    /// Default remote cache request timeout in milliseconds.
+    pub const DEFAULT_TIMEOUT_MS: u64 = 3_000;
+
+    /// Creates a read-only remote cache config with the default timeout.
+    #[must_use]
+    pub fn read_only(endpoint: impl Into<String>, signing_key: impl Into<String>) -> Self {
+        Self {
+            endpoint: endpoint.into(),
+            token: None,
+            signing_key: signing_key.into(),
+            write: RemoteCacheWrite::ReadOnly,
+            timeout_ms: Self::DEFAULT_TIMEOUT_MS,
+        }
+    }
+}
+
+/// Content-addressed remote cache backend for [`EvalCache`] snapshots.
+pub trait RemoteCache: Debug + Send + Sync {
+    /// Returns true when a remote snapshot already exists for `key`.
+    fn exists(&self, key: &str) -> bool;
+
+    /// Fetches raw cache bytes for `key`, returning `None` on miss or error.
+    fn get(&self, key: &str) -> Option<Vec<u8>>;
+
+    /// Stores raw cache bytes for `key` (best-effort, non-fatal on failure).
+    fn put(&self, key: &str, bytes: &[u8]);
+}
 
 /// Controls whether incremental caching is used during `kiban check`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -105,22 +176,104 @@ impl EvalCache {
     /// Corrupt, missing, or stale cache files return an empty cache.
     #[must_use]
     pub fn load(cache_file: &Path, config_digest: &str) -> Self {
-        let Ok(raw) = fs::read_to_string(cache_file) else {
+        let Ok(raw) = fs::read(cache_file) else {
             return Self::new(config_digest);
         };
-        let Ok(disk) = serde_json::from_str::<CacheDisk>(&raw) else {
-            return Self::new(config_digest);
-        };
+        Self::decode_bytes(&raw, config_digest).unwrap_or_else(|| Self::new(config_digest))
+    }
+
+    /// Decodes a serialized cache snapshot when schema, crate version, and
+    /// `config_digest` match.
+    #[must_use]
+    pub fn decode_bytes(bytes: &[u8], config_digest: &str) -> Option<Self> {
+        let disk = serde_json::from_slice::<CacheDisk>(bytes).ok()?;
         if disk.version != CACHE_SCHEMA_VERSION
             || disk.kiban_version != VERSION
             || disk.config_digest != config_digest
         {
-            return Self::new(config_digest);
+            return None;
         }
-        Self {
+        Some(Self {
             config_digest: disk.config_digest,
             entries: disk.entries,
+        })
+    }
+
+    /// Encodes this cache snapshot as compact JSON bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError::Eval`] if serialization fails.
+    pub fn encode_bytes(&self) -> Result<Vec<u8>, KibanError> {
+        let disk = CacheDisk {
+            version: CACHE_SCHEMA_VERSION,
+            kiban_version: VERSION.to_owned(),
+            config_digest: self.config_digest.clone(),
+            entries: self.entries.clone(),
+        };
+        serde_json::to_vec(&disk)
+            .map_err(|err| KibanError::Eval(format!("failed to encode cache: {err}")))
+    }
+
+    /// Encodes this cache snapshot authenticated with a BLAKE3 keyed MAC.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError::Eval`] if `signing_key` is empty or
+    /// serialization fails.
+    pub fn encode_authenticated(&self, signing_key: &str) -> Result<Vec<u8>, KibanError> {
+        if signing_key.trim().is_empty() {
+            return Err(KibanError::Eval(
+                "remote cache signing key must not be empty".to_owned(),
+            ));
         }
+        let payload = self.encode_bytes()?;
+        let key = blake3::derive_key(MAC_KEY_CONTEXT, signing_key.as_bytes());
+        let mac = blake3::keyed_hash(&key, &payload).to_hex();
+        let mut out = Vec::with_capacity(MAC_PREFIX.len() + mac.len() + 1 + payload.len());
+        out.extend_from_slice(MAC_PREFIX);
+        out.extend_from_slice(mac.as_bytes());
+        out.push(b'\n');
+        out.extend_from_slice(&payload);
+        Ok(out)
+    }
+
+    /// Decodes a remote cache snapshot after verifying its BLAKE3 keyed MAC in
+    /// constant time. Unsigned, unkeyed, or tampered snapshots return `None`.
+    #[must_use]
+    pub fn decode_authenticated(
+        bytes: &[u8],
+        config_digest: &str,
+        signing_key: &str,
+    ) -> Option<Self> {
+        if signing_key.trim().is_empty() {
+            return None;
+        }
+        let rest = bytes.strip_prefix(MAC_PREFIX)?;
+        let newline = rest.iter().position(|&byte| byte == b'\n')?;
+        let mac_hex = &rest[..newline];
+        let payload = &rest[newline + 1..];
+        let claimed = blake3::Hash::from_hex(mac_hex).ok()?;
+        let key = blake3::derive_key(MAC_KEY_CONTEXT, signing_key.as_bytes());
+        let expected = blake3::keyed_hash(&key, payload);
+        (claimed == expected)
+            .then(|| Self::decode_bytes(payload, config_digest))
+            .flatten()
+    }
+
+    /// Returns true when the cache contains no file entries.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Returns the content-addressed remote snapshot key for this cache.
+    #[must_use]
+    pub fn remote_key(&self) -> String {
+        format!(
+            "v{CACHE_SCHEMA_VERSION}/{VERSION}/{}.json",
+            self.config_digest
+        )
     }
 
     /// Returns cached diagnostics when `path` matches `blake3`.
@@ -207,14 +360,7 @@ impl EvalCache {
         if let Some(parent) = cache_file.parent() {
             fs::create_dir_all(parent).map_err(|err| KibanError::io(parent, err))?;
         }
-        let disk = CacheDisk {
-            version: CACHE_SCHEMA_VERSION,
-            kiban_version: VERSION.to_owned(),
-            config_digest: self.config_digest.clone(),
-            entries: self.entries.clone(),
-        };
-        let encoded = serde_json::to_vec(&disk)
-            .map_err(|err| KibanError::Eval(format!("failed to encode cache: {err}")))?;
+        let encoded = self.encode_bytes()?;
         let tmp_name = format!(
             "{}.tmp.{}",
             cache_file
