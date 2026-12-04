@@ -70,7 +70,7 @@ fn consumers_gate_fails_on_seeded_consumer_regression() {
     let sc = suite.scenario("seeded").expect("scenario");
     let copied_fixtures = sc.path().join("fixtures");
     copy_dir_recursive(
-        &root.join("crates/kiban/tests/fixtures/consumers"),
+        &root.join("crates/cli/tests/fixtures/consumers"),
         &copied_fixtures,
     )
     .expect("copy consumer fixtures");
@@ -105,7 +105,7 @@ fn consumers_gate_fails_on_seeded_consumer_regression() {
 #[test]
 fn consumers_gate_fails_when_candidate_binary_misses_regression() {
     let root = repo_root().expect("workspace root");
-    let stub_bin = root.join("crates/kiban/tests/stubs/silent-kiban.nu");
+    let stub_bin = root.join("crates/cli/tests/stubs/silent-kiban.nu");
 
     let output = run_consumers_gate(&root, &stub_bin, None)
         .expect("run consumers gate with silent stub binary");

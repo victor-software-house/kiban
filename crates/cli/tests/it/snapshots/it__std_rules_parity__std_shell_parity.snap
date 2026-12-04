@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/std_rules_parity.rs
+source: crates/cli/tests/it/std_rules_parity.rs
 expression: render_diagnostics(&report.diagnostics)
 ---
 mise-tasks/invalid.sh:3:8 [error] shell/mise-task-no-inline-mise-env: Inline MISE_ENV assignment inside a mise task script

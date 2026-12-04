@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/std_rules_parity.rs
+source: crates/cli/tests/it/std_rules_parity.rs
 expression: render_diagnostics(&report.diagnostics)
 ---
 src/invalid.rs:2:35 [error] rust/long-inline-snapshot: Inline snapshot exceeds 10 lines

@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/std_rules_parity.rs
+source: crates/cli/tests/it/std_rules_parity.rs
 expression: "repo.read(\"src/fixable.rs\").expect(\"fixed Rust file must be readable\")"
 ---
 pub const FIRST: &str = r#"{"a": 1}"#;

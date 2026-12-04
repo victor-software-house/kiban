@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/std_rules_parity.rs
+source: crates/cli/tests/it/std_rules_parity.rs
 expression: "repo.read(\"default.nix\").expect(\"fixed Nix file must be readable\")"
 ---
 { lib, k }:

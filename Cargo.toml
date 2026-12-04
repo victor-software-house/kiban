@@ -1,11 +1,12 @@
 [workspace]
 members = [
-  "crates/kiban",
-  "crates/kiban-core",
-  "crates/kiban-engine",
-  "crates/kiban-luau",
-  "crates/kiban-syntax",
+  "crates/cli",
+  "crates/core",
+  "crates/engine",
+  "crates/luau",
+  "crates/syntax",
 ]
+default-members = ["crates/cli"]
 resolver = "3"
 
 [workspace.package]
@@ -21,10 +22,10 @@ globset = { version = "0.4.22", default-features = false }
 ignore = { version = "0.4.35", default-features = false }
 indoc = { version = "2.0.8", default-features = false }
 insta = { version = "=1.49.0", default-features = false, features = ["filters", "glob"] }
-kiban-core = { path = "crates/kiban-core", version = "=0.0.0", default-features = false }
-kiban-engine = { path = "crates/kiban-engine", version = "=0.0.0", default-features = false }
-kiban-luau = { path = "crates/kiban-luau", version = "=0.0.0", default-features = false }
-kiban-syntax = { path = "crates/kiban-syntax", version = "=0.0.0", default-features = false }
+kiban-core = { path = "crates/core", version = "=0.0.0", default-features = false }
+kiban-engine = { path = "crates/engine", version = "=0.0.0", default-features = false }
+kiban-luau = { path = "crates/luau", version = "=0.0.0", default-features = false }
+kiban-syntax = { path = "crates/syntax", version = "=0.0.0", default-features = false }
 lsp-server = { version = "0.10.0", default-features = false }
 lsp-types = { version = "0.97.0", default-features = false }
 mlua = { version = "0.12.3", default-features = false, features = ["luau", "vendored"] }

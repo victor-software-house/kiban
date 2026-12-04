@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/rust_structure.rs
+source: crates/cli/tests/it/rust_structure.rs
 expression: render_diagnostics(&empty.diagnostics)
 ---
 .kiban/baseline.toml:1:1 [error] rust/structure: empty baseline file; remove .kiban/baseline.toml

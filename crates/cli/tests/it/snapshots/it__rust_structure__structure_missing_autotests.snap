@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/rust_structure.rs
+source: crates/cli/tests/it/rust_structure.rs
 expression: render_diagnostics(&missing_autotests.diagnostics)
 ---
 Cargo.toml:1:1 [error] rust/structure: missing autotests = false while tests/ has Rust files

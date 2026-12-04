@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/rust_structure.rs
+source: crates/cli/tests/it/rust_structure.rs
 expression: render_diagnostics(&grown.diagnostics)
 ---
 src/big.rs:1:1 [error] rust/structure: src/big.rs: 920 lines grew past baseline 900
