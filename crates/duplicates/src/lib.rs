@@ -1,7 +1,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 //! Multi-language Tree-sitter clone checks for `kiban`.
 //!
-//! Each grammar defines a small [`LanguageProfile`] in [`profile`].
+//! Each grammar defines a small [`LanguageProfile`].
 //! [`extract_fragments`] hashes normalized subtrees and statement windows per
 //! file for caching.
 //! [`detect_duplicates`] groups matching digests across files and applies
@@ -19,7 +19,9 @@ use kiban_syntax::Tree;
 use kiban_syntax::lang::Language;
 
 pub use self::config::{
-    DUPLICATES_RULE, DuplicateConfig, DuplicateOptions, IdentifierMode, LiteralMode, TestScope,
+    DEFAULT_ERROR_LINES, DEFAULT_ERROR_OCCURRENCES, DEFAULT_ERROR_TOKENS, DEFAULT_WARN_LINES,
+    DEFAULT_WARN_OCCURRENCES, DEFAULT_WARN_TOKENS, DUPLICATES_RULE, DuplicateConfig,
+    DuplicateOptions, IdentifierMode, LiteralMode, TestScope,
 };
 pub use self::extract::extract_fragments;
 pub use self::index::detect_duplicates;
