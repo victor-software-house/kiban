@@ -7,6 +7,7 @@ use globset::GlobSet;
 use kiban_core::cache::DuplicateFragment;
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
+use kiban_core::pack::CODE_PACKS;
 use kiban_core::plan::Plan;
 use kiban_duplicates::{
     DUPLICATES_RULE, DuplicateConfig, DuplicateOptions, detect_duplicates, detect_in_buffer,
@@ -19,29 +20,6 @@ use kiban_syntax::lang::Language;
 use crate::checks::{Selector, pack_or_selector_active, parse_rule_config, rule_selected};
 use crate::files::compile_glob_set;
 use crate::structure::load_baseline;
-
-const DUPLICATES_PACKS: &[&str] = &[
-    "@std/core",
-    "core",
-    "@std/rust",
-    "@std/rust-crate",
-    "@std/rust-workspace",
-    "rust",
-    "rust-crate",
-    "rust-workspace",
-    "@std/bun",
-    "bun",
-    "@std/go",
-    "go",
-    "@std/swift",
-    "swift",
-    "@std/shell",
-    "shell",
-    "@std/nix",
-    "nix",
-    "@std/luau",
-    "luau",
-];
 
 /// Compiled `duplicates` rule settings and exclusion globs.
 #[derive(Debug)]
@@ -61,7 +39,7 @@ impl DuplicateRunner {
         plan: &Plan,
         selectors: &[Selector],
     ) -> Result<Option<Self>, KibanError> {
-        let active = pack_or_selector_active(plan, selectors, DUPLICATES_PACKS, DUPLICATES_RULE)
+        let active = pack_or_selector_active(plan, selectors, CODE_PACKS, DUPLICATES_RULE)
             && rule_selected(plan, selectors, DUPLICATES_RULE);
         if !active {
             return Ok(None);
@@ -134,7 +112,7 @@ impl DuplicateRunner {
 }
 
 pub(super) fn is_duplicates_enabled(plan: &Plan) -> bool {
-    pack_or_selector_active(plan, &[], DUPLICATES_PACKS, DUPLICATES_RULE)
+    pack_or_selector_active(plan, &[], CODE_PACKS, DUPLICATES_RULE)
         && rule_selected(plan, &[], DUPLICATES_RULE)
 }
 

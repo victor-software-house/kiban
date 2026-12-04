@@ -1,6 +1,14 @@
-//! Source trait for rule packs and built-in `@std` names.
+//! Source trait for rule packs and generated `@std` pack tables.
+
+#[rustfmt::skip]
+mod generated;
 
 use std::fmt::Debug;
+
+pub use self::generated::{
+    BUILTIN_PACKS, CODE_PACKS, LUAU_PACKS, MISE_PACKS, NIX_PACKS, OPENSPEC_PACKS, RUST_PACKS,
+    SHELL_PACKS, WORKFLOW_PACKS,
+};
 
 /// Read-only source of named rule packs (built-in `@std` or external store).
 pub trait PackSource: Debug + Send + Sync {
@@ -16,37 +24,6 @@ pub trait PackSource: Debug + Send + Sync {
 /// Built-in `@std` pack source embedded in `kiban`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct BuiltinPackSource;
-
-const BUILTIN_PACKS: &[&str] = &[
-    "@std/core",
-    "@std/rust",
-    "@std/rust-workspace",
-    "@std/rust-crate",
-    "@std/shell",
-    "@std/nix",
-    "@std/workflows",
-    "@std/mise",
-    "@std/openspec",
-    "@std/hooks",
-    "@std/luau",
-    "@std/bun",
-    "@std/swift",
-    "@std/go",
-    "core",
-    "rust",
-    "rust-workspace",
-    "rust-crate",
-    "shell",
-    "nix",
-    "workflows",
-    "mise",
-    "openspec",
-    "hooks",
-    "luau",
-    "bun",
-    "swift",
-    "go",
-];
 
 impl PackSource for BuiltinPackSource {
     fn has_pack(&self, pack_ref: &str) -> bool {

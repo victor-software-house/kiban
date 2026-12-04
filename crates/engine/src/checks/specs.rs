@@ -7,6 +7,7 @@ use std::{env, fs};
 
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
+use kiban_core::pack::OPENSPEC_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use regex::Regex;
 use serde::Deserialize;
@@ -17,7 +18,6 @@ use crate::files::DiscoveredFile;
 /// Canonical rule ID for `OpenSpec` word budgets.
 pub const SPECS_BUDGET_RULE: &str = "specs/budget";
 
-const OPENSPEC_PACKS: &[&str] = &["@std/openspec", "openspec"];
 const BUDGET_NAMES: &[&str] = &["proposal", "design", "tasks", "note", "spec", "research"];
 
 /// Word limits applied to open `OpenSpec` change documents.

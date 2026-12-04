@@ -1,0 +1,58 @@
+# Built-in pack catalog for kiban.
+# Regenerate crates/core/src/pack/generated.rs with `mise run codegen`.
+
+[[pack]]
+name = "core"
+groups = ["code"]
+
+[[pack]]
+name = "rust"
+groups = ["code", "rust"]
+
+[[pack]]
+name = "rust-workspace"
+groups = ["code", "rust"]
+
+[[pack]]
+name = "rust-crate"
+groups = ["code", "rust"]
+
+[[pack]]
+name = "shell"
+groups = ["code", "shell"]
+
+[[pack]]
+name = "nix"
+groups = ["code", "nix"]
+
+[[pack]]
+name = "workflows"
+groups = ["workflows"]
+
+[[pack]]
+name = "mise"
+groups = ["mise"]
+
+[[pack]]
+name = "openspec"
+groups = ["openspec"]
+
+[[pack]]
+name = "hooks"
+groups = []
+
+[[pack]]
+name = "luau"
+groups = ["code", "luau"]
+
+[[pack]]
+name = "bun"
+groups = ["code"]
+
+[[pack]]
+name = "swift"
+groups = ["code"]
+
+[[pack]]
+name = "go"
+groups = ["code"]

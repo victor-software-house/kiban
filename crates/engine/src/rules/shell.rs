@@ -1,10 +1,9 @@
 use kiban_core::diagnostic::Diagnostic;
+use kiban_core::pack::SHELL_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::{Node, node_span};
 
 use super::{RuleSwitch, pack_enabled, switch_for};
-
-const SHELL_PACKS: &[&str] = &["@std/shell", "shell"];
 
 const CODE_HEREDOC_EXTENSIONS: &[&str] = &[
     ".py", ".java", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".sh", ".bash",

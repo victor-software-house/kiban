@@ -11,13 +11,12 @@ use std::path::Path;
 
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
+use kiban_core::pack::WORKFLOW_PACKS;
 use kiban_core::plan::{Plan, Severity};
 
 use self::config::{WorkflowConfig, WorkflowException, parse_yaml_to_json};
 use super::{Selector, file_diag, line_span, pack_or_selector_active, rule_selected};
 use crate::files::DiscoveredFile;
-
-const WORKFLOW_PACKS: &[&str] = &["@std/workflows", "workflows"];
 
 #[derive(Debug, Clone)]
 pub(super) struct WorkflowFinding {

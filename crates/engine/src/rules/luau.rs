@@ -1,10 +1,9 @@
 use kiban_core::diagnostic::Diagnostic;
+use kiban_core::pack::LUAU_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::{Node, node_span};
 
 use super::{pack_enabled, rule_enabled};
-
-const LUAU_PACKS: &[&str] = &["@std/luau", "luau"];
 
 #[derive(Debug)]
 pub(super) struct LuauRules {
