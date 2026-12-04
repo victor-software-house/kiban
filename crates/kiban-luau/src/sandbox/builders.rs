@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use kiban_core::error::KibanError;
+use kiban_core::luau_api::phase1;
 use kiban_core::plan::{
     CheckSpec, ComponentSpec, OverlaySpec, ProfileSpec, RuleSpec, Severity, TargetOs,
     ToolAdapterSpec,
@@ -36,10 +37,10 @@ fn bind_repo(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "repo",
+            phase1::REPO,
             lua.create_function(move |_, tbl: Table| {
-                let branch = tbl.get::<Option<String>>("default_branch")?;
-                let generated = match tbl.get::<Option<Table>>("generated")? {
+                let branch = tbl.get::<Option<String>>(phase1::repo::DEFAULT_BRANCH)?;
+                let generated = match tbl.get::<Option<Table>>(phase1::repo::GENERATED)? {
                     Some(gen_tbl) => read_string_list(&gen_tbl)?,
                     None => Vec::new(),
                 };
@@ -59,7 +60,7 @@ fn bind_use(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErro
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "use",
+            phase1::USE,
             lua.create_function(move |_, tbl: Table| {
                 let packs = read_string_list(&tbl)?;
                 st.borrow_mut().packs.extend(packs);
@@ -74,7 +75,7 @@ fn bind_disable(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kiban
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "disable",
+            phase1::DISABLE,
             lua.create_function(move |_, tbl: Table| {
                 let ids = read_string_list(&tbl)?;
                 st.borrow_mut().disabled.extend(ids);
@@ -89,7 +90,7 @@ fn bind_configure(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kib
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "configure",
+            phase1::CONFIGURE,
             lua.create_function(move |lua, id: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
@@ -108,21 +109,21 @@ fn bind_rule(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "rule",
+            phase1::RULE,
             lua.create_function(move |lua, id: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
-                    let severity = match tbl.get::<Option<String>>("severity")? {
+                    let severity = match tbl.get::<Option<String>>(phase1::rule::SEVERITY)? {
                         Some(raw) => Severity::parse(&raw)
                             .map_err(|err| LuaError::RuntimeError(err.to_string()))?,
                         None => Severity::Error,
                     };
-                    let lang: Option<String> = tbl.get("lang")?;
-                    let files = read_string_or_list(&tbl, "files")?;
-                    let on: Option<String> = tbl.get("on")?;
-                    let pattern: Option<String> = tbl.get("pattern")?;
-                    let message: Option<String> = tbl.get("message")?;
-                    let has_callback = tbl.get::<Option<Function>>("match")?.is_some();
+                    let lang: Option<String> = tbl.get(phase1::rule::LANG)?;
+                    let files = read_string_or_list(&tbl, phase1::rule::FILES)?;
+                    let on: Option<String> = tbl.get(phase1::rule::ON)?;
+                    let pattern: Option<String> = tbl.get(phase1::rule::PATTERN)?;
+                    let message: Option<String> = tbl.get(phase1::rule::MESSAGE)?;
+                    let has_callback = tbl.get::<Option<Function>>(phase1::rule::MATCH)?.is_some();
 
                     let mut builder = inner.borrow_mut();
                     if !builder.seen_rule_ids.insert(id.clone()) {
@@ -156,17 +157,17 @@ fn bind_check(
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "check",
+            phase1::CHECK,
             lua.create_function(move |lua, id: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |lua, tbl: Table| {
-                    let os = parse_optional_os(&tbl)?;
-                    let globs = read_string_or_list(&tbl, "globs")?;
-                    let tools = read_string_or_list(&tbl, "tools")?;
-                    let cmd = read_string_or_list(&tbl, "cmd")?;
-                    let run_fn = tbl.get::<Option<Function>>("run")?;
+                    let os = parse_optional_os(&tbl, phase1::check::OS)?;
+                    let globs = read_string_or_list(&tbl, phase1::check::GLOBS)?;
+                    let tools = read_string_or_list(&tbl, phase1::check::TOOLS)?;
+                    let cmd = read_string_or_list(&tbl, phase1::check::CMD)?;
+                    let run_fn = tbl.get::<Option<Function>>(phase1::check::RUN)?;
                     let has_run = run_fn.is_some();
-                    let has_fix = tbl.get::<Option<Function>>("fix")?.is_some();
+                    let has_fix = tbl.get::<Option<Function>>(phase1::check::FIX)?.is_some();
 
                     let callbacks = if matches!(capture_mode, CaptureMode::WithCallbacks) && has_run
                     {
@@ -208,14 +209,14 @@ fn bind_tool(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "tool",
+            phase1::TOOL,
             lua.create_function(move |lua, id: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
                     let bin = tbl
-                        .get::<Option<String>>("bin")?
+                        .get::<Option<String>>(phase1::tool::BIN)?
                         .unwrap_or_else(|| id.clone());
-                    let globs = read_string_or_list(&tbl, "globs")?;
+                    let globs = read_string_or_list(&tbl, phase1::tool::GLOBS)?;
 
                     let mut builder = inner.borrow_mut();
                     let defined_in = builder.current_source.clone();
@@ -237,12 +238,12 @@ fn bind_component(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kib
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "component",
+            phase1::COMPONENT,
             lua.create_function(move |lua, name: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
-                    let path: String = tbl.get("path")?;
-                    let packs = read_string_or_list(&tbl, "use")?;
+                    let path: String = tbl.get(phase1::component::PATH)?;
+                    let packs = read_string_or_list(&tbl, phase1::component::USE)?;
 
                     let mut builder = inner.borrow_mut();
                     let defined_in = builder.current_source.clone();
@@ -264,13 +265,13 @@ fn bind_profile(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kiban
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "profile",
+            phase1::PROFILE,
             lua.create_function(move |lua, name: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
-                    let os = parse_optional_os(&tbl)?;
-                    let format: Option<String> = tbl.get("format")?;
-                    let run = read_string_or_list(&tbl, "run")?;
+                    let os = parse_optional_os(&tbl, phase1::profile::OS)?;
+                    let format: Option<String> = tbl.get(phase1::profile::FORMAT)?;
+                    let run = read_string_or_list(&tbl, phase1::profile::RUN)?;
                     inner.borrow_mut().profiles.insert(
                         name.clone(),
                         ProfileSpec {
@@ -292,12 +293,12 @@ fn bind_overlay(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kiban
     let st = Rc::clone(state);
     lua.globals()
         .set(
-            "overlay",
+            phase1::OVERLAY,
             lua.create_function(move |lua, name: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
-                    let disable = read_string_or_list(&tbl, "disable")?;
-                    let run = read_string_or_list(&tbl, "run")?;
+                    let disable = read_string_or_list(&tbl, phase1::overlay::DISABLE)?;
+                    let run = read_string_or_list(&tbl, phase1::overlay::RUN)?;
                     inner.borrow_mut().overlays.insert(
                         name.clone(),
                         OverlaySpec {
@@ -314,8 +315,8 @@ fn bind_overlay(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kiban
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
-fn parse_optional_os(tbl: &Table) -> mlua::Result<Option<TargetOs>> {
-    tbl.get::<Option<String>>("os")?
+fn parse_optional_os(tbl: &Table, key: &str) -> mlua::Result<Option<TargetOs>> {
+    tbl.get::<Option<String>>(key)?
         .map(|raw| TargetOs::parse(&raw).map_err(|err| LuaError::RuntimeError(err.to_string())))
         .transpose()
 }

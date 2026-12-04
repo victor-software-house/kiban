@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
+use kiban_core::luau_api::phase2::{check_ctx, diag_input};
 use kiban_core::pack::PackSource;
 use kiban_core::plan::{Plan, Severity};
 use mlua::{Error as LuaError, Function, Lua, Table, VmState};
@@ -235,9 +236,9 @@ fn build_callback_context(
     let ctx = lua
         .create_table()
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
-    ctx.set("root", request.repo_root.display().to_string())
+    ctx.set(check_ctx::ROOT, request.repo_root.display().to_string())
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
-    ctx.set("check_id", check_id)
+    ctx.set(check_ctx::CHECK_ID, check_id)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
 
     let files_tbl = lua
@@ -248,32 +249,41 @@ fn build_callback_context(
             .set(idx + 1, rel.as_str())
             .map_err(|err| KibanError::luau(None, err.to_string()))?;
     }
-    ctx.set("files", files_tbl)
+    ctx.set(check_ctx::FILES, files_tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
 
     let out_ref = Rc::clone(collected);
     let default_rule = check_id.to_owned();
     let report_fn = lua
         .create_function(move |_, tbl: Table| {
-            let path: String = tbl.get("path")?;
-            let message: String = tbl.get("message")?;
-            let line = tbl.get::<Option<usize>>("line")?.unwrap_or(1).max(1);
-            let col = tbl.get::<Option<usize>>("col")?.unwrap_or(1).max(1);
+            let path: String = tbl.get(diag_input::PATH)?;
+            let message: String = tbl.get(diag_input::MESSAGE)?;
+            let line = tbl
+                .get::<Option<usize>>(diag_input::LINE)?
+                .unwrap_or(1)
+                .max(1);
+            let col = tbl
+                .get::<Option<usize>>(diag_input::COL)?
+                .unwrap_or(1)
+                .max(1);
             let end_line = tbl
-                .get::<Option<usize>>("end_line")?
+                .get::<Option<usize>>(diag_input::END_LINE)?
                 .unwrap_or(line)
                 .max(line);
-            let end_col = tbl.get::<Option<usize>>("end_col")?.unwrap_or(col).max(1);
-            let severity = match tbl.get::<Option<String>>("severity")? {
+            let end_col = tbl
+                .get::<Option<usize>>(diag_input::END_COL)?
+                .unwrap_or(col)
+                .max(1);
+            let severity = match tbl.get::<Option<String>>(diag_input::SEVERITY)? {
                 Some(raw) => {
                     Severity::parse(&raw).map_err(|err| LuaError::RuntimeError(err.to_string()))?
                 }
                 None => Severity::Error,
             };
             let rule_id = tbl
-                .get::<Option<String>>("rule_id")?
+                .get::<Option<String>>(diag_input::RULE_ID)?
                 .unwrap_or_else(|| default_rule.clone());
-            let note: Option<String> = tbl.get("note")?;
+            let note: Option<String> = tbl.get(diag_input::NOTE)?;
             out_ref.borrow_mut().push(Diagnostic {
                 rule_id,
                 path,
@@ -293,7 +303,7 @@ fn build_callback_context(
             Ok(())
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
-    ctx.set("report", report_fn)
+    ctx.set(check_ctx::REPORT, report_fn)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
 
     Ok(ctx)

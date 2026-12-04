@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, process};
 
 use kiban_core::error::KibanError;
+use kiban_core::luau_api::render_std_luau_defs;
 use kiban_core::pack::PackSource;
 use kiban_core::plan::Plan;
 use serde::Serialize;
 use toml::Value as TomlValue;
 use toml::map::Map as TomlMap;
 
-use crate::assets::{BASELINE_SCHEMA_JSON, STD_TYPES_LUAU};
+use crate::structure::BaselineFile;
 
 const BASELINE_INCLUDE_PATTERNS: &[&str] = &[".kiban/baseline.toml", "**/.kiban/baseline.toml"];
 
@@ -64,7 +65,8 @@ pub fn run_ide_setup(
             KibanError::Eval("cannot resolve XDG_DATA_HOME or HOME for baseline schema".to_owned())
         })?,
     };
-    atomic_write_text(&schema_path, BASELINE_SCHEMA_JSON)?;
+    let baseline_schema = BaselineFile::render_json_schema();
+    atomic_write_text(&schema_path, &baseline_schema)?;
 
     let tombi_config_path = match &options.tombi_config_path {
         Some(path) => path.clone(),
@@ -121,7 +123,8 @@ fn render_merged_defs(plan: &Plan, pack_source: &dyn PackSource) -> String {
         r#"-- Configure luau-lsp with `luau-lsp.platform.type = "standard"`."#
     );
     out.push('\n');
-    out.push_str(STD_TYPES_LUAU.trim_end());
+    let std_types = render_std_luau_defs();
+    out.push_str(std_types.trim_end());
     out.push('\n');
 
     let mut packs = plan.packs.clone();

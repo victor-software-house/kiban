@@ -67,6 +67,9 @@ pub enum OutputFormat {
 }
 
 impl OutputFormat {
+    /// Accepted Luau string literals for `OutputFormat`.
+    pub const LUAU_LITERALS: &[&str] = &["terminal", "github", "json"];
+
     /// Parses a format flag (`terminal`, `github`, or `json`).
     ///
     /// # Errors

@@ -9,5 +9,6 @@ mod phase1_plan;
 mod phase2_engine;
 mod phase2_workers;
 mod rust_structure;
+mod schema_ssot;
 mod std_rules_parity;
 mod workflow_policy;

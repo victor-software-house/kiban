@@ -6,14 +6,13 @@ use std::time::Instant;
 use std::{env, fs};
 
 use kiban_core::error::KibanError;
+use kiban_core::luau_api::{PHASE2_GLOBALS, phase2};
 use mlua::{Error as LuaError, Lua, Table, Value};
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde_json::{Map, Number, Value as JsonValue};
 
 use super::proc::{ChildOutput, run_argv};
 use crate::sandbox::builders::{json_to_lua, lua_value_to_json, read_string_list};
-
-const PHASE2_GLOBAL_NAMES: &[&str] = &["git", "fs", "proc", "cargo", "toml", "yaml", "json", "env"];
 
 pub(super) fn bind_phase2_globals(
     lua: &Lua,
@@ -37,9 +36,9 @@ pub(super) fn bind_phase2_globals(
 
 pub(super) fn strip_phase2_globals(lua: &Lua) -> Result<(), KibanError> {
     let globals = lua.globals();
-    for name in PHASE2_GLOBAL_NAMES {
+    for global in PHASE2_GLOBALS {
         globals
-            .set(*name, Value::Nil)
+            .set(global.name, Value::Nil)
             .map_err(|err| KibanError::luau(None, err.to_string()))?;
     }
     Ok(())
@@ -50,13 +49,13 @@ fn bind_env(lua: &Lua) -> Result<(), KibanError> {
         .create_table()
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     tbl.set(
-        "get",
+        phase2::env::GET,
         lua.create_function(|_, key: String| Ok(env::var(key).ok()))
             .map_err(|err| KibanError::luau(None, err.to_string()))?,
     )
     .map_err(|err| KibanError::luau(None, err.to_string()))?;
     lua.globals()
-        .set("env", tbl)
+        .set(phase2::ENV, tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
@@ -67,7 +66,7 @@ fn bind_fs(lua: &Lua, canonical_root: &Path) -> Result<(), KibanError> {
 
     let root_read = canonical_root.to_path_buf();
     tbl.set(
-        "read",
+        phase2::fs::READ,
         lua.create_function(move |_, rel: String| {
             let target = resolve_confined_path(&root_read, &rel)?;
             fs::read_to_string(&target)
@@ -79,7 +78,7 @@ fn bind_fs(lua: &Lua, canonical_root: &Path) -> Result<(), KibanError> {
 
     let root_exists = canonical_root.to_path_buf();
     tbl.set(
-        "exists",
+        phase2::fs::EXISTS,
         lua.create_function(move |_, rel: String| {
             Ok(resolve_confined_path(&root_exists, &rel).is_ok_and(|target| target.exists()))
         })
@@ -88,7 +87,7 @@ fn bind_fs(lua: &Lua, canonical_root: &Path) -> Result<(), KibanError> {
     .map_err(|err| KibanError::luau(None, err.to_string()))?;
 
     lua.globals()
-        .set("fs", tbl)
+        .set(phase2::FS, tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
@@ -97,7 +96,7 @@ fn bind_json(lua: &Lua) -> Result<(), KibanError> {
         .create_table()
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     tbl.set(
-        "parse",
+        phase2::json::PARSE,
         lua.create_function(|lua, text: String| {
             let parsed: JsonValue = serde_json::from_str(&text)
                 .map_err(|err| LuaError::RuntimeError(format!("invalid JSON: {err}")))?;
@@ -108,7 +107,7 @@ fn bind_json(lua: &Lua) -> Result<(), KibanError> {
     .map_err(|err| KibanError::luau(None, err.to_string()))?;
 
     tbl.set(
-        "stringify",
+        phase2::json::STRINGIFY,
         lua.create_function(|_, val: Value| {
             let mut visited = BTreeSet::new();
             let json = lua_value_to_json(val, 0, &mut visited)?;
@@ -120,7 +119,7 @@ fn bind_json(lua: &Lua) -> Result<(), KibanError> {
     .map_err(|err| KibanError::luau(None, err.to_string()))?;
 
     lua.globals()
-        .set("json", tbl)
+        .set(phase2::JSON, tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
@@ -129,7 +128,7 @@ fn bind_toml(lua: &Lua) -> Result<(), KibanError> {
         .create_table()
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     tbl.set(
-        "parse",
+        phase2::toml::PARSE,
         lua.create_function(|lua, text: String| {
             let parsed: JsonValue = toml::from_str(&text)
                 .map_err(|err| LuaError::RuntimeError(format!("invalid TOML: {err}")))?;
@@ -139,7 +138,7 @@ fn bind_toml(lua: &Lua) -> Result<(), KibanError> {
     )
     .map_err(|err| KibanError::luau(None, err.to_string()))?;
     lua.globals()
-        .set("toml", tbl)
+        .set(phase2::TOML, tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
@@ -148,7 +147,7 @@ fn bind_yaml(lua: &Lua) -> Result<(), KibanError> {
         .create_table()
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     tbl.set(
-        "parse",
+        phase2::yaml::PARSE,
         lua.create_function(|lua, text: String| {
             let docs = Yaml::load_from_str(&text)
                 .map_err(|err| LuaError::RuntimeError(format!("invalid YAML: {err}")))?;
@@ -162,7 +161,7 @@ fn bind_yaml(lua: &Lua) -> Result<(), KibanError> {
     )
     .map_err(|err| KibanError::luau(None, err.to_string()))?;
     lua.globals()
-        .set("yaml", tbl)
+        .set(phase2::YAML, tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
@@ -178,7 +177,7 @@ fn bind_proc(
     let cwd = canonical_root.to_path_buf();
     let wait_nanos = Arc::clone(host_wait_nanos);
     tbl.set(
-        "run",
+        phase2::proc::RUN,
         lua.create_function(move |lua, argv_tbl: Table| {
             let argv = read_string_list(&argv_tbl)?;
             let output = run_timed_subprocess(&argv, &cwd, callback_deadline, &wait_nanos)?;
@@ -188,7 +187,7 @@ fn bind_proc(
     )
     .map_err(|err| KibanError::luau(None, err.to_string()))?;
     lua.globals()
-        .set("proc", tbl)
+        .set(phase2::PROC, tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
@@ -204,7 +203,7 @@ fn bind_git(
     let cwd = canonical_root.to_path_buf();
     let wait_nanos = Arc::clone(host_wait_nanos);
     tbl.set(
-        "run",
+        phase2::git::RUN,
         lua.create_function(move |lua, args_tbl: Table| {
             let mut argv = vec!["git".to_owned()];
             argv.extend(read_string_list(&args_tbl)?);
@@ -215,7 +214,7 @@ fn bind_git(
     )
     .map_err(|err| KibanError::luau(None, err.to_string()))?;
     lua.globals()
-        .set("git", tbl)
+        .set(phase2::GIT, tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
@@ -231,7 +230,7 @@ fn bind_cargo(
     let cwd = canonical_root.to_path_buf();
     let wait_nanos = Arc::clone(host_wait_nanos);
     tbl.set(
-        "run",
+        phase2::cargo::RUN,
         lua.create_function(move |lua, args_tbl: Table| {
             let mut argv = vec!["cargo".to_owned()];
             argv.extend(read_string_list(&args_tbl)?);
@@ -242,7 +241,7 @@ fn bind_cargo(
     )
     .map_err(|err| KibanError::luau(None, err.to_string()))?;
     lua.globals()
-        .set("cargo", tbl)
+        .set(phase2::CARGO, tbl)
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
@@ -267,10 +266,10 @@ fn run_timed_subprocess(
 
 fn child_output_to_table(lua: &Lua, output: &ChildOutput) -> mlua::Result<Table> {
     let tbl = lua.create_table_with_capacity(0, 4)?;
-    tbl.set("ok", output.ok)?;
-    tbl.set("code", output.code)?;
-    tbl.set("stdout", output.stdout.as_str())?;
-    tbl.set("stderr", output.stderr.as_str())?;
+    tbl.set(phase2::proc_result::OK, output.ok)?;
+    tbl.set(phase2::proc_result::CODE, output.code)?;
+    tbl.set(phase2::proc_result::STDOUT, output.stdout.as_str())?;
+    tbl.set(phase2::proc_result::STDERR, output.stderr.as_str())?;
     Ok(tbl)
 }
 

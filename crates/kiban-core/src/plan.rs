@@ -19,6 +19,9 @@ pub enum Severity {
 }
 
 impl Severity {
+    /// Accepted Luau string literals for `Severity`.
+    pub const LUAU_LITERALS: &[&str] = &["error", "warn", "warning", "off"];
+
     /// Parses a Luau severity string (`error`, `warn`, `warning`, or `off`).
     ///
     /// # Errors
@@ -48,6 +51,9 @@ pub enum TargetOs {
 }
 
 impl TargetOs {
+    /// Accepted Luau string literals for `TargetOs`.
+    pub const LUAU_LITERALS: &[&str] = &["macos", "linux"];
+
     /// Parses a Luau OS filter (`macos` or `linux`).
     ///
     /// # Errors

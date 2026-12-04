@@ -14,6 +14,7 @@ use kiban_syntax::rust_scope::is_cfg_test_only_attribute;
 use kiban_syntax::{Node, Tree};
 use serde_json::Value;
 
+pub use self::limits::BaselineFile;
 use self::limits::{
     classify_test_only_files, evaluate_dir_limits, evaluate_file_limits, load_baseline,
 };
