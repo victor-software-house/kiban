@@ -1,5 +1,6 @@
 //! Source trait for rule packs and generated `@std` pack tables.
 
+#[rustfmt::skip]
 mod generated;
 
 use std::fmt::Debug;

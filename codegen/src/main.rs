@@ -90,6 +90,16 @@ fn run(root: &Path, check_only: bool) -> Result<(), String> {
         }
     }
 
+    if let Some(unknown) = by_group
+        .keys()
+        .find(|key| !GROUP_ORDER.iter().any(|(known, _)| known == *key))
+    {
+        return Err(format!(
+            "unknown group `{unknown}` in {}",
+            catalog_path.display()
+        ));
+    }
+
     let mut groups = Vec::with_capacity(GROUP_ORDER.len());
     for &(key, const_name) in GROUP_ORDER {
         let members = by_group.get(key).map_or(&[][..], Vec::as_slice);
