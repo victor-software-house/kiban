@@ -36,6 +36,12 @@ pub struct FileSuppressions {
     pub errors: Vec<Diagnostic>,
 }
 
+/// Returns true when `comment_text` parses as a valid `kiban-ignore` directive.
+#[must_use]
+pub fn is_ignore_directive_comment(comment_text: &str) -> bool {
+    parse_directive_text(comment_text).is_some()
+}
+
 /// Scans comment nodes in `tree` for `kiban-ignore` directives.
 #[must_use]
 pub fn collect_suppressions(path: &str, tree: &Tree, source: &[u8]) -> FileSuppressions {

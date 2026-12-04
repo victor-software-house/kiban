@@ -1,5 +1,6 @@
 //! Native rules run over parsed Tree-sitter syntax trees.
 
+mod cargo_comments;
 mod luau;
 mod nix;
 mod rust;
@@ -14,6 +15,8 @@ use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::lang::Language;
 use kiban_syntax::{Node, Tree, node_span};
 
+use self::cargo_comments::CargoCommentRules;
+pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
 use self::luau::LuauRules;
 use self::nix::NixRules;
 use self::rust::RustRules;
@@ -36,6 +39,7 @@ struct CustomRule {
 #[derive(Debug)]
 pub struct CompiledRules {
     rust: RustRules,
+    cargo_comments: CargoCommentRules,
     luau: LuauRules,
     shell: ShellRules,
     nix: NixRules,
@@ -51,6 +55,7 @@ impl CompiledRules {
     /// language or invalid file glob.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
         let rust = RustRules::from_plan(plan)?;
+        let cargo_comments = CargoCommentRules::from_plan(plan);
         let luau = LuauRules::from_plan(plan);
         let shell = ShellRules::from_plan(plan);
         let nix = NixRules::from_plan(plan);
@@ -94,6 +99,7 @@ impl CompiledRules {
 
         Ok(Self {
             rust,
+            cargo_comments,
             luau,
             shell,
             nix,
@@ -134,11 +140,11 @@ impl CompiledRules {
     fn has_builtin_for(&self, lang: Language) -> bool {
         match lang {
             Language::Rust => self.rust.is_active(),
+            Language::Toml => self.cargo_comments.is_active(),
             Language::Luau => self.luau.is_active(),
             Language::Bash => self.shell.is_active(),
             Language::Nix => self.nix.is_active(),
-            Language::Toml
-            | Language::Yaml
+            Language::Yaml
             | Language::Swift
             | Language::Go
             | Language::TypeScript
@@ -164,6 +170,9 @@ impl CompiledRules {
             .collect();
 
         let mut out = Vec::new();
+        if lang == Language::Toml {
+            self.cargo_comments.check_tree(path, tree, source, &mut out);
+        }
         let mut cursor = tree.walk();
         loop {
             let node = cursor.node();
@@ -234,15 +243,12 @@ fn check_custom_node(
 
 const fn builtin_namespace(lang: Language) -> Option<&'static str> {
     match lang {
-        Language::Rust => Some("rust"),
+        Language::Rust | Language::Toml => Some("rust"),
         Language::Luau => Some("luau"),
         Language::Bash => Some("shell"),
         Language::Nix => Some("nix"),
-        Language::Toml
-        | Language::Yaml
-        | Language::Swift
-        | Language::Go
-        | Language::TypeScript
-        | Language::Tsx => None,
+        Language::Yaml | Language::Swift | Language::Go | Language::TypeScript | Language::Tsx => {
+            None
+        }
     }
 }
