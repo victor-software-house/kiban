@@ -283,10 +283,13 @@ fn is_document_features_comment(trimmed: &str) -> bool {
 }
 
 fn is_kiban_ignore_comment(trimmed: &str) -> bool {
-    trimmed
-        .trim_start_matches('#')
-        .trim_start()
-        .starts_with("kiban-ignore")
+    let body = trimmed.strip_prefix('#').unwrap_or(trimmed).trim_start();
+    body.strip_prefix("kiban-ignore").is_some_and(|after| {
+        after
+            .chars()
+            .next()
+            .is_none_or(|ch| ch == ':' || ch.is_ascii_whitespace())
+    })
 }
 
 fn count_non_blank_non_doc_lines(source: &[u8], doc_rows: &BTreeSet<usize>) -> usize {
