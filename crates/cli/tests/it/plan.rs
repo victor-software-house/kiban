@@ -226,11 +226,7 @@ fn loads_external_packs_from_kiban_packs_and_pm_dir() {
         vec!["@acme/rust", "@pmpack/extra", "@std/rust"],
         "packs must include external packs plus transitive @std/rust"
     );
-    assert_eq!(
-        plan.rules.len(),
-        1,
-        "external pack rule must register in Phase 1 from init.luau"
-    );
+    assert_eq!(plan.rules.len(), 1, "external pack rule must register");
     assert_eq!(
         plan.rules[0].id, "acme/no-todo-comment",
         "external pack rule id must match"
@@ -239,11 +235,7 @@ fn loads_external_packs_from_kiban_packs_and_pm_dir() {
         plan.rules[0].defined_in, "@acme/rust/init.luau",
         "external pack rule must attribute source to pack entrypoint"
     );
-    assert_eq!(
-        plan.checks.len(),
-        1,
-        "external pm pack check must register in Phase 1 from init.luau"
-    );
+    assert_eq!(plan.checks.len(), 1, "external pm pack check must register");
     assert_eq!(
         plan.checks[0].defined_in, "@pmpack/extra/init.luau",
         "external pm pack check must attribute source to pack entrypoint"
@@ -283,7 +275,10 @@ fn loads_external_packs_from_kiban_packs_and_pm_dir() {
         vec!["acme/no-todo-comment", "pmpack/check"],
         "kiban check must run both external pack declarative rules and Phase 2 callbacks"
     );
+}
 
+#[test]
+fn ide_setup_merges_external_pack_types() {
     let suite = Suite::new("external-pack-ide").expect("create suite");
     let repo = suite.scenario("ide").expect("create scenario");
     repo.copy_fixture_dir("plan/external-packs")
@@ -321,7 +316,7 @@ fn loads_external_packs_from_kiban_packs_and_pm_dir() {
 }
 
 #[test]
-fn external_pack_discovery_respects_priority_confinement_and_digest() {
+fn external_pack_discovery_respects_priority_and_digest() {
     let suite = Suite::new("external-pack-roots").expect("create suite");
     let repo = suite.scenario("roots").expect("create scenario");
     let env_dir = suite.scenario("env-packs").expect("create env pack dir");
@@ -329,7 +324,7 @@ fn external_pack_discovery_respects_priority_confinement_and_digest() {
 
     repo.file(
         "kiban.luau",
-        r#"use { "@acme/rust", "@envonly", "@verctl", "@std/rust" }"#,
+        r#"use { "@acme/rust", "acme/rust", "@envonly", "@verctl", "@std/rust" }"#,
     )
     .expect("write kiban.luau");
     repo.file(
@@ -382,7 +377,7 @@ fn external_pack_discovery_respects_priority_confinement_and_digest() {
     assert_eq!(
         rule_ids,
         vec!["acme/from-kiban", "env/rule", "verctl/rule"],
-        ".kiban/packs must win over .pm/kiban, and $KIBAN_PACKS_DIR plus share/kiban must load"
+        ".kiban/packs must win over .pm/kiban, aliases must dedupe, and env/share roots must load"
     );
 
     repo.file(
@@ -395,7 +390,11 @@ fn external_pack_discovery_respects_priority_confinement_and_digest() {
         first_plan.config_digest, second_plan.config_digest,
         "editing an external pack must invalidate plan.config_digest"
     );
+}
 
+#[test]
+fn external_pack_require_cannot_escape_pack_root() {
+    let suite = Suite::new("external-pack-escape").expect("create suite");
     let escape = suite.scenario("escape").expect("create escape scenario");
     escape
         .file("kiban.luau", r#"use { "@escape/pack" }"#)

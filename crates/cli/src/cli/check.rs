@@ -78,17 +78,8 @@ where
     };
 
     let pack_source = CompositePackSource::for_repo(&repo_root);
-    let plan_result = if invocation.selectors.is_empty() {
-        evaluate_plan(&repo_root, &pack_source)
-    } else {
-        load_optional_plan(&repo_root, &pack_source)
-    };
-    let plan = match plan_result {
-        Ok(plan) => plan,
-        Err(plan_err) => {
-            let _ = writeln!(err, "kiban check: {plan_err}");
-            return ExitCode::FAILURE;
-        }
+    let Some(plan) = load_check_plan(&repo_root, &invocation.selectors, &pack_source, err) else {
+        return ExitCode::FAILURE;
     };
 
     let format = match resolve_format(&plan, invocation.profile.as_deref(), invocation.format) {
@@ -163,6 +154,26 @@ where
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+fn load_check_plan(
+    repo_root: &Path,
+    selectors: &[Selector],
+    pack_source: &dyn PackSource,
+    err: &mut impl Write,
+) -> Option<Plan> {
+    let result = if selectors.is_empty() {
+        evaluate_plan(repo_root, pack_source)
+    } else {
+        load_optional_plan(repo_root, pack_source)
+    };
+    match result {
+        Ok(plan) => Some(plan),
+        Err(plan_err) => {
+            let _ = writeln!(err, "kiban check: {plan_err}");
+            None
+        }
     }
 }
 

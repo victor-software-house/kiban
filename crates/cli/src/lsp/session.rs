@@ -79,6 +79,7 @@ pub(super) struct LspSession {
     trust_file: Option<PathBuf>,
     cached_trust: CachedTrust,
     cfg_cache_dir: Option<PathBuf>,
+    pack_source: CompositePackSource,
     plan: Plan,
     rules: CompiledRules,
     documents: BTreeMap<String, OpenDocument>,
@@ -90,7 +91,7 @@ impl LspSession {
         trust_file: Option<PathBuf>,
         cfg_cache_dir: Option<PathBuf>,
     ) -> Result<Self, KibanError> {
-        let plan = load_workspace_plan(&repo_root);
+        let (pack_source, plan) = load_workspace_plan(&repo_root);
         let rules = CompiledRules::from_plan(&plan)?;
         let trust_path = trust_file.clone().or_else(default_trust_file);
         let cached_trust = CachedTrust::load(trust_path.as_deref());
@@ -99,6 +100,7 @@ impl LspSession {
             trust_file,
             cached_trust,
             cfg_cache_dir,
+            pack_source,
             plan,
             rules,
             documents: BTreeMap::new(),
@@ -140,8 +142,9 @@ impl LspSession {
     }
 
     fn reload_plan(&mut self) {
-        let plan = load_workspace_plan(&self.repo_root);
+        let (pack_source, plan) = load_workspace_plan(&self.repo_root);
         if let Ok(rules) = CompiledRules::from_plan(&plan) {
+            self.pack_source = pack_source;
             self.plan = plan;
             self.rules = rules;
         }
@@ -385,11 +388,10 @@ impl LspSession {
             return Vec::new();
         }
         let repo_files = vec![rel_path.to_owned()];
-        let pack_source = CompositePackSource::for_repo(&self.repo_root);
         let Ok(all) = run_luau_checks(&LuauCheckRequest {
             repo_root: &self.repo_root,
             plan: &self.plan,
-            pack_source: &pack_source,
+            pack_source: &self.pack_source,
             check_ids: &check_ids,
             repo_files: &repo_files,
             budget: Phase2Budget::default(),
@@ -428,9 +430,10 @@ fn publish_diagnostics(
         .map_err(|err| KibanError::Eval(format!("LSP notify failed: {err}")))
 }
 
-fn load_workspace_plan(repo_root: &Path) -> Plan {
+fn load_workspace_plan(repo_root: &Path) -> (CompositePackSource, Plan) {
     let pack_source = CompositePackSource::for_repo(repo_root);
-    evaluate_plan(repo_root, &pack_source).unwrap_or_default()
+    let plan = evaluate_plan(repo_root, &pack_source).unwrap_or_default();
+    (pack_source, plan)
 }
 
 fn is_kiban_config_path(rel_path: &str) -> bool {

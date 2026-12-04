@@ -64,7 +64,7 @@ pub(super) fn compile_imperative_test_fs(
         return Ok(None);
     }
     let opts: ImperativeFsOptions = parse_rule_config(plan, NO_IMPERATIVE_TEST_FS_RULE)?;
-    let excluded_globs = compile_fixture_support_globs(opts.fixture_support_globs)?;
+    let excluded_globs = compile_fixture_support_globs(&opts.fixture_support_globs)?;
     Ok(Some(ImperativeTestFsConfig { excluded_globs }))
 }
 
@@ -81,23 +81,23 @@ pub(super) fn compile_contains_chain_assert(
             "rule {NO_CONTAINS_CHAIN_ASSERT_RULE:?}: min_asserts must be at least 1"
         )));
     }
-    let excluded_globs = compile_fixture_support_globs(opts.fixture_support_globs)?;
+    let excluded_globs = compile_fixture_support_globs(&opts.fixture_support_globs)?;
     Ok(Some(ContainsChainConfig {
         min_asserts,
         excluded_globs,
     }))
 }
 
-fn compile_fixture_support_globs(configured: Vec<String>) -> Result<GlobSet, KibanError> {
-    let patterns = if configured.is_empty() {
-        DEFAULT_FIXTURE_SUPPORT_GLOBS
+fn compile_fixture_support_globs(configured: &[String]) -> Result<GlobSet, KibanError> {
+    if configured.is_empty() {
+        let defaults: Vec<String> = DEFAULT_FIXTURE_SUPPORT_GLOBS
             .iter()
             .map(|glob| (*glob).to_owned())
-            .collect()
+            .collect();
+        compile_glob_set(&defaults)
     } else {
-        configured
-    };
-    compile_glob_set(&patterns)
+        compile_glob_set(configured)
+    }
 }
 
 pub(super) fn check_no_imperative_test_fs(

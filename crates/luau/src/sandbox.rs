@@ -205,15 +205,15 @@ fn evaluate_referenced_packs(
             break;
         };
         index += 1;
-        if !evaluated.insert(pack.clone()) {
-            continue;
-        }
         if !pack_source.has_pack(&pack) {
             return Err(KibanError::Plan(format!(
                 "unknown pack {pack:?}; built-in packs start with '@std/' or a known stack name, and external packs load from .kiban/packs, .pm/kiban, $KIBAN_PACKS_DIR, or share/kiban"
             )));
         }
         if let Some(ext) = pack_source.external_pack(&pack) {
+            if !evaluated.insert(ext.name.clone()) {
+                continue;
+            }
             eval_external_pack(lua, state, req_state, ext, pack_digests)?;
         }
     }
@@ -333,7 +333,7 @@ fn eval_config_source(
     {
         let mut st = req_state.borrow_mut();
         let mut frame = st.default_frame.clone();
-        frame.file = src.path.clone();
+        frame.file.clone_from(&src.path);
         st.caller_stack.push(frame);
     }
     let result = lua
@@ -370,7 +370,7 @@ fn bind_require(
                     None => rel,
                 };
                 let mut child = frame.clone();
-                child.file = resolved.clone();
+                child.file.clone_from(&resolved);
                 (resolved, display, child)
             };
 
