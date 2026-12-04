@@ -8,7 +8,7 @@ const DUP_RULE: &str = "duplicates";
 const REGEX_RULE: &str = "rust/regex-quality";
 const COMMENT_RULE: &str = "comments/no-history";
 
-const RUST_SMALL_FN_A: &str = indoc! {r#"
+const RUST_SMALL_FN_A: &str = indoc! {"
     pub fn score_alpha(values: &[u32], scale: u32) -> u32 {
         let mut total = 0u32;
         for &item in values {
@@ -18,9 +18,9 @@ const RUST_SMALL_FN_A: &str = indoc! {r#"
         }
         total
     }
-"#};
+"};
 
-const RUST_SMALL_FN_B: &str = indoc! {r#"
+const RUST_SMALL_FN_B: &str = indoc! {"
     pub fn score_beta(items: &[u32], factor: u32) -> u32 {
         let mut sum = 0u32;
         for &elem in items {
@@ -30,9 +30,9 @@ const RUST_SMALL_FN_B: &str = indoc! {r#"
         }
         sum
     }
-"#};
+"};
 
-const RUST_SMALL_FN_C: &str = indoc! {r#"
+const RUST_SMALL_FN_C: &str = indoc! {"
     pub fn score_gamma(nums: &[u32], mult: u32) -> u32 {
         let mut acc = 0u32;
         for &val in nums {
@@ -42,7 +42,7 @@ const RUST_SMALL_FN_C: &str = indoc! {r#"
         }
         acc
     }
-"#};
+"};
 
 const RUST_LARGE_FN_A: &str = indoc! {r#"
     pub fn normalize_record_a(name: &str, tags: &[&str], limit: usize) -> Vec<String> {
@@ -140,7 +140,7 @@ fn duplicates_tiered_severity_warns_on_small_pair_and_errors_on_triple_or_large_
 #[case::typescript(
     r#"use { "@std/bun" }"#,
     "src/a.ts",
-    indoc! {r#"
+    indoc! {"
         export function formatAlpha(items: string[], maxLen: number): string[] {
           const out: string[] = [];
           for (const raw of items) {
@@ -151,9 +151,9 @@ fn duplicates_tiered_severity_warns_on_small_pair_and_errors_on_triple_or_large_
           }
           return out;
         }
-    "#},
+    "},
     "src/b.ts",
-    indoc! {r#"
+    indoc! {"
         export function formatBeta(entries: string[], limit: number): string[] {
           const result: string[] = [];
           for (const item of entries) {
@@ -164,12 +164,12 @@ fn duplicates_tiered_severity_warns_on_small_pair_and_errors_on_triple_or_large_
           }
           return result;
         }
-    "#},
+    "},
 )]
 #[case::go(
     r#"use { "@std/go" }"#,
     "pkg/a.go",
-    indoc! {r#"
+    indoc! {"
         package demo
 
         func SumPositiveA(values []int, factor int) int {
@@ -181,9 +181,9 @@ fn duplicates_tiered_severity_warns_on_small_pair_and_errors_on_triple_or_large_
         	}
         	return total
         }
-    "#},
+    "},
     "pkg/b.go",
-    indoc! {r#"
+    indoc! {"
         package demo
 
         func SumPositiveB(nums []int, scale int) int {
@@ -195,7 +195,7 @@ fn duplicates_tiered_severity_warns_on_small_pair_and_errors_on_triple_or_large_
         	}
         	return acc
         }
-    "#},
+    "},
 )]
 #[case::luau(
     r#"use { "@std/luau" }"#,
@@ -348,13 +348,13 @@ fn rust_regex_quality_flags_redundant_escapes_and_simplifiable_classes() {
 
 #[test]
 fn comments_no_history_flags_phase_pr_and_history_comments_and_honors_allow_patterns() {
-    let src = indoc! {r#"
+    let src = indoc! {"
         // Phase 2 rollout helper.
         // We used to retry twice before PR #42.
         // This key is used to look up the cache entry.
         // Invariant: values stay sorted in ascending order.
         pub fn ok() {}
-    "#};
+    "};
     let manifest = indoc! {r#"
         # step 1
         [package]

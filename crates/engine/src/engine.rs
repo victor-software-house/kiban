@@ -4,6 +4,7 @@ pub mod buffer;
 mod duplicates;
 pub mod fix;
 pub mod ide;
+mod remote_cache;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -12,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use kiban_core::cache::{
-    CacheMode, DuplicateFragment, EvalCache, FileStructureSummary, default_cache_file,
+    CacheMode, CacheSource, DuplicateFragment, EvalCache, FileStructureSummary, RemoteCache,
+    RemoteCacheConfig, RemoteCacheWrite, default_cache_file,
 };
 use kiban_core::diagnostic::{Diagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
@@ -27,6 +29,7 @@ use serde::Serialize;
 use self::duplicates::{
     BaselineErrors, DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions,
 };
+use self::remote_cache::open_remote_cache;
 use crate::adapters::run_adapters_on_files;
 use crate::checks::{Selector, evaluate_native_checks, rule_selected};
 use crate::files::{DiscoveredFile, FileScope, discover_files};
@@ -64,6 +67,8 @@ pub struct CheckOptions {
     pub cache_mode: CacheMode,
     /// Optional cache file path overriding the default.
     pub cache_file: Option<PathBuf>,
+    /// Optional remote BLAKE3 cache consulted when the local cache is cold.
+    pub remote_cache: Option<RemoteCacheConfig>,
     /// Optional rule/check selectors (for example `rust:structure`,
     /// `workflow/*`). When empty, every rule and native check enabled by the
     /// plan runs.
@@ -77,6 +82,8 @@ pub struct CheckReport {
     pub files_scanned: usize,
     /// Files served from cache without parsing.
     pub cache_hits: usize,
+    /// Where the evaluation cache came from (`cold`, `local`, or `remote`).
+    pub cache_source: CacheSource,
     /// Elapsed wall time in microseconds.
     pub elapsed_micros: u64,
     /// Sorted findings across all scanned files.
@@ -189,9 +196,13 @@ pub fn run_check(
     let discovered = discover_files(repo_root, &plan.repo.generated, &options.scope)?;
 
     let cache_path = resolve_cache_path(repo_root, options);
-    let mut cache = cache_path.as_deref().map_or_else(
-        || EvalCache::new(&plan.config_digest),
-        |path| EvalCache::load(path, &plan.config_digest),
+    let remote = (options.cache_mode == CacheMode::Enabled)
+        .then(|| options.remote_cache.as_ref().and_then(open_remote_cache))
+        .flatten();
+    let (mut cache, cache_source) = load_eval_cache(
+        cache_path.as_deref(),
+        remote.as_deref(),
+        &plan.config_digest,
     );
 
     let outcomes: Vec<Option<FileOutcome>> = discovered
@@ -252,10 +263,12 @@ pub fn run_check(
 
     save_cache_if_needed(
         cache_path.as_deref(),
+        remote.as_deref(),
         &mut cache,
         options,
         &pass.live_paths,
         pass.cache_state,
+        cache_source,
     )?;
 
     sort_diagnostics(&mut pass.diagnostics);
@@ -264,6 +277,7 @@ pub fn run_check(
     Ok(CheckReport {
         files_scanned: pass.files_scanned,
         cache_hits: pass.cache_hits,
+        cache_source,
         elapsed_micros,
         diagnostics: pass.diagnostics,
     })
@@ -306,20 +320,62 @@ fn collect_selected_diagnostics(
     }
 }
 
+fn load_eval_cache(
+    cache_path: Option<&Path>,
+    remote: Option<&dyn RemoteCache>,
+    config_digest: &str,
+) -> (EvalCache, CacheSource) {
+    let local = cache_path.map_or_else(
+        || EvalCache::new(config_digest),
+        |path| EvalCache::load(path, config_digest),
+    );
+    if !local.is_empty() {
+        return (local, CacheSource::Local);
+    }
+    if let Some(backend) = remote
+        && let Some(bytes) = backend.get(&local.remote_key())
+        && let Some(hydrated) = EvalCache::decode_bytes(&bytes, config_digest)
+        && !hydrated.is_empty()
+    {
+        return (hydrated, CacheSource::Remote);
+    }
+    (local, CacheSource::Cold)
+}
+
 fn save_cache_if_needed(
     cache_path: Option<&Path>,
+    remote: Option<&dyn RemoteCache>,
     cache: &mut EvalCache,
     options: &CheckOptions,
     live_paths: &BTreeSet<String>,
     cache_state: CacheState,
+    cache_source: CacheSource,
 ) -> Result<(), KibanError> {
+    if !matches!(options.scope, FileScope::All) {
+        return Ok(());
+    }
+    let pruned = if options.selectors.is_empty() { cache.retain_paths(live_paths) } else { 0 };
+    let local_dirty =
+        cache_state == CacheState::Dirty || pruned > 0 || cache_source == CacheSource::Remote;
     if let Some(path) = cache_path
-        && matches!(options.scope, FileScope::All)
+        && local_dirty
     {
-        let pruned = if options.selectors.is_empty() { cache.retain_paths(live_paths) } else { 0 };
-        if cache_state == CacheState::Dirty || pruned > 0 {
-            cache.save(path)?;
-        }
+        cache.save(path)?;
+    }
+
+    let remote_write = options
+        .remote_cache
+        .as_ref()
+        .is_some_and(|cfg| cfg.write == RemoteCacheWrite::ReadWrite);
+    let should_upload = remote_write
+        && options.selectors.is_empty()
+        && !cache.is_empty()
+        && (cache_state == CacheState::Dirty || pruned > 0 || cache_source == CacheSource::Cold);
+    if should_upload
+        && let Some(backend) = remote
+        && let Ok(encoded) = cache.encode_bytes()
+    {
+        backend.put(&cache.remote_key(), &encoded);
     }
     Ok(())
 }

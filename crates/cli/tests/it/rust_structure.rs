@@ -30,6 +30,7 @@ fn check_cached(repo: &Scenario) -> Result<CheckReport, KibanError> {
             scope: FileScope::All,
             cache_mode: CacheMode::Enabled,
             cache_file: Some(repo.cache_file()),
+            remote_cache: None,
             selectors: Vec::new(),
         },
     )

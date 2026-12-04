@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use insta::assert_snapshot;
 use kiban::cli;
-use kiban::core::cache::CacheMode;
+use kiban::core::cache::{CacheMode, CacheSource, RemoteCacheConfig, RemoteCacheWrite};
 use kiban::core::pack::BuiltinPackSource;
 use kiban::engine::engine::{CheckOptions, run_check};
 use kiban::engine::files::FileScope;
@@ -64,17 +64,20 @@ fn incremental_blake3_cache_hits_and_invalidates_on_config_change() {
         scope: FileScope::All,
         cache_mode: CacheMode::Enabled,
         cache_file: Some(scenario.cache_file()),
+        remote_cache: None,
         selectors: Vec::new(),
     };
 
     let first = run_check(&fixture, &plan, &opts).expect("first run must succeed");
     assert_eq!(first.cache_hits, 0, "cold run must have zero cache hits");
+    assert_eq!(first.cache_source, CacheSource::Cold);
 
     let second = run_check(&fixture, &plan, &opts).expect("second run must succeed");
     assert_eq!(
         second.cache_hits, first.files_scanned,
         "warm run must serve every file from incremental BLAKE3 cache"
     );
+    assert_eq!(second.cache_source, CacheSource::Local);
     assert_eq!(
         second.diagnostics, first.diagnostics,
         "cached diagnostics must match fresh run exactly"
@@ -86,6 +89,55 @@ fn incremental_blake3_cache_hits_and_invalidates_on_config_change() {
         invalidated.cache_hits, 0,
         "changing config_digest must invalidate every cached entry"
     );
+    assert_eq!(invalidated.cache_source, CacheSource::Cold);
+}
+
+#[test]
+fn remote_blake3_cache_hydrates_cold_local_and_invalidates_on_config_change() {
+    let fixture = fixture_dir("rules/rust/core");
+    let suite = Suite::new("remote-cache").expect("create suite");
+    let remote_dir = suite.scenario("remote").expect("remote dir");
+    let writer = suite.scenario("writer").expect("writer dir");
+    let reader = suite.scenario("reader").expect("reader dir");
+    let mut plan = evaluate_plan(&fixture, &BuiltinPackSource).expect("plan");
+
+    let endpoint = format!("file://{}", remote_dir.path().display());
+    let writer_opts = CheckOptions {
+        scope: FileScope::All,
+        cache_mode: CacheMode::Enabled,
+        cache_file: Some(writer.cache_file()),
+        remote_cache: Some(RemoteCacheConfig {
+            endpoint: endpoint.clone(),
+            token: None,
+            write: RemoteCacheWrite::ReadWrite,
+            timeout_ms: RemoteCacheConfig::DEFAULT_TIMEOUT_MS,
+        }),
+        selectors: Vec::new(),
+    };
+    let seeded = run_check(&fixture, &plan, &writer_opts).expect("seed remote cache");
+    assert_eq!(seeded.cache_source, CacheSource::Cold);
+    assert_eq!(seeded.cache_hits, 0);
+
+    let reader_opts = CheckOptions {
+        scope: FileScope::All,
+        cache_mode: CacheMode::Enabled,
+        cache_file: Some(reader.cache_file()),
+        remote_cache: Some(RemoteCacheConfig::read_only(endpoint)),
+        selectors: Vec::new(),
+    };
+    let hydrated = run_check(&fixture, &plan, &reader_opts).expect("hydrate from remote cache");
+    assert_eq!(hydrated.cache_source, CacheSource::Remote);
+    assert_eq!(hydrated.cache_hits, seeded.files_scanned);
+    assert_eq!(hydrated.diagnostics, seeded.diagnostics);
+
+    let local_warm = run_check(&fixture, &plan, &reader_opts).expect("warm local after remote");
+    assert_eq!(local_warm.cache_source, CacheSource::Local);
+    assert_eq!(local_warm.cache_hits, seeded.files_scanned);
+
+    plan.config_digest = "different-config-digest".to_owned();
+    let missed = run_check(&fixture, &plan, &reader_opts).expect("config digest miss");
+    assert_eq!(missed.cache_source, CacheSource::Cold);
+    assert_eq!(missed.cache_hits, 0);
 }
 
 #[test]

@@ -40,6 +40,7 @@ pub(crate) fn check_dir_with_selectors(
             scope: FileScope::All,
             cache_mode: CacheMode::Disabled,
             cache_file: None,
+            remote_cache: None,
             selectors: selectors.iter().map(|s| Selector::parse(s)).collect(),
         },
     )
