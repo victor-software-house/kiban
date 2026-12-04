@@ -114,7 +114,7 @@ impl CompiledRules {
     /// Returns true when at least one rule targets `lang`.
     #[must_use]
     pub fn has_rules_for(&self, lang: Language) -> bool {
-        self.comments.is_active()
+        (self.comments.is_active() && is_code_language(lang))
             || self.has_builtin_for(lang)
             || self.custom.iter().any(|rule| rule.lang == lang)
     }
@@ -127,6 +127,7 @@ impl CompiledRules {
             return self.has_rules_for(lang);
         }
         if self.comments.is_active()
+            && is_code_language(lang)
             && selectors.iter().any(|sel| {
                 sel.matches_namespace("comments") || sel.matches_id(COMMENTS_NO_HISTORY_RULE)
             })
@@ -188,7 +189,9 @@ impl CompiledRules {
         let mut cursor = tree.walk();
         loop {
             let node = cursor.node();
-            self.comments.check_node(path, node, source, &mut out);
+            if is_code_language(lang) {
+                self.comments.check_node(path, node, source, &mut out);
+            }
             match lang {
                 Language::Rust => self.rust.check_node(path, node, source, &mut out),
                 Language::Luau => self.luau.check_node(path, node, source, &mut out),
@@ -263,6 +266,10 @@ fn check_custom_node(
         note: None,
         fix: None,
     });
+}
+
+const fn is_code_language(lang: Language) -> bool {
+    !matches!(lang, Language::Toml | Language::Yaml)
 }
 
 const fn builtin_namespace(lang: Language) -> Option<&'static str> {

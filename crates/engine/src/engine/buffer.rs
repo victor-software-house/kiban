@@ -10,7 +10,7 @@ use kiban_syntax::Parser;
 use kiban_syntax::ignore::{apply_suppressions, collect_suppressions};
 use kiban_syntax::lang::Language;
 
-use super::duplicates::DuplicateRunner;
+use super::duplicates::{DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions};
 use crate::adapters::{
     ResolvedAdapter, format_with_adapters, format_with_resolved_adapters, run_adapters_on_buffer,
 };
@@ -36,9 +36,15 @@ pub fn evaluate_in_process_buffer(
     selectors: &[Selector],
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let duplicate_runner = DuplicateRunner::from_plan(plan, selectors)?;
+    let strip_dup_ignores = is_duplicates_enabled(plan);
     let mut diagnostics = evaluate_tree_sitter_buffer(
         rules,
         duplicate_runner.as_ref(),
+        if strip_dup_ignores {
+            DuplicateIgnoreMode::StripCrossFile
+        } else {
+            DuplicateIgnoreMode::KeepAll
+        },
         rel_path,
         source,
         selectors,
@@ -110,7 +116,14 @@ pub fn format_buffer(
     let mut current = source.to_owned();
     let mut changed = false;
 
-    let diags = evaluate_tree_sitter_buffer(rules, None, rel_path, &current, &[])?;
+    let diags = evaluate_tree_sitter_buffer(
+        rules,
+        None,
+        DuplicateIgnoreMode::KeepAll,
+        rel_path,
+        &current,
+        &[],
+    )?;
     let edits: Vec<&TextEdit> = diags.iter().filter_map(|diag| diag.fix.as_ref()).collect();
     if let Some(fixed) = apply_text_edits(&current, &edits) {
         current = fixed;
@@ -147,7 +160,14 @@ pub fn format_buffer_with_adapters(
     let mut current = source.to_owned();
     let mut changed = false;
 
-    let diags = evaluate_tree_sitter_buffer(rules, None, rel_path, &current, &[])?;
+    let diags = evaluate_tree_sitter_buffer(
+        rules,
+        None,
+        DuplicateIgnoreMode::KeepAll,
+        rel_path,
+        &current,
+        &[],
+    )?;
     let edits: Vec<&TextEdit> = diags.iter().filter_map(|diag| diag.fix.as_ref()).collect();
     if let Some(fixed) = apply_text_edits(&current, &edits) {
         current = fixed;
@@ -165,9 +185,16 @@ pub fn format_buffer_with_adapters(
     Ok(changed.then_some(current))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DuplicateIgnoreMode {
+    KeepAll,
+    StripCrossFile,
+}
+
 fn evaluate_tree_sitter_buffer(
     rules: &CompiledRules,
     duplicate_runner: Option<&DuplicateRunner>,
+    dup_ignores: DuplicateIgnoreMode,
     rel_path: &str,
     source: &str,
     selectors: &[Selector],
@@ -186,10 +213,20 @@ fn evaluate_tree_sitter_buffer(
             "tree-sitter failed to parse {rel_path}"
         )));
     };
-    let suppressions = collect_suppressions(rel_path, &tree, bytes);
+    let mut suppressions = collect_suppressions(rel_path, &tree, bytes);
     let mut raw_diags = rules.evaluate_tree(lang, rel_path, &tree, bytes);
     if let Some(runner) = duplicate_runner {
-        raw_diags.extend(runner.detect_buffer(rel_path, lang, &tree, bytes));
+        let mut dup_diags = runner.detect_buffer(rel_path, lang, &tree, bytes);
+        dup_diags.retain(|diag| {
+            !suppressions.entries.iter().any(|entry| {
+                entry.target_line == diag.span.line
+                    && entry.rule_ids.iter().any(|id| id == &diag.rule_id)
+            })
+        });
+        raw_diags.extend(dup_diags);
+    }
+    if dup_ignores == DuplicateIgnoreMode::StripCrossFile {
+        strip_duplicate_suppressions(&mut suppressions);
     }
     Ok(apply_suppressions(rel_path, &suppressions, raw_diags))
 }

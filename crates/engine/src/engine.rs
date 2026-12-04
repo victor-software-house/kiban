@@ -24,7 +24,9 @@ use kiban_syntax::lang::Language;
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 use serde::Serialize;
 
-use self::duplicates::{BaselineErrors, DuplicateRunner, strip_duplicate_suppressions};
+use self::duplicates::{
+    BaselineErrors, DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions,
+};
 use crate::adapters::run_adapters_on_files;
 use crate::checks::{Selector, evaluate_native_checks, rule_selected};
 use crate::files::{DiscoveredFile, FileScope, discover_files};
@@ -37,6 +39,12 @@ const SHEBANG_PEEK_BYTES: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StructureMode {
+    Disabled,
+    Enabled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DuplicateMode {
     Disabled,
     Enabled,
 }
@@ -90,7 +98,7 @@ struct FileOutcome {
     blake3: String,
     diagnostics: Vec<Diagnostic>,
     structure: Option<FileStructureSummary>,
-    duplicates: Vec<DuplicateFragment>,
+    duplicates: Option<Vec<DuplicateFragment>>,
     hit_cache: bool,
 }
 
@@ -111,6 +119,11 @@ pub fn run_check(
     let start = Instant::now();
     let rules = CompiledRules::from_plan(plan)?;
     let structure_mode = resolve_structure_mode(plan, options);
+    let duplicate_mode = if is_duplicates_enabled(plan) {
+        DuplicateMode::Enabled
+    } else {
+        DuplicateMode::Disabled
+    };
     let duplicate_runner = if matches!(options.scope, FileScope::All) {
         DuplicateRunner::from_plan(plan, &options.selectors)?
     } else {
@@ -133,6 +146,7 @@ pub fn run_check(
                 &rules,
                 &options.selectors,
                 structure_mode,
+                duplicate_mode,
                 duplicate_runner.as_ref(),
                 &cache,
             )
@@ -153,8 +167,10 @@ pub fn run_check(
         if let Some(summary) = &outcome.structure {
             rust_summaries.insert(outcome.display_path.clone(), summary.clone());
         }
-        if !outcome.duplicates.is_empty() {
-            duplicate_fragments.insert(outcome.display_path.clone(), outcome.duplicates.clone());
+        if let Some(frags) = &outcome.duplicates
+            && !frags.is_empty()
+        {
+            duplicate_fragments.insert(outcome.display_path.clone(), frags.clone());
         }
         if outcome.hit_cache {
             cache_hits += 1;
@@ -288,12 +304,17 @@ fn save_cache_if_needed(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "per-file worker carries explicit read-only rule and cache state"
+)]
 fn evaluate_one_file(
     parser: &mut Parser,
     file: &DiscoveredFile,
     rules: &CompiledRules,
     selectors: &[Selector],
     structure_mode: StructureMode,
+    duplicate_mode: DuplicateMode,
     duplicate_runner: Option<&DuplicateRunner>,
     cache: &EvalCache,
 ) -> Result<Option<FileOutcome>, KibanError> {
@@ -316,13 +337,15 @@ fn evaluate_one_file(
         cache.lookup_full(&file.display_path, &digest)
     {
         let needs_summary = lang == Language::Rust && structure_mode == StructureMode::Enabled;
-        if !needs_summary || cached_structure.is_some() {
+        let needs_dups = duplicate_runner.is_some_and(|r| r.accepts(lang, &file.display_path));
+        if (!needs_summary || cached_structure.is_some()) && (!needs_dups || cached_dups.is_some())
+        {
             return Ok(Some(FileOutcome {
                 display_path: file.display_path.clone(),
                 blake3: digest,
                 diagnostics: cached_diags.to_vec(),
                 structure: cached_structure.cloned(),
-                duplicates: cached_dups.to_vec(),
+                duplicates: cached_dups.map(<[DuplicateFragment]>::to_vec),
                 hit_cache: true,
             }));
         }
@@ -341,10 +364,10 @@ fn evaluate_one_file(
     let structure = (lang == Language::Rust && structure_mode == StructureMode::Enabled)
         .then(|| summarize_rust_file(&file.display_path, &tree, &source));
     let mut suppressions = collect_suppressions(&file.display_path, &tree, &source);
-    let duplicates = duplicate_runner.map_or_else(Vec::new, |runner| {
-        runner.extract(&file.display_path, lang, &tree, &source, &suppressions)
-    });
-    if duplicate_runner.is_some() {
+    let duplicates = duplicate_runner
+        .filter(|runner| runner.accepts(lang, &file.display_path))
+        .map(|runner| runner.extract(&file.display_path, lang, &tree, &source, &suppressions));
+    if duplicate_mode == DuplicateMode::Enabled {
         strip_duplicate_suppressions(&mut suppressions);
     }
     let raw_diags = rules.evaluate_tree(lang, &file.display_path, &tree, &source);

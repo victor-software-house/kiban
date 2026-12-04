@@ -58,8 +58,8 @@ struct CachedFile {
     diagnostics: Vec<Diagnostic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     structure: Option<FileStructureSummary>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    duplicates: Vec<DuplicateFragment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    duplicates: Option<Vec<DuplicateFragment>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -137,19 +137,19 @@ impl EvalCache {
     ) -> Option<(
         &[Diagnostic],
         Option<&FileStructureSummary>,
-        &[DuplicateFragment],
+        Option<&[DuplicateFragment]>,
     )> {
         let entry = self.entries.get(path)?;
         (entry.blake3 == blake3).then_some((
             entry.diagnostics.as_slice(),
             entry.structure.as_ref(),
-            entry.duplicates.as_slice(),
+            entry.duplicates.as_deref(),
         ))
     }
 
     /// Inserts or replaces one file's cached diagnostics.
     pub fn record(&mut self, path: String, blake3: String, diagnostics: Vec<Diagnostic>) {
-        self.record_full(path, blake3, diagnostics, None, Vec::new());
+        self.record_full(path, blake3, diagnostics, None, None);
     }
 
     /// Inserts or replaces one file's cached diagnostics and structure metrics.
@@ -160,7 +160,7 @@ impl EvalCache {
         diagnostics: Vec<Diagnostic>,
         structure: Option<FileStructureSummary>,
     ) {
-        self.record_full(path, blake3, diagnostics, structure, Vec::new());
+        self.record_full(path, blake3, diagnostics, structure, None);
     }
 
     /// Inserts or replaces one file's diagnostics, structure metrics, and
@@ -171,7 +171,7 @@ impl EvalCache {
         blake3: String,
         diagnostics: Vec<Diagnostic>,
         structure: Option<FileStructureSummary>,
-        duplicates: Vec<DuplicateFragment>,
+        duplicates: Option<Vec<DuplicateFragment>>,
     ) {
         self.entries.insert(
             path,

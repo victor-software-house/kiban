@@ -102,9 +102,7 @@ fn inspect_pattern_node(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec
     };
 
     let mut visitor = RegexQualityVisitor::default();
-    let Ok(messages) = ast::visit(&parsed, &mut visitor) else {
-        return;
-    };
+    let Ok(messages) = ast::visit(&parsed, &mut visitor);
     let span = node_span(node);
     for message in messages {
         out.push(Diagnostic {

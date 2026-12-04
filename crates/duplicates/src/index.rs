@@ -146,7 +146,7 @@ fn emit_diagnostics(
             emit_group_occurrences(
                 group,
                 Severity::Error,
-                format!(
+                &format!(
                     "duplicate code block ({} lines, {} tokens, {count} copies) grew past baseline {cap}",
                     group.lines, group.tokens
                 ),
@@ -160,7 +160,7 @@ fn emit_diagnostics(
             "duplicate code block ({} lines, {} tokens, {count} copies); extract a shared helper",
             group.lines, group.tokens
         );
-        emit_group_occurrences(group, severity, message, &mut out);
+        emit_group_occurrences(group, severity, &message, &mut out);
     }
 
     for (fingerprint, &cap) in baseline {
@@ -177,7 +177,7 @@ fn emit_diagnostics(
 fn emit_group_occurrences(
     group: &CloneGroup<'_>,
     severity: Severity,
-    message: String,
+    message: &str,
     out: &mut Vec<Diagnostic>,
 ) {
     for (idx, occ) in group.occurrences.iter().enumerate() {
@@ -198,7 +198,7 @@ fn emit_group_occurrences(
             path: occ.path.to_owned(),
             span: occ.span,
             severity,
-            message: message.clone(),
+            message: message.to_owned(),
             note,
             fix: None,
         });

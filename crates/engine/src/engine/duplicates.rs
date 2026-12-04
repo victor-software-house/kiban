@@ -133,6 +133,11 @@ impl DuplicateRunner {
     }
 }
 
+pub(super) fn is_duplicates_enabled(plan: &Plan) -> bool {
+    pack_or_selector_active(plan, &[], DUPLICATES_PACKS, DUPLICATES_RULE)
+        && rule_selected(plan, &[], DUPLICATES_RULE)
+}
+
 /// Drops `duplicates` entries so per-file ignore checks skip them.
 pub(super) fn strip_duplicate_suppressions(suppressions: &mut FileSuppressions) {
     for entry in &mut suppressions.entries {

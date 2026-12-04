@@ -350,12 +350,19 @@ fn rust_regex_quality_flags_redundant_escapes_and_simplifiable_classes() {
 fn comments_no_history_flags_phase_pr_and_history_comments_and_honors_allow_patterns() {
     let src = indoc! {r#"
         // Phase 2 rollout helper.
-        // Previously used to retry twice before PR #42.
+        // We used to retry twice before PR #42.
+        // This key is used to look up the cache entry.
         // Invariant: values stay sorted in ascending order.
         pub fn ok() {}
     "#};
+    let manifest = indoc! {r#"
+        # step 1
+        [package]
+        name = "demo"
+    "#};
     let report = Fixture::rust("comments-history")
         .file("src/lib.rs", src)
+        .file("Cargo.toml", manifest)
         .check();
     let diags = report.rule_diags(COMMENT_RULE);
     assert_eq!(
@@ -363,6 +370,16 @@ fn comments_no_history_flags_phase_pr_and_history_comments_and_honors_allow_patt
         2,
         "expected 2 comment history errors: {diags:?}"
     );
+
+    let raised_warn = indoc! {r#"
+        use { "@std/core" }
+        configure "duplicates" { warn_tokens = 80 }
+    "#};
+    Fixture::with_luau("dup-raised-warn", raised_warn)
+        .file("src/a.rs", RUST_SMALL_FN_A)
+        .file("src/b.rs", RUST_SMALL_FN_B)
+        .check()
+        .assert_no_rule(DUP_RULE);
 
     let allowed_cfg = indoc! {r#"
         use { "@std/rust" }

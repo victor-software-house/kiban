@@ -39,7 +39,9 @@ const CODE_PACKS: &[&str] = &[
 
 const HISTORY_PHRASES: &[&str] = &[
     "previously ",
-    "used to ",
+    "we used to ",
+    "this used to ",
+    "it used to ",
     "historically",
     "was removed",
     "fixed in ",

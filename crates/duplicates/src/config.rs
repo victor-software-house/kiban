@@ -221,7 +221,8 @@ fn resolve_pair(
             "{DUPLICATES_RULE}: {error_key} ({e}) must be at least {min_value}"
         )));
     }
-    let error = error_opt.unwrap_or(default_error);
+    let error =
+        error_opt.unwrap_or_else(|| warn_opt.map_or(default_error, |w| default_error.max(w)));
     let warn = warn_opt.unwrap_or_else(|| default_warn.min(error));
     if error < warn {
         return Err(KibanError::Plan(format!(
