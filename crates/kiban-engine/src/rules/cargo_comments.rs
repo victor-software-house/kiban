@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::plan::{Plan, Severity};
+use kiban_syntax::ignore::is_ignore_directive_comment;
 use kiban_syntax::{Node, Tree, node_span};
 use serde_json::Value;
 
@@ -234,19 +235,31 @@ struct ScannedManifest {
 fn scan_comment_lines(tree: &Tree, source: &[u8]) -> ScannedManifest {
     let mut comment_lines = Vec::new();
     let mut doc_rows = BTreeSet::new();
+    let mut active_table = String::new();
     let mut cursor = tree.walk();
     loop {
         let node = cursor.node();
-        if node.kind() == "comment" && is_full_line_comment(node, source) {
-            let row = node.start_position().row;
-            if let Ok(text) = node.utf8_text(source) {
-                let trimmed = text.trim_start();
-                if is_document_features_comment(trimmed) || is_kiban_ignore_comment(trimmed) {
-                    doc_rows.insert(row);
-                } else {
-                    comment_lines.push((row, node_span(node)));
+        match node.kind() {
+            "table" => {
+                active_table = table_header_name(node, source);
+            }
+            "table_array_element" => {
+                active_table.clear();
+            }
+            "comment" if is_full_line_comment(node, source) => {
+                let row = node.start_position().row;
+                if let Ok(text) = node.utf8_text(source) {
+                    let trimmed = text.trim_start();
+                    let exempt_doc = is_document_features_table(&active_table)
+                        && is_document_features_comment(trimmed);
+                    if exempt_doc || is_ignore_directive_comment(trimmed) {
+                        doc_rows.insert(row);
+                    } else {
+                        comment_lines.push((row, node_span(node)));
+                    }
                 }
             }
+            _ => {}
         }
         if cursor.goto_first_child() {
             continue;
@@ -261,6 +274,26 @@ fn scan_comment_lines(tree: &Tree, source: &[u8]) -> ScannedManifest {
             }
         }
     }
+}
+
+fn table_header_name(table_node: Node<'_>, source: &[u8]) -> String {
+    let mut cursor = table_node.walk();
+    for child in table_node.children(&mut cursor) {
+        if matches!(child.kind(), "bare_key" | "quoted_key" | "dotted_key")
+            && let Ok(text) = child.utf8_text(source)
+        {
+            return text.trim().to_owned();
+        }
+    }
+    String::new()
+}
+
+fn is_document_features_table(table: &str) -> bool {
+    table == "features"
+        || table == "dependencies"
+        || table.starts_with("dependencies.")
+        || (table.starts_with("target.")
+            && (table.ends_with(".dependencies") || table.contains(".dependencies.")))
 }
 
 fn is_cargo_manifest(path: &str) -> bool {
@@ -280,16 +313,6 @@ fn is_full_line_comment(node: Node<'_>, source: &[u8]) -> bool {
 
 fn is_document_features_comment(trimmed: &str) -> bool {
     trimmed == "##" || trimmed.starts_with("## ") || trimmed == "#!" || trimmed.starts_with("#! ")
-}
-
-fn is_kiban_ignore_comment(trimmed: &str) -> bool {
-    let body = trimmed.strip_prefix('#').unwrap_or(trimmed).trim_start();
-    body.strip_prefix("kiban-ignore").is_some_and(|after| {
-        after
-            .chars()
-            .next()
-            .is_none_or(|ch| ch == ':' || ch.is_ascii_whitespace())
-    })
 }
 
 fn count_non_blank_non_doc_lines(source: &[u8], doc_rows: &BTreeSet<usize>) -> usize {
