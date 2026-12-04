@@ -74,12 +74,10 @@ const RUST_PROFILE: LanguageProfile = LanguageProfile {
         "float_literal",
         "boolean_literal",
     ],
-    statement_containers: &["block", "source_file", "declaration_list", "match_block"],
+    statement_containers: &["block"],
     candidate_subtrees: &[
         "function_item",
-        "impl_item",
         "block",
-        "match_arm",
         "if_expression",
         "match_expression",
         "for_expression",
@@ -106,7 +104,7 @@ const TYPESCRIPT_PROFILE: LanguageProfile = LanguageProfile {
         "null",
         "regex",
     ],
-    statement_containers: &["statement_block", "program", "switch_body", "class_body"],
+    statement_containers: &["statement_block"],
     candidate_subtrees: &[
         "function_declaration",
         "method_definition",
@@ -137,7 +135,7 @@ const GO_PROFILE: LanguageProfile = LanguageProfile {
         "false",
         "nil",
     ],
-    statement_containers: &["block", "source_file", "statement_list"],
+    statement_containers: &["block", "statement_list"],
     candidate_subtrees: &[
         "function_declaration",
         "method_declaration",
@@ -166,7 +164,7 @@ const SWIFT_PROFILE: LanguageProfile = LanguageProfile {
         "boolean_literal",
         "nil",
     ],
-    statement_containers: &["statements", "function_body", "source_file", "class_body"],
+    statement_containers: &["statements", "function_body"],
     candidate_subtrees: &[
         "function_declaration",
         "init_declaration",
@@ -187,7 +185,6 @@ const BASH_PROFILE: LanguageProfile = LanguageProfile {
     identifiers: &["variable_name"],
     literals: &["string", "raw_string", "number"],
     statement_containers: &[
-        "program",
         "compound_statement",
         "do_group",
         "elif_clause",
@@ -215,12 +212,7 @@ const NIX_PROFILE: LanguageProfile = LanguageProfile {
         "path_expression",
         "uri_expression",
     ],
-    statement_containers: &[
-        "binding_set",
-        "attrset_expression",
-        "rec_attrset_expression",
-        "let_expression",
-    ],
+    statement_containers: &["let_expression"],
     candidate_subtrees: &[
         "function_expression",
         "let_expression",
@@ -236,7 +228,7 @@ const LUAU_PROFILE: LanguageProfile = LanguageProfile {
     skipped_subtrees: &[],
     identifiers: &["identifier"],
     literals: &["string", "number", "true", "false", "nil"],
-    statement_containers: &["block", "chunk"],
+    statement_containers: &["block"],
     candidate_subtrees: &[
         "function_declaration",
         "local_function_declaration",

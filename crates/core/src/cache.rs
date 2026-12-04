@@ -45,10 +45,9 @@ pub struct RemoteCacheConfig {
     pub endpoint: String,
     /// Optional bearer token for HTTP endpoints.
     pub token: Option<String>,
-    /// Optional shared secret authenticating remote snapshots with a BLAKE3
-    /// keyed MAC. When set, unsigned or tampered snapshots are rejected as
-    /// cache misses.
-    pub signing_key: Option<String>,
+    /// Required shared secret authenticating remote snapshots with a BLAKE3
+    /// keyed MAC. Unsigned, tampered, or unkeyed snapshots are always rejected.
+    pub signing_key: String,
     /// Read-only vs read-write policy.
     pub write: RemoteCacheWrite,
     /// Per-request timeout in milliseconds (default `3000`).
@@ -61,11 +60,11 @@ impl RemoteCacheConfig {
 
     /// Creates a read-only remote cache config with the default timeout.
     #[must_use]
-    pub fn read_only(endpoint: impl Into<String>) -> Self {
+    pub fn read_only(endpoint: impl Into<String>, signing_key: impl Into<String>) -> Self {
         Self {
             endpoint: endpoint.into(),
             token: None,
-            signing_key: None,
+            signing_key: signing_key.into(),
             write: RemoteCacheWrite::ReadOnly,
             timeout_ms: Self::DEFAULT_TIMEOUT_MS,
         }
@@ -74,6 +73,9 @@ impl RemoteCacheConfig {
 
 /// Content-addressed remote cache backend for [`EvalCache`] snapshots.
 pub trait RemoteCache: Debug + Send + Sync {
+    /// Returns true when a remote snapshot already exists for `key`.
+    fn exists(&self, key: &str) -> bool;
+
     /// Fetches raw cache bytes for `key`, returning `None` on miss or error.
     fn get(&self, key: &str) -> Option<Vec<u8>>;
 
@@ -213,18 +215,20 @@ impl EvalCache {
             .map_err(|err| KibanError::Eval(format!("failed to encode cache: {err}")))
     }
 
-    /// Encodes this cache snapshot, authenticating the payload with a BLAKE3
-    /// keyed MAC when `signing_key` is non-empty.
+    /// Encodes this cache snapshot authenticated with a BLAKE3 keyed MAC.
     ///
     /// # Errors
     ///
-    /// Fails with [`KibanError::Eval`] if serialization fails.
-    pub fn encode_authenticated(&self, signing_key: Option<&str>) -> Result<Vec<u8>, KibanError> {
+    /// Fails with [`KibanError::Eval`] if `signing_key` is empty or
+    /// serialization fails.
+    pub fn encode_authenticated(&self, signing_key: &str) -> Result<Vec<u8>, KibanError> {
+        if signing_key.trim().is_empty() {
+            return Err(KibanError::Eval(
+                "remote cache signing key must not be empty".to_owned(),
+            ));
+        }
         let payload = self.encode_bytes()?;
-        let Some(secret) = signing_key.filter(|key| !key.is_empty()) else {
-            return Ok(payload);
-        };
-        let key = blake3::derive_key(MAC_KEY_CONTEXT, secret.as_bytes());
+        let key = blake3::derive_key(MAC_KEY_CONTEXT, signing_key.as_bytes());
         let mac = blake3::keyed_hash(&key, &payload).to_hex();
         let mut out = Vec::with_capacity(MAC_PREFIX.len() + mac.len() + 1 + payload.len());
         out.extend_from_slice(MAC_PREFIX);
@@ -234,23 +238,23 @@ impl EvalCache {
         Ok(out)
     }
 
-    /// Decodes a remote cache snapshot, verifying its BLAKE3 keyed MAC in
-    /// constant time whenever `signing_key` is non-empty.
+    /// Decodes a remote cache snapshot after verifying its BLAKE3 keyed MAC in
+    /// constant time. Unsigned, unkeyed, or tampered snapshots return `None`.
     #[must_use]
     pub fn decode_authenticated(
         bytes: &[u8],
         config_digest: &str,
-        signing_key: Option<&str>,
+        signing_key: &str,
     ) -> Option<Self> {
-        let Some(secret) = signing_key.filter(|key| !key.is_empty()) else {
-            return Self::decode_bytes(bytes, config_digest);
-        };
+        if signing_key.trim().is_empty() {
+            return None;
+        }
         let rest = bytes.strip_prefix(MAC_PREFIX)?;
         let newline = rest.iter().position(|&byte| byte == b'\n')?;
         let mac_hex = &rest[..newline];
         let payload = &rest[newline + 1..];
         let claimed = blake3::Hash::from_hex(mac_hex).ok()?;
-        let key = blake3::derive_key(MAC_KEY_CONTEXT, secret.as_bytes());
+        let key = blake3::derive_key(MAC_KEY_CONTEXT, signing_key.as_bytes());
         let expected = blake3::keyed_hash(&key, payload);
         (claimed == expected)
             .then(|| Self::decode_bytes(payload, config_digest))

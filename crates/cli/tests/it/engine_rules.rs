@@ -109,7 +109,7 @@ fn remote_blake3_cache_hydrates_cold_local_and_invalidates_on_config_change() {
         remote_cache: Some(RemoteCacheConfig {
             endpoint: endpoint.clone(),
             token: None,
-            signing_key: Some("test-cache-secret".to_owned()),
+            signing_key: "test-cache-secret".to_owned(),
             write: RemoteCacheWrite::ReadWrite,
             timeout_ms: RemoteCacheConfig::DEFAULT_TIMEOUT_MS,
         }),
@@ -123,10 +123,10 @@ fn remote_blake3_cache_hydrates_cold_local_and_invalidates_on_config_change() {
         scope: FileScope::All,
         cache_mode: CacheMode::Enabled,
         cache_file: Some(reader.cache_file()),
-        remote_cache: Some(RemoteCacheConfig {
-            signing_key: Some("test-cache-secret".to_owned()),
-            ..RemoteCacheConfig::read_only(endpoint.clone())
-        }),
+        remote_cache: Some(RemoteCacheConfig::read_only(
+            endpoint.clone(),
+            "test-cache-secret",
+        )),
         selectors: Vec::new(),
     };
     let hydrated = run_check(&fixture, &plan, &reader_opts).expect("hydrate from remote cache");
@@ -139,15 +139,27 @@ fn remote_blake3_cache_hydrates_cold_local_and_invalidates_on_config_change() {
         scope: FileScope::All,
         cache_mode: CacheMode::Enabled,
         cache_file: Some(wrong_key.cache_file()),
-        remote_cache: Some(RemoteCacheConfig {
-            signing_key: Some("different-secret".to_owned()),
-            ..RemoteCacheConfig::read_only(endpoint.clone())
-        }),
+        remote_cache: Some(RemoteCacheConfig::read_only(
+            endpoint.clone(),
+            "different-secret",
+        )),
         selectors: Vec::new(),
     };
     let rejected = run_check(&fixture, &plan, &wrong_key_opts).expect("reject forged remote cache");
     assert_eq!(rejected.cache_source, CacheSource::Cold);
     assert_eq!(rejected.cache_hits, 0);
+
+    let empty_key = suite.scenario("empty-key").expect("empty-key dir");
+    let empty_key_opts = CheckOptions {
+        scope: FileScope::All,
+        cache_mode: CacheMode::Enabled,
+        cache_file: Some(empty_key.cache_file()),
+        remote_cache: Some(RemoteCacheConfig::read_only(endpoint, "")),
+        selectors: Vec::new(),
+    };
+    let unkeyed = run_check(&fixture, &plan, &empty_key_opts).expect("reject unkeyed remote cache");
+    assert_eq!(unkeyed.cache_source, CacheSource::Cold);
+    assert_eq!(unkeyed.cache_hits, 0);
 
     let local_warm = run_check(&fixture, &plan, &reader_opts).expect("warm local after remote");
     assert_eq!(local_warm.cache_source, CacheSource::Local);
@@ -186,7 +198,7 @@ fn warm_local_cache_seeds_empty_remote_when_write_enabled() {
         remote_cache: Some(RemoteCacheConfig {
             endpoint: endpoint.clone(),
             token: None,
-            signing_key: None,
+            signing_key: "seed-secret".to_owned(),
             write: RemoteCacheWrite::ReadWrite,
             timeout_ms: RemoteCacheConfig::DEFAULT_TIMEOUT_MS,
         }),
@@ -199,7 +211,7 @@ fn warm_local_cache_seeds_empty_remote_when_write_enabled() {
         scope: FileScope::All,
         cache_mode: CacheMode::Enabled,
         cache_file: Some(reader_dir.cache_file()),
-        remote_cache: Some(RemoteCacheConfig::read_only(endpoint)),
+        remote_cache: Some(RemoteCacheConfig::read_only(endpoint, "seed-secret")),
         selectors: Vec::new(),
     };
     let hydrated = run_check(&fixture, &plan, &hydrate_opts).expect("hydrate from seeded remote");

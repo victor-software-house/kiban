@@ -305,6 +305,7 @@ where
     let mut cache_mode = CacheMode::Enabled;
     let mut cache_file: Option<PathBuf> = None;
     let mut cache_url: Option<String> = None;
+    let mut cache_signing_key: Option<String> = None;
     let mut cache_write = RemoteCacheWrite::ReadOnly;
     let mut changed_only = false;
     let mut fix_mode = FixMode::CheckOnly;
@@ -341,6 +342,14 @@ where
                 Some(val) => cache_url = Some(val),
                 None => return ParsedCheck::UsageError("--cache-url requires a value".to_owned()),
             },
+            "--cache-signing-key" => match iter.next() {
+                Some(val) => cache_signing_key = Some(val),
+                None => {
+                    return ParsedCheck::UsageError(
+                        "--cache-signing-key requires a value".to_owned(),
+                    );
+                }
+            },
             other if other.starts_with('-') => {
                 return ParsedCheck::UsageError(format!("unknown option '{other}'"));
             }
@@ -348,7 +357,7 @@ where
         }
     }
 
-    let remote_cache = resolve_remote_cache_config(cache_url, cache_write);
+    let remote_cache = resolve_remote_cache_config(cache_url, cache_signing_key, cache_write);
 
     ParsedCheck::Run(CheckInvocation {
         root,
@@ -365,16 +374,18 @@ where
 
 fn resolve_remote_cache_config(
     flag_url: Option<String>,
+    flag_signing_key: Option<String>,
     flag_write: RemoteCacheWrite,
 ) -> Option<RemoteCacheConfig> {
     let endpoint = flag_url
         .or_else(|| env::var("KIBAN_CACHE_URL").ok())
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())?;
+    let signing_key = flag_signing_key
+        .or_else(|| env::var("KIBAN_CACHE_SIGNING_KEY").ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())?;
     let token = env::var("KIBAN_CACHE_TOKEN").ok().filter(|s| !s.is_empty());
-    let signing_key = env::var("KIBAN_CACHE_SIGNING_KEY")
-        .ok()
-        .filter(|s| !s.is_empty());
     let env_write = env::var("KIBAN_CACHE_WRITE").is_ok_and(|val| {
         matches!(
             val.trim().to_ascii_lowercase().as_str(),
