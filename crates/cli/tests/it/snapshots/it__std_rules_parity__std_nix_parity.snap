@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/std_rules_parity.rs
+source: crates/cli/tests/it/std_rules_parity.rs
 expression: render_diagnostics(&report.diagnostics)
 ---
 invalid.nix:3:9 [error] nix/no-escaped-quote: Double-quoted Nix string escapes quotes instead of using an indented string

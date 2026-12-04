@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/phase2_workers.rs
+source: crates/cli/tests/it/phase2_workers.rs
 expression: rendered
 ---
 ::warning file=config.toml,line=1,col=1,endLine=1,endColumn=1,title=custom%3Asecondary::confined fs rejected parent escape

@@ -9,7 +9,7 @@ note: >-
   misplaces errors, and defeats deny_unknown_fields. Use an externally tagged
   enum or a nested struct instead.
 ignores:
-  - "crates/kiban/tests/fixtures/**"
+  - "crates/cli/tests/fixtures/**"
 utils:
   attr-stop:
     not:

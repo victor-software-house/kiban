@@ -10,7 +10,7 @@ note: >-
   Flush-left column-0 lines inside those macros are also rejected. Insta
   @r#"..."# inline snapshots and `\` line continuations are allowed.
 ignores:
-  - "crates/kiban/tests/fixtures/**"
+  - "crates/cli/tests/fixtures/**"
 rule:
   all:
     - any:

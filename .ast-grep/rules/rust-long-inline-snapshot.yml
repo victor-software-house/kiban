@@ -7,7 +7,7 @@ note: >-
   Remove the @ argument and accept a file snapshot under snapshots/ with
   INSTA_UPDATE=always so the expected output is reviewed as its own file.
 ignores:
-  - "crates/kiban/tests/fixtures/**"
+  - "crates/cli/tests/fixtures/**"
 rule:
   all:
     - any:

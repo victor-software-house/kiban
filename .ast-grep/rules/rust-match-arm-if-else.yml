@@ -9,7 +9,7 @@ note: >-
   line. Guarded match arms lower to identical MIR and LLVM IR with flatter control
   flow.
 ignores:
-  - "crates/kiban/tests/fixtures/**"
+  - "crates/cli/tests/fixtures/**"
 rule:
   all:
     - kind: match_arm

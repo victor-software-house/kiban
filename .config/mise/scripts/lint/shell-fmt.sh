@@ -16,7 +16,7 @@ shebang="^#!${ws}*(/usr/bin/env${ws}+(-S${ws}+)?|/(usr/)?(local/)?bin/)(ba)?sh($
 generated_globs=(
   'target/*'
   'CHANGELOG.md'
-  'crates/kiban/tests/fixtures/*'
+  'crates/cli/tests/fixtures/*'
 )
 # Reads names that each end in a zero byte, and prints the shell scripts.
 # Only the first 128 characters of a file with another extension are read.
@@ -61,7 +61,7 @@ else
   git ls-files -z -- \
     ':(exclude,glob)target/**' \
     ':(exclude,glob)CHANGELOG.md' \
-    ':(exclude,glob)crates/kiban/tests/fixtures/**' >"$list"
+    ':(exclude,glob)crates/cli/tests/fixtures/**' >"$list"
   while IFS= read -r -d '' file; do
     files+=("$file")
   done < <(scripts <"$list")

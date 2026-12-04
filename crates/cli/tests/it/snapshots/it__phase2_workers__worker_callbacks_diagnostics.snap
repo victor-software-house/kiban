@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/phase2_workers.rs
+source: crates/cli/tests/it/phase2_workers.rs
 expression: render_diagnostics(&diagnostics)
 ---
 config.toml:1:1 [warn] custom:secondary: confined fs rejected parent escape

@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/rust_structure.rs
+source: crates/cli/tests/it/rust_structure.rs
 expression: render_diagnostics(&warn_only.diagnostics)
 ---
 src/config.rs:1:1 [warn] rust/structure: src/config.rs: 600 lines (warns over 500, fails over 800)

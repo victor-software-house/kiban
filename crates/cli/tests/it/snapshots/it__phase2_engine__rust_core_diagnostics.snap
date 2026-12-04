@@ -1,5 +1,5 @@
 ---
-source: crates/kiban/tests/it/phase2_engine.rs
+source: crates/cli/tests/it/phase2_engine.rs
 expression: render_diagnostics(&report.diagnostics)
 ---
 src/violations.rs:1:33 [error] rust/no-escaped-quote: string literal escapes double quotes instead of using a raw string

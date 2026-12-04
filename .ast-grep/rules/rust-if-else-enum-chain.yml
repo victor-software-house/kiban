@@ -10,7 +10,7 @@ note: >-
   `clippy::wildcard_enum_match_arm`. For large enums, use a reasoned
   `#[expect(clippy::wildcard_enum_match_arm, reason = "...")]` on the match.
 ignores:
-  - "crates/kiban/tests/fixtures/**"
+  - "crates/cli/tests/fixtures/**"
 rule:
   all:
     - kind: if_expression
