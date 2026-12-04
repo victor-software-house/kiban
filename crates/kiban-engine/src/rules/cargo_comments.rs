@@ -177,14 +177,17 @@ impl CargoCommentRules {
         }
         let comment_count = scanned.comment_lines.len();
         let percent = (comment_count * 100) / non_blank;
-        let first_span = Span {
-            line: 1,
-            column: 1,
-            end_line: 1,
-            end_column: 1,
-            byte_start: 0,
-            byte_end: 0,
-        };
+        let first_span = scanned.comment_lines.first().map_or(
+            Span {
+                line: 1,
+                column: 1,
+                end_line: 1,
+                end_column: 1,
+                byte_start: 0,
+                byte_end: 0,
+            },
+            |(_, span)| *span,
+        );
 
         if self.max_comment_percent > 0
             && comment_count * 100 > self.max_comment_percent * non_blank
@@ -280,7 +283,10 @@ fn is_document_features_comment(trimmed: &str) -> bool {
 }
 
 fn is_kiban_ignore_comment(trimmed: &str) -> bool {
-    trimmed.contains("kiban-ignore")
+    trimmed
+        .trim_start_matches('#')
+        .trim_start()
+        .starts_with("kiban-ignore")
 }
 
 fn count_non_blank_non_doc_lines(source: &[u8], doc_rows: &BTreeSet<usize>) -> usize {

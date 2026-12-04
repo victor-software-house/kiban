@@ -16,6 +16,7 @@ use kiban_syntax::lang::Language;
 use kiban_syntax::{Node, Tree, node_span};
 
 use self::cargo_comments::CargoCommentRules;
+pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
 use self::luau::LuauRules;
 use self::nix::NixRules;
 use self::rust::RustRules;
