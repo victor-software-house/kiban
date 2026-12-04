@@ -8,15 +8,14 @@ use std::{fs, process};
 use kiban_core::cache::{RemoteCache, RemoteCacheConfig};
 use tempfile::NamedTempFile;
 
+const MAX_REMOTE_CACHE_BYTES: &str = "67108864";
+
 /// Builds a [`RemoteCache`] backend from `config`, or `None` for invalid URLs.
 #[must_use]
 pub(super) fn open_remote_cache(config: &RemoteCacheConfig) -> Option<Box<dyn RemoteCache>> {
     let endpoint = config.endpoint.trim();
-    if let Some(raw_dir) = endpoint.strip_prefix("file://") {
-        let root = PathBuf::from(raw_dir);
-        if raw_dir.is_empty() {
-            return None;
-        }
+    if endpoint.starts_with("file://") {
+        let root = parse_file_url(endpoint)?;
         return Some(Box::new(FileRemoteCache { root }));
     }
     if endpoint.starts_with("https://") || endpoint.starts_with("http://") {
@@ -27,6 +26,28 @@ pub(super) fn open_remote_cache(config: &RemoteCacheConfig) -> Option<Box<dyn Re
         }));
     }
     None
+}
+
+fn parse_file_url(endpoint: &str) -> Option<PathBuf> {
+    let rest = endpoint.strip_prefix("file://")?;
+    let path_part = rest
+        .strip_prefix("localhost")
+        .filter(|tail| tail.starts_with('/'))
+        .or_else(|| rest.starts_with('/').then_some(rest))?;
+    if path_part.len() <= 1 {
+        return None;
+    }
+    let normalized = path_part
+        .strip_prefix('/')
+        .filter(|tail| {
+            let bytes = tail.as_bytes();
+            bytes.len() >= 3
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1] == b':'
+                && bytes[2] == b'/'
+        })
+        .unwrap_or(path_part);
+    Some(PathBuf::from(normalized))
 }
 
 #[derive(Debug)]
@@ -118,6 +139,8 @@ impl RemoteCache for CurlRemoteCache {
         let mut cmd = Command::new("curl");
         cmd.args([
             "-fsSL",
+            "--max-filesize",
+            MAX_REMOTE_CACHE_BYTES,
             "--max-time",
             &self.timeout_secs_str(),
             "--connect-timeout",
@@ -163,5 +186,29 @@ impl RemoteCache for CurlRemoteCache {
             let _ = stdin.write_all(bytes);
         }
         let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_file_url_handles_posix_localhost_windows_and_rejects_remote_hosts() {
+        assert_eq!(
+            parse_file_url("file:///tmp/kiban-cache"),
+            Some(PathBuf::from("/tmp/kiban-cache"))
+        );
+        assert_eq!(
+            parse_file_url("file://localhost/tmp/kiban-cache"),
+            Some(PathBuf::from("/tmp/kiban-cache"))
+        );
+        assert_eq!(
+            parse_file_url("file:///C:/cache"),
+            Some(PathBuf::from("C:/cache"))
+        );
+        assert_eq!(parse_file_url("file://remote-host/cache"), None);
+        assert_eq!(parse_file_url("file://"), None);
+        assert_eq!(parse_file_url("file:///"), None);
     }
 }

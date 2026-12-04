@@ -199,10 +199,15 @@ pub fn run_check(
     let remote = (options.cache_mode == CacheMode::Enabled)
         .then(|| options.remote_cache.as_ref().and_then(open_remote_cache))
         .flatten();
+    let signing_key = options
+        .remote_cache
+        .as_ref()
+        .and_then(|cfg| cfg.signing_key.as_deref());
     let (mut cache, cache_source) = load_eval_cache(
         cache_path.as_deref(),
         remote.as_deref(),
         &plan.config_digest,
+        signing_key,
     );
 
     let outcomes: Vec<Option<FileOutcome>> = discovered
@@ -324,6 +329,7 @@ fn load_eval_cache(
     cache_path: Option<&Path>,
     remote: Option<&dyn RemoteCache>,
     config_digest: &str,
+    signing_key: Option<&str>,
 ) -> (EvalCache, CacheSource) {
     let local = cache_path.map_or_else(
         || EvalCache::new(config_digest),
@@ -334,7 +340,7 @@ fn load_eval_cache(
     }
     if let Some(backend) = remote
         && let Some(bytes) = backend.get(&local.remote_key())
-        && let Some(hydrated) = EvalCache::decode_bytes(&bytes, config_digest)
+        && let Some(hydrated) = EvalCache::decode_authenticated(&bytes, config_digest, signing_key)
         && !hydrated.is_empty()
     {
         return (hydrated, CacheSource::Remote);
@@ -367,13 +373,17 @@ fn save_cache_if_needed(
         .remote_cache
         .as_ref()
         .is_some_and(|cfg| cfg.write == RemoteCacheWrite::ReadWrite);
+    let signing_key = options
+        .remote_cache
+        .as_ref()
+        .and_then(|cfg| cfg.signing_key.as_deref());
     let should_upload = remote_write
         && options.selectors.is_empty()
         && !cache.is_empty()
-        && (cache_state == CacheState::Dirty || pruned > 0 || cache_source == CacheSource::Cold);
+        && (cache_state == CacheState::Dirty || pruned > 0 || cache_source != CacheSource::Remote);
     if should_upload
         && let Some(backend) = remote
-        && let Ok(encoded) = cache.encode_bytes()
+        && let Ok(encoded) = cache.encode_authenticated(signing_key)
     {
         backend.put(&cache.remote_key(), &encoded);
     }

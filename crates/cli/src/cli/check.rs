@@ -372,7 +372,10 @@ fn resolve_remote_cache_config(
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())?;
     let token = env::var("KIBAN_CACHE_TOKEN").ok().filter(|s| !s.is_empty());
-    let env_write = env::var("KIBAN_CACHE_WRITE").ok().is_some_and(|val| {
+    let signing_key = env::var("KIBAN_CACHE_SIGNING_KEY")
+        .ok()
+        .filter(|s| !s.is_empty());
+    let env_write = env::var("KIBAN_CACHE_WRITE").is_ok_and(|val| {
         matches!(
             val.trim().to_ascii_lowercase().as_str(),
             "1" | "true" | "yes"
@@ -391,6 +394,7 @@ fn resolve_remote_cache_config(
     Some(RemoteCacheConfig {
         endpoint,
         token,
+        signing_key,
         write,
         timeout_ms,
     })
