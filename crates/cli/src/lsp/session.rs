@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
-use kiban_core::pack::BuiltinPackSource;
+use kiban_core::pack::CompositePackSource;
 use kiban_core::plan::{Plan, TargetOs};
 use kiban_core::trust::{TrustLevel, TrustStore, default_trust_file};
 use kiban_engine::adapters::run_adapters_on_buffer;
@@ -79,6 +79,7 @@ pub(super) struct LspSession {
     trust_file: Option<PathBuf>,
     cached_trust: CachedTrust,
     cfg_cache_dir: Option<PathBuf>,
+    pack_source: CompositePackSource,
     plan: Plan,
     rules: CompiledRules,
     documents: BTreeMap<String, OpenDocument>,
@@ -90,7 +91,7 @@ impl LspSession {
         trust_file: Option<PathBuf>,
         cfg_cache_dir: Option<PathBuf>,
     ) -> Result<Self, KibanError> {
-        let plan = load_workspace_plan(&repo_root);
+        let (pack_source, plan) = load_workspace_plan(&repo_root);
         let rules = CompiledRules::from_plan(&plan)?;
         let trust_path = trust_file.clone().or_else(default_trust_file);
         let cached_trust = CachedTrust::load(trust_path.as_deref());
@@ -99,6 +100,7 @@ impl LspSession {
             trust_file,
             cached_trust,
             cfg_cache_dir,
+            pack_source,
             plan,
             rules,
             documents: BTreeMap::new(),
@@ -140,8 +142,9 @@ impl LspSession {
     }
 
     fn reload_plan(&mut self) {
-        let plan = load_workspace_plan(&self.repo_root);
+        let (pack_source, plan) = load_workspace_plan(&self.repo_root);
         if let Ok(rules) = CompiledRules::from_plan(&plan) {
+            self.pack_source = pack_source;
             self.plan = plan;
             self.rules = rules;
         }
@@ -388,7 +391,7 @@ impl LspSession {
         let Ok(all) = run_luau_checks(&LuauCheckRequest {
             repo_root: &self.repo_root,
             plan: &self.plan,
-            pack_source: &BuiltinPackSource,
+            pack_source: &self.pack_source,
             check_ids: &check_ids,
             repo_files: &repo_files,
             budget: Phase2Budget::default(),
@@ -427,12 +430,17 @@ fn publish_diagnostics(
         .map_err(|err| KibanError::Eval(format!("LSP notify failed: {err}")))
 }
 
-fn load_workspace_plan(repo_root: &Path) -> Plan {
-    evaluate_plan(repo_root, &BuiltinPackSource).unwrap_or_default()
+fn load_workspace_plan(repo_root: &Path) -> (CompositePackSource, Plan) {
+    let pack_source = CompositePackSource::for_repo(repo_root);
+    let plan = evaluate_plan(repo_root, &pack_source).unwrap_or_default();
+    (pack_source, plan)
 }
 
 fn is_kiban_config_path(rel_path: &str) -> bool {
-    rel_path == "kiban.luau" || rel_path == ".luaurc" || rel_path.starts_with(".kiban/")
+    rel_path == "kiban.luau"
+        || rel_path == ".luaurc"
+        || rel_path.starts_with(".kiban/")
+        || rel_path.starts_with(".pm/kiban/")
 }
 
 fn read_trust_stamp(path: &Path) -> Option<TrustStamp> {

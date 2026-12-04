@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use kiban_core::pack::BuiltinPackSource;
+use kiban_core::pack::CompositePackSource;
 use kiban_engine::ide::{IdeSetupOptions, run_ide_setup};
 
 use super::hooks::load_optional_plan;
@@ -69,19 +69,16 @@ where
     let Some(repo_root) = resolve_root(root, "ide setup", err) else {
         return ExitCode::FAILURE;
     };
-    let plan = match load_optional_plan(&repo_root) {
+    let pack_source = CompositePackSource::for_repo(&repo_root);
+    let plan = match load_optional_plan(&repo_root, &pack_source) {
         Ok(plan) => plan,
         Err(plan_err) => {
             let _ = writeln!(err, "kiban ide setup: {plan_err}");
             return ExitCode::FAILURE;
         }
     };
-    let report = match run_ide_setup(
-        &repo_root,
-        &plan,
-        &BuiltinPackSource,
-        &IdeSetupOptions::default(),
-    ) {
+    let options = IdeSetupOptions::default();
+    let report = match run_ide_setup(&repo_root, &plan, &pack_source, &options) {
         Ok(report) => report,
         Err(setup_err) => {
             let _ = writeln!(err, "kiban ide setup: {setup_err}");

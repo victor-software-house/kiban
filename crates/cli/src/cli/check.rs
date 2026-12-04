@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use kiban_core::cache::{CacheMode, RemoteCacheConfig, RemoteCacheWrite};
 use kiban_core::diagnostic::{OutputFormat, sort_diagnostics, write_diagnostics};
 use kiban_core::error::KibanError;
-use kiban_core::pack::BuiltinPackSource;
+use kiban_core::pack::{CompositePackSource, PackSource};
 use kiban_core::plan::{Plan, TargetOs};
 use kiban_engine::checks::{Selector, rule_selected};
 use kiban_engine::engine::{CheckOptions, CheckReport, run_check};
@@ -77,17 +77,9 @@ where
         return ExitCode::FAILURE;
     };
 
-    let plan_result = if invocation.selectors.is_empty() {
-        evaluate_plan(&repo_root, &BuiltinPackSource)
-    } else {
-        load_optional_plan(&repo_root)
-    };
-    let plan = match plan_result {
-        Ok(plan) => plan,
-        Err(plan_err) => {
-            let _ = writeln!(err, "kiban check: {plan_err}");
-            return ExitCode::FAILURE;
-        }
+    let pack_source = CompositePackSource::for_repo(&repo_root);
+    let Some(plan) = load_check_plan(&repo_root, &invocation.selectors, &pack_source, err) else {
+        return ExitCode::FAILURE;
     };
 
     let format = match resolve_format(&plan, invocation.profile.as_deref(), invocation.format) {
@@ -131,12 +123,16 @@ where
         }
     }
 
+    let luau_selection = LuauCheckSelection {
+        profile: invocation.profile.as_deref(),
+        selectors: &invocation.selectors,
+        scope: &scope,
+    };
     if !run_active_luau_checks(
         &repo_root,
         &plan,
-        invocation.profile.as_deref(),
-        &invocation.selectors,
-        &scope,
+        &pack_source,
+        &luau_selection,
         &mut report,
         err,
     ) {
@@ -158,6 +154,26 @@ where
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+fn load_check_plan(
+    repo_root: &Path,
+    selectors: &[Selector],
+    pack_source: &dyn PackSource,
+    err: &mut impl Write,
+) -> Option<Plan> {
+    let result = if selectors.is_empty() {
+        evaluate_plan(repo_root, pack_source)
+    } else {
+        load_optional_plan(repo_root, pack_source)
+    };
+    match result {
+        Ok(plan) => Some(plan),
+        Err(plan_err) => {
+            let _ = writeln!(err, "kiban check: {plan_err}");
+            None
+        }
     }
 }
 
@@ -201,20 +217,30 @@ fn apply_fix_pass(
     }
 }
 
+struct LuauCheckSelection<'a> {
+    profile: Option<&'a str>,
+    selectors: &'a [Selector],
+    scope: &'a FileScope,
+}
+
 fn run_active_luau_checks(
     repo_root: &Path,
     plan: &Plan,
-    profile_name: Option<&str>,
-    selectors: &[Selector],
-    scope: &FileScope,
+    pack_source: &dyn PackSource,
+    selection: &LuauCheckSelection<'_>,
     report: &mut CheckReport,
     err: &mut impl Write,
 ) -> bool {
-    let active_luau_checks = select_luau_checks(plan, profile_name, selectors, current_host_os());
+    let active_luau_checks = select_luau_checks(
+        plan,
+        selection.profile,
+        selection.selectors,
+        current_host_os(),
+    );
     if active_luau_checks.is_empty() {
         return true;
     }
-    let repo_files = match discover_files(repo_root, &plan.repo.generated, scope) {
+    let repo_files = match discover_files(repo_root, &plan.repo.generated, selection.scope) {
         Ok(files) => files
             .into_iter()
             .map(|file| file.display_path)
@@ -227,7 +253,7 @@ fn run_active_luau_checks(
     let luau_diags = match run_luau_checks(&LuauCheckRequest {
         repo_root,
         plan,
-        pack_source: &BuiltinPackSource,
+        pack_source,
         check_ids: &active_luau_checks,
         repo_files: &repo_files,
         budget: Phase2Budget::default(),

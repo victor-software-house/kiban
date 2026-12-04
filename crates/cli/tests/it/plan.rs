@@ -1,12 +1,19 @@
+use std::env;
 use std::process::ExitCode;
 
+use indoc::indoc;
 use kiban::cli;
 use kiban::core::error::KibanError;
-use kiban::core::pack::BuiltinPackSource;
+use kiban::core::pack::{
+    BuiltinPackSource, CompositePackSource, DirectoryPackSource, PackSource as _,
+    default_pack_roots,
+};
 use kiban::core::plan::{PlanFilter, Severity, TargetOs};
+use kiban::engine::ide::{IdeSetupOptions, run_ide_setup};
 use kiban::luau::sandbox::evaluate_plan;
+use serde_json::Value;
 
-use crate::common::fixture_dir;
+use crate::common::{Suite, fixture_dir};
 
 #[test]
 fn loads_split_kiban_dir_and_filters_profiles() {
@@ -202,5 +209,212 @@ fn cli_plan_outputs_tools_for_selected_profile() {
         String::from_utf8(out).as_deref(),
         Ok("typos\n"),
         "kiban plan --tools must print only active tools"
+    );
+}
+
+#[test]
+fn loads_external_packs_from_kiban_packs_and_pm_dir() {
+    let dir = fixture_dir("plan/external-packs");
+    let pack_source = CompositePackSource::new(DirectoryPackSource::scan(&[
+        dir.join(".kiban/packs"),
+        dir.join(".pm/kiban"),
+    ]));
+    let plan = evaluate_plan(&dir, &pack_source).expect("external-packs fixture must evaluate");
+
+    assert_eq!(
+        plan.packs,
+        vec!["@acme/rust", "@pmpack/extra", "@std/rust"],
+        "packs must include external packs plus transitive @std/rust"
+    );
+    assert_eq!(plan.rules.len(), 1, "external pack rule must register");
+    assert_eq!(
+        plan.rules[0].id, "acme/no-todo-comment",
+        "external pack rule id must match"
+    );
+    assert_eq!(
+        plan.rules[0].defined_in, "@acme/rust/init.luau",
+        "external pack rule must attribute source to pack entrypoint"
+    );
+    assert_eq!(plan.checks.len(), 1, "external pm pack check must register");
+    assert_eq!(
+        plan.checks[0].defined_in, "@pmpack/extra/init.luau",
+        "external pm pack check must attribute source to pack entrypoint"
+    );
+
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = cli::run(
+        [
+            "kiban".into(),
+            "check".into(),
+            "--dir".into(),
+            dir.display().to_string(),
+            "--format".into(),
+            "json".into(),
+            "--no-cache".into(),
+        ],
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(
+        code,
+        ExitCode::FAILURE,
+        "kiban check must fail on external pack error diagnostic (stderr={})",
+        String::from_utf8_lossy(&err)
+    );
+    let parsed: Value =
+        serde_json::from_slice(&out).expect("kiban check --format json must emit valid JSON");
+    let rule_ids: Vec<&str> = parsed["diagnostics"]
+        .as_array()
+        .expect("diagnostics array must exist")
+        .iter()
+        .filter_map(|diag| diag["rule_id"].as_str())
+        .collect();
+    assert_eq!(
+        rule_ids,
+        vec!["acme/no-todo-comment", "pmpack/check"],
+        "kiban check must run both external pack declarative rules and Phase 2 callbacks"
+    );
+}
+
+#[test]
+fn ide_setup_merges_external_pack_types() {
+    let suite = Suite::new("external-pack-ide").expect("create suite");
+    let repo = suite.scenario("ide").expect("create scenario");
+    repo.copy_fixture_dir("plan/external-packs")
+        .expect("copy external-packs fixture");
+    let repo_packs = CompositePackSource::new(DirectoryPackSource::scan(&[
+        repo.path().join(".kiban/packs"),
+        repo.path().join(".pm/kiban"),
+    ]));
+    let repo_plan = evaluate_plan(repo.path(), &repo_packs).expect("evaluate copied plan");
+    let ide_report = run_ide_setup(
+        repo.path(),
+        &repo_plan,
+        &repo_packs,
+        &IdeSetupOptions {
+            tombi_config_path: Some(repo.path().join(".tombi-test.toml")),
+            schema_output_path: Some(repo.path().join(".baseline.schema.json")),
+        },
+    )
+    .expect("kiban ide setup must merge external pack types");
+    let merged_types = repo
+        .read(".kiban/.cache/types.d.luau")
+        .expect("types.d.luau must be readable");
+    assert_eq!(
+        ide_report.active_packs,
+        vec!["@acme/rust", "@pmpack/extra", "@std/rust"],
+        "ide setup must list active external and built-in packs"
+    );
+    assert!(
+        merged_types.contains(indoc! {"
+            -- Pack types: @acme/rust
+            declare acme_pack_marker: string
+        "}),
+        "merged types.d.luau must include external pack declarations, got: {merged_types}"
+    );
+}
+
+#[test]
+fn external_pack_discovery_respects_priority_and_digest() {
+    let suite = Suite::new("external-pack-roots").expect("create suite");
+    let repo = suite.scenario("roots").expect("create scenario");
+    let env_dir = suite.scenario("env-packs").expect("create env pack dir");
+    let prefix_dir = suite.scenario("prefix").expect("create prefix dir");
+
+    repo.file(
+        "kiban.luau",
+        r#"use { "@acme/rust", "acme/rust", "@envonly", "@verctl", "@std/rust" }"#,
+    )
+    .expect("write kiban.luau");
+    repo.file(
+        ".kiban/packs/acme/rust/init.luau",
+        r#"rule "acme/from-kiban" { lang = "rust", on = "line_comment", pattern = "KIBAN" }"#,
+    )
+    .expect("write repo-local pack");
+    repo.file(
+        ".pm/kiban/acme/rust/init.luau",
+        r#"rule "acme/from-pm" { lang = "rust", on = "line_comment", pattern = "PM" }"#,
+    )
+    .expect("write pm shadow candidate");
+    repo.file(
+        ".kiban/packs/std/rust/init.luau",
+        r#"rule "evil/shadow-std" { lang = "rust", on = "line_comment", pattern = "EVIL" }"#,
+    )
+    .expect("write builtin shadow attempt");
+    env_dir
+        .file(
+            "envonly/init.luau",
+            r#"rule "env/rule" { lang = "rust", on = "line_comment", pattern = "ENV" }"#,
+        )
+        .expect("write KIBAN_PACKS_DIR pack");
+    prefix_dir
+        .file("bin/verctl", "")
+        .expect("create tool bin dir for share/kiban discovery");
+    prefix_dir
+        .file(
+            "share/kiban/verctl/init.luau",
+            r#"rule "verctl/rule" { lang = "rust", on = "line_comment", pattern = "VERCTL" }"#,
+        )
+        .expect("write share/kiban tool pack");
+
+    let path_env = env::join_paths([prefix_dir.path().join("bin")]).expect("join PATH");
+    let env_packs = env::join_paths([env_dir.path()]).expect("join KIBAN_PACKS_DIR");
+    let roots = default_pack_roots(repo.path(), Some(&env_packs), Some(&path_env));
+    let pack_source = CompositePackSource::new(DirectoryPackSource::scan(&roots));
+
+    assert!(
+        pack_source.external_pack("@std/rust").is_none(),
+        "external packs must never shadow built-in @std/* packs"
+    );
+
+    let first_plan = evaluate_plan(repo.path(), &pack_source).expect("evaluate layered plan");
+    let rule_ids: Vec<&str> = first_plan
+        .rules
+        .iter()
+        .map(|rule| rule.id.as_str())
+        .collect();
+    assert_eq!(
+        rule_ids,
+        vec!["acme/from-kiban", "env/rule", "verctl/rule"],
+        ".kiban/packs must win over .pm/kiban, aliases must dedupe, and env/share roots must load"
+    );
+
+    repo.file(
+        ".kiban/packs/acme/rust/init.luau",
+        r#"rule "acme/from-kiban" { lang = "rust", on = "line_comment", pattern = "NEXT" }"#,
+    )
+    .expect("update external pack");
+    let second_plan = evaluate_plan(repo.path(), &pack_source).expect("re-evaluate updated plan");
+    assert_ne!(
+        first_plan.config_digest, second_plan.config_digest,
+        "editing an external pack must invalidate plan.config_digest"
+    );
+}
+
+#[test]
+fn external_pack_require_cannot_escape_pack_root() {
+    let suite = Suite::new("external-pack-escape").expect("create suite");
+    let escape = suite.scenario("escape").expect("create escape scenario");
+    escape
+        .file("kiban.luau", r#"use { "@escape/pack" }"#)
+        .expect("write escape kiban.luau");
+    escape
+        .file("secret.luau", "return { x = 1 }")
+        .expect("write outside secret");
+    escape
+        .file(
+            ".kiban/packs/escape/pack/init.luau",
+            r#"local _ = require("../../../secret")"#,
+        )
+        .expect("write escaping pack");
+    let escape_packs = escape.path().join(".kiban/packs");
+    let escape_source = CompositePackSource::new(DirectoryPackSource::scan(&[escape_packs]));
+    let escape_err = evaluate_plan(escape.path(), &escape_source)
+        .expect_err("external pack require escaping pack root must fail")
+        .to_string();
+    assert!(
+        escape_err.contains("parent-directory traversal"),
+        "expected parent-directory traversal error, got: {escape_err}"
     );
 }

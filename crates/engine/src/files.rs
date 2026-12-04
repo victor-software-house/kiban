@@ -150,7 +150,7 @@ fn walk_paths(repo_root: &Path) -> BTreeSet<String> {
         .git_ignore(true)
         .filter_entry(|entry| {
             let name = entry.file_name().to_str();
-            !matches!(name, Some(".git" | "target" | "node_modules"))
+            !matches!(name, Some(".git" | ".pm" | "target" | "node_modules"))
         })
         .build();
     for entry in walker.flatten() {

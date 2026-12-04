@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use kiban_core::diagnostic::{Diagnostic, OutputFormat, write_diagnostics};
 use kiban_core::error::KibanError;
-use kiban_core::pack::BuiltinPackSource;
+use kiban_core::pack::{CompositePackSource, PackSource};
 use kiban_core::plan::{Plan, Severity};
 use kiban_engine::checks::commit_msg::{
     CommentHandling, CommitMsgConfig, validate_commit_message, validate_commit_message_with_mode,
@@ -56,9 +56,12 @@ enum ParsedHook {
     UsageError(String),
 }
 
-pub(super) fn load_optional_plan(repo_root: &Path) -> Result<Plan, KibanError> {
+pub(super) fn load_optional_plan(
+    repo_root: &Path,
+    pack_source: &dyn PackSource,
+) -> Result<Plan, KibanError> {
     if repo_root.join("kiban.luau").is_file() || repo_root.join(".kiban").is_dir() {
-        evaluate_plan(repo_root, &BuiltinPackSource)
+        evaluate_plan(repo_root, pack_source)
     } else {
         Ok(Plan::default())
     }
@@ -90,7 +93,8 @@ where
     let Some(repo_root) = resolve_root(invocation.root, "commit-msg", err) else {
         return ExitCode::FAILURE;
     };
-    let plan = match load_optional_plan(&repo_root) {
+    let pack_source = CompositePackSource::for_repo(&repo_root);
+    let plan = match load_optional_plan(&repo_root, &pack_source) {
         Ok(plan) => plan,
         Err(plan_err) => {
             let _ = writeln!(err, "kiban commit-msg: {plan_err}");
@@ -153,10 +157,13 @@ where
 
     let result = match invocation.target {
         HookTarget::Head => run_hook_head(&repo_root, &stdin_text),
-        HookTarget::Pushed => match load_optional_plan(&repo_root) {
-            Ok(plan) => run_hook_pushed(&repo_root, &plan, &stdin_text, invocation.secret_scan),
-            Err(plan_err) => Err(plan_err),
-        },
+        HookTarget::Pushed => {
+            let pack_source = CompositePackSource::for_repo(&repo_root);
+            match load_optional_plan(&repo_root, &pack_source) {
+                Ok(plan) => run_hook_pushed(&repo_root, &plan, &stdin_text, invocation.secret_scan),
+                Err(plan_err) => Err(plan_err),
+            }
+        }
         HookTarget::Lockfile => run_hook_lockfile(&repo_root, invocation.caller, &stdin_text),
     };
 

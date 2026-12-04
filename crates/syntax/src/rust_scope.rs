@@ -149,9 +149,39 @@ fn parse_cfg_expr(attr_text: &str) -> Option<&str> {
         .and_then(|rest| rest.strip_suffix(')'))
 }
 
+/// Returns true when `item` is a function carrying a test attribute such as
+/// `#[test]`, `#[rstest]`, or `#[*::test(...)]`.
+#[must_use]
+pub fn has_test_fn_attribute(item: Node<'_>, source: &[u8]) -> bool {
+    if item.kind() != "function_item" {
+        return false;
+    }
+    let mut sib = item.prev_sibling();
+    while let Some(node) = sib {
+        if node.kind() == "attribute_item" {
+            if node.utf8_text(source).is_ok_and(is_test_fn_attribute) {
+                return true;
+            }
+            sib = node.prev_sibling();
+            continue;
+        }
+        if matches!(node.kind(), "line_comment" | "block_comment") {
+            sib = node.prev_sibling();
+            continue;
+        }
+        break;
+    }
+    false
+}
+
 fn is_test_fn_attribute(attr_text: &str) -> bool {
     let compact: String = attr_text.chars().filter(|c| !c.is_whitespace()).collect();
-    compact == "#[test]" || compact.ends_with("::test]") || compact.contains("::test(")
+    let Some(inner) = compact.strip_prefix("#[").and_then(|s| s.strip_suffix(']')) else {
+        return false;
+    };
+    let head = inner.split('(').next().unwrap_or(inner);
+    let leaf = head.rsplit("::").next().unwrap_or(head);
+    matches!(leaf, "test" | "rstest")
 }
 
 fn root_has_cfg_test_inner_attribute(node: Node<'_>, source: &[u8]) -> bool {

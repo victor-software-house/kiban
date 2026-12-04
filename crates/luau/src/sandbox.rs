@@ -11,7 +11,7 @@ use std::{fs, mem};
 
 use blake3::Hasher;
 use kiban_core::error::KibanError;
-use kiban_core::pack::PackSource;
+use kiban_core::pack::{ExternalPack, PackSource};
 use kiban_core::plan::{
     CheckSpec, ComponentSpec, OverlaySpec, Plan, ProfileSpec, RepoSettings, RuleSpec,
     ToolAdapterSpec,
@@ -58,11 +58,18 @@ pub(super) struct PlanBuilder {
     pub(super) current_source: String,
 }
 
-struct RequireState {
-    repo_root: PathBuf,
+#[derive(Clone)]
+struct CallerFrame {
+    file: PathBuf,
+    root: PathBuf,
     canonical_root: PathBuf,
     luaurc: LuauRc,
-    caller_stack: Vec<PathBuf>,
+    display_prefix: Option<String>,
+}
+
+struct RequireState {
+    default_frame: CallerFrame,
+    caller_stack: Vec<CallerFrame>,
     loading: BTreeSet<PathBuf>,
     cached: BTreeMap<PathBuf, RegistryKey>,
     required_digests: BTreeMap<String, String>,
@@ -95,13 +102,18 @@ pub(crate) fn evaluate_sandbox(
     let canonical_root = repo_root
         .canonicalize()
         .unwrap_or_else(|_| repo_root.to_path_buf());
+    let default_frame = CallerFrame {
+        file: repo_root.to_path_buf(),
+        root: repo_root.to_path_buf(),
+        canonical_root,
+        luaurc,
+        display_prefix: None,
+    };
 
     let lua = Lua::new();
     let state = Rc::new(RefCell::new(PlanBuilder::default()));
     let req_state = Rc::new(RefCell::new(RequireState {
-        repo_root: repo_root.to_path_buf(),
-        canonical_root,
-        luaurc,
+        default_frame,
         caller_stack: Vec::new(),
         loading: BTreeSet::new(),
         cached: BTreeMap::new(),
@@ -130,24 +142,20 @@ pub(crate) fn evaluate_sandbox(
         eval_config_source(&lua, &state, &req_state, src)?;
     }
 
+    let mut pack_digests = BTreeMap::new();
+    evaluate_referenced_packs(&lua, &state, &req_state, pack_source, &mut pack_digests)?;
+
     lua.remove_interrupt();
 
     let config_digest = compute_config_digest(
         luaurc_digest.as_deref(),
         &sources,
         &req_state.borrow().required_digests,
+        &pack_digests,
     );
 
     let (plan, check_callbacks) = {
         let mut built = state.borrow_mut();
-        for pack in &built.packs {
-            if !pack_source.has_pack(pack) {
-                return Err(KibanError::Plan(format!(
-                    "unknown pack {pack:?}; built-in packs start with '@std/' or a known stack name"
-                )));
-            }
-        }
-
         let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
         let plan = Plan {
             sources: sources.into_iter().map(|s| s.display_path).collect(),
@@ -179,10 +187,99 @@ pub(crate) fn evaluate_sandbox(
     })
 }
 
+fn evaluate_referenced_packs(
+    lua: &Lua,
+    state: &Rc<RefCell<PlanBuilder>>,
+    req_state: &Rc<RefCell<RequireState>>,
+    pack_source: &dyn PackSource,
+    pack_digests: &mut BTreeMap<String, String>,
+) -> Result<(), KibanError> {
+    let mut evaluated = BTreeSet::new();
+    let mut index = 0usize;
+    loop {
+        let next_pack = {
+            let built = state.borrow();
+            built.packs.get(index).cloned()
+        };
+        let Some(pack) = next_pack else {
+            break;
+        };
+        index += 1;
+        if !pack_source.has_pack(&pack) {
+            return Err(KibanError::Plan(format!(
+                "unknown pack {pack:?}; built-in packs start with '@std/' or a known stack name, and external packs load from .kiban/packs, .pm/kiban, $KIBAN_PACKS_DIR, or share/kiban"
+            )));
+        }
+        if let Some(ext) = pack_source.external_pack(&pack) {
+            if !evaluated.insert(ext.name.clone()) {
+                continue;
+            }
+            eval_external_pack(lua, state, req_state, ext, pack_digests)?;
+        }
+    }
+    Ok(())
+}
+
+fn eval_external_pack(
+    lua: &Lua,
+    state: &Rc<RefCell<PlanBuilder>>,
+    req_state: &Rc<RefCell<RequireState>>,
+    ext: &ExternalPack,
+    pack_digests: &mut BTreeMap<String, String>,
+) -> Result<(), KibanError> {
+    let canonical_root = ext
+        .root
+        .canonicalize()
+        .map_err(|err| KibanError::io(&ext.root, err))?;
+    let canonical_entry = ext
+        .entry
+        .canonicalize()
+        .map_err(|err| KibanError::io(&ext.entry, err))?;
+    if !canonical_entry.starts_with(&canonical_root) {
+        return Err(KibanError::UnsafeRequire {
+            specifier: ext.name.clone(),
+            reason: "external pack entrypoint escapes pack root".to_owned(),
+        });
+    }
+
+    let pack_luaurc = LuauRc::load(&canonical_root)?;
+    if let Some(rc_digest) = &pack_luaurc.digest {
+        pack_digests.insert(format!("{}/.luaurc", ext.name), rc_digest.clone());
+    }
+
+    let source =
+        fs::read_to_string(&canonical_entry).map_err(|err| KibanError::io(&ext.entry, err))?;
+    let entry_digest = blake3::hash(source.as_bytes()).to_hex().to_string();
+    let display_entry = format!("{}/init.luau", ext.name);
+    pack_digests.insert(display_entry.clone(), entry_digest);
+
+    let previous_source = {
+        let mut builder = state.borrow_mut();
+        mem::replace(&mut builder.current_source, display_entry.clone())
+    };
+    req_state.borrow_mut().caller_stack.push(CallerFrame {
+        file: canonical_entry,
+        root: canonical_root.clone(),
+        canonical_root,
+        luaurc: pack_luaurc,
+        display_prefix: Some(ext.name.clone()),
+    });
+
+    let result = lua
+        .load(&source)
+        .set_name(format!("@{display_entry}"))
+        .exec();
+
+    let _ = req_state.borrow_mut().caller_stack.pop();
+    state.borrow_mut().current_source = previous_source;
+    result.map_err(|err| KibanError::luau(Some(ext.entry.clone()), err.to_string()))
+}
+
 fn compute_config_digest(
     luaurc_digest: Option<&str>,
     sources: &[ConfigSource],
     required_digests: &BTreeMap<String, String>,
+    pack_digests: &BTreeMap<String, String>,
 ) -> String {
     let mut hasher = Hasher::new();
     if let Some(rc_digest) = luaurc_digest {
@@ -198,6 +295,13 @@ fn compute_config_digest(
     }
     for (display_path, digest) in required_digests {
         hasher.update(b"require:");
+        hasher.update(display_path.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(digest.as_bytes());
+        hasher.update(b"\n");
+    }
+    for (display_path, digest) in pack_digests {
+        hasher.update(b"pack:");
         hasher.update(display_path.as_bytes());
         hasher.update(b"\0");
         hasher.update(digest.as_bytes());
@@ -226,7 +330,12 @@ fn eval_config_source(
         .borrow_mut()
         .current_source
         .clone_from(&src.display_path);
-    req_state.borrow_mut().caller_stack.push(src.path.clone());
+    {
+        let mut st = req_state.borrow_mut();
+        let mut frame = st.default_frame.clone();
+        frame.file.clone_from(&src.path);
+        st.caller_stack.push(frame);
+    }
     let result = lua
         .load(&src.source)
         .set_name(format!("@{}", src.display_path))
@@ -244,22 +353,25 @@ fn bind_require(
     let req_ref = Rc::clone(req_state);
     let require_fn = lua
         .create_function(move |lua, specifier: String| {
-            let (target, display_path) = {
+            let (target, display_path, next_frame) = {
                 let st = req_ref.borrow();
-                let caller = st
-                    .caller_stack
-                    .last()
-                    .map_or(st.repo_root.as_path(), PathBuf::as_path);
-                let resolved = st
+                let frame = st.caller_stack.last().unwrap_or(&st.default_frame);
+                let resolved = frame
                     .luaurc
-                    .resolve_require(&st.repo_root, caller, &specifier)
+                    .resolve_require(&frame.root, &frame.file, &specifier)
                     .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
-                let display = resolved
-                    .strip_prefix(&st.canonical_root)
+                let rel = resolved
+                    .strip_prefix(&frame.canonical_root)
                     .unwrap_or(&resolved)
                     .to_string_lossy()
                     .replace('\\', "/");
-                (resolved, display)
+                let display = match &frame.display_prefix {
+                    Some(prefix) => format!("{prefix}/{rel}"),
+                    None => rel,
+                };
+                let mut child = frame.clone();
+                child.file.clone_from(&resolved);
+                (resolved, display, child)
             };
 
             if let Some(val) = {
@@ -278,7 +390,7 @@ fn bind_require(
                         "circular require detected: {display_path}"
                     )));
                 }
-                st.caller_stack.push(target.clone());
+                st.caller_stack.push(next_frame);
             }
 
             let source = fs::read_to_string(&target).map_err(|err| {

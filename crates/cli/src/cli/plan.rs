@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use kiban_core::pack::BuiltinPackSource;
+use kiban_core::pack::CompositePackSource;
 use kiban_core::plan::PlanFilter;
 use kiban_luau::sandbox::evaluate_plan;
 
@@ -54,7 +54,8 @@ where
         return ExitCode::FAILURE;
     };
 
-    let plan = match evaluate_plan(&repo_root, &BuiltinPackSource) {
+    let pack_source = CompositePackSource::for_repo(&repo_root);
+    let plan = match evaluate_plan(&repo_root, &pack_source) {
         Ok(plan) => plan,
         Err(plan_err) => {
             let _ = writeln!(err, "kiban plan: {plan_err}");
