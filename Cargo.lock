@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "kiban"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "indoc",
  "insta",
@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-core"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "serde",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-duplicates"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "kiban-core",
@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-engine"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "globset",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-luau"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "blake3",
  "kiban-core",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-syntax"
-version = "0.0.0"
+version = "0.0.1"
 dependencies = [
  "kiban-core",
  "serde",
