@@ -310,8 +310,9 @@ fn mcp_server_executes_plan_tool_in_process() {
 fn private_persistence_enforces_modes_refuses_symlinks_and_serializes_writers() {
     let suite = Suite::new("private-io").expect("suite");
     let root = suite.scenario("state").expect("scenario");
-    let state_dir = root.path().join("private-state");
-    fs::create_dir_all(&state_dir).expect("create pre-existing state dir");
+    let state_dir = root
+        .dir("private-state")
+        .expect("create pre-existing state dir");
     fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o755))
         .expect("simulate pre-upgrade 0755 state dir");
     let trust_file = state_dir.join("trust.json");

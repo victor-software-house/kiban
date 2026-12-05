@@ -127,6 +127,12 @@ impl Scenario {
         self.cache.join("eval.json")
     }
 
+    pub(crate) fn dir(&self, rel: impl AsRef<Path>) -> io::Result<PathBuf> {
+        let target = self.confined(rel.as_ref())?;
+        fs::create_dir_all(&target)?;
+        Ok(target)
+    }
+
     pub(crate) fn file(
         &self,
         rel: impl AsRef<Path>,
