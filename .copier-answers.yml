@@ -96,6 +96,10 @@ deny_bans:
     reason: LSP protocol types live in the kiban binary
     wrappers:
     - kiban
+-   crate: unixd-os
+    reason: private persistence, flock locks, and server hardening stay isolated in kiban-core
+    wrappers:
+    - kiban-core
 deny_ignore: []
 deny_licenses:
 -   license: Zlib

@@ -1,0 +1,160 @@
+---
+source: crates/cli/tests/it/cli_surface.rs
+expression: skill_out
+---
+---
+name: kiban
+description: "Single-pass repo rule runner, LSP server, and pack runtime"
+---
+
+# kiban
+
+Single-pass repo rule runner, LSP server, and pack runtime
+
+## Triggers
+
+- Use in repositories with `kiban.luau` or `.kiban/` to run rules, checks, Git hooks, IDE setup, or the LSP server.
+
+## Constraints
+
+- Keep Phase 1 files (`kiban.luau`, `.kiban/*.luau`) pure and free of IO.
+- Put external packs under `.kiban/packs/`, `.pm/kiban/`, `$PM_STATE_DIR/env/<hash>/kiban/`, `$KIBAN_PACKS_DIR`, or `<prefix>/share/kiban/`.
+- Built-in `@std/*` packs always win over external packs with the same name.
+- Run `kiban trust` before repo-local Phase 2 callbacks run inside `kiban lsp`.
+
+## Workflows
+
+- Run `kiban plan --json` or `kiban plan --profile pre-push --tools` to inspect the active config and required tools.
+- Run `kiban check --format json` to evaluate active rules and Luau checks, or add `--fix` to apply safe autofixes.
+- Run `kiban ide setup --json` to regenerate merged Luau type declarations and the baseline JSON Schema.
+
+## Commands
+
+| Command | Summary | Hints |
+| --- | --- | --- |
+| `kiban check` | Run native rules and checks over repo files | read-only, idempotent |
+| `kiban fix` | Apply fixes and formatters matching `kiban lsp` | idempotent |
+| `kiban commit-msg` | Check a commit message or Git range | read-only, idempotent |
+| `kiban hook head` | Block direct pushes to protected branches | read-only, idempotent |
+| `kiban hook pushed` | Scan pushed commits for policy and secret errors | read-only, idempotent |
+| `kiban hook lockfile` | Check lockfile drift against manifest edits | read-only, idempotent |
+| `kiban ide setup` | Write merged Luau types, baseline schema, and user tombi config | idempotent |
+| `kiban lsp` | Start the LSP server over stdio | none |
+| `kiban mcp` | Start the MCP server over stdio | none |
+| `kiban plan` | Read Phase 1 config and print the plan or needed tools | read-only, idempotent |
+| `kiban trust` | Manage trust for repo LSP callbacks | idempotent |
+| `kiban completion` | Print the script that loads shell completion for this command | none |
+
+## Inputs
+
+### `kiban check`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `cache-file` | `string` | no | Path to the local cache file |
+| `cache-signing-key` | `string` | no | Shared secret for BLAKE3 MAC checks on remote cache files |
+| `cache-url` | `string` | no | Remote BLAKE3 cache URL (`https://`, `http://`, `file://`) |
+| `cache-write` | `boolean` | no | Upload updated cache snapshots to the remote cache; default: false |
+| `changed` | `boolean` | no | Check only files changed against the default branch; default: false |
+| `dir` | `string` | no | Repo root path (defaults to current dir) |
+| `fix` | `boolean` | no | Apply safe fixes in place and re-check edited files; default: false |
+| `no-cache` | `boolean` | no | Skip cached entries and write nothing to the local cache; default: false |
+| `profile` | `string` | no | Named profile from `kiban.luau` or `.kiban/*.luau` |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+| `selectors` | `array` | no | Optional rule, check, or group selectors (for example `rust/*`) |
+
+### `kiban fix`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `changed` | `boolean` | no | Fix only files changed against the default branch; default: false |
+| `dir` | `string` | no | Repo root path (defaults to current dir) |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+
+### `kiban commit-msg`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `dir` | `string` | no | Repo root path (defaults to current dir) |
+| `file` | `string` | no | Commit message file to check (such as `.git/COMMIT_EDITMSG`) |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+| `rev` | `string` | no | Check a Git ref or range (for example `HEAD` or `main..HEAD`) |
+| `stdin` | `boolean` | no | Read the commit message from stdin; default: false |
+
+### `kiban hook head`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `dir` | `string` | no | Repo root path (defaults to current dir) |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+
+### `kiban hook pushed`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `dir` | `string` | no | Repo root path (defaults to current dir) |
+| `no-gitleaks` | `boolean` | no | Skip gitleaks when scanning pushed commits; default: false |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+
+### `kiban hook lockfile`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `dir` | `string` | no | Repo root path (defaults to current dir) |
+| `pre-push` | `boolean` | no | Run in Git `pre-push` mode and read ref updates from stdin; default: false |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+
+### `kiban ide setup`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `dir` | `string` | no | Repo root path (defaults to current dir) |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+
+### `kiban lsp`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `dir` | `string` | no | Repo root overriding LSP `workspaceFolders` or `rootUri` |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+
+### `kiban mcp`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+
+### `kiban plan`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `component` | `string` | no | Named component to filter active checks and tools |
+| `dir` | `string` | no | Repo root path (defaults to current dir) |
+| `overlay` | `string` | no | Named overlay merged on top of the selected profile |
+| `profile` | `string` | no | Named profile to filter active checks and tools |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+| `tools` | `boolean` | no | Print only the sorted list of tools needed for this filter; default: false |
+
+### `kiban trust`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `dir` | `string` | no | Repo root path (defaults to current dir) |
+| `list` | `boolean` | no | List all trusted repo paths; default: false |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+| `revoke` | `boolean` | no | Revoke trust for the repo; default: false |
+| `status` | `boolean` | no | Print whether the repo is trusted or untrusted; default: false |
+
+### `kiban completion`
+
+| Key | Type | Required | Details |
+| --- | --- | --- | --- |
+| `quiet` | `boolean` | no | Suppress successful pretty output; default: false |
+| `shell` | `string` | yes | Shell to load completion into: bash, zsh, fish, powershell, or elvish; choices: bash, zsh, fish, powershell, elvish |
+
+## Error kinds
+
+| Kind | Exit code | Description |
+| --- | --- | --- |
+| `runtime` | 1 | Config, rule evaluation, hook, or I/O failure |
+| `usage` | 2 | Invalid CLI arguments, profile, or selector |

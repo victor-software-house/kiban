@@ -1,0 +1,238 @@
+//! Clap command grammar for `kiban`.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueHint};
+use ctl_core::completion::CompletionCommand;
+use ctl_core::prelude::{EnvPrefix as _, OutputArgs};
+
+/// Single-pass repo rule runner, LSP server, and pack runtime.
+#[derive(Debug, Parser)]
+#[command(
+    version,
+    about = "Single-pass repo rule runner, LSP server, and pack runtime",
+    arg_required_else_help = true,
+    env_prefix = "KIBAN"
+)]
+pub struct Cli {
+    /// Output format, color, quiet, and stream flags shared by all commands.
+    #[command(flatten)]
+    pub output: OutputArgs,
+    /// Command to run.
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// Top-level `kiban` subcommands.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Run native rules and checks over repo files.
+    Check(CheckArgs),
+    /// Apply fixes and formatters matching `kiban lsp`.
+    Fix(FixArgs),
+    /// Check a commit message or Git range.
+    CommitMsg(CommitMsgArgs),
+    /// Run native Git pre-push hooks (`head`, `pushed`, `lockfile`).
+    Hook(HookArgs),
+    /// Write merged Luau types and user tombi schema.
+    Ide(IdeArgs),
+    /// Start the LSP server over stdio.
+    Lsp(LspArgs),
+    /// Start the MCP server over stdio.
+    Mcp,
+    /// Read Phase 1 config and print the plan or needed tools.
+    Plan(PlanArgs),
+    /// Manage trust for repo LSP callbacks.
+    Trust(TrustArgs),
+    /// Print shell completion scripts.
+    #[command(flatten)]
+    Completion(CompletionCommand),
+}
+
+/// Arguments for `kiban check`.
+#[derive(Debug, Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Clap boolean flags for kiban check"
+)]
+pub struct CheckArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Named profile from `kiban.luau` or `.kiban/*.luau`.
+    #[arg(long, value_name = "NAME")]
+    pub profile: Option<String>,
+    /// Apply safe fixes in place and re-check edited files.
+    #[arg(long)]
+    pub fix: bool,
+    /// Check only files changed against the default branch.
+    #[arg(long)]
+    pub changed: bool,
+    /// Skip cached entries and write nothing to the local cache.
+    #[arg(long)]
+    pub no_cache: bool,
+    /// Path to the local cache file.
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
+    pub cache_file: Option<PathBuf>,
+    /// Remote BLAKE3 cache URL (`https://`, `http://`, `file://`).
+    #[arg(long, value_name = "URL")]
+    pub cache_url: Option<String>,
+    /// Shared secret for BLAKE3 MAC checks on remote cache files.
+    #[arg(long, value_name = "KEY")]
+    pub cache_signing_key: Option<String>,
+    /// Upload updated cache snapshots to the remote cache.
+    #[arg(long)]
+    pub cache_write: bool,
+    /// Optional rule, check, or group selectors (for example `rust/*`).
+    #[arg(value_name = "SELECTOR")]
+    pub selectors: Vec<String>,
+}
+
+/// Arguments for `kiban fix`.
+#[derive(Debug, Args)]
+pub struct FixArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Fix only files changed against the default branch.
+    #[arg(long)]
+    pub changed: bool,
+}
+
+/// Arguments for `kiban commit-msg`.
+#[derive(Debug, Args)]
+pub struct CommitMsgArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Read the commit message from stdin.
+    #[arg(long, conflicts_with_all = ["rev", "file"])]
+    pub stdin: bool,
+    /// Check a Git ref or range (for example `HEAD` or `main..HEAD`).
+    #[arg(long, value_name = "REV", conflicts_with_all = ["stdin", "file"])]
+    pub rev: Option<String>,
+    /// Commit message file to check (such as `.git/COMMIT_EDITMSG`).
+    #[arg(
+        value_name = "FILE",
+        value_hint = ValueHint::FilePath,
+        required_unless_present_any = ["stdin", "rev"]
+    )]
+    pub file: Option<PathBuf>,
+}
+
+/// Arguments for `kiban hook`.
+#[derive(Debug, Args)]
+pub struct HookArgs {
+    /// Native Git hook target to run.
+    #[command(subcommand)]
+    pub command: HookCommand,
+}
+
+/// Subcommands under `kiban hook`.
+#[derive(Debug, Subcommand)]
+pub enum HookCommand {
+    /// Block direct pushes to protected branches.
+    Head(HookCommonArgs),
+    /// Scan pushed commits for policy and secret errors.
+    Pushed(HookPushedArgs),
+    /// Check lockfile drift against manifest edits.
+    Lockfile(HookLockfileArgs),
+}
+
+/// Shared options for `kiban hook` subcommands.
+#[derive(Debug, Args)]
+pub struct HookCommonArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+}
+
+/// Arguments for `kiban hook pushed`.
+#[derive(Debug, Args)]
+pub struct HookPushedArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Skip gitleaks when scanning pushed commits.
+    #[arg(long)]
+    pub no_gitleaks: bool,
+}
+
+/// Arguments for `kiban hook lockfile`.
+#[derive(Debug, Args)]
+pub struct HookLockfileArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Run in Git `pre-push` mode and read ref updates from stdin.
+    #[arg(long)]
+    pub pre_push: bool,
+}
+
+/// Arguments for `kiban ide`.
+#[derive(Debug, Args)]
+pub struct IdeArgs {
+    /// IDE setup subcommand.
+    #[command(subcommand)]
+    pub command: IdeCommand,
+}
+
+/// Subcommands under `kiban ide`.
+#[derive(Debug, Subcommand)]
+pub enum IdeCommand {
+    /// Write merged Luau types, baseline schema, and user tombi config.
+    Setup(IdeSetupArgs),
+}
+
+/// Arguments for `kiban ide setup`.
+#[derive(Debug, Args)]
+pub struct IdeSetupArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+}
+
+/// Arguments for `kiban lsp`.
+#[derive(Debug, Args)]
+pub struct LspArgs {
+    /// Repo root overriding LSP `workspaceFolders` or `rootUri`.
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+}
+
+/// Arguments for `kiban plan`.
+#[derive(Debug, Args)]
+pub struct PlanArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Print only the sorted list of tools needed for this filter.
+    #[arg(long)]
+    pub tools: bool,
+    /// Named profile to filter active checks and tools.
+    #[arg(long, value_name = "NAME")]
+    pub profile: Option<String>,
+    /// Named component to filter active checks and tools.
+    #[arg(long, value_name = "NAME")]
+    pub component: Option<String>,
+    /// Named overlay merged on top of the selected profile.
+    #[arg(long, value_name = "NAME")]
+    pub overlay: Option<String>,
+}
+
+/// Arguments for `kiban trust`.
+#[derive(Debug, Args)]
+pub struct TrustArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Revoke trust for the repo.
+    #[arg(long, conflicts_with_all = ["status", "list"])]
+    pub revoke: bool,
+    /// Print whether the repo is trusted or untrusted.
+    #[arg(long, conflicts_with_all = ["revoke", "list"])]
+    pub status: bool,
+    /// List all trusted repo paths.
+    #[arg(long, conflicts_with_all = ["revoke", "status"])]
+    pub list: bool,
+}

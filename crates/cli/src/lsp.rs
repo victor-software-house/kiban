@@ -6,6 +6,7 @@ mod session;
 use std::path::PathBuf;
 
 use kiban_core::error::KibanError;
+use kiban_core::private_io;
 use lsp_server::Connection;
 use lsp_types::{
     CodeActionProviderCapability, InitializeParams, OneOf, SaveOptions, ServerCapabilities,
@@ -33,6 +34,7 @@ pub struct LspOptions {
 ///
 /// Returns [`KibanError`] if the server loop or I/O threads fail.
 pub fn run_stdio(options: &LspOptions) -> Result<(), KibanError> {
+    private_io::harden_server_process();
     let (connection, io_threads) = Connection::stdio();
     let result = serve_connection(&connection, options);
     drop(connection);

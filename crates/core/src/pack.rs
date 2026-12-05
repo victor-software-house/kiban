@@ -18,8 +18,22 @@ pub use self::generated::{
 /// Env var naming colon-separated external pack roots (set by `pm env`).
 pub const KIBAN_PACKS_DIR_ENV: &str = "KIBAN_PACKS_DIR";
 
-/// On-disk Luau rule pack loaded from `.kiban/packs`, `.pm/kiban`, or
-/// `share/kiban`.
+/// Env var overriding `pm`'s state directory (`$XDG_STATE_HOME/pm` by default).
+pub const PM_STATE_DIR_ENV: &str = "PM_STATE_DIR";
+
+/// Env inputs that locate `pm`'s state root for a repo's `pm.toml`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PmEnv<'a> {
+    /// Explicit `$PM_STATE_DIR` override.
+    pub pm_state_dir: Option<&'a OsStr>,
+    /// `$XDG_STATE_HOME` fallback base.
+    pub xdg_state_home: Option<&'a OsStr>,
+    /// `$HOME` fallback base (`$HOME/.local/state/pm`).
+    pub home: Option<&'a OsStr>,
+}
+
+/// On-disk Luau rule pack loaded from `.kiban/packs`, `.pm/kiban`, a `pm`
+/// state env root, `$KIBAN_PACKS_DIR`, or `share/kiban`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalPack {
     /// Pack name, such as `@acme/rust` or `@verctl`.
@@ -130,14 +144,26 @@ impl CompositePackSource {
     ///
     /// 1. `<repo_root>/.kiban/packs/`
     /// 2. `<repo_root>/.pm/kiban/`
-    /// 3. `$KIBAN_PACKS_DIR` (split with [`env::split_paths`])
-    /// 4. `<bin_dir>/../share/kiban/` for dirs on `$PATH`
+    /// 3. `$PM_STATE_DIR/env/<manifest-hash>/kiban/` when `<repo_root>/pm.toml`
+    ///    exists (matching `pm sync` out-of-tree placement)
+    /// 4. `$KIBAN_PACKS_DIR` (split with [`env::split_paths`])
+    /// 5. `<bin_dir>/../share/kiban/` for dirs on `$PATH`
     #[must_use]
     pub fn for_repo(repo_root: &Path) -> Self {
-        let roots = default_pack_roots(
+        let kiban_packs = env::var_os(KIBAN_PACKS_DIR_ENV);
+        let path_env = env::var_os("PATH");
+        let pm_state_dir = env::var_os(PM_STATE_DIR_ENV);
+        let xdg_state_home = env::var_os("XDG_STATE_HOME");
+        let home = env::var_os("HOME");
+        let roots = pack_roots_for_repo(
             repo_root,
-            env::var_os(KIBAN_PACKS_DIR_ENV).as_deref(),
-            env::var_os("PATH").as_deref(),
+            kiban_packs.as_deref(),
+            path_env.as_deref(),
+            PmEnv {
+                pm_state_dir: pm_state_dir.as_deref(),
+                xdg_state_home: xdg_state_home.as_deref(),
+                home: home.as_deref(),
+            },
         );
         Self::new(DirectoryPackSource::scan(&roots))
     }
@@ -168,20 +194,39 @@ impl PackSource for CompositePackSource {
     }
 }
 
-/// Returns the ordered disk pack roots for `repo_root`.
+/// Returns the ordered disk pack roots for `repo_root` without `pm` state-dir
+/// auto-discovery.
 #[must_use]
 pub fn default_pack_roots(
     repo_root: &Path,
     kiban_packs_dir: Option<&OsStr>,
     path_env: Option<&OsStr>,
 ) -> Vec<PathBuf> {
+    pack_roots_for_repo(repo_root, kiban_packs_dir, path_env, PmEnv::default())
+}
+
+/// Returns the ordered disk pack roots for `repo_root`, including `pm`'s
+/// out-of-tree state root when `<repo_root>/pm.toml` exists.
+#[must_use]
+pub fn pack_roots_for_repo(
+    repo_root: &Path,
+    kiban_packs_dir: Option<&OsStr>,
+    path_env: Option<&OsStr>,
+    pm_env: PmEnv<'_>,
+) -> Vec<PathBuf> {
     let mut roots = vec![
         repo_root.join(".kiban").join("packs"),
         repo_root.join(".pm").join("kiban"),
     ];
+    if let Some(pm_root) = pm_state_kiban_root(repo_root, pm_env)
+        && pm_root.is_dir()
+        && !roots.contains(&pm_root)
+    {
+        roots.push(pm_root);
+    }
     if let Some(raw) = kiban_packs_dir {
         for dir in env::split_paths(raw) {
-            if !dir.as_os_str().is_empty() {
+            if !dir.as_os_str().is_empty() && !roots.contains(&dir) {
                 roots.push(dir);
             }
         }
@@ -197,6 +242,55 @@ pub fn default_pack_roots(
         }
     }
     roots
+}
+
+/// Resolves `pm`'s default out-of-tree `kiban` projection directory for
+/// `<repo_root>/pm.toml`, matching `pm-store`'s `env/<blake3-32>/kiban` layout.
+#[must_use]
+pub fn pm_state_kiban_root(repo_root: &Path, pm_env: PmEnv<'_>) -> Option<PathBuf> {
+    let manifest_path = repo_root.join("pm.toml");
+    if !manifest_path.is_file() {
+        return None;
+    }
+    let state_root = pm_env
+        .pm_state_dir
+        .filter(|raw| !raw.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            pm_env
+                .xdg_state_home
+                .filter(|raw| !raw.is_empty())
+                .map(|xdg| PathBuf::from(xdg).join("pm"))
+        })
+        .or_else(|| {
+            pm_env
+                .home
+                .filter(|raw| !raw.is_empty())
+                .map(|home| PathBuf::from(home).join(".local").join("state").join("pm"))
+        })?;
+    let abs = canonical_or_abs(&manifest_path)?;
+    let hex = blake3::hash(abs.as_os_str().as_encoded_bytes()).to_hex();
+    Some(
+        state_root
+            .join("env")
+            .join(&hex.as_str()[..32])
+            .join("kiban"),
+    )
+}
+
+fn canonical_or_abs(path: &Path) -> Option<PathBuf> {
+    if let Ok(canon) = fs::canonicalize(path) {
+        return Some(canon);
+    }
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+        && let Ok(canon_parent) = fs::canonicalize(parent)
+    {
+        return Some(canon_parent.join(name));
+    }
+    if path.is_absolute() {
+        return Some(path.to_path_buf());
+    }
+    env::current_dir().ok().map(|cwd| cwd.join(path))
 }
 
 fn scan_pack_root(root: &Path, out: &mut BTreeMap<String, ExternalPack>) {
@@ -220,13 +314,17 @@ fn scan_pack_root(root: &Path, out: &mut BTreeMap<String, ExternalPack>) {
     dirs.sort_by(|left, right| left.0.cmp(&right.0));
 
     for (first, first_path) in dirs {
+        let normalized = first.strip_prefix('@').unwrap_or(&first);
+        if normalized.is_empty() {
+            continue;
+        }
         let direct_entry = first_path.join("init.luau");
         if direct_entry.is_file() {
-            let pack_ref = format!("@{first}");
+            let pack_ref = format!("@{normalized}");
             register_external_pack(out, pack_ref, first_path, direct_entry);
             continue;
         }
-        scan_namespace_dir(&first, &first_path, out);
+        scan_namespace_dir(normalized, &first_path, out);
     }
 }
 

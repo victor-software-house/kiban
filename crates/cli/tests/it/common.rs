@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
 use std::{fs, io};
 
 use kiban::core::cache::CacheMode;
@@ -18,6 +19,25 @@ pub(crate) fn fixture_dir(rel: &str) -> PathBuf {
         .join("tests")
         .join("fixtures")
         .join(rel)
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "integration test helper fails the test if the compiled kiban binary cannot spawn"
+)]
+pub(crate) fn run_kiban_bin(args: &[&str]) -> (ExitCode, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_kiban"))
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("spawn kiban binary");
+    let raw_code = output.status.code().unwrap_or(1);
+    let code = ExitCode::from(u8::try_from(raw_code).unwrap_or(1));
+    (
+        code,
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
 }
 
 pub(crate) fn check_dir(dir: &Path) -> Result<CheckReport, KibanError> {

@@ -15,6 +15,9 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
+anyhow.workspace = true
+clap.workspace = true
+ctl-core.workspace = true
 kiban-core.workspace = true
 kiban-engine.workspace = true
 kiban-luau.workspace = true

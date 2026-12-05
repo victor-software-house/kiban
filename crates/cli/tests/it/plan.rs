@@ -2,18 +2,17 @@ use std::env;
 use std::process::ExitCode;
 
 use indoc::indoc;
-use kiban::cli;
 use kiban::core::error::KibanError;
 use kiban::core::pack::{
-    BuiltinPackSource, CompositePackSource, DirectoryPackSource, PackSource as _,
-    default_pack_roots,
+    BuiltinPackSource, CompositePackSource, DirectoryPackSource, PackSource as _, PmEnv,
+    default_pack_roots, pack_roots_for_repo, pm_state_kiban_root,
 };
 use kiban::core::plan::{PlanFilter, Severity, TargetOs};
 use kiban::engine::ide::{IdeSetupOptions, run_ide_setup};
 use kiban::luau::sandbox::evaluate_plan;
 use serde_json::Value;
 
-use crate::common::{Suite, fixture_dir};
+use crate::common::{Suite, fixture_dir, run_kiban_bin};
 
 #[test]
 fn loads_split_kiban_dir_and_filters_profiles() {
@@ -188,44 +187,27 @@ fn allows_reentrant_builder_calls_from_metamethod_without_abort() {
 
 #[test]
 fn cli_plan_outputs_tools_for_selected_profile() {
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = cli::run(
-        [
-            "kiban".into(),
-            "plan".into(),
-            "--dir".into(),
-            fixture_dir("plan/cli-plan").display().to_string(),
-            "--profile".into(),
-            "fast".into(),
-            "--tools".into(),
-        ],
-        &mut out,
-        &mut err,
-    );
+    let dir = fixture_dir("plan/cli-plan").display().to_string();
+    let (code, stdout, stderr) =
+        run_kiban_bin(&["plan", "--dir", &dir, "--profile", "fast", "--tools"]);
     assert_eq!(code, ExitCode::SUCCESS, "kiban plan --tools must succeed");
-    assert!(err.is_empty(), "stderr must be empty on success");
+    assert!(stderr.is_empty(), "stderr must be empty on success");
     assert_eq!(
-        String::from_utf8(out).as_deref(),
-        Ok("typos\n"),
+        stdout, "typos\n",
         "kiban plan --tools must print only active tools"
     );
 }
 
 #[test]
 fn cli_usage_spec_emits_kdl() {
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = cli::run(["kiban".into(), "--usage-spec".into()], &mut out, &mut err);
+    let (code, spec, stderr) = run_kiban_bin(&["--usage-spec"]);
     assert_eq!(code, ExitCode::SUCCESS, "kiban --usage-spec must succeed");
-    assert!(err.is_empty(), "stderr must be empty on success");
-    let spec = String::from_utf8(out).expect("usage spec must be valid UTF-8");
-    let header: Vec<&str> = spec.lines().take(2).collect();
-    assert_eq!(
-        header,
-        vec!["name kiban", "bin kiban"],
-        "usage spec must start with kiban header, got: {spec}"
-    );
+    assert!(stderr.is_empty(), "stderr must be empty on success");
+    insta::with_settings!({
+        filters => vec![(r#"version "[^"]+""#, r#"version "[VERSION]""#)],
+    }, {
+        insta::assert_snapshot!("cli_usage_spec", spec);
+    });
 }
 
 #[test]
@@ -257,29 +239,16 @@ fn loads_external_packs_from_kiban_packs_and_pm_dir() {
         "external pm pack check must attribute source to pack entrypoint"
     );
 
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = cli::run(
-        [
-            "kiban".into(),
-            "check".into(),
-            "--dir".into(),
-            dir.display().to_string(),
-            "--format".into(),
-            "json".into(),
-            "--no-cache".into(),
-        ],
-        &mut out,
-        &mut err,
-    );
+    let dir_str = dir.display().to_string();
+    let (code, stdout, stderr) =
+        run_kiban_bin(&["check", "--dir", &dir_str, "--format", "json", "--no-cache"]);
     assert_eq!(
         code,
         ExitCode::FAILURE,
-        "kiban check must fail on external pack error diagnostic (stderr={})",
-        String::from_utf8_lossy(&err)
+        "kiban check must fail on external pack error diagnostic (stderr={stderr})"
     );
     let parsed: Value =
-        serde_json::from_slice(&out).expect("kiban check --format json must emit valid JSON");
+        serde_json::from_str(&stdout).expect("kiban check --format json must emit valid JSON");
     let rule_ids: Vec<&str> = parsed["diagnostics"]
         .as_array()
         .expect("diagnostics array must exist")
@@ -432,5 +401,176 @@ fn external_pack_require_cannot_escape_pack_root() {
     assert!(
         escape_err.contains("parent-directory traversal"),
         "expected parent-directory traversal error, got: {escape_err}"
+    );
+}
+
+#[test]
+fn external_pack_discovery_normalizes_at_prefixed_mounts() {
+    let suite = Suite::new("at-prefixed-packs").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+
+    repo.file("kiban.luau", r#"use { "@acme/rust", "@verctl" }"#)
+        .expect("write kiban.luau");
+    repo.file(
+        ".pm/kiban/@acme/rust/init.luau",
+        r#"rule "acme/at-mount" { lang = "rust", on = "line_comment", pattern = "AT" }"#,
+    )
+    .expect("write @-prefixed scoped pack");
+    repo.file(
+        ".pm/kiban/@verctl/init.luau",
+        r#"rule "verctl/at-mount" { lang = "rust", on = "line_comment", pattern = "VC" }"#,
+    )
+    .expect("write @-prefixed flat pack");
+    repo.file(
+        ".pm/kiban/@/init.luau",
+        r#"rule "bad/bare-at" { lang = "rust", on = "line_comment", pattern = "BAD" }"#,
+    )
+    .expect("write bare @ dir");
+
+    let source =
+        CompositePackSource::new(DirectoryPackSource::scan(&[repo.path().join(".pm/kiban")]));
+    assert!(
+        source.external_pack("@@acme/rust").is_none(),
+        "must never double-prefix @-named mount dirs"
+    );
+    assert!(
+        source.external_pack("@").is_none(),
+        "bare @ directory must be ignored"
+    );
+
+    let plan = evaluate_plan(repo.path(), &source).expect("plan with @-prefixed mounts");
+    let rule_ids: Vec<&str> = plan.rules.iter().map(|rule| rule.id.as_str()).collect();
+    assert_eq!(
+        rule_ids,
+        vec!["acme/at-mount", "verctl/at-mount"],
+        "@-prefixed mount dirs must normalize to @namespace/name and @name"
+    );
+}
+
+#[test]
+fn external_pack_discovery_resolves_pm_out_of_tree_state_root() {
+    let suite = Suite::new("pm-state-root").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+    let state_dir = suite.scenario("pm-state").expect("create state dir");
+    let env_dir = suite.scenario("env-packs").expect("create env packs");
+
+    assert!(
+        pm_state_kiban_root(
+            repo.path(),
+            PmEnv {
+                pm_state_dir: Some(state_dir.path().as_os_str()),
+                xdg_state_home: None,
+                home: None,
+            },
+        )
+        .is_none(),
+        "pm state root must stay absent when repo has no pm.toml"
+    );
+
+    repo.file("pm.toml", "version = 1\n")
+        .expect("write pm.toml");
+    repo.file("kiban.luau", r#"use { "@pmstate/rust", "@shared/win" }"#)
+        .expect("write kiban.luau");
+    repo.file(
+        ".pm/kiban/shared/win/init.luau",
+        r#"rule "shared/from-local-pm" { lang = "rust", on = "line_comment", pattern = "LOCAL" }"#,
+    )
+    .expect("write local .pm/kiban override");
+    env_dir
+        .file(
+            "pmstate/rust/init.luau",
+            r#"rule "pmstate/from-env" { lang = "rust", on = "line_comment", pattern = "ENV" }"#,
+        )
+        .expect("write lower-priority KIBAN_PACKS_DIR fallback");
+
+    let pm_root = pm_state_kiban_root(
+        repo.path(),
+        PmEnv {
+            pm_state_dir: Some(state_dir.path().as_os_str()),
+            xdg_state_home: None,
+            home: None,
+        },
+    )
+    .expect("pm.toml must resolve out-of-tree pm state kiban root");
+
+    let rel = pm_root
+        .strip_prefix(state_dir.path())
+        .expect("resolved path must live under PM_STATE_DIR")
+        .to_path_buf();
+    state_dir
+        .file(
+            rel.join("pmstate/rust/init.luau"),
+            r#"rule "pmstate/from-state" { lang = "rust", on = "line_comment", pattern = "STATE" }"#,
+        )
+        .expect("write pm state pack");
+    state_dir
+        .file(
+            rel.join("shared/win/init.luau"),
+            r#"rule "shared/from-state" { lang = "rust", on = "line_comment", pattern = "SHADOW" }"#,
+        )
+        .expect("write pm state shadow candidate");
+
+    let env_packs = env::join_paths([env_dir.path()]).expect("join KIBAN_PACKS_DIR");
+    let roots = pack_roots_for_repo(
+        repo.path(),
+        Some(&env_packs),
+        None,
+        PmEnv {
+            pm_state_dir: Some(state_dir.path().as_os_str()),
+            xdg_state_home: None,
+            home: None,
+        },
+    );
+    let source = CompositePackSource::new(DirectoryPackSource::scan(&roots));
+    let plan = evaluate_plan(repo.path(), &source).expect("plan with pm state root");
+    let rule_ids: Vec<&str> = plan.rules.iter().map(|rule| rule.id.as_str()).collect();
+    assert_eq!(
+        rule_ids,
+        vec!["pmstate/from-state", "shared/from-local-pm"],
+        ".pm/kiban must beat pm state root, which must beat KIBAN_PACKS_DIR"
+    );
+}
+
+#[test]
+fn pm_state_kiban_root_resolves_xdg_and_home_fallbacks() {
+    let suite = Suite::new("pm-state-fallbacks").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+    let state_dir = suite.scenario("state").expect("create state dir");
+    repo.file("pm.toml", "version = 1\n")
+        .expect("write pm.toml");
+
+    let xdg_root = pm_state_kiban_root(
+        repo.path(),
+        PmEnv {
+            pm_state_dir: None,
+            xdg_state_home: Some(state_dir.path().as_os_str()),
+            home: None,
+        },
+    )
+    .expect("XDG_STATE_HOME fallback must resolve");
+    assert!(
+        xdg_root.starts_with(state_dir.path().join("pm").join("env")),
+        "XDG_STATE_HOME fallback must append pm/env/<hash>/kiban"
+    );
+
+    let home_root = pm_state_kiban_root(
+        repo.path(),
+        PmEnv {
+            pm_state_dir: None,
+            xdg_state_home: None,
+            home: Some(state_dir.path().as_os_str()),
+        },
+    )
+    .expect("HOME fallback must resolve");
+    assert!(
+        home_root.starts_with(
+            state_dir
+                .path()
+                .join(".local")
+                .join("state")
+                .join("pm")
+                .join("env")
+        ),
+        "HOME fallback must append .local/state/pm/env/<hash>/kiban"
     );
 }

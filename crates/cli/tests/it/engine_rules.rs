@@ -1,7 +1,6 @@
 use std::process::ExitCode;
 
 use insta::assert_snapshot;
-use kiban::cli;
 use kiban::core::cache::{CacheMode, CacheSource, RemoteCacheConfig, RemoteCacheWrite};
 use kiban::core::pack::BuiltinPackSource;
 use kiban::engine::engine::{CheckOptions, run_check};
@@ -10,7 +9,7 @@ use kiban::luau::sandbox::evaluate_plan;
 use kiban::syntax::Parser;
 use kiban::syntax::lang::Language;
 
-use crate::common::{Suite, check_dir, fixture_dir, render_diagnostics};
+use crate::common::{Suite, check_dir, fixture_dir, render_diagnostics, run_kiban_bin};
 
 #[test]
 fn all_ten_static_grammars_parse_cleanly() {
@@ -232,28 +231,24 @@ fn detects_parent_require_in_luau_via_treesitter() {
 #[test]
 fn cli_check_emits_github_annotations_and_nonzero_exit_on_errors() {
     let fixture = fixture_dir("rules/rust/core");
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = cli::run(
-        [
-            "kiban".into(),
-            "check".into(),
-            "--dir".into(),
-            fixture.display().to_string(),
-            "--profile".into(),
-            "ci".into(),
-            "--no-cache".into(),
-        ],
-        &mut out,
-        &mut err,
-    );
+    let fixture_str = fixture.display().to_string();
+    let (code, stdout, stderr) = run_kiban_bin(&[
+        "check",
+        "--dir",
+        &fixture_str,
+        "--profile",
+        "ci",
+        "--no-cache",
+    ]);
 
     assert_eq!(
         code,
         ExitCode::FAILURE,
         "kiban check must exit non-zero when error diagnostics exist"
     );
-    assert!(err.is_empty(), "stderr must stay empty on normal check run");
-    let stdout = String::from_utf8(out).expect("stdout must be UTF-8");
+    assert!(
+        stderr.is_empty(),
+        "stderr must stay empty on normal check run"
+    );
     assert_snapshot!("rust_core_github_annotations", stdout);
 }
