@@ -1,5 +1,7 @@
 //! Tests for tool adapters, language checks, and Rust check commands.
 
+#[cfg(unix)]
+use std::io;
 use std::path::Path;
 use std::process::Command;
 
@@ -16,6 +18,8 @@ use kiban::syntax::lang::Language;
 use rstest::rstest;
 use serde_json::json;
 
+#[cfg(unix)]
+use crate::common::Scenario;
 use crate::common::Suite;
 
 #[rstest]
@@ -166,7 +170,7 @@ fn adapter_registry_and_config_materialization_cover_every_adapter() {
 }
 
 #[cfg(unix)]
-fn build_stub_adapter_plan(sc: &crate::common::Scenario) -> Plan {
+fn build_stub_adapter_plan(sc: &Scenario) -> io::Result<Plan> {
     let stubs: [(&str, &str, &str, &str); 8] = [
         (
             "typos",
@@ -262,7 +266,7 @@ fn build_stub_adapter_plan(sc: &crate::common::Scenario) -> Plan {
     plan.overrides
         .insert("shellcheck".to_owned(), json!({ "severity": "warning" }));
     for (id, rel, glob, script) in stubs {
-        let bin = sc.executable(rel, script).expect("write stub");
+        let bin = sc.executable(rel, script)?;
         plan.tools.push(ToolAdapterSpec {
             id: id.to_owned(),
             bin: bin.display().to_string(),
@@ -270,7 +274,7 @@ fn build_stub_adapter_plan(sc: &crate::common::Scenario) -> Plan {
             defined_in: "kiban.luau".to_owned(),
         });
     }
-    plan
+    Ok(plan)
 }
 
 #[cfg(unix)]
@@ -279,7 +283,7 @@ fn stub_linter_adapters_parse_all_structured_outputs() {
     let suite = Suite::new("adapter-linter-stubs").expect("suite");
     let sc = suite.scenario("repo").expect("scenario");
     let cache_dir = sc.path().join("cfg");
-    let plan = build_stub_adapter_plan(&sc);
+    let plan = build_stub_adapter_plan(&sc).expect("build stub plan");
 
     let resolved = resolve_active_adapters(&plan, &[], TrustLevel::Trusted, Some(&cache_dir))
         .expect("resolve adapters");
@@ -366,6 +370,15 @@ fn stub_linter_adapters_parse_all_structured_outputs() {
     .expect("run nixfmt adapter");
     assert_eq!(nix_diags.len(), 1);
     assert_eq!(nix_diags[0].rule_id, "nixfmt/format");
+}
+
+#[cfg(unix)]
+#[test]
+fn stub_linter_adapters_run_on_discovered_files() {
+    let suite = Suite::new("adapter-file-stubs").expect("suite");
+    let sc = suite.scenario("repo").expect("scenario");
+    let cache_dir = sc.path().join("cfg");
+    let plan = build_stub_adapter_plan(&sc).expect("build stub plan");
 
     sc.file("README.md", "say blorp florb\n").expect("write md");
     let discovered: Vec<DiscoveredFile> =
@@ -379,9 +392,13 @@ fn stub_linter_adapters_parse_all_structured_outputs() {
         Some(&cache_dir),
     )
     .expect("run adapters on files");
-    let file_rules: Vec<&str> = file_diags.iter().map(|d| d.rule_id.as_str()).collect();
+    let md_rules: Vec<&str> = file_diags
+        .iter()
+        .filter(|d| d.path == "README.md")
+        .map(|d| d.rule_id.as_str())
+        .collect();
     assert_eq!(
-        file_rules,
+        md_rules,
         vec![
             "typos/spelling",
             "typos/spelling",
@@ -397,7 +414,7 @@ fn stub_formatter_adapters_reformat_sources() {
     let suite = Suite::new("adapter-fmt-stubs").expect("suite");
     let sc = suite.scenario("repo").expect("scenario");
     let cache_dir = sc.path().join("cfg");
-    let plan = build_stub_adapter_plan(&sc);
+    let plan = build_stub_adapter_plan(&sc).expect("build stub plan");
 
     let sh_source = indoc! {"
         #!/bin/sh
