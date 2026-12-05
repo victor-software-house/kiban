@@ -29,8 +29,8 @@ thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
-// SAFETY: delegates every GlobalAlloc method directly to std::alloc::System
-// without altering layout, alignment, or memory validity.
+// Safety: forwards each call straight to `System` with no change to layout or
+// memory rules.
 #[expect(
     unsafe_code,
     reason = "delegates GlobalAlloc straight to std::alloc::System while counting on the current thread"
