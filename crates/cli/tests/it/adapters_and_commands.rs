@@ -137,10 +137,11 @@ fn adapter_registry_and_config_materialization_cover_every_adapter() {
         }),
     );
 
+    let empty_globs: &[&str] = &[];
     for &adapter in AdapterId::ALL {
         assert_eq!(AdapterId::parse(adapter.as_str()), Some(adapter));
         assert_eq!(adapter.default_bin(), adapter.as_str());
-        assert_ne!(adapter.default_globs(), []);
+        assert_ne!(adapter.default_globs(), empty_globs);
         let first = materialize_adapter_config(adapter, &plan, Some(&cache_dir))
             .expect("materialize first")
             .expect("config path present");
