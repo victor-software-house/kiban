@@ -1,4 +1,4 @@
-//! Valgrind DHAT heap benchmarks for `kiban`.
+//! Heap checks for `kiban` under Valgrind.
 
 use std::hint::black_box;
 

@@ -1,0 +1,7 @@
+# Loaded when MISE_ENV includes `bench` (CI perf.yml or local
+# `MISE_ENV=dev,bench mise run perf:run`). Linux-only so macOS locks stay
+# unchanged.
+
+[tools]
+"conda:valgrind" = { version = "3.27.1", os = ["linux"] }
+"github:gungraun/gungraun" = { version = "0.20.1", os = ["linux"] }

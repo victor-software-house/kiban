@@ -1,8 +1,7 @@
-//! Always-on deterministic allocation gate for `kiban` hot paths.
+//! Counts heap calls on hot paths during tests.
 //!
-//! Runs inside `verify:test` on every pull request (macOS and Linux, no
-//! Valgrind required) using a per-thread counting global allocator wrapping
-//! [`System`].
+//! Runs on macOS and Linux with no Valgrind tool.
+//! A small wrapper around [`System`] counts each call.
 
 #![allow(
     missing_docs,
@@ -40,12 +39,12 @@ unsafe impl GlobalAlloc for CountingAllocator {
                 ALLOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
             }
         });
-        // SAFETY: forwards unchanged layout directly to the system allocator.
+        // Safety: forwards unchanged layout directly to the system allocator.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: forwards unchanged pointer and layout directly to System.
+        // Safety: forwards unchanged pointer and layout directly to System.
         unsafe { System.dealloc(ptr, layout) }
     }
 
@@ -55,7 +54,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
                 ALLOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
             }
         });
-        // SAFETY: forwards unchanged pointer, layout, and new_size directly to
+        // Safety: forwards unchanged pointer, layout, and new_size directly to
         // System.
         unsafe { System.realloc(ptr, layout, new_size) }
     }

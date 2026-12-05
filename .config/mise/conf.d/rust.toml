@@ -83,3 +83,40 @@ env = { RUSTDOCFLAGS = "--cfg docsrs -D warnings", CARGO_TARGET_DIR = "target/ru
 [tasks."check:docs"]
 description = "docs.rs metadata, feature labels, and error docs"
 file = ".config/mise/scripts/rust/check-docs.sh"
+
+[tasks."verify:coverage"]
+description = "Workspace and PR diff coverage via cargo-llvm-cov"
+file = ".config/mise/scripts/rust/coverage.sh"
+
+[tasks."verify:coverage".env]
+CARGO_TARGET_DIR = "target/llvm-cov-target"
+RUST_COVERAGE_MIN_LINES = "80"
+RUST_COVERAGE_MIN_REGIONS = "75"
+RUST_COVERAGE_MIN_DIFF = "85"
+RUST_COVERAGE_DOCTESTS = "true"
+
+[tasks."perf:build"]
+description = "Build base and head Gungraun benchmark binaries at 1 CGU"
+file = ".config/mise/scripts/rust/perf-build.sh"
+
+[tasks."perf:build".env]
+MBX_DISABLE = "1"
+PERF_MANIFEST_PATH = "bench/Cargo.toml"
+
+[tasks."perf:run"]
+description = "Run a Valgrind Gungraun shard against base and gate regressions"
+file = ".config/mise/scripts/rust/perf-run.sh"
+
+[tasks."perf:run".env]
+MBX_DISABLE = "1"
+PERF_MANIFEST_PATH = "bench/Cargo.toml"
+PERF_TOLERANCE_PCT = "0.5"
+PERF_CACHE_SIM = "true"
+
+[tasks."perf:check"]
+description = "Format, clippy, and unit-test the excluded bench workspace"
+file = ".config/mise/scripts/rust/perf-check.sh"
+
+[tasks."perf:check".env]
+CARGO_TARGET_DIR = "target/bench-check"
+PERF_MANIFEST_PATH = "bench/Cargo.toml"
