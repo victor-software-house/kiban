@@ -120,6 +120,19 @@ impl Scenario {
         Ok(target)
     }
 
+    #[cfg(unix)]
+    pub(crate) fn executable(
+        &self,
+        rel: impl AsRef<Path>,
+        body: impl AsRef<[u8]>,
+    ) -> io::Result<PathBuf> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let target = self.file(rel, body)?;
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o755))?;
+        Ok(target)
+    }
+
     pub(crate) fn copy_fixture_dir(&self, fixture_rel: &str) -> io::Result<()> {
         let src = fixture_dir(fixture_rel);
         copy_tree(&src, &self.repo)

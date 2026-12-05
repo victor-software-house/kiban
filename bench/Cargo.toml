@@ -18,7 +18,6 @@ indoc = "2.0.8"
 kiban-core = { path = "../crates/core" }
 kiban-duplicates = { path = "../crates/duplicates" }
 kiban-engine = { path = "../crates/engine" }
-kiban-luau = { path = "../crates/luau" }
 kiban-syntax = { path = "../crates/syntax" }
 tempfile = "3.27.0"
 

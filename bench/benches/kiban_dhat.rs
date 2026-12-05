@@ -4,34 +4,34 @@ use std::hint::black_box;
 
 use gungraun::{LibraryBenchmarkConfig, Tool, library_benchmark, library_benchmark_group, main};
 use kiban_bench::{
-    CacheState, DuplicatesCorpus, EngineCorpus, run_duplicates, run_engine_check,
-    setup_duplicates_corpus, setup_engine_corpus,
+    FragmentIndexCorpus, run_eval_cache_roundtrip, run_fragment_index, setup_eval_cache,
+    setup_fragment_index_corpus,
 };
+use kiban_core::cache::EvalCache;
 
-fn drop_duplicates(result: (DuplicatesCorpus, usize)) {
+fn drop_fragments(result: (FragmentIndexCorpus, usize)) {
     drop(black_box(result));
 }
 
-fn drop_engine(result: (EngineCorpus, usize)) {
+fn drop_cache(result: (EvalCache, usize)) {
     drop(black_box(result));
 }
 
-#[library_benchmark(setup = setup_duplicates_corpus, teardown = drop_duplicates)]
-fn duplicates_heap(corpus: DuplicatesCorpus) -> (DuplicatesCorpus, usize) {
-    let count = black_box(run_duplicates(black_box(&corpus)));
+#[library_benchmark(setup = setup_fragment_index_corpus, teardown = drop_fragments)]
+fn duplicate_index_heap(corpus: FragmentIndexCorpus) -> (FragmentIndexCorpus, usize) {
+    let count = black_box(run_fragment_index(black_box(&corpus)));
     (corpus, count)
 }
 
-#[library_benchmark(setup = setup_engine_corpus, teardown = drop_engine)]
-#[bench::warm(CacheState::Warm)]
-fn engine_warm_heap(corpus: EngineCorpus) -> (EngineCorpus, usize) {
-    let count = black_box(run_engine_check(black_box(&corpus), CacheState::Warm));
-    (corpus, count)
+#[library_benchmark(setup = setup_eval_cache, teardown = drop_cache)]
+fn eval_cache_roundtrip_heap(cache: EvalCache) -> (EvalCache, usize) {
+    let count = black_box(run_eval_cache_roundtrip(black_box(&cache)));
+    (cache, count)
 }
 
 library_benchmark_group!(
     name = kiban_dhat_group,
-    benchmarks = [duplicates_heap, engine_warm_heap]
+    benchmarks = [duplicate_index_heap, eval_cache_roundtrip_heap]
 );
 
 main!(

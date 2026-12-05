@@ -6,13 +6,12 @@ use std::hint::black_box;
 use std::path::PathBuf;
 
 use indoc::{formatdoc, indoc};
-use kiban_core::cache::CacheMode;
-use kiban_core::pack::BuiltinPackSource;
+use kiban_core::cache::{CacheMode, DuplicateFragment, EvalCache};
+use kiban_core::diagnostic::Span;
 use kiban_core::plan::Plan;
 use kiban_duplicates::{DuplicateConfig, detect_duplicates, extract_fragments};
 use kiban_engine::engine::{CheckOptions, run_check};
 use kiban_engine::files::FileScope;
-use kiban_luau::sandbox::evaluate_plan;
 use kiban_syntax::Parser;
 use kiban_syntax::lang::Language;
 use tempfile::TempDir;
@@ -220,8 +219,10 @@ pub fn setup_engine_corpus(cache: CacheState) -> EngineCorpus {
             .unwrap_or_else(|err| panic!("write source: {err}"));
     }
 
-    let plan = evaluate_plan(&repo, &BuiltinPackSource)
-        .unwrap_or_else(|err| panic!("evaluate_plan: {err}"));
+    let plan = Plan {
+        packs: vec!["@std/rust".to_owned()],
+        ..Plan::default()
+    };
     let cache_file = dir.path().join("eval.json");
 
     if cache == CacheState::Warm {
@@ -269,4 +270,84 @@ pub fn run_engine_check(corpus: &EngineCorpus, cache: CacheState) -> usize {
     )
     .unwrap_or_else(|err| panic!("run_check: {err}"));
     black_box(report.diagnostics.len())
+}
+
+/// Pre-built fragments for pure-Rust heap runs.
+#[derive(Debug)]
+pub struct FragmentIndexCorpus {
+    /// Synthetic file fragments ready for clone checks.
+    pub files: Vec<(String, Vec<DuplicateFragment>)>,
+    /// Default clone check config.
+    pub config: DuplicateConfig,
+}
+
+/// Builds 16 files of synthetic fragments without C grammars.
+#[must_use]
+pub fn setup_fragment_index_corpus() -> FragmentIndexCorpus {
+    let files = (0..16_usize)
+        .map(|file_idx| {
+            let frags = (0..6_usize)
+                .map(|frag_idx| DuplicateFragment {
+                    language: "rust".to_owned(),
+                    digest: format!("digest-{:02}", (file_idx + frag_idx) % 8),
+                    span: Span {
+                        line: frag_idx * 10 + 1,
+                        column: 1,
+                        end_line: frag_idx * 10 + 8,
+                        end_column: 1,
+                        byte_start: 0,
+                        byte_end: 0,
+                    },
+                    tokens: 40,
+                    lines: 8,
+                })
+                .collect();
+            (format!("src/mod_{file_idx}.rs"), frags)
+        })
+        .collect();
+    FragmentIndexCorpus {
+        files,
+        config: DuplicateConfig::default(),
+    }
+}
+
+/// Indexes synthetic fragments into duplicate diagnostics.
+#[must_use]
+pub fn run_fragment_index(corpus: &FragmentIndexCorpus) -> usize {
+    let borrowed: Vec<(&str, &[DuplicateFragment])> = corpus
+        .files
+        .iter()
+        .map(|(path, frags)| (path.as_str(), frags.as_slice()))
+        .collect();
+    let diags = detect_duplicates(&borrowed, &corpus.config, &BTreeMap::new());
+    black_box(diags.len())
+}
+
+/// Builds a populated evaluation cache for heap profiling.
+#[must_use]
+pub fn setup_eval_cache() -> EvalCache {
+    let mut cache = EvalCache::new("bench-digest-0001");
+    for idx in 0..32_usize {
+        cache.record(
+            format!("src/file_{idx}.rs"),
+            format!("blake-{idx:04}"),
+            Vec::new(),
+        );
+    }
+    cache
+}
+
+/// Round-trips `cache` through signed JSON encoding and decoding.
+///
+/// # Panics
+///
+/// Panics if encoding or decoding fails.
+#[must_use]
+pub fn run_eval_cache_roundtrip(cache: &EvalCache) -> usize {
+    let encoded = cache
+        .encode_authenticated("bench-secret-key")
+        .unwrap_or_else(|err| panic!("encode: {err}"));
+    let decoded = EvalCache::decode_authenticated(&encoded, "bench-secret-key")
+        .unwrap_or_else(|err| panic!("decode: {err}"));
+    black_box(decoded.entries.len())
 }
