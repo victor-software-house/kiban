@@ -3,7 +3,6 @@ use std::process::ExitCode;
 
 use indoc::indoc;
 use insta::assert_snapshot;
-use kiban::cli;
 use kiban::core::cache::CacheMode;
 use kiban::core::error::KibanError;
 use kiban::core::pack::BuiltinPackSource;
@@ -11,7 +10,7 @@ use kiban::engine::engine::{CheckOptions, CheckReport, run_check};
 use kiban::engine::files::FileScope;
 use kiban::luau::sandbox::evaluate_plan;
 
-use crate::common::{Scenario, Suite, check_dir, render_diagnostics};
+use crate::common::{Scenario, Suite, check_dir, render_diagnostics, run_kiban_bin};
 
 fn rust_fns(count: usize) -> String {
     let mut out = String::new();
@@ -417,25 +416,12 @@ fn enforces_single_integration_binary_and_generated_exclusions() {
     )
     .expect("must write fixture test");
 
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = cli::run(
-        [
-            "kiban".into(),
-            "check".into(),
-            "--dir".into(),
-            repo.path().display().to_string(),
-            "--no-cache".into(),
-        ],
-        &mut out,
-        &mut err,
-    );
+    let dir_str = repo.path().display().to_string();
+    let (code, stdout, stderr) = run_kiban_bin(&["check", "--dir", &dir_str, "--no-cache"]);
     assert_eq!(
         code,
         ExitCode::SUCCESS,
-        "single it binary with broken non-member fixture Cargo.toml must pass (stdout={}, stderr={})",
-        String::from_utf8_lossy(&out),
-        String::from_utf8_lossy(&err)
+        "single it binary with broken non-member fixture Cargo.toml must pass (stdout={stdout}, stderr={stderr})"
     );
 
     let generated = suite.scenario("generated").expect("must create scenario");

@@ -4,7 +4,6 @@ use std::process::{Command, ExitCode, Output, Stdio};
 use std::{env, fs, io};
 
 use indoc::{formatdoc, indoc};
-use kiban::cli;
 use kiban::core::plan::Plan;
 use kiban::engine::checks::commit_msg::{
     CommentHandling, CommitMsgConfig, validate_commit_message, validate_commit_message_with_mode,
@@ -12,7 +11,7 @@ use kiban::engine::checks::commit_msg::{
 use kiban::engine::checks::{Selector, line_span};
 use kiban::engine::hooks::{SecretScan, run_hook_head, run_hook_pushed};
 
-use crate::common::{Suite, check_dir_with_selectors, render_diagnostics};
+use crate::common::{Suite, check_dir_with_selectors, render_diagnostics, run_kiban_bin};
 
 fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
     let out = Command::new("git")
@@ -345,27 +344,20 @@ fn rust_toolchain_docs_and_cli_selector_invocation_work_offline() {
         "expected docs.rs metadata, doc_cfg, and lint downgrade findings: {rendered}"
     );
 
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = cli::run(
-        [
-            "kiban".to_owned(),
-            "check".to_owned(),
-            "--no-cache".to_owned(),
-            "--dir".to_owned(),
-            repo.path().to_string_lossy().into_owned(),
-            "rust:structure".to_owned(),
-            "workflow/*".to_owned(),
-            "mise/*".to_owned(),
-        ],
-        &mut out,
-        &mut err,
-    );
+    let repo_dir = repo.path().to_string_lossy().into_owned();
+    let (code, _stdout, stderr) = run_kiban_bin(&[
+        "check",
+        "--no-cache",
+        "--dir",
+        &repo_dir,
+        "rust:structure",
+        "workflow/*",
+        "mise/*",
+    ]);
     assert_eq!(
         code,
         ExitCode::SUCCESS,
-        "offline selector check must succeed: stderr={}",
-        String::from_utf8_lossy(&err)
+        "offline selector check must succeed: stderr={stderr}"
     );
 }
 

@@ -1,17 +1,18 @@
 //! File cache keyed by path, hash, and config digest.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
-use std::{env, fs, process};
 
 use serde::{Deserialize, Serialize};
 
-use crate::VERSION;
 use crate::diagnostic::{Diagnostic, Span};
 use crate::error::KibanError;
+use crate::{VERSION, private_io};
 
 const CACHE_SCHEMA_VERSION: u32 = 3;
+const MAX_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAC_KEY_CONTEXT: &str = "kiban remote eval cache snapshot v1";
 const MAC_PREFIX: &[u8] = b"kiban-mac-v1:";
 
@@ -176,7 +177,7 @@ impl EvalCache {
     /// Corrupt, missing, or stale cache files return an empty cache.
     #[must_use]
     pub fn load(cache_file: &Path, config_digest: &str) -> Self {
-        let Ok(raw) = fs::read(cache_file) else {
+        let Some(raw) = private_io::read_private(cache_file, MAX_CACHE_BYTES) else {
             return Self::new(config_digest);
         };
         Self::decode_bytes(&raw, config_digest).unwrap_or_else(|| Self::new(config_digest))
@@ -350,31 +351,32 @@ impl EvalCache {
         before.saturating_sub(self.entries.len())
     }
 
-    /// Writes the cache atomically to `cache_file`.
+    /// Writes the cache atomically to `cache_file` with `0700`/`0600`
+    /// permissions and an exclusive `flock`.
     ///
     /// # Errors
     ///
     /// Fails with [`KibanError::Io`] or [`KibanError::Eval`] if creating the
-    /// parent dir, serializing, or renaming fails.
+    /// parent dir, locking, serializing, or renaming fails.
     pub fn save(&self, cache_file: &Path) -> Result<(), KibanError> {
-        if let Some(parent) = cache_file.parent() {
-            fs::create_dir_all(parent).map_err(|err| KibanError::io(parent, err))?;
-        }
+        self.save_with_policy(cache_file, private_io::ParentDirPolicy::EnforcePrivate)
+    }
+
+    /// Writes the cache atomically to `cache_file` with `0600` file
+    /// permissions, an exclusive `flock`, and the given parent-directory
+    /// policy.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError::Io`] or [`KibanError::Eval`] if creating the
+    /// parent dir, locking, serializing, or renaming fails.
+    pub fn save_with_policy(
+        &self,
+        cache_file: &Path,
+        policy: private_io::ParentDirPolicy,
+    ) -> Result<(), KibanError> {
         let encoded = self.encode_bytes()?;
-        let tmp_name = format!(
-            "{}.tmp.{}",
-            cache_file
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("cache"),
-            process::id()
-        );
-        let tmp_path = cache_file.with_file_name(tmp_name);
-        fs::write(&tmp_path, encoded).map_err(|err| KibanError::io(&tmp_path, err))?;
-        fs::rename(&tmp_path, cache_file).map_err(|err| {
-            let _ = fs::remove_file(&tmp_path);
-            KibanError::io(cache_file, err)
-        })
+        private_io::write_private_atomic_with_policy(cache_file, &encoded, policy)
     }
 }
 

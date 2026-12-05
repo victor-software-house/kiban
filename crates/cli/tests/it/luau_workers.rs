@@ -2,12 +2,11 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use insta::assert_snapshot;
-use kiban::cli;
 use kiban::core::pack::BuiltinPackSource;
 use kiban::luau::sandbox::evaluate_plan;
 use kiban::luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 
-use crate::common::{fixture_dir, render_diagnostics};
+use crate::common::{fixture_dir, render_diagnostics, run_kiban_bin};
 
 #[test]
 fn worker_callbacks_preserve_upvalues_run_in_parallel_and_emit_github_annotations() {
@@ -35,28 +34,21 @@ fn worker_callbacks_preserve_upvalues_run_in_parallel_and_emit_github_annotation
         render_diagnostics(&diagnostics)
     );
 
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = cli::run(
-        [
-            "kiban".into(),
-            "check".into(),
-            "--dir".into(),
-            dir.display().to_string(),
-            "--format".into(),
-            "github".into(),
-            "--no-cache".into(),
-        ],
-        &mut out,
-        &mut err,
-    );
+    let dir_str = dir.display().to_string();
+    let (code, rendered, stderr) = run_kiban_bin(&[
+        "check",
+        "--dir",
+        &dir_str,
+        "--format",
+        "github",
+        "--no-cache",
+    ]);
     assert_eq!(
         code,
         ExitCode::FAILURE,
         "CLI check must fail when callback reports an error"
     );
-    assert!(err.is_empty(), "stderr must stay empty");
-    let rendered = String::from_utf8(out).expect("stdout must be UTF-8");
+    assert!(stderr.is_empty(), "stderr must stay empty");
     assert_snapshot!("worker_callbacks_github", rendered);
 }
 

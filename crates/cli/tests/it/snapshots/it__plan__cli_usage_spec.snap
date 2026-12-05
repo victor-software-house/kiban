@@ -1,0 +1,170 @@
+---
+source: crates/cli/tests/it/plan.rs
+expression: spec
+---
+name kiban
+bin kiban
+version "[VERSION]"
+about "Single-pass repo rule runner, LSP server, and pack runtime"
+unknown_flags error
+arg_required_else_help #true
+args_override_self #false
+subcommand_required #true
+usage "Usage: kiban [OPTIONS] <COMMAND>"
+flag "-f --format" help="Output representation" global=#true help_heading=Output {
+    arg <FORMAT> {
+        choices {
+            choice json help="Machine JSON. Never contains ANSI"
+            choice terminal help="Plain diagnostics and human text"
+            choice github help="GitHub Actions workflow annotations. Never contains ANSI"
+        }
+    }
+}
+flag "-c --color" help="Pretty-output colour policy. JSON never contains ANSI" global=#true help_heading=Output default=auto {
+    arg <COLOR> {
+        choices {
+            choice auto help="Colour when the stream is a terminal and the environment allows it"
+            choice always help="Colour, whatever the environment holds"
+            choice never help="No colour, whatever the environment holds"
+        }
+    }
+}
+flag --no-color help="Force colourless pretty output. Wins over `--color`" global=#true help_heading=Output
+flag "-q --quiet" help="Suppress successful pretty output" global=#true help_heading=Output
+flag --stream help="Write each record when the command produces it" global=#true help_heading=Output
+flag --json help="Shorthand for `--format json`" global=#true help_heading=Output
+flag --input help="Fill this command's arguments from a document; `-` reads stdin" global=#true help_heading=Input {
+    arg <FILE>
+}
+flag --input-format help="The document's format, which stdin needs; a file's extension names it otherwise" global=#true help_heading=Input {
+    arg <NAME> {
+        choices json
+    }
+}
+complete file type=path
+cmd check display_order=6 args_override_self=#false help="Run native rules and checks over repo files" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --profile help="Named profile from `kiban.luau` or `.kiban/*.luau`" {
+        arg <NAME>
+    }
+    flag --fix help="Apply safe fixes in place and re-check edited files"
+    flag --changed help="Check only files changed against the default branch"
+    flag --no-cache help="Skip cached entries and write nothing to the local cache"
+    flag --cache-file help="Path to the local cache file" {
+        arg <PATH>
+    }
+    flag --cache-url help="Remote BLAKE3 cache URL (`https://`, `http://`, `file://`)" {
+        arg <URL>
+    }
+    flag --cache-signing-key help="Shared secret for BLAKE3 MAC checks on remote cache files" {
+        arg <KEY>
+    }
+    flag --cache-write help="Upload updated cache snapshots to the remote cache"
+    arg "[SELECTOR]…" help="Optional rule, check, or group selectors (for example `rust/*`)" required=#false var=#true var_min=1
+    complete path type=path
+}
+cmd fix display_order=7 args_override_self=#false help="Apply fixes and formatters matching `kiban lsp`" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --changed help="Fix only files changed against the default branch"
+    complete path type=dir
+}
+cmd commit-msg display_order=8 args_override_self=#false help="Check a commit message or Git range" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --stdin help="Read the commit message from stdin" {
+        conflicts "--rev" FILE
+    }
+    flag --rev help="Check a Git ref or range (for example `HEAD` or `main..HEAD`)" {
+        conflicts "--stdin" FILE
+        arg <REV>
+    }
+    arg "[FILE]" help="Commit message file to check (such as `.git/COMMIT_EDITMSG`)" required=#false
+    complete path type=dir
+    complete file type=path
+}
+cmd hook display_order=9 subcommand_required=#true arg_required_else_help=#true args_override_self=#false help="Run native Git pre-push hooks (`head`, `pushed`, `lockfile`)" unknown_flags=error {
+    cmd head display_order=0 args_override_self=#false help="Block direct pushes to protected branches" unknown_flags=error {
+        flag --dir help="Repo root path (defaults to current dir)" {
+            arg <PATH>
+        }
+        complete path type=dir
+    }
+    cmd pushed display_order=1 args_override_self=#false help="Scan pushed commits for policy and secret errors" unknown_flags=error {
+        flag --dir help="Repo root path (defaults to current dir)" {
+            arg <PATH>
+        }
+        flag --no-gitleaks help="Skip gitleaks when scanning pushed commits"
+        complete path type=dir
+    }
+    cmd lockfile display_order=2 args_override_self=#false help="Check lockfile drift against manifest edits" unknown_flags=error {
+        flag --dir help="Repo root path (defaults to current dir)" {
+            arg <PATH>
+        }
+        flag --pre-push help="Run in Git `pre-push` mode and read ref updates from stdin"
+        complete path type=dir
+    }
+}
+cmd ide display_order=10 subcommand_required=#true arg_required_else_help=#true args_override_self=#false help="Write merged Luau types and user tombi schema" unknown_flags=error {
+    cmd setup display_order=0 args_override_self=#false help="Write merged Luau types, baseline schema, and user tombi config" unknown_flags=error {
+        flag --dir help="Repo root path (defaults to current dir)" {
+            arg <PATH>
+        }
+        complete path type=dir
+    }
+}
+cmd lsp display_order=11 args_override_self=#false help="Start the LSP server over stdio" unknown_flags=error {
+    flag --dir help="Repo root overriding LSP `workspaceFolders` or `rootUri`" {
+        arg <PATH>
+    }
+    complete path type=dir
+}
+cmd mcp display_order=12 args_override_self=#false help="Start the MCP server over stdio" unknown_flags=error
+cmd plan display_order=13 args_override_self=#false help="Read Phase 1 config and print the plan or needed tools" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --tools help="Print only the sorted list of tools needed for this filter"
+    flag --profile help="Named profile to filter active checks and tools" {
+        arg <NAME>
+    }
+    flag --component help="Named component to filter active checks and tools" {
+        arg <NAME>
+    }
+    flag --overlay help="Named overlay merged on top of the selected profile" {
+        arg <NAME>
+    }
+    complete path type=dir
+}
+cmd trust display_order=14 args_override_self=#false help="Manage trust for repo LSP callbacks" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --revoke help="Revoke trust for the repo" {
+        conflicts "--status" "--list"
+    }
+    flag --status help="Print whether the repo is trusted or untrusted" {
+        conflicts "--revoke" "--list"
+    }
+    flag --list help="List all trusted repo paths" {
+        conflicts "--revoke" "--status"
+    }
+    complete path type=dir
+}
+cmd completion display_order=15 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
+    arg <SHELL> help="Shell to load completion into: bash, zsh, fish, powershell, or elvish" {
+        choices {
+            choice bash help=Bash
+            choice zsh help=Zsh
+            choice fish help=Fish
+            choice powershell help="PowerShell, also written `pwsh`" {
+                alias pwsh hide=#true
+            }
+            choice elvish help=Elvish
+        }
+    }
+}

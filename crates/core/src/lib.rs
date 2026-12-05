@@ -16,6 +16,7 @@ pub mod error;
 pub mod luau_api;
 pub mod pack;
 pub mod plan;
+pub mod private_io;
 pub mod trust;
 
 /// Crate version built into the binary.

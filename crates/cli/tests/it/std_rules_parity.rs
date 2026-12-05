@@ -2,10 +2,11 @@ use std::process::ExitCode;
 
 use indoc::indoc;
 use insta::assert_snapshot;
-use kiban::cli;
 use kiban::core::plan::Severity;
 
-use crate::common::{Fixture, ReportExt as _, Suite, check_dir, fixture_dir, render_diagnostics};
+use crate::common::{
+    Fixture, ReportExt as _, Suite, check_dir, fixture_dir, render_diagnostics, run_kiban_bin,
+};
 
 #[test]
 fn std_rust_remaining_five_rules_match_parity_fixtures() {
@@ -85,29 +86,16 @@ fn cli_check_fix_rewrites_rust_and_nix_escaped_quotes_atomically() {
     repo.copy_fixture_dir("autofix/rust-and-nix")
         .expect("must copy autofix fixture");
 
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let code = cli::run(
-        [
-            "kiban".into(),
-            "check".into(),
-            "--dir".into(),
-            repo.path().display().to_string(),
-            "--fix".into(),
-            "--no-cache".into(),
-        ],
-        &mut out,
-        &mut err,
-    );
+    let dir_str = repo.path().display().to_string();
+    let (code, stdout, stderr) =
+        run_kiban_bin(&["check", "--dir", &dir_str, "--fix", "--no-cache"]);
 
     assert_eq!(
         code,
         ExitCode::SUCCESS,
-        "kiban check --fix must exit 0 after resolving all fixable diagnostics (stdout={}, stderr={})",
-        String::from_utf8_lossy(&out),
-        String::from_utf8_lossy(&err)
+        "kiban check --fix must exit 0 after resolving all fixable diagnostics (stdout={stdout}, stderr={stderr})"
     );
-    assert!(err.is_empty(), "stderr must stay empty on --fix");
+    assert!(stderr.is_empty(), "stderr must stay empty on --fix");
     assert_snapshot!(
         "autofix_rust",
         repo.read("src/fixable.rs")
