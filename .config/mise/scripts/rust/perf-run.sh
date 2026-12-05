@@ -15,6 +15,14 @@ if [ ! -f "$manifest_json" ]; then
   exit 1
 fi
 
+# Artifact downloads drop the execute bit on files, so set it back.
+if [ -d "$bundle_dir/head" ]; then
+  find "$bundle_dir/head" -maxdepth 1 -type f -exec chmod +x {} +
+fi
+if [ -d "$bundle_dir/base" ]; then
+  find "$bundle_dir/base" -maxdepth 1 -type f -exec chmod +x {} +
+fi
+
 shard_idx="${shard%/*}"
 shard_total="${shard#*/}"
 if ! [[ $shard =~ ^[0-9]+/[0-9]+$ ]] ||
@@ -75,6 +83,8 @@ while IFS=$'\t' read -r bench id; do
     if [ "$base_rc" -ne 0 ]; then
       status="BASE FAIL (rc=$base_rc)"
       failed=1
+      printf '--- %s::%s base stderr (rc=%s) ---\n' "$bench" "$id" "$base_rc" >&2
+      cat "$err_out" >&2 || true
       : >"$json_out"
     else
       rc=0
@@ -84,6 +94,8 @@ while IFS=$'\t' read -r bench id; do
       if [ "$rc" -ne 0 ]; then
         status="FAIL (rc=$rc)"
         failed=1
+        printf '--- %s::%s head stderr (rc=%s) ---\n' "$bench" "$id" "$rc" >&2
+        cat "$err_out" >&2 || true
       fi
     fi
   else
@@ -93,31 +105,40 @@ while IFS=$'\t' read -r bench id; do
     if [ "$rc" -ne 0 ]; then
       status="FAIL (rc=$rc)"
       failed=1
+      printf '--- %s::%s head stderr (rc=%s) ---\n' "$bench" "$id" "$rc" >&2
+      cat "$err_out" >&2 || true
     elif [ "$has_base" = "true" ]; then
       status="new"
     fi
   fi
 
-  read -r base_ir head_ir cyc l1 < <(
+  read -r tool base_ir head_ir cyc l1 dhat_bytes dhat_blocks < <(
     jq -sr '
-      .[0].profiles[0].data.total.metrics
+      (.[0].profiles[0] // {}) as $p
+      | ($p.data.total.metrics // {}) as $m
       | [
-          (.Ir.values.old // 0),
-          (.Ir.values.new // 0),
-          (.EstimatedCycles.values.new // 0),
-          (.L1HitRate.values.new // 0)
+          ($p.tool // "none"),
+          ($m.Ir.values.old // 0),
+          ($m.Ir.values.new // 0),
+          ($m.EstimatedCycles.values.new // 0),
+          ($m.L1HitRate.values.new // 0),
+          ($m.TotalBytes.values.new // 0),
+          ($m.TotalBlocks.values.new // 0)
         ]
       | map(tostring) | join(" ")
-    ' "$json_out" 2>/dev/null || echo "0 0 0 0"
+    ' "$json_out" 2>/dev/null || echo "none 0 0 0 0 0 0"
   )
 
-  awk -v b="$bench" -v id="$id" -v bi="$base_ir" -v hi="$head_ir" \
-    -v cyc="$cyc" -v l1="$l1" -v st="$status" 'BEGIN {
+  awk -v b="$bench" -v id="$id" -v tool="$tool" -v bi="$base_ir" -v hi="$head_ir" \
+    -v cyc="$cyc" -v l1="$l1" -v db="$dhat_bytes" -v dblk="$dhat_blocks" -v st="$status" 'BEGIN {
       delta = (bi > 0) ? sprintf("%+.3f%%", (hi - bi) * 100.0 / bi) : "new"
       b_str = (bi > 0) ? sprintf("%.2f", bi / 1e6) : "n/a"
       h_str = (hi > 0) ? sprintf("%.2f", hi / 1e6) : "n/a"
       c_str = (cyc > 0) ? sprintf("%.2f", cyc / 1e6) : "n/a"
       l1_str = (l1 > 0) ? sprintf("%.2f%%", l1) : "n/a"
+      if (tool == "DHAT" && db > 0 && (st == "pass" || st == "new")) {
+        st = sprintf("%s (dhat %.1f KiB / %d blocks)", st, db / 1024.0, dblk)
+      }
       printf "| `%s::%s` | %s | %s | %s | %s | %s | %s |\n",
         b, id, b_str, h_str, delta, c_str, l1_str, st
     }' >>"$rows_file"

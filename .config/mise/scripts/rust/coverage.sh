@@ -18,21 +18,26 @@ mkdir -p "$out_dir"
 lcov_file="$out_dir/lcov.info"
 summary_file="$out_dir/summary.json"
 
-cargo llvm-cov clean --workspace
+toolchain=()
+if [ "$run_doctests" = "true" ]; then
+  toolchain=("+${RUST_NIGHTLY:?RUST_NIGHTLY must be set when RUST_COVERAGE_DOCTESTS=true}")
+fi
+
+cargo ${toolchain[@]+"${toolchain[@]}"} llvm-cov clean --workspace
 
 if command -v cargo-nextest >/dev/null 2>&1; then
-  cargo llvm-cov nextest --locked --workspace --all-features --no-report
+  cargo ${toolchain[@]+"${toolchain[@]}"} llvm-cov nextest --locked --workspace --all-features --no-report
 else
-  cargo llvm-cov test --locked --workspace --all-features --tests --no-report
+  cargo ${toolchain[@]+"${toolchain[@]}"} llvm-cov test --locked --workspace --all-features --tests --no-report
 fi
 
 if [ "$run_doctests" = "true" ]; then
-  cargo llvm-cov --locked --workspace --all-features --doc --no-report
+  cargo ${toolchain[@]+"${toolchain[@]}"} llvm-cov --locked --workspace --all-features --doctests --no-report
 fi
 
-cargo llvm-cov report --lcov --output-path "$lcov_file"
-cargo llvm-cov report --json --summary-only --output-path "$summary_file"
-cargo llvm-cov report --summary-only
+cargo ${toolchain[@]+"${toolchain[@]}"} llvm-cov report --lcov --output-path "$lcov_file"
+cargo ${toolchain[@]+"${toolchain[@]}"} llvm-cov report --json --summary-only --output-path "$summary_file"
+cargo ${toolchain[@]+"${toolchain[@]}"} llvm-cov report --summary-only
 
 read -r lines_pct lines_cov lines_tot < <(
   jq -r '.data[0].totals.lines | "\(.percent) \(.covered) \(.count)"' "$summary_file"

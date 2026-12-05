@@ -93,7 +93,7 @@ CARGO_TARGET_DIR = "target/llvm-cov-target"
 RUST_COVERAGE_MIN_LINES = "80"
 RUST_COVERAGE_MIN_REGIONS = "75"
 RUST_COVERAGE_MIN_DIFF = "85"
-RUST_COVERAGE_DOCTESTS = "true"
+RUST_COVERAGE_DOCTESTS = "false"
 
 [tasks."perf:build"]
 description = "Build base and head Gungraun benchmark binaries at 1 CGU"

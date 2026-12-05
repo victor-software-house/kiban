@@ -455,10 +455,10 @@ fn lsp_untrusted_workspace_skips_proc_and_fs_callbacks() {
         .iter()
         .filter_map(|d| d["code"].as_str())
         .collect();
-    assert!(untrusted_codes.contains(&"rust/no-escaped-quote"));
-    assert!(
-        !untrusted_codes.contains(&"custom/evil"),
-        "untrusted workspace must skip callback: {untrusted_codes:?}"
+    assert_eq!(
+        untrusted_codes,
+        vec!["rust/no-escaped-quote"],
+        "untrusted workspace must run only built-in rules and skip custom/evil"
     );
     assert!(
         !sc.path().join("marker.txt").exists(),
@@ -737,8 +737,11 @@ fn adapter_rule_disable_and_large_stdin_formatting_do_not_deadlock() {
         String::from_utf8_lossy(&fix_out.stderr)
     );
     let updated = sc.read("scripts/big.sh").expect("read updated big.sh");
-    assert!(
-        updated.contains("GOOD_TOKEN") && !updated.contains("BAD_TOKEN"),
+    let has_good = updated.contains("GOOD_TOKEN");
+    let has_bad = updated.contains("BAD_TOKEN");
+    assert_eq!(
+        (has_good, has_bad),
+        (true, false),
         "large-stdin formatted file must be rewritten cleanly"
     );
 }

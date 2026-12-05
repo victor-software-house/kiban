@@ -34,13 +34,12 @@ fn workflow_rules_cover_all_seven_policies_and_clean_workflows() {
         .filter(|d| d.rule_id == "workflow/pins")
         .map(|d| d.message.as_str())
         .collect();
-    assert!(
-        pin_msgs.iter().any(|msg| msg.contains("./nested-action")),
-        "expected composite relative-path pin violation, got: {pin_msgs:?}"
-    );
-    assert!(
-        !pin_msgs.iter().any(|msg| msg.contains("./local-action")),
-        "top-level workflow ./local-action should remain allowed: {pin_msgs:?}"
+    let nested_present = pin_msgs.iter().any(|msg| msg.contains("./nested-action"));
+    let local_present = pin_msgs.iter().any(|msg| msg.contains("./local-action"));
+    assert_eq!(
+        (nested_present, local_present),
+        (true, false),
+        "expected composite ./nested-action pin violation without ./local-action, got: {pin_msgs:?}"
     );
 
     let clean = fixture_dir("checks/workflow_clean");
