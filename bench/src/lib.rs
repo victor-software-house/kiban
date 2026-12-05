@@ -347,7 +347,10 @@ pub fn run_eval_cache_roundtrip(cache: &EvalCache) -> usize {
     let encoded = cache
         .encode_authenticated("bench-secret-key")
         .unwrap_or_else(|err| panic!("encode: {err}"));
-    let decoded = EvalCache::decode_authenticated(&encoded, "bench-secret-key")
-        .unwrap_or_else(|err| panic!("decode: {err}"));
-    black_box(decoded.entries.len())
+    let decoded =
+        EvalCache::decode_authenticated(&encoded, "bench-digest-0001", "bench-secret-key")
+            .unwrap_or_else(|| panic!("decode failed"));
+    black_box(usize::from(
+        decoded.lookup("src/file_0.rs", "blake-0000").is_some(),
+    ))
 }

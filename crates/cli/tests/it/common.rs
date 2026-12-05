@@ -128,8 +128,16 @@ impl Scenario {
     ) -> io::Result<PathBuf> {
         use std::os::unix::fs::PermissionsExt;
 
-        let target = self.file(rel, body)?;
-        fs::set_permissions(&target, fs::Permissions::from_mode(0o755))?;
+        let target = self.confined(rel.as_ref())?;
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut tmp_name = target.file_name().unwrap_or_default().to_os_string();
+        tmp_name.push(".tmp-exec");
+        let tmp = target.with_file_name(tmp_name);
+        fs::write(&tmp, body)?;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
+        fs::rename(&tmp, &target)?;
         Ok(target)
     }
 

@@ -140,7 +140,7 @@ fn adapter_registry_and_config_materialization_cover_every_adapter() {
     for &adapter in AdapterId::ALL {
         assert_eq!(AdapterId::parse(adapter.as_str()), Some(adapter));
         assert_eq!(adapter.default_bin(), adapter.as_str());
-        assert!(!adapter.default_globs().is_empty());
+        assert_ne!(adapter.default_globs(), []);
         let first = materialize_adapter_config(adapter, &plan, Some(&cache_dir))
             .expect("materialize first")
             .expect("config path present");
@@ -165,28 +165,25 @@ fn adapter_registry_and_config_materialization_cover_every_adapter() {
 }
 
 #[cfg(unix)]
-#[test]
-fn stub_linter_and_formatter_adapters_parse_all_structured_outputs() {
-    let suite = Suite::new("adapter-stubs").expect("suite");
-    let sc = suite.scenario("repo").expect("scenario");
-    let cache_dir = sc.path().join("cfg");
-
-    let typos_bin = sc
-        .executable(
+fn build_stub_adapter_plan(sc: &crate::common::Scenario) -> Plan {
+    let stubs: [(&str, &str, &str, &str); 8] = [
+        (
+            "typos",
             "bin/typos",
-            indoc! {r##"
+            "**/*.md",
+            indoc! {r#"
                 #!/bin/sh
                 printf '%s\n' '{"type":"typo","line_num":1,"byte_offset":4,"typo":"blorp","corrections":["the"]}'
                 printf '%s\n' '{"type":"typo","line_num":1,"byte_offset":10,"typo":"florb","corrections":[]}'
                 printf '%s\n' '{"type":"binary_file"}'
                 printf '%s\n' 'not-json'
                 exit 2
-            "##},
-        )
-        .expect("stub typos");
-    let rumdl_bin = sc
-        .executable(
+            "#},
+        ),
+        (
+            "rumdl",
             "bin/rumdl",
+            "**/*.md",
             indoc! {r##"
                 #!/bin/sh
                 for arg in "$@"; do
@@ -198,93 +195,90 @@ fn stub_linter_and_formatter_adapters_parse_all_structured_outputs() {
                 printf '%s\n' '[{"line":1,"column":1,"rule":"MD041","message":"missing heading","severity":"warning","fix":{"range":{"start":0,"end":3},"replacement":"# A"}}]'
                 exit 1
             "##},
-        )
-        .expect("stub rumdl");
-    let hakkiri_bin = sc
-        .executable(
+        ),
+        (
+            "hakkiri",
             "bin/hakkiri",
-            indoc! {r##"
+            "**/*.md",
+            indoc! {r#"
                 #!/bin/sh
                 printf '%s\n' '{"alerts":[{"line":1,"column":1,"end_line":1,"end_column":4,"level":"error","rule":"ProseStyle.Word","message":"replace word"}]}'
                 exit 1
-            "##},
-        )
-        .expect("stub hakkiri");
-    let shellcheck_bin = sc
-        .executable(
+            "#},
+        ),
+        (
+            "shellcheck",
             "bin/shellcheck",
-            indoc! {r##"
+            "**/*.sh",
+            indoc! {r#"
                 #!/bin/sh
                 printf '%s\n' '[{"line":2,"endLine":2,"column":6,"endColumn":8,"level":"error","code":2086,"message":"quote variable"}]'
                 exit 1
-            "##},
-        )
-        .expect("stub shellcheck");
-    let jactionlint_bin = sc
-        .executable(
+            "#},
+        ),
+        (
+            "shfmt",
+            "bin/shfmt",
+            "**/*.sh",
+            indoc! {r#"
+                #!/bin/sh
+                sed 's/echo \$x/echo "$x"/g'
+            "#},
+        ),
+        (
+            "jactionlint",
             "bin/jactionlint",
-            indoc! {r##"
+            ".github/workflows/*.yml",
+            indoc! {r#"
                 #!/bin/sh
                 printf '%s\n' '[{"line":1,"column":1,"end_line":1,"end_column":5,"id":"runner-label","severity":"warn","message":"unknown label","fix":{"edits":[{"start":0,"end":4,"new_text":"name"}]}}]'
                 exit 1
-            "##},
-        )
-        .expect("stub jactionlint");
-    let shfmt_bin = sc
-        .executable(
-            "bin/shfmt",
-            indoc! {r##"
-                #!/bin/sh
-                sed 's/echo \$x/echo "$x"/g'
-            "##},
-        )
-        .expect("stub shfmt");
-    let stylua_bin = sc
-        .executable(
+            "#},
+        ),
+        (
+            "stylua",
             "bin/stylua",
-            indoc! {r##"
+            "**/*.luau",
+            indoc! {r"
                 #!/bin/sh
                 sed 's/local x=1/local x = 1/g'
-            "##},
-        )
-        .expect("stub stylua");
-    let nixfmt_bin = sc
-        .executable(
+            "},
+        ),
+        (
+            "nixfmt",
             "bin/nixfmt",
-            indoc! {r##"
+            "**/*.nix",
+            indoc! {r"
                 #!/bin/sh
                 sed 's/{a=1;}/{ a = 1; }/g'
-            "##},
-        )
-        .expect("stub nixfmt");
+            "},
+        ),
+    ];
 
     let mut plan = Plan::default();
     plan.overrides
         .insert("hakkiri".to_owned(), json!({ "fail_level": "warning" }));
     plan.overrides
         .insert("shellcheck".to_owned(), json!({ "severity": "warning" }));
-    let tool_specs = [
-        ("typos", &typos_bin, vec!["**/*.md".to_owned()]),
-        ("rumdl", &rumdl_bin, vec!["**/*.md".to_owned()]),
-        ("hakkiri", &hakkiri_bin, vec!["**/*.md".to_owned()]),
-        ("shellcheck", &shellcheck_bin, vec!["**/*.sh".to_owned()]),
-        ("shfmt", &shfmt_bin, vec!["**/*.sh".to_owned()]),
-        (
-            "jactionlint",
-            &jactionlint_bin,
-            vec![".github/workflows/*.yml".to_owned()],
-        ),
-        ("stylua", &stylua_bin, vec!["**/*.luau".to_owned()]),
-        ("nixfmt", &nixfmt_bin, vec!["**/*.nix".to_owned()]),
-    ];
-    for (id, bin, globs) in tool_specs {
+    for (id, rel, glob, script) in stubs {
+        let bin = sc.executable(rel, script).expect("write stub");
         plan.tools.push(ToolAdapterSpec {
             id: id.to_owned(),
             bin: bin.display().to_string(),
-            globs,
+            globs: vec![glob.to_owned()],
             defined_in: "kiban.luau".to_owned(),
         });
     }
+    plan
+}
+
+#[cfg(unix)]
+#[test]
+fn stub_linter_adapters_parse_all_structured_outputs() {
+    let suite = Suite::new("adapter-linter-stubs").expect("suite");
+    let sc = suite.scenario("repo").expect("scenario");
+    let cache_dir = sc.path().join("cfg");
+    let plan = build_stub_adapter_plan(&sc);
 
     let resolved = resolve_active_adapters(&plan, &[], TrustLevel::Trusted, Some(&cache_dir))
         .expect("resolve adapters");
@@ -319,10 +313,6 @@ fn stub_linter_and_formatter_adapters_parse_all_structured_outputs() {
         #!/bin/sh
         echo $x
     "};
-    let sh_formatted = indoc! {r#"
-        #!/bin/sh
-        echo "$x"
-    "#};
     let sh_diags = run_adapters_on_buffer(
         sc.path(),
         &plan,
@@ -376,6 +366,47 @@ fn stub_linter_and_formatter_adapters_parse_all_structured_outputs() {
     assert_eq!(nix_diags.len(), 1);
     assert_eq!(nix_diags[0].rule_id, "nixfmt/format");
 
+    sc.file("README.md", "say blorp florb\n").expect("write md");
+    let discovered: Vec<DiscoveredFile> =
+        discover_files(sc.path(), &[], &FileScope::All).expect("discover");
+    let file_diags = run_adapters_on_files(
+        sc.path(),
+        &plan,
+        &discovered,
+        &[],
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("run adapters on files");
+    let file_rules: Vec<&str> = file_diags.iter().map(|d| d.rule_id.as_str()).collect();
+    assert_eq!(
+        file_rules,
+        vec![
+            "typos/spelling",
+            "typos/spelling",
+            "rumdl/MD041",
+            "hakkiri/ProseStyle.Word"
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn stub_formatter_adapters_reformat_sources() {
+    let suite = Suite::new("adapter-fmt-stubs").expect("suite");
+    let sc = suite.scenario("repo").expect("scenario");
+    let cache_dir = sc.path().join("cfg");
+    let plan = build_stub_adapter_plan(&sc);
+
+    let sh_source = indoc! {"
+        #!/bin/sh
+        echo $x
+    "};
+    let sh_formatted = indoc! {r#"
+        #!/bin/sh
+        echo "$x"
+    "#};
+
     assert_eq!(
         format_with_adapters(
             sc.path(),
@@ -424,20 +455,6 @@ fn stub_linter_and_formatter_adapters_parse_all_structured_outputs() {
         .expect("format nix"),
         Some("{ a = 1; }\n".to_owned())
     );
-
-    sc.file("README.md", "say blorp florb\n").expect("write md");
-    let discovered: Vec<DiscoveredFile> =
-        discover_files(sc.path(), &[], &FileScope::All).expect("discover");
-    let file_diags = run_adapters_on_files(
-        sc.path(),
-        &plan,
-        &discovered,
-        &[],
-        TrustLevel::Trusted,
-        Some(&cache_dir),
-    )
-    .expect("run adapters on files");
-    assert!(!file_diags.is_empty());
 }
 
 #[cfg(unix)]
@@ -470,27 +487,27 @@ fn rust_subprocess_checks_handle_pass_fail_and_missing_configs() {
     let stub_cargo = sc
         .executable(
             "stub-bin/cargo",
-            indoc! {r##"
+            indoc! {r#"
                 #!/bin/sh
                 if [ "${STUB_CARGO_FAIL:-0}" = "1" ]; then
                   echo "error[E0433]: failed to resolve feature" >&2
                   exit 1
                 fi
                 exit 0
-            "##},
+            "#},
         )
         .expect("stub cargo");
     let _ = sc
         .executable(
             "stub-bin/verctl",
-            indoc! {r##"
+            indoc! {r#"
                 #!/bin/sh
                 if [ "${STUB_VERCTL_FAIL:-0}" = "1" ]; then
                   echo "version mismatch detected" >&2
                   exit 1
                 fi
                 exit 0
-            "##},
+            "#},
         )
         .expect("stub verctl");
 
