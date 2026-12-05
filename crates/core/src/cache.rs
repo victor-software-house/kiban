@@ -359,8 +359,24 @@ impl EvalCache {
     /// Fails with [`KibanError::Io`] or [`KibanError::Eval`] if creating the
     /// parent dir, locking, serializing, or renaming fails.
     pub fn save(&self, cache_file: &Path) -> Result<(), KibanError> {
+        self.save_with_policy(cache_file, private_io::ParentDirPolicy::EnforcePrivate)
+    }
+
+    /// Writes the cache atomically to `cache_file` with `0600` file
+    /// permissions, an exclusive `flock`, and the given parent-directory
+    /// policy.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError::Io`] or [`KibanError::Eval`] if creating the
+    /// parent dir, locking, serializing, or renaming fails.
+    pub fn save_with_policy(
+        &self,
+        cache_file: &Path,
+        policy: private_io::ParentDirPolicy,
+    ) -> Result<(), KibanError> {
         let encoded = self.encode_bytes()?;
-        private_io::write_private_atomic(cache_file, &encoded)
+        private_io::write_private_atomic_with_policy(cache_file, &encoded, policy)
     }
 }
 

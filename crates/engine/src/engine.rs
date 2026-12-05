@@ -19,6 +19,7 @@ use kiban_core::cache::{
 use kiban_core::diagnostic::{Diagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, Severity};
+use kiban_core::private_io::ParentDirPolicy;
 use kiban_core::trust::TrustLevel;
 use kiban_syntax::Parser;
 use kiban_syntax::ignore::{apply_suppressions, collect_suppressions};
@@ -195,7 +196,7 @@ pub fn run_check(
     };
     let discovered = discover_files(repo_root, &plan.repo.generated, &options.scope)?;
 
-    let cache_path = resolve_cache_path(repo_root, options);
+    let cache_target = resolve_cache_target(repo_root, options);
     let remote = (options.cache_mode == CacheMode::Enabled)
         .then(|| options.remote_cache.as_ref().and_then(open_remote_cache))
         .flatten();
@@ -205,7 +206,7 @@ pub fn run_check(
         .map(|cfg| cfg.signing_key.as_str())
         .filter(|key| !key.trim().is_empty());
     let (mut cache, cache_source) = load_eval_cache(
-        cache_path.as_deref(),
+        cache_target.as_ref().map(|target| target.path.as_path()),
         remote.as_deref(),
         &plan.config_digest,
         signing_key,
@@ -268,7 +269,7 @@ pub fn run_check(
     )?);
 
     save_cache_if_needed(
-        cache_path.as_deref(),
+        cache_target.as_ref(),
         remote.as_deref(),
         &mut cache,
         options,
@@ -299,12 +300,26 @@ fn resolve_structure_mode(plan: &Plan, options: &CheckOptions) -> StructureMode 
     if enabled { StructureMode::Enabled } else { StructureMode::Disabled }
 }
 
-fn resolve_cache_path(repo_root: &Path, options: &CheckOptions) -> Option<PathBuf> {
+pub(super) struct CacheTarget {
+    pub path: PathBuf,
+    pub policy: ParentDirPolicy,
+}
+
+fn resolve_cache_target(repo_root: &Path, options: &CheckOptions) -> Option<CacheTarget> {
     match options.cache_mode {
         CacheMode::Enabled => options
             .cache_file
             .clone()
-            .or_else(|| default_cache_file(repo_root)),
+            .map(|path| CacheTarget {
+                path,
+                policy: ParentDirPolicy::PreserveExisting,
+            })
+            .or_else(|| {
+                default_cache_file(repo_root).map(|path| CacheTarget {
+                    path,
+                    policy: ParentDirPolicy::EnforcePrivate,
+                })
+            }),
         CacheMode::Disabled => None,
     }
 }

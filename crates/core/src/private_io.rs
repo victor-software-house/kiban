@@ -45,6 +45,15 @@ pub fn read_private(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
     }
 }
 
+/// Sets how a parent dir is checked before a private write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParentDirPolicy {
+    /// Enforce a user-owned `0700` dir for kiban state and default cache.
+    EnforcePrivate,
+    /// Create missing parent dirs for a user path and leave modes as set.
+    PreserveExisting,
+}
+
 /// Writes `bytes` to `path` in a `0700` dir with `0600` mode and `flock`.
 ///
 /// Refuses symlinked parents and non-regular target paths.
@@ -53,12 +62,26 @@ pub fn read_private(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
 ///
 /// Returns [`KibanError::Io`] if setup, lock, write, rename, or sync fails.
 pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), KibanError> {
+    write_private_atomic_with_policy(path, bytes, ParentDirPolicy::EnforcePrivate)
+}
+
+/// Writes `bytes` to `path` with `0600` mode and `flock` using `policy`.
+///
+/// # Errors
+///
+/// Returns [`KibanError::Io`] if setup, lock, write, rename, or sync fails.
+pub fn write_private_atomic_with_policy(
+    path: &Path,
+    bytes: &[u8],
+    policy: ParentDirPolicy,
+) -> Result<(), KibanError> {
     #[cfg(unix)]
     {
-        write_private_atomic_unix(path, bytes)
+        write_private_atomic_unix(path, bytes, policy)
     }
     #[cfg(not(unix))]
     {
+        let _ = policy;
         write_private_atomic_fallback(path, bytes)
     }
 }
@@ -76,12 +99,23 @@ pub fn harden_server_process() {
 }
 
 #[cfg(unix)]
-fn write_private_atomic_unix(path: &Path, bytes: &[u8]) -> Result<(), KibanError> {
+fn write_private_atomic_unix(
+    path: &Path,
+    bytes: &[u8],
+    policy: ParentDirPolicy,
+) -> Result<(), KibanError> {
     let parent = path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    ensure_private_dir(parent).map_err(|err| path_error_to_kiban(parent, err))?;
+    match policy {
+        ParentDirPolicy::EnforcePrivate => {
+            ensure_private_dir(parent).map_err(|err| path_error_to_kiban(parent, err))?;
+        }
+        ParentDirPolicy::PreserveExisting => {
+            fs::create_dir_all(parent).map_err(|err| KibanError::io(parent, err))?;
+        }
+    }
     refuse_non_regular_target(path)?;
 
     let stem = path

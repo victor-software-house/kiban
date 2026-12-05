@@ -10,7 +10,7 @@ use kiban_core::cache::{CacheSource, EvalCache, RemoteCache, RemoteCacheConfig, 
 use kiban_core::error::KibanError;
 use tempfile::NamedTempFile;
 
-use super::{CacheState, CheckOptions};
+use super::{CacheState, CacheTarget, CheckOptions};
 use crate::files::FileScope;
 
 const MAX_REMOTE_CACHE_BYTES: usize = 64 * 1024 * 1024;
@@ -41,7 +41,7 @@ pub(super) fn load_eval_cache(
 }
 
 pub(super) fn save_cache_if_needed(
-    cache_path: Option<&Path>,
+    cache_target: Option<&CacheTarget>,
     remote: Option<&dyn RemoteCache>,
     cache: &mut EvalCache,
     options: &CheckOptions,
@@ -55,10 +55,10 @@ pub(super) fn save_cache_if_needed(
     let pruned = if options.selectors.is_empty() { cache.retain_paths(live_paths) } else { 0 };
     let local_dirty =
         cache_state == CacheState::Dirty || pruned > 0 || cache_source == CacheSource::Remote;
-    if let Some(path) = cache_path
+    if let Some(target) = cache_target
         && local_dirty
     {
-        cache.save(path)?;
+        cache.save_with_policy(&target.path, target.policy)?;
     }
 
     let remote_write = options

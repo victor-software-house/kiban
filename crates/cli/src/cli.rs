@@ -58,7 +58,7 @@ pub fn build_app() -> App<Cli> {
         .completion()
         .command_meta(
             CommandMeta::new(["check"])
-                .hints(CommandHints::new().read_only().idempotent())
+                .hints(CommandHints::new().idempotent())
                 .error(usage.clone())
                 .error(runtime.clone()),
         )
@@ -70,22 +70,26 @@ pub fn build_app() -> App<Cli> {
         )
         .command_meta(
             CommandMeta::new(["commit-msg"])
+                .expose(Exposure::default().hide_from_mcp())
                 .hints(CommandHints::new().read_only().idempotent())
                 .error(usage.clone())
                 .error(runtime.clone()),
         )
         .command_meta(
             CommandMeta::new(["hook", "head"])
+                .expose(Exposure::default().hide_from_mcp())
                 .hints(CommandHints::new().read_only().idempotent())
                 .error(runtime.clone()),
         )
         .command_meta(
             CommandMeta::new(["hook", "pushed"])
+                .expose(Exposure::default().hide_from_mcp())
                 .hints(CommandHints::new().read_only().idempotent())
                 .error(runtime.clone()),
         )
         .command_meta(
             CommandMeta::new(["hook", "lockfile"])
+                .expose(Exposure::default().hide_from_mcp())
                 .hints(CommandHints::new().read_only().idempotent())
                 .error(runtime.clone()),
         )
@@ -113,6 +117,7 @@ pub fn build_app() -> App<Cli> {
         )
         .command_meta(
             CommandMeta::new(["trust"])
+                .expose(Exposure::default().hide_from_mcp())
                 .hints(CommandHints::new().idempotent())
                 .error(usage)
                 .error(runtime),
@@ -227,19 +232,29 @@ mod tests {
         );
         assert!(
             !catalog
-                .command(&["lsp"])
-                .expect("lsp in catalog")
-                .expose
-                .mcp,
-            "lsp must stay hidden from MCP"
+                .command(&["check"])
+                .expect("check in catalog")
+                .hints
+                .read_only,
+            "check supports --fix and writes the cache so it must not be marked read_only"
         );
-        assert!(
-            !catalog
-                .command(&["mcp"])
-                .expect("mcp in catalog")
-                .expose
-                .mcp,
-            "mcp must stay hidden from MCP"
-        );
+        for hidden in [
+            &["commit-msg"][..],
+            &["hook", "head"][..],
+            &["hook", "pushed"][..],
+            &["hook", "lockfile"][..],
+            &["lsp"][..],
+            &["mcp"][..],
+            &["trust"][..],
+        ] {
+            assert!(
+                !catalog
+                    .command(hidden)
+                    .expect("command in catalog")
+                    .expose
+                    .mcp,
+                "{hidden:?} must stay hidden from MCP"
+            );
+        }
     }
 }

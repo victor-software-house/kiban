@@ -187,27 +187,27 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
         }))
         .response
         .expect("tools/list response");
-    let mut tool_names: Vec<&str> = tools_resp["result"]["tools"]
+    let tools = tools_resp["result"]["tools"]
         .as_array()
-        .expect("tools array")
+        .expect("tools array");
+    let mut tool_names: Vec<&str> = tools
         .iter()
         .filter_map(|tool| tool["name"].as_str())
         .collect();
     tool_names.sort_unstable();
     assert_eq!(
         tool_names,
-        vec![
-            "check",
-            "commit-msg",
-            "fix",
-            "hook_head",
-            "hook_lockfile",
-            "hook_pushed",
-            "ide_setup",
-            "plan",
-            "trust",
-        ],
-        "MCP tools must expose only non-stdio, non-completion commands"
+        vec!["check", "fix", "ide_setup", "plan"],
+        "MCP tools must exclude stdio, hook, trust, and completion commands"
+    );
+    let check_tool = tools
+        .iter()
+        .find(|tool| tool["name"].as_str() == Some("check"))
+        .expect("check tool present");
+    assert_eq!(
+        check_tool["annotations"]["readOnlyHint"].as_bool(),
+        Some(false),
+        "check accepts fix=true and writes cache so it must not declare readOnlyHint"
     );
 
     let resources_resp = server
@@ -360,5 +360,56 @@ fn private_persistence_enforces_modes_refuses_symlinks_and_serializes_writers() 
     assert!(
         leftovers.is_empty(),
         "locked atomic saves must leave no .tmp or .lock files, found: {leftovers:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_check_explicit_cache_file_preserves_existing_parent_dir_mode() {
+    let suite = Suite::new("cache-file-parent-mode").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            repo { default_branch = "main" }
+        "#},
+    )
+    .expect("kiban.luau");
+    repo.file("src/lib.rs", "pub fn ok() -> u32 { 7 }\n")
+        .expect("src/lib.rs");
+
+    fs::set_permissions(repo.path(), fs::Permissions::from_mode(0o755))
+        .expect("set repo dir mode 0755");
+    let cache_file = repo.path().join("eval-cache.json");
+    let dir_str = repo.path().display().to_string();
+    let cache_str = cache_file.display().to_string();
+    let (code, _stdout, stderr) = run_kiban_bin(&[
+        "check",
+        "--dir",
+        &dir_str,
+        "--cache-file",
+        &cache_str,
+        "--json",
+    ]);
+    assert_eq!(code, ExitCode::SUCCESS, "stderr={stderr}");
+
+    let repo_mode = fs::symlink_metadata(repo.path())
+        .expect("repo dir meta")
+        .permissions()
+        .mode()
+        & 0o777;
+    let file_mode = fs::symlink_metadata(&cache_file)
+        .expect("cache file meta")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        repo_mode, 0o755,
+        "explicit --cache-file must not tighten permissions on an existing user directory"
+    );
+    assert_eq!(
+        file_mode, 0o600,
+        "explicit --cache-file must still write the cache file as 0600"
     );
 }

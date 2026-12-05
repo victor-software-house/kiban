@@ -57,13 +57,14 @@ pub(super) fn run_commit_msg_cmd(args: CommitMsgArgs) -> Result<CliOutput> {
 }
 
 pub(super) fn run_hook_cmd(args: HookArgs) -> Result<CliOutput> {
-    let stdin_text = read_optional_stdin()?;
     let diagnostics = match args.command {
         HookCommand::Head(common) => {
+            let stdin_text = read_optional_stdin()?;
             let repo_root = resolve_root(common.dir)?;
             run_hook_head(&repo_root, &stdin_text)?
         }
         HookCommand::Pushed(pushed) => {
+            let stdin_text = read_optional_stdin()?;
             let repo_root = resolve_root(pushed.dir)?;
             let pack_source = CompositePackSource::for_repo(&repo_root);
             let plan = load_optional_plan(&repo_root, &pack_source)?;
@@ -73,8 +74,11 @@ pub(super) fn run_hook_cmd(args: HookArgs) -> Result<CliOutput> {
         }
         HookCommand::Lockfile(lockfile) => {
             let repo_root = resolve_root(lockfile.dir)?;
-            let caller =
-                if lockfile.pre_push { LockfileCaller::PrePush } else { LockfileCaller::Hand };
+            let (caller, stdin_text) = if lockfile.pre_push {
+                (LockfileCaller::PrePush, read_optional_stdin()?)
+            } else {
+                (LockfileCaller::Hand, String::new())
+            };
             run_hook_lockfile(&repo_root, caller, &stdin_text)?
         }
     };

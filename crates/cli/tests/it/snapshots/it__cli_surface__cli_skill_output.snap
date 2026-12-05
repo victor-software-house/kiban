@@ -32,7 +32,7 @@ Single-pass repo rule runner, LSP server, and pack runtime
 
 | Command | Summary | Hints |
 | --- | --- | --- |
-| `kiban check` | Run native rules and checks over repo files | read-only, idempotent |
+| `kiban check` | Run native rules and checks over repo files | idempotent |
 | `kiban fix` | Apply fixes and formatters matching `kiban lsp` | idempotent |
 | `kiban commit-msg` | Check a commit message or Git range | read-only, idempotent |
 | `kiban hook head` | Block direct pushes to protected branches | read-only, idempotent |
