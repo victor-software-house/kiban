@@ -174,11 +174,13 @@ fn hooks_head_and_pushed_enforce_checkout_and_commit_messages() {
     repo.file("README.md", "dirty\n")
         .expect("must dirty README");
     let dirty_diags = run_hook_head(repo.path(), &push_line).expect("hook head must run");
+    let has_dirty_readme = dirty_diags
+        .iter()
+        .filter(|d| d.rule_id == "hooks/head")
+        .any(|d| d.message.contains("README.md"));
     assert!(
-        dirty_diags
-            .iter()
-            .any(|d| d.rule_id == "hooks/head" && d.message.contains("README.md")),
-        "dirty tracked file must fail hook head"
+        has_dirty_readme,
+        "dirty tracked file must fail hook head: {dirty_diags:?}"
     );
     git(repo.path(), &["checkout", "--", "README.md"]).expect("git checkout file");
 
@@ -191,11 +193,13 @@ fn hooks_head_and_pushed_enforce_checkout_and_commit_messages() {
     git(repo.path(), &["checkout", "main"]).expect("git checkout main");
     let wrong_branch_line = format!("refs/heads/other {bad_sha} refs/heads/other {zero}\n");
     let wrong_head = run_hook_head(repo.path(), &wrong_branch_line).expect("hook head must run");
+    let has_wrong_head = wrong_head
+        .iter()
+        .filter(|d| d.rule_id == "hooks/head")
+        .any(|d| d.message.contains("not the checked-out commit"));
     assert!(
-        wrong_head
-            .iter()
-            .any(|d| d.rule_id == "hooks/head" && d.message.contains("not the checked-out commit")),
-        "pushing non-HEAD branch must fail hook head"
+        has_wrong_head,
+        "pushing non-HEAD branch must fail hook head: {wrong_head:?}"
     );
 
     let bad_pushed = run_hook_pushed(
@@ -275,9 +279,13 @@ fn hook_lockfile_checks_commits_and_detects_drift_with_stub_mise() {
         "drifted lockfile commit must fail"
     );
     let stdout = String::from_utf8_lossy(&drift_out.stdout);
+    let missing: Vec<_> = ["hooks/lockfile", "mise.lock"]
+        .into_iter()
+        .filter(|needle| !stdout.contains(needle))
+        .collect();
     assert!(
-        stdout.contains("hooks/lockfile") && stdout.contains("mise.lock"),
-        "expected hooks/lockfile diagnostic, got: {stdout}"
+        missing.is_empty(),
+        "expected hooks/lockfile diagnostic missing {missing:?}, got: {stdout}"
     );
 }
 

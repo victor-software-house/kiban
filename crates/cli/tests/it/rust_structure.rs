@@ -289,11 +289,12 @@ fn warns_on_flat_directory_threshold() {
         "9 files must only warn below max_dir_files=12: {:?}",
         warn_only.diagnostics
     );
+    let warn_only_matched = warn_only
+        .diagnostics
+        .iter()
+        .any(|diag| diag.message.contains("warns over 8, fails over 12"));
     assert!(
-        warn_only
-            .diagnostics
-            .iter()
-            .any(|diag| diag.message.contains("warns over 8, fails over 12")),
+        warn_only_matched,
         "expected directory warn diagnostic: {:?}",
         warn_only.diagnostics
     );
@@ -311,11 +312,12 @@ fn warns_on_flat_directory_threshold() {
     .expect("must update kiban.luau");
     let warn_without_fail = check_dir(repo.path()).expect("check must succeed");
     assert!(!warn_without_fail.has_errors());
+    let warn_no_fail_matched = warn_without_fail
+        .diagnostics
+        .iter()
+        .any(|diag| diag.message.contains("warns over 8"));
     assert!(
-        warn_without_fail
-            .diagnostics
-            .iter()
-            .any(|diag| diag.message.contains("warns over 8")),
+        warn_no_fail_matched,
         "expected directory warning when max_dir_files=0: {:?}",
         warn_without_fail.diagnostics
     );

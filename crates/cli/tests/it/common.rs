@@ -120,6 +120,27 @@ impl Scenario {
         Ok(target)
     }
 
+    #[cfg(unix)]
+    pub(crate) fn executable(
+        &self,
+        rel: impl AsRef<Path>,
+        body: impl AsRef<[u8]>,
+    ) -> io::Result<PathBuf> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let target = self.confined(rel.as_ref())?;
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut tmp_name = target.file_name().unwrap_or_default().to_os_string();
+        tmp_name.push(".tmp-exec");
+        let tmp = target.with_file_name(tmp_name);
+        fs::write(&tmp, body)?;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
+        fs::rename(&tmp, &target)?;
+        Ok(target)
+    }
+
     pub(crate) fn copy_fixture_dir(&self, fixture_rel: &str) -> io::Result<()> {
         let src = fixture_dir(fixture_rel);
         copy_tree(&src, &self.repo)

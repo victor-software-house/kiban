@@ -1,0 +1,53 @@
+name: Perf
+
+on:
+  pull_request:
+    types: [opened, labeled, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A draft run gets a group of its own, so it never cancels the ready run.
+  group: >-
+    perf-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number ||
+    github.ref_name }}${{ github.event.pull_request.draft && '-draft' || '' }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Check bench label
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Decide whether to run perf
+        id: check
+        shell: bash
+        env:
+          SHOULD_RUN: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'bench') }}
+        run: echo "run=$SHOULD_RUN" >> "$GITHUB_OUTPUT"
+
+  perf:
+    needs: gate
+    if: ${{ needs.gate.outputs.run == 'true' }}
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: victor-software-house/actions/.github/workflows/rust-perf.yml@dbf0dd5a88740349d22a50d72fbc8ef022f62d46 # main, 2026-12-05
+    with:
+      mise-version: 2026.12.2
+      shards: 1
+      tolerance-pct: "0.5"
+      cache-sim: true
+      timeout-minutes: 20
+      build-runner: '["ubuntu-26.04"]'
+      light-runner: ubuntu-26.04
+    secrets:
+      RELEASE_MIRROR_URL: ${{ secrets.RELEASE_MIRROR_URL }}
+      RELEASE_MIRROR_CI_KEY: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
+

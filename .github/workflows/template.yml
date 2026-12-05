@@ -42,7 +42,7 @@ jobs:
   # It installs its tools through the release mirror with a session token.
   template:
     if: ${{ !github.event.pull_request.draft }}
-    uses: victor-software-house/actions/.github/workflows/template-check.yml@40a798119f9c9545d4ec0f0d9d07facf6e3cffa5 # main, 2026-12-04
+    uses: victor-software-house/actions/.github/workflows/template-check.yml@dbf0dd5a88740349d22a50d72fbc8ef022f62d46 # main, 2026-12-05
     permissions:
       contents: read
       # The mise action exchanges it for the mirror's session token.
@@ -63,6 +63,7 @@ jobs:
         .editorconfig
         .github/actionlint.yaml
         .github/workflows/ci.yml
+        .github/workflows/perf.yml
         .github/workflows/secrets.yml
         .github/workflows/template.yml
         .ast-grep/**
@@ -82,6 +83,8 @@ jobs:
         lefthook.yml
         mise-tasks/**
         mise.ci.toml
+        mise.bench.toml
+        mise.coverage.toml
         mise.dev.toml
         mise.hooks.toml
         mise.toml

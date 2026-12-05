@@ -1,0 +1,581 @@
+//! Tests for tool adapters, language checks, and Rust check commands.
+
+#[cfg(unix)]
+use std::io;
+use std::path::Path;
+use std::process::Command;
+
+use indoc::indoc;
+use kiban::core::plan::{Plan, Severity, ToolAdapterSpec};
+use kiban::core::trust::TrustLevel;
+use kiban::engine::adapters::{
+    AdapterId, FIXED_ROOT_CONFIGS, default_cfg_cache_dir, format_with_adapters,
+    is_fixed_root_config, materialize_adapter_config, resolve_active_adapters,
+    run_adapters_on_buffer, run_adapters_on_files,
+};
+use kiban::engine::files::{DiscoveredFile, FileScope, discover_files};
+use kiban::syntax::lang::Language;
+use rstest::rstest;
+use serde_json::json;
+
+#[cfg(unix)]
+use crate::common::Scenario;
+use crate::common::Suite;
+
+#[rstest]
+#[case::rust(Language::Rust, "rust", "rs", "a.rs")]
+#[case::bash(Language::Bash, "bash", "sh", "run.sh")]
+#[case::nix(Language::Nix, "nix", "nix", "flake.nix")]
+#[case::toml(Language::Toml, "toml", "toml", "Cargo.toml")]
+#[case::yaml(Language::Yaml, "yaml", "yml", "ci.yml")]
+#[case::luau(Language::Luau, "luau", "luau", "kiban.luau")]
+#[case::swift(Language::Swift, "swift", "swift", "App.swift")]
+#[case::go(Language::Go, "go", "golang", "main.go")]
+#[case::ts(Language::TypeScript, "typescript", "ts", "index.mts")]
+#[case::tsx(Language::Tsx, "tsx", "tsx", "App.tsx")]
+fn language_detection_covers_all_variants(
+    #[case] lang: Language,
+    #[case] canonical: &str,
+    #[case] alias: &str,
+    #[case] filename: &str,
+) {
+    assert_eq!(lang.as_key(), canonical);
+    assert_eq!(Language::from_key(canonical), Some(lang));
+    assert_eq!(Language::from_key(alias), Some(lang));
+    assert_eq!(Language::from_path(Path::new(filename)), Some(lang));
+    assert_eq!(Language::detect(Path::new(filename), b""), Some(lang));
+    assert!(lang.grammar().abi_version() > 0);
+}
+
+#[rstest]
+#[case::env_bash(
+    indoc! {"
+        #!/usr/bin/env -S bash
+        echo hi
+    "}.as_bytes(),
+    Some(Language::Bash)
+)]
+#[case::bin_sh(
+    indoc! {"
+        #!/bin/sh
+        echo hi
+    "}.as_bytes(),
+    Some(Language::Bash)
+)]
+#[case::env_dash(b"#!/usr/bin/env dash\n", Some(Language::Bash))]
+#[case::python(
+    indoc! {"
+        #!/usr/bin/env python3
+        print(1)
+    "}.as_bytes(),
+    None
+)]
+#[case::plain(b"plain text", None)]
+#[case::invalid_utf8(b"\xff\xfe", None)]
+fn language_shebang_and_unknown_inputs(#[case] src: &[u8], #[case] expected: Option<Language>) {
+    assert_eq!(Language::from_shebang(src), expected);
+    assert_eq!(Language::detect(Path::new("script"), src), expected);
+    assert_eq!(Language::from_key("unknown-lang"), None);
+    assert_eq!(Language::from_path(Path::new("README.md")), None);
+}
+
+#[test]
+fn adapter_registry_and_config_materialization_cover_every_adapter() {
+    let suite = Suite::new("adapter-configs").expect("suite");
+    let sc = suite.scenario("cache").expect("scenario");
+    let cache_dir = sc.path().join("cfg-cache");
+
+    assert!(default_cfg_cache_dir().is_some());
+    for fixed in FIXED_ROOT_CONFIGS {
+        assert!(is_fixed_root_config(fixed), "expected fixed: {fixed}");
+    }
+    for tool in [
+        "tombi",
+        "rustfmt",
+        "clippy",
+        "cargo-deny",
+        "oxlint",
+        "golangci-lint",
+        "swift-format",
+    ] {
+        assert!(is_fixed_root_config(tool), "expected fixed tool: {tool}");
+    }
+    assert!(!is_fixed_root_config("typos"));
+    assert_eq!(AdapterId::parse("unknown/rule"), None);
+
+    let mut plan = Plan::default();
+    plan.overrides.insert(
+        "hakkiri".to_owned(),
+        json!({
+            "fail_level": "warning",
+            "rules": ["ProseStyle.GradeLevel"],
+            "nested": { "flag": true, "limit": 8 },
+            "empty_list": [],
+            "empty_obj": {},
+            "note": "hello: world"
+        }),
+    );
+    plan.overrides.insert(
+        "jactionlint".to_owned(),
+        json!({ "self-hosted-runner": { "labels": ["ubuntu-26.04"] } }),
+    );
+    plan.overrides.insert(
+        "shellcheck".to_owned(),
+        json!({
+            "enable": ["all"],
+            "external-sources": true,
+            "severity": "warning",
+            "max": 5,
+            "ignored": null
+        }),
+    );
+    plan.overrides.insert(
+        "shfmt".to_owned(),
+        json!({
+            "indent": 4,
+            "binary_next_line": true,
+            "case_indent": true,
+            "space_redirects": true,
+            "simplify": true,
+            "language_dialect": "bash"
+        }),
+    );
+
+    let empty_globs: &[&str] = &[];
+    for &adapter in AdapterId::ALL {
+        assert_eq!(AdapterId::parse(adapter.as_str()), Some(adapter));
+        assert_eq!(adapter.default_bin(), adapter.as_str());
+        assert_ne!(adapter.default_globs(), empty_globs);
+        let first = materialize_adapter_config(adapter, &plan, Some(&cache_dir))
+            .expect("materialize first")
+            .expect("config path present");
+        assert!(first.is_file());
+        let second = materialize_adapter_config(adapter, &plan, Some(&cache_dir))
+            .expect("materialize cached")
+            .expect("cached path present");
+        assert_eq!(first, second);
+    }
+
+    let empty_plan = Plan::default();
+    assert_eq!(
+        materialize_adapter_config(AdapterId::Hakkiri, &empty_plan, Some(&cache_dir))
+            .expect("empty hakkiri"),
+        None
+    );
+    assert_eq!(
+        materialize_adapter_config(AdapterId::Shellcheck, &empty_plan, Some(&cache_dir))
+            .expect("empty shellcheck"),
+        None
+    );
+}
+
+#[cfg(unix)]
+fn build_stub_adapter_plan(sc: &Scenario) -> io::Result<Plan> {
+    let stubs: [(&str, &str, &str, &str); 8] = [
+        (
+            "typos",
+            "bin/typos",
+            "**/*.md",
+            indoc! {r#"
+                #!/bin/sh
+                printf '%s\n' '{"type":"typo","line_num":1,"byte_offset":4,"typo":"blorp","corrections":["the"]}'
+                printf '%s\n' '{"type":"typo","line_num":1,"byte_offset":10,"typo":"florb","corrections":[]}'
+                printf '%s\n' '{"type":"binary_file"}'
+                printf '%s\n' 'not-json'
+                exit 2
+            "#},
+        ),
+        (
+            "rumdl",
+            "bin/rumdl",
+            "**/*.md",
+            indoc! {r##"
+                #!/bin/sh
+                for arg in "$@"; do
+                  if [ "$arg" = "fmt" ]; then
+                    sed 's/blorp/the/g'
+                    exit 0
+                  fi
+                done
+                printf '%s\n' '[{"line":1,"column":1,"rule":"MD041","message":"missing heading","severity":"warning","fix":{"range":{"start":0,"end":3},"replacement":"# A"}}]'
+                exit 1
+            "##},
+        ),
+        (
+            "hakkiri",
+            "bin/hakkiri",
+            "**/*.md",
+            indoc! {r#"
+                #!/bin/sh
+                printf '%s\n' '{"alerts":[{"line":1,"column":1,"end_line":1,"end_column":4,"level":"error","rule":"ProseStyle.Word","message":"replace word"}]}'
+                exit 1
+            "#},
+        ),
+        (
+            "shellcheck",
+            "bin/shellcheck",
+            "**/*.sh",
+            indoc! {r#"
+                #!/bin/sh
+                printf '%s\n' '[{"line":2,"endLine":2,"column":6,"endColumn":8,"level":"error","code":2086,"message":"quote variable"}]'
+                exit 1
+            "#},
+        ),
+        (
+            "shfmt",
+            "bin/shfmt",
+            "**/*.sh",
+            indoc! {r#"
+                #!/bin/sh
+                sed 's/echo \$x/echo "$x"/g'
+            "#},
+        ),
+        (
+            "jactionlint",
+            "bin/jactionlint",
+            ".github/workflows/*.yml",
+            indoc! {r#"
+                #!/bin/sh
+                printf '%s\n' '[{"line":1,"column":1,"end_line":1,"end_column":5,"id":"runner-label","severity":"warn","message":"unknown label","fix":{"edits":[{"start":0,"end":4,"new_text":"name"}]}}]'
+                exit 1
+            "#},
+        ),
+        (
+            "stylua",
+            "bin/stylua",
+            "**/*.luau",
+            indoc! {r"
+                #!/bin/sh
+                sed 's/local x=1/local x = 1/g'
+            "},
+        ),
+        (
+            "nixfmt",
+            "bin/nixfmt",
+            "**/*.nix",
+            indoc! {r"
+                #!/bin/sh
+                sed 's/{a=1;}/{ a = 1; }/g'
+            "},
+        ),
+    ];
+
+    let mut plan = Plan::default();
+    plan.overrides
+        .insert("hakkiri".to_owned(), json!({ "fail_level": "warning" }));
+    plan.overrides
+        .insert("shellcheck".to_owned(), json!({ "severity": "warning" }));
+    for (id, rel, glob, script) in stubs {
+        let bin = sc.executable(rel, script)?;
+        plan.tools.push(ToolAdapterSpec {
+            id: id.to_owned(),
+            bin: bin.display().to_string(),
+            globs: vec![glob.to_owned()],
+            defined_in: "kiban.luau".to_owned(),
+        });
+    }
+    Ok(plan)
+}
+
+#[cfg(unix)]
+#[test]
+fn stub_linter_adapters_parse_all_structured_outputs() {
+    let suite = Suite::new("adapter-linter-stubs").expect("suite");
+    let sc = suite.scenario("repo").expect("scenario");
+    let cache_dir = sc.path().join("cfg");
+    let plan = build_stub_adapter_plan(&sc).expect("build stub plan");
+
+    let resolved = resolve_active_adapters(&plan, &[], TrustLevel::Trusted, Some(&cache_dir))
+        .expect("resolve adapters");
+    assert_eq!(resolved.len(), 8);
+
+    let md_diags = run_adapters_on_buffer(
+        sc.path(),
+        &plan,
+        "README.md",
+        "say blorp florb\n",
+        &[],
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("run md adapters");
+    let md_rules: Vec<&str> = md_diags.iter().map(|d| d.rule_id.as_str()).collect();
+    assert_eq!(
+        md_rules,
+        vec![
+            "typos/spelling",
+            "typos/spelling",
+            "rumdl/MD041",
+            "hakkiri/ProseStyle.Word"
+        ]
+    );
+    assert!(md_diags[0].fix.is_some());
+    assert_eq!(md_diags[1].fix, None);
+    assert_eq!(md_diags[2].severity, Severity::Warn);
+    assert_eq!(md_diags[3].severity, Severity::Error);
+
+    let sh_source = indoc! {"
+        #!/bin/sh
+        echo $x
+    "};
+    let sh_diags = run_adapters_on_buffer(
+        sc.path(),
+        &plan,
+        "scripts/run.sh",
+        sh_source,
+        &[],
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("run sh adapters");
+    let sh_rules: Vec<&str> = sh_diags.iter().map(|d| d.rule_id.as_str()).collect();
+    assert_eq!(sh_rules, vec!["shellcheck/SC2086", "shfmt/format"]);
+
+    let wf_diags = run_adapters_on_buffer(
+        sc.path(),
+        &plan,
+        ".github/workflows/ci.yml",
+        "name: ci\n",
+        &[],
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("run workflow adapter");
+    assert_eq!(wf_diags.len(), 1);
+    assert_eq!(wf_diags[0].rule_id, "jactionlint/runner-label");
+    assert!(wf_diags[0].fix.is_some());
+
+    let luau_diags = run_adapters_on_buffer(
+        sc.path(),
+        &plan,
+        "kiban.luau",
+        "local x=1\n",
+        &[],
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("run stylua adapter");
+    assert_eq!(luau_diags.len(), 1);
+    assert_eq!(luau_diags[0].rule_id, "stylua/format");
+
+    let nix_diags = run_adapters_on_buffer(
+        sc.path(),
+        &plan,
+        "flake.nix",
+        "{a=1;}\n",
+        &[],
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("run nixfmt adapter");
+    assert_eq!(nix_diags.len(), 1);
+    assert_eq!(nix_diags[0].rule_id, "nixfmt/format");
+}
+
+#[cfg(unix)]
+#[test]
+fn stub_linter_adapters_run_on_discovered_files() {
+    let suite = Suite::new("adapter-file-stubs").expect("suite");
+    let sc = suite.scenario("repo").expect("scenario");
+    let cache_dir = sc.path().join("cfg");
+    let plan = build_stub_adapter_plan(&sc).expect("build stub plan");
+
+    sc.file("README.md", "say blorp florb\n").expect("write md");
+    let discovered: Vec<DiscoveredFile> =
+        discover_files(sc.path(), &[], &FileScope::All).expect("discover");
+    let file_diags = run_adapters_on_files(
+        sc.path(),
+        &plan,
+        &discovered,
+        &[],
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("run adapters on files");
+    let md_rules: Vec<&str> = file_diags
+        .iter()
+        .filter(|d| d.path == "README.md")
+        .map(|d| d.rule_id.as_str())
+        .collect();
+    assert_eq!(
+        md_rules,
+        vec![
+            "typos/spelling",
+            "typos/spelling",
+            "rumdl/MD041",
+            "hakkiri/ProseStyle.Word"
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn stub_formatter_adapters_reformat_sources() {
+    let suite = Suite::new("adapter-fmt-stubs").expect("suite");
+    let sc = suite.scenario("repo").expect("scenario");
+    let cache_dir = sc.path().join("cfg");
+    let plan = build_stub_adapter_plan(&sc).expect("build stub plan");
+
+    let sh_source = indoc! {"
+        #!/bin/sh
+        echo $x
+    "};
+    let sh_formatted = indoc! {r#"
+        #!/bin/sh
+        echo "$x"
+    "#};
+
+    assert_eq!(
+        format_with_adapters(
+            sc.path(),
+            &plan,
+            "README.md",
+            "blorp\n",
+            TrustLevel::Trusted,
+            Some(&cache_dir),
+        )
+        .expect("format md"),
+        Some("the\n".to_owned())
+    );
+    assert_eq!(
+        format_with_adapters(
+            sc.path(),
+            &plan,
+            "scripts/run.sh",
+            sh_source,
+            TrustLevel::Trusted,
+            Some(&cache_dir),
+        )
+        .expect("format sh"),
+        Some(sh_formatted.to_owned())
+    );
+    assert_eq!(
+        format_with_adapters(
+            sc.path(),
+            &plan,
+            "kiban.luau",
+            "local x=1\n",
+            TrustLevel::Trusted,
+            Some(&cache_dir),
+        )
+        .expect("format luau"),
+        Some("local x = 1\n".to_owned())
+    );
+    assert_eq!(
+        format_with_adapters(
+            sc.path(),
+            &plan,
+            "flake.nix",
+            "{a=1;}\n",
+            TrustLevel::Trusted,
+            Some(&cache_dir),
+        )
+        .expect("format nix"),
+        Some("{ a = 1; }\n".to_owned())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn rust_subprocess_checks_handle_pass_fail_and_missing_configs() {
+    let suite = Suite::new("rust-subproc-checks").expect("suite");
+    let sc = suite.scenario("crate").expect("scenario");
+
+    sc.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo"
+            version = "0.1.0"
+            edition = "2024"
+        "#},
+    )
+    .expect("write Cargo.toml");
+    sc.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            configure "rust/features" {
+              sets = { "json", { "yaml", "toml" } },
+            }
+        "#},
+    )
+    .expect("write kiban.luau");
+
+    let stub_cargo = sc
+        .executable(
+            "stub-bin/cargo",
+            indoc! {r#"
+                #!/bin/sh
+                if [ "${STUB_CARGO_FAIL:-0}" = "1" ]; then
+                  echo "error[E0433]: failed to resolve feature" >&2
+                  exit 1
+                fi
+                exit 0
+            "#},
+        )
+        .expect("stub cargo");
+    let _ = sc
+        .executable(
+            "stub-bin/verctl",
+            indoc! {r#"
+                #!/bin/sh
+                if [ "${STUB_VERCTL_FAIL:-0}" = "1" ]; then
+                  echo "version mismatch detected" >&2
+                  exit 1
+                fi
+                exit 0
+            "#},
+        )
+        .expect("stub verctl");
+
+    let bin_dir = stub_cargo.parent().expect("stub-bin parent");
+    let path_env = format!("{}:/usr/bin:/bin", bin_dir.display());
+    let kiban_bin = env!("CARGO_BIN_EXE_kiban");
+    let dir_str = sc.path().display().to_string();
+
+    let run = |selectors: &[&str], extra_env: &[(&str, &str)]| {
+        let mut cmd = Command::new(kiban_bin);
+        cmd.env("PATH", &path_env)
+            .env_remove("VERCTL_CONFIG")
+            .args(["check", "--dir", &dir_str, "--no-cache", "--format", "json"]);
+        for sel in selectors {
+            cmd.arg(sel);
+        }
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        cmd.output().expect("spawn kiban")
+    };
+
+    let feat_ok = run(&["rust/features"], &[]);
+    assert!(
+        feat_ok.status.success(),
+        "features pass: {:?}",
+        String::from_utf8_lossy(&feat_ok.stderr)
+    );
+
+    let feat_fail = run(&["rust/features"], &[("STUB_CARGO_FAIL", "1")]);
+    assert!(!feat_fail.status.success());
+
+    let ver_absent = run(&["rust/versions"], &[]);
+    assert!(ver_absent.status.success());
+
+    let ver_missing_env = run(&["rust/versions"], &[("VERCTL_CONFIG", "missing.yaml")]);
+    assert!(!ver_missing_env.status.success());
+
+    let semver_missing = run(&["rust/semver"], &[]);
+    assert!(!semver_missing.status.success());
+
+    sc.file(".ctl/ver.yaml", "packages: []\n")
+        .expect("write .ctl/ver.yaml");
+
+    let ver_ok = run(&["rust/versions", "rust/semver"], &[]);
+    assert!(ver_ok.status.success());
+
+    let ver_fail = run(
+        &["rust/versions", "rust/semver"],
+        &[("STUB_VERCTL_FAIL", "1")],
+    );
+    assert!(!ver_fail.status.success());
+}

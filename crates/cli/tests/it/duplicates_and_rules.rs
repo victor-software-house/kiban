@@ -230,6 +230,103 @@ fn duplicates_tiered_severity_warns_on_small_pair_and_errors_on_triple_or_large_
         end
     "#},
 )]
+#[case::swift(
+    r#"use { "@std/swift" }"#,
+    "Sources/A.swift",
+    indoc! {"
+        func filterAlpha(_ items: [String], limit: Int) -> [String] {
+            var out: [String] = []
+            for raw in items {
+                let clean = raw.lowercased()
+                if clean.isEmpty {
+                    continue
+                }
+                out.append(clean)
+                if out.count >= limit {
+                    break
+                }
+            }
+            return out
+        }
+    "},
+    "Sources/B.swift",
+    indoc! {"
+        func filterBeta(_ entries: [String], cap: Int) -> [String] {
+            var res: [String] = []
+            for entry in entries {
+                let norm = entry.lowercased()
+                if norm.isEmpty {
+                    continue
+                }
+                res.append(norm)
+                if res.count >= cap {
+                    break
+                }
+            }
+            return res
+        }
+    "},
+)]
+#[case::bash(
+    r#"use { "@std/shell" }"#,
+    "scripts/a.sh",
+    indoc! {r#"
+        collect_a() {
+          local count=0
+          for item in "$@"; do
+            if [ -n "$item" ]; then
+              printf '%s\n' "$item"
+              count=$((count + 1))
+            fi
+            if [ "$count" -ge 10 ]; then
+              break
+            fi
+          done
+        }
+    "#},
+    "scripts/b.sh",
+    indoc! {r#"
+        collect_b() {
+          local total=0
+          for entry in "$@"; do
+            if [ -n "$entry" ]; then
+              printf '%s\n' "$entry"
+              total=$((total + 1))
+            fi
+            if [ "$total" -ge 99 ]; then
+              break
+            fi
+          done
+        }
+    "#},
+)]
+#[case::nix(
+    r#"use { "@std/nix" }"#,
+    "nix/a.nix",
+    indoc! {r#"
+        { pkgs }:
+        let
+          base = pkgs.lib.filter (x: x != "") [ "a" "b" "c" "d" ];
+          mapped = builtins.map (x: "${x}-item") base;
+          joined = builtins.concatStringsSep "," mapped;
+        in {
+          inherit base mapped joined;
+          count = builtins.length base;
+        }
+    "#},
+    "nix/b.nix",
+    indoc! {r#"
+        { libset }:
+        let
+          items = libset.lib.filter (y: y != "") [ "x" "y" "z" "w" ];
+          names = builtins.map (y: "${y}-node") items;
+          text = builtins.concatStringsSep ";" names;
+        in {
+          inherit items names text;
+          count = builtins.length items;
+        }
+    "#},
+)]
 fn duplicates_detects_cross_file_clones_across_languages(
     #[case] luau: &str,
     #[case] path_a: &str,

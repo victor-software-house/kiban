@@ -1,0 +1,44 @@
+[package]
+name = "kiban-bench"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.0"
+description = "Deterministic Gungraun Callgrind and DHAT benchmarks for kiban"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+bench = false
+
+[dependencies]
+indoc = "2.0.8"
+kiban-core = { path = "../crates/core" }
+kiban-duplicates = { path = "../crates/duplicates" }
+kiban-engine = { path = "../crates/engine" }
+kiban-syntax = { path = "../crates/syntax" }
+tempfile = "3.27.0"
+
+[dev-dependencies]
+gungraun = "=0.20.1"
+
+[[bench]]
+name = "kiban_perf"
+harness = false
+
+[[bench]]
+name = "kiban_dhat"
+harness = false
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"

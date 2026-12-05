@@ -431,14 +431,18 @@ def check_crate_integration(manifest: Path, crate_tests: list[Path]) -> list[str
     if package.get("autotests") is not False:
         errors.append(f"✘ {label}: missing autotests = false while tests/ has Rust files")
     declared = data.get("test", [])
-    valid = (
-        isinstance(declared, list)
-        and len(declared) == 1
-        and isinstance(declared[0], dict)
-        and declared[0].get("name") == "it"
-        and declared[0].get("path") == "tests/it/main.rs"
+    if not isinstance(declared, list) or not all(isinstance(entry, dict) for entry in declared):
+        errors.append(
+            f'✘ {label}: declare one [[test]] with name = "it" and path = "tests/it/main.rs"'
+        )
+        return errors
+    libtest_targets = [entry for entry in declared if entry.get("harness", True) is not False]
+    valid_libtest = (
+        len(libtest_targets) == 1
+        and libtest_targets[0].get("name") == "it"
+        and libtest_targets[0].get("path") == "tests/it/main.rs"
     )
-    if not valid:
+    if not valid_libtest:
         errors.append(
             f'✘ {label}: declare one [[test]] with name = "it" and path = "tests/it/main.rs"'
         )
