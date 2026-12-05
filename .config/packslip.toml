@@ -1,0 +1,15 @@
+# Files mise installs for kiban: the binary, usage spec, and agent skill.
+bin = ["kiban"]
+
+# Usage spec packed into each release archive from `kiban --usage-spec`.
+[[resource]]
+kind = "cli-spec"
+format = "usage"
+bin = "kiban"
+archive = "share/usage/kiban.kdl"
+
+# Agent skill shipped at the release commit.
+[[resource]]
+kind = "skill"
+name = "kiban"
+repo = "skills/kiban"

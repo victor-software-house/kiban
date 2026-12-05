@@ -1,0 +1,74 @@
+# Release config for kiban.
+# Builds macOS arm64 and Linux x64/arm64 archives and signs packslip.sigstore.json.
+# Ships a GitHub Release with no crates.io upload.
+
+owners = ["any-victor"]
+
+[prepare]
+after = ["cargo", "update", "--workspace"]
+stage = ["Cargo.lock"]
+
+[[packages]]
+name = "kiban"
+path = "Cargo.toml"
+publisher = "none"
+
+# Workspace crates release together at one version, and root Cargo.toml pins
+# each internal crate to that exact version.
+[patterns.kiban-core-requirement]
+match = 'kiban-core = { path = "crates/core", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
+[patterns.kiban-duplicates-requirement]
+match = 'kiban-duplicates = { path = "crates/duplicates", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
+[patterns.kiban-engine-requirement]
+match = 'kiban-engine = { path = "crates/engine", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
+[patterns.kiban-luau-requirement]
+match = 'kiban-luau = { path = "crates/luau", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
+[patterns.kiban-syntax-requirement]
+match = 'kiban-syntax = { path = "crates/syntax", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
+[[pins]]
+file = "Cargo.toml"
+package = "kiban"
+patterns = [
+  "kiban-core-requirement",
+  "kiban-duplicates-requirement",
+  "kiban-engine-requirement",
+  "kiban-luau-requirement",
+  "kiban-syntax-requirement",
+]
+
+[packslip]
+manifest = ".config/packslip.toml"
+attest = true
+
+[[assets.generated]]
+path = "share/usage/{bin}.kdl"
+run = ["{binary}", "--usage-spec"]
+
+[assets.darwin-arm64.packslip]
+requires = { os_min = "11.0" }
+
+[assets.linux-x64]
+
+[assets.linux-arm64]
+
+[changelog]
+internal_authors = [
+  "any-victor",
+  "github-actions[bot]",
+  "vsh-changeset-version[bot]",
+]
