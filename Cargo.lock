@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "kiban"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "blake3",
  "serde",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-duplicates"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "blake3",
  "kiban-core",
@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-engine"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "blake3",
  "globset",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-luau"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "blake3",
  "kiban-core",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-syntax"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "kiban-core",
  "serde",
