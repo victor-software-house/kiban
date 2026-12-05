@@ -13,6 +13,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::env;
 use std::hint::black_box;
 use std::process::ExitCode;
 
@@ -131,7 +132,14 @@ fn check_duplicate_index_bounded_allocations() -> Result<(), String> {
                 .map(|j| DuplicateFragment {
                     language: "rust".to_owned(),
                     digest: format!("uniq-{i:04}-{j:04}"),
-                    span: Span::new(j * 10 + 1, 1, j * 10 + 8, 1),
+                    span: Span {
+                        line: j * 10 + 1,
+                        column: 1,
+                        end_line: j * 10 + 8,
+                        end_column: 1,
+                        byte_start: 0,
+                        byte_end: 0,
+                    },
                     tokens: 30,
                     lines: 8,
                 })
@@ -160,6 +168,64 @@ fn check_duplicate_index_bounded_allocations() -> Result<(), String> {
     Ok(())
 }
 
+fn run_harness(checks: &[(&str, fn() -> Result<(), String>)]) -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let list = args.iter().any(|arg| arg == "--list");
+    let ignored = args.iter().any(|arg| arg == "--ignored");
+    let exact = args.iter().any(|arg| arg == "--exact");
+    let mut filters: Vec<&str> = Vec::new();
+    let mut skip_next = false;
+    for arg in &args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if matches!(
+            arg.as_str(),
+            "--format" | "--color" | "--test-threads" | "--logfile" | "--skip"
+        ) {
+            skip_next = true;
+            continue;
+        }
+        if !arg.starts_with('-') {
+            filters.push(arg.as_str());
+        }
+    }
+    let selected = |name: &str| {
+        filters.is_empty()
+            || filters
+                .iter()
+                .any(|f| if exact { name == *f } else { name.contains(f) })
+    };
+    if list {
+        if !ignored {
+            for (name, _) in checks {
+                if selected(name) {
+                    println!("{name}: test");
+                }
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
+    if ignored {
+        return ExitCode::SUCCESS;
+    }
+    let mut failed = false;
+    for &(name, check) in checks {
+        if !selected(name) {
+            continue;
+        }
+        match check() {
+            Ok(()) => println!("ok {name}"),
+            Err(msg) => {
+                eprintln!("FAIL {name}: {msg}");
+                failed = true;
+            }
+        }
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
 fn main() -> ExitCode {
     let checks: [(&str, fn() -> Result<(), String>); 3] = [
         (
@@ -175,15 +241,5 @@ fn main() -> ExitCode {
             check_duplicate_index_bounded_allocations,
         ),
     ];
-    let mut failed = false;
-    for (name, check) in checks {
-        match check() {
-            Ok(()) => println!("ok {name}"),
-            Err(msg) => {
-                eprintln!("FAIL {name}: {msg}");
-                failed = true;
-            }
-        }
-    }
-    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    run_harness(&checks)
 }

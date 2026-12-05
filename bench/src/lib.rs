@@ -13,9 +13,15 @@ use kiban_duplicates::{DuplicateConfig, detect_duplicates, extract_fragments};
 use kiban_engine::engine::{CheckOptions, run_check};
 use kiban_engine::files::FileScope;
 use kiban_luau::sandbox::evaluate_plan;
+use kiban_syntax::Parser;
 use kiban_syntax::lang::Language;
-use kiban_syntax::parse;
 use tempfile::TempDir;
+
+fn parse_source(lang: Language, source: &[u8]) -> Option<kiban_syntax::Tree> {
+    let mut parser = Parser::new();
+    parser.set_language(&lang.grammar()).ok()?;
+    parser.parse(source, None)
+}
 
 /// Parsed multi-language source file ready for clone extraction.
 #[derive(Debug)]
@@ -138,7 +144,7 @@ pub fn setup_duplicates_corpus() -> DuplicatesCorpus {
                 // variant {copy}
             "};
             let source = text.into_bytes();
-            let Some(tree) = parse(lang, &source) else {
+            let Some(tree) = parse_source(lang, &source) else {
                 panic!("failed to parse static {ext} benchmark fixture");
             };
             files.push(ParsedSource {

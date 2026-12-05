@@ -80,8 +80,16 @@ fn cli_check_renders_all_output_formats(#[case] format: &str) {
                     .is_some_and(|arr| !arr.is_empty())
             );
         }
-        "github" => assert!(stdout.contains("::error file=") || stdout.contains("::warning file=")),
-        _ => assert!(stdout.contains("rust/")),
+        "github" => assert!(
+            stdout
+                .lines()
+                .any(|line| line.starts_with("::error ") || line.starts_with("::warning ")),
+            "expected GitHub annotation line, got: {stdout}"
+        ),
+        _ => assert!(
+            stdout.lines().any(|line| line.contains("rust/")),
+            "expected terminal diagnostic with rule id, got: {stdout}"
+        ),
     }
 }
 
