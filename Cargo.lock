@@ -304,6 +304,7 @@ dependencies = [
  "indoc",
  "insta",
  "kiban-core",
+ "kiban-duplicates",
  "kiban-engine",
  "kiban-luau",
  "kiban-syntax",

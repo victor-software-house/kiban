@@ -1,6 +1,8 @@
 //! Integration tests for `kiban`.
 
+mod cache_and_trust;
 mod cargo_comments;
+mod cli_surface;
 mod common;
 mod consumers_gate;
 mod duplicates_and_rules;

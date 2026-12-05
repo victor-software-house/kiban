@@ -1,0 +1,190 @@
+//! Always-on deterministic allocation gate for `kiban` hot paths.
+//!
+//! Runs inside `verify:test` on every pull request (macOS and Linux, no
+//! Valgrind required) using a per-thread counting global allocator wrapping
+//! [`System`].
+
+#![allow(
+    missing_docs,
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "harness = false allocation gate prints concise pass/fail diagnostics"
+)]
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::hint::black_box;
+use std::process::ExitCode;
+
+use kiban::core::cache::{DuplicateFragment, EvalCache};
+use kiban::core::diagnostic::Span;
+use kiban::syntax::lang::Language;
+use kiban_duplicates::{DuplicateConfig, detect_duplicates, profile_for};
+
+struct CountingAllocator;
+
+thread_local! {
+    static COUNTING: Cell<bool> = const { Cell::new(false) };
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[expect(
+    unsafe_code,
+    reason = "delegates GlobalAlloc straight to std::alloc::System while counting on the current thread"
+)]
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        COUNTING.with(|active| {
+            if active.get() {
+                ALLOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
+            }
+        });
+        // SAFETY: forwards unchanged layout directly to the system allocator.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: forwards unchanged pointer and layout directly to System.
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        COUNTING.with(|active| {
+            if active.get() {
+                ALLOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
+            }
+        });
+        // SAFETY: forwards unchanged pointer, layout, and new_size directly to
+        // System.
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+fn count_allocs<T>(f: impl FnOnce() -> T) -> (usize, T) {
+    ALLOCATIONS.with(|count| count.set(0));
+    COUNTING.with(|active| active.set(true));
+    let out = f();
+    COUNTING.with(|active| active.set(false));
+    let n = ALLOCATIONS.with(Cell::get);
+    (n, out)
+}
+
+fn check_warm_cache_lookup_allocates_nothing() -> Result<(), String> {
+    let mut cache = EvalCache::new("alloc-digest");
+    cache.record_full(
+        "src/lib.rs".to_owned(),
+        "hash-1".to_owned(),
+        Vec::new(),
+        None,
+        None,
+    );
+
+    let (allocs, view) = count_allocs(|| black_box(cache.lookup_full("src/lib.rs", "hash-1")));
+    if view.is_none() {
+        return Err("expected warm EvalCache::lookup_full hit".to_owned());
+    }
+    if allocs != 0 {
+        return Err(format!(
+            "warm EvalCache::lookup_full allocated {allocs} times (expected 0)"
+        ));
+    }
+    Ok(())
+}
+
+fn check_profile_lookup_allocates_nothing() -> Result<(), String> {
+    let languages = [
+        Language::Rust,
+        Language::TypeScript,
+        Language::Tsx,
+        Language::Go,
+        Language::Swift,
+        Language::Bash,
+        Language::Nix,
+        Language::Luau,
+        Language::Toml,
+        Language::Yaml,
+    ];
+    let (allocs, found) = count_allocs(|| {
+        languages
+            .iter()
+            .filter(|&&lang| black_box(profile_for(lang)).is_some())
+            .count()
+    });
+    if found != 8 {
+        return Err(format!("expected 8 code language profiles, found {found}"));
+    }
+    if allocs != 0 {
+        return Err(format!("profile_for allocated {allocs} times (expected 0)"));
+    }
+    Ok(())
+}
+
+fn check_duplicate_index_bounded_allocations() -> Result<(), String> {
+    let config = DuplicateConfig::default();
+    let baseline = BTreeMap::new();
+    let owned: Vec<(String, Vec<DuplicateFragment>)> = (0..50_usize)
+        .map(|i| {
+            let frags = (0..4_usize)
+                .map(|j| DuplicateFragment {
+                    language: "rust".to_owned(),
+                    digest: format!("uniq-{i:04}-{j:04}"),
+                    span: Span::new(j * 10 + 1, 1, j * 10 + 8, 1),
+                    tokens: 30,
+                    lines: 8,
+                })
+                .collect();
+            (format!("src/file_{i}.rs"), frags)
+        })
+        .collect();
+    let borrowed: Vec<(&str, &[DuplicateFragment])> = owned
+        .iter()
+        .map(|(path, frags)| (path.as_str(), frags.as_slice()))
+        .collect();
+
+    let (allocs, diags) = count_allocs(|| detect_duplicates(&borrowed, &config, &baseline));
+    if !diags.is_empty() {
+        return Err(format!(
+            "expected 0 diagnostics on unique corpus, got {}",
+            diags.len()
+        ));
+    }
+    let max_allocs = 64;
+    if allocs > max_allocs {
+        return Err(format!(
+            "detect_duplicates on 200 unique fragments made {allocs} allocations (budget {max_allocs})"
+        ));
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let checks: [(&str, fn() -> Result<(), String>); 3] = [
+        (
+            "warm_cache_lookup_zero_alloc",
+            check_warm_cache_lookup_allocates_nothing,
+        ),
+        (
+            "profile_lookup_zero_alloc",
+            check_profile_lookup_allocates_nothing,
+        ),
+        (
+            "duplicate_index_bounded_alloc",
+            check_duplicate_index_bounded_allocations,
+        ),
+    ];
+    let mut failed = false;
+    for (name, check) in checks {
+        match check() {
+            Ok(()) => println!("ok {name}"),
+            Err(msg) => {
+                eprintln!("FAIL {name}: {msg}");
+                failed = true;
+            }
+        }
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}

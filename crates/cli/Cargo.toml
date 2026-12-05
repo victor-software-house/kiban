@@ -27,12 +27,18 @@ serde_json.workspace = true
 [dev-dependencies]
 indoc.workspace = true
 insta.workspace = true
+kiban-duplicates.workspace = true
 rstest.workspace = true
 tempfile.workspace = true
 
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
+
+[[test]]
+name = "alloc"
+path = "tests/alloc.rs"
+harness = false
 
 [lints]
 workspace = true
