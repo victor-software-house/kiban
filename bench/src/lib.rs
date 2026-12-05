@@ -187,13 +187,22 @@ pub fn run_duplicates(corpus: &DuplicatesCorpus) -> usize {
     black_box(diags.len())
 }
 
+/// Selects whether engine benchmarks seed and query the evaluation cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheState {
+    /// Disable evaluation caching.
+    Cold,
+    /// Seed and reuse the local evaluation cache.
+    Warm,
+}
+
 /// Seeds a multi-file Rust workspace for cold or warm `run_check` benchmarks.
 ///
 /// # Panics
 ///
 /// Panics if the temporary workspace cannot be seeded or evaluated.
 #[must_use]
-pub fn setup_engine_corpus(warm_cache: bool) -> EngineCorpus {
+pub fn setup_engine_corpus(cache: CacheState) -> EngineCorpus {
     let dir = TempDir::new().unwrap_or_else(|err| panic!("tempdir: {err}"));
     let repo = dir.path().join("repo");
     let src_dir = repo.join("src");
@@ -215,7 +224,7 @@ pub fn setup_engine_corpus(warm_cache: bool) -> EngineCorpus {
         .unwrap_or_else(|err| panic!("evaluate_plan: {err}"));
     let cache_file = dir.path().join("eval.json");
 
-    if warm_cache {
+    if cache == CacheState::Warm {
         let report = run_check(
             &repo,
             &plan,
@@ -244,8 +253,9 @@ pub fn setup_engine_corpus(warm_cache: bool) -> EngineCorpus {
 ///
 /// Panics if `run_check` returns an error.
 #[must_use]
-pub fn run_engine_check(corpus: &EngineCorpus, use_cache: bool) -> usize {
+pub fn run_engine_check(corpus: &EngineCorpus, cache: CacheState) -> usize {
     let repo = corpus.dir.path().join("repo");
+    let use_cache = cache == CacheState::Warm;
     let report = run_check(
         &repo,
         &corpus.plan,

@@ -4,8 +4,8 @@ use std::hint::black_box;
 
 use gungraun::{LibraryBenchmarkConfig, Tool, library_benchmark, library_benchmark_group, main};
 use kiban_bench::{
-    DuplicatesCorpus, EngineCorpus, run_duplicates, run_engine_check, setup_duplicates_corpus,
-    setup_engine_corpus,
+    CacheState, DuplicatesCorpus, EngineCorpus, run_duplicates, run_engine_check,
+    setup_duplicates_corpus, setup_engine_corpus,
 };
 
 fn drop_duplicates(result: (DuplicatesCorpus, usize)) {
@@ -23,9 +23,9 @@ fn duplicates_heap(corpus: DuplicatesCorpus) -> (DuplicatesCorpus, usize) {
 }
 
 #[library_benchmark(setup = setup_engine_corpus, teardown = drop_engine)]
-#[bench::warm(true)]
+#[bench::warm(CacheState::Warm)]
 fn engine_warm_heap(corpus: EngineCorpus) -> (EngineCorpus, usize) {
-    let count = black_box(run_engine_check(black_box(&corpus), true));
+    let count = black_box(run_engine_check(black_box(&corpus), CacheState::Warm));
     (corpus, count)
 }
 

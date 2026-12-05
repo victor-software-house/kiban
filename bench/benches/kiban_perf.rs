@@ -4,8 +4,8 @@ use std::hint::black_box;
 
 use gungraun::{library_benchmark, library_benchmark_group, main};
 use kiban_bench::{
-    DuplicatesCorpus, EngineCorpus, run_duplicates, run_engine_check, setup_duplicates_corpus,
-    setup_engine_corpus,
+    CacheState, DuplicatesCorpus, EngineCorpus, run_duplicates, run_engine_check,
+    setup_duplicates_corpus, setup_engine_corpus,
 };
 
 fn drop_duplicates(result: (DuplicatesCorpus, usize)) {
@@ -23,11 +23,11 @@ fn duplicates_extract_and_index(corpus: DuplicatesCorpus) -> (DuplicatesCorpus, 
 }
 
 #[library_benchmark(setup = setup_engine_corpus, teardown = drop_engine)]
-#[bench::cold(false)]
-#[bench::warm(true)]
+#[bench::cold(CacheState::Cold)]
+#[bench::warm(CacheState::Warm)]
 fn engine_check(corpus: EngineCorpus) -> (EngineCorpus, usize) {
-    let use_cache = corpus.cache_file.is_file();
-    let count = black_box(run_engine_check(black_box(&corpus), use_cache));
+    let cache = if corpus.cache_file.is_file() { CacheState::Warm } else { CacheState::Cold };
+    let count = black_box(run_engine_check(black_box(&corpus), cache));
     (corpus, count)
 }
 

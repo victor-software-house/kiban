@@ -109,7 +109,9 @@ fn eval_cache_rejects_unauthenticated_or_tampered_snapshots(
     #[case] tamper: bool,
 ) {
     let cache = populated_cache("cfg-1");
-    assert!(cache.encode_authenticated("   ").is_err());
+    let _ = cache
+        .encode_authenticated("   ")
+        .expect_err("blank secret must be rejected");
 
     let mut bytes = cache
         .encode_authenticated("super-secret-key")
@@ -264,10 +266,13 @@ fn trust_store_persists_sorts_revokes_and_recovers_from_invalid_state() {
             r#"{"version":99,"trusted_roots":["/tmp"]}"#,
         )
         .expect("write bad schema");
-    assert!(TrustStore::load(&bad_schema).roots().is_empty());
+    assert_eq!(TrustStore::load(&bad_schema).roots(), Vec::<String>::new());
 
     let invalid_json = sc.file("invalid.json", "not-json").expect("write invalid");
-    assert!(TrustStore::load(&invalid_json).roots().is_empty());
+    assert_eq!(
+        TrustStore::load(&invalid_json).roots(),
+        Vec::<String>::new()
+    );
 
     let _ = Fixture::new("touch-fixture").file(Path::new("README.md"), "# ok\n");
 }

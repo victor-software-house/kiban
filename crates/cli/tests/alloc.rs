@@ -29,6 +29,8 @@ thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
+// SAFETY: delegates every GlobalAlloc method directly to std::alloc::System
+// without altering layout, alignment, or memory validity.
 #[expect(
     unsafe_code,
     reason = "delegates GlobalAlloc straight to std::alloc::System while counting on the current thread"
@@ -168,7 +170,9 @@ fn check_duplicate_index_bounded_allocations() -> Result<(), String> {
     Ok(())
 }
 
-fn run_harness(checks: &[(&str, fn() -> Result<(), String>)]) -> ExitCode {
+type AllocCheck = (&'static str, fn() -> Result<(), String>);
+
+fn run_harness(checks: &[AllocCheck]) -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let list = args.iter().any(|arg| arg == "--list");
     let ignored = args.iter().any(|arg| arg == "--ignored");
@@ -227,7 +231,7 @@ fn run_harness(checks: &[(&str, fn() -> Result<(), String>)]) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let checks: [(&str, fn() -> Result<(), String>); 3] = [
+    let checks: [AllocCheck; 3] = [
         (
             "warm_cache_lookup_zero_alloc",
             check_warm_cache_lookup_allocates_nothing,

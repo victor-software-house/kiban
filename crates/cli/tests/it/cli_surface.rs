@@ -24,7 +24,7 @@ fn run_cli(args: &[&str]) -> (ExitCode, String, String) {
 #[case::check_help(&["kiban", "check", "--help"], "Usage: kiban check")]
 #[case::fix_help(&["kiban", "fix", "--help"], "Usage: kiban fix")]
 #[case::plan_help(&["kiban", "plan", "--help"], "Usage: kiban plan")]
-#[case::hooks_help(&["kiban", "hooks", "--help"], "Usage: kiban hooks")]
+#[case::hook_help(&["kiban", "hook", "--help"], "Usage: kiban hook")]
 #[case::ide_help(&["kiban", "ide", "--help"], "Usage: kiban ide")]
 #[case::trust_help(&["kiban", "trust", "--help"], "Usage: kiban trust")]
 #[case::lsp_help(&["kiban", "lsp", "--help"], "Usage: kiban lsp")]
