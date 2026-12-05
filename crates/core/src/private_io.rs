@@ -110,6 +110,8 @@ fn write_private_atomic_unix(
         .unwrap_or_else(|| Path::new("."));
     match policy {
         ParentDirPolicy::EnforcePrivate => {
+            // Also tightens pre-existing user-owned 0755 kiban state/cache dirs
+            // to 0700.
             ensure_private_dir(parent).map_err(|err| path_error_to_kiban(parent, err))?;
         }
         ParentDirPolicy::PreserveExisting => {

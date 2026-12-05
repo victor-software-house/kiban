@@ -222,39 +222,5 @@ mod tests {
         assert_eq!(catalog.name, "kiban", "catalog carries binary name");
         assert!(catalog.command(&["check"]).is_some(), "check in catalog");
         assert!(catalog.command(&["plan"]).is_some(), "plan in catalog");
-        assert!(
-            catalog.command(&["hook", "pushed"]).is_some(),
-            "hook pushed in catalog"
-        );
-        assert!(
-            catalog.command(&["ide", "setup"]).is_some(),
-            "ide setup in catalog"
-        );
-        assert!(
-            !catalog
-                .command(&["check"])
-                .expect("check in catalog")
-                .hints
-                .read_only,
-            "check supports --fix and writes the cache so it must not be marked read_only"
-        );
-        for hidden in [
-            &["commit-msg"][..],
-            &["hook", "head"][..],
-            &["hook", "pushed"][..],
-            &["hook", "lockfile"][..],
-            &["lsp"][..],
-            &["mcp"][..],
-            &["trust"][..],
-        ] {
-            assert!(
-                !catalog
-                    .command(hidden)
-                    .expect("command in catalog")
-                    .expose
-                    .mcp,
-                "{hidden:?} must stay hidden from MCP"
-            );
-        }
     }
 }

@@ -161,7 +161,36 @@ fn cli_describe_skill_and_completions_work() {
 
 #[test]
 fn mcp_server_exposes_catalog_tools_and_resources() {
-    let server = build_app().mcp_server(execute);
+    let app = build_app();
+    let catalog = app.catalog();
+    assert!(
+        !catalog
+            .command(&["check"])
+            .expect("check in catalog")
+            .hints
+            .read_only,
+        "check supports --fix and writes the cache so it must not be marked read_only"
+    );
+    for hidden in [
+        &["commit-msg"][..],
+        &["hook", "head"][..],
+        &["hook", "pushed"][..],
+        &["hook", "lockfile"][..],
+        &["lsp"][..],
+        &["mcp"][..],
+        &["trust"][..],
+    ] {
+        assert!(
+            !catalog
+                .command(hidden)
+                .expect("command in catalog")
+                .expose
+                .mcp,
+            "{hidden:?} must stay hidden from MCP"
+        );
+    }
+
+    let server = app.mcp_server(execute);
 
     let init = server
         .handle_message(&json!({
@@ -282,6 +311,9 @@ fn private_persistence_enforces_modes_refuses_symlinks_and_serializes_writers() 
     let suite = Suite::new("private-io").expect("suite");
     let root = suite.scenario("state").expect("scenario");
     let state_dir = root.path().join("private-state");
+    fs::create_dir_all(&state_dir).expect("create pre-existing state dir");
+    fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o755))
+        .expect("simulate pre-upgrade 0755 state dir");
     let trust_file = state_dir.join("trust.json");
     let cache_file = state_dir.join("eval.json");
 
