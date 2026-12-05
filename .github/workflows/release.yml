@@ -1,8 +1,11 @@
 name: Release
 
-# Registers the release workflow on the default branch before release config
-# enables push-triggered Version PRs and signed multi-platform tarballs.
+# Opens and updates the Version PR on pushes to main, and publishes the GitHub
+# Release, multi-platform tarballs, and signed packslip manifest when it merges.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 concurrency:
