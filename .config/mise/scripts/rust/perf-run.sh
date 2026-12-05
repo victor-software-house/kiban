@@ -4,7 +4,8 @@ set -euo pipefail
 export MBX_DISABLE=1
 export GUNGRAUN_PARALLEL="${GUNGRAUN_PARALLEL:-$(nproc 2>/dev/null || echo 1)}"
 
-bundle_dir="target/perf/bundle"
+repo_root=$(pwd -P)
+bundle_dir="$repo_root/target/perf/bundle"
 manifest_json="$bundle_dir/manifest.json"
 shard="${SHARD:-1/1}"
 tolerance="${PERF_TOLERANCE_PCT:-0.5}"
@@ -37,9 +38,12 @@ if [ "$cache_sim" = "false" ]; then
 fi
 
 has_base=$(jq -r '.has_base' "$manifest_json")
-work_dir="target/perf/run-${shard_idx}-of-${shard_total}"
+work_dir="$repo_root/target/perf/run-${shard_idx}-of-${shard_total}"
 rm -rf "$work_dir"
 mkdir -p "$work_dir"
+
+export GUNGRAUN_WORKSPACE_ROOT="$repo_root"
+export GUNGRAUN_HOME="$work_dir/gungraun-home"
 
 jq -r '.benches[] | .name as $b | .ids[] | "\($b)\t\(.)"' "$manifest_json" |
   LC_ALL=C sort >"$work_dir/all.tsv"
@@ -83,19 +87,22 @@ while IFS=$'\t' read -r bench id; do
     if [ "$base_rc" -ne 0 ]; then
       status="BASE FAIL (rc=$base_rc)"
       failed=1
-      printf '--- %s::%s base stderr (rc=%s) ---\n' "$bench" "$id" "$base_rc" >&2
+      printf -- '=== %s::%s base stderr (rc=%s) ===\n' "$bench" "$id" "$base_rc" >&2
       cat "$err_out" >&2 || true
       : >"$json_out"
     else
       rc=0
       "$head_exe" --bench "$id" --baseline=base --save-baseline=head \
-        --callgrind-limits="ir=${tolerance}%" --output-format=json \
+        --callgrind-limits="Ir=${tolerance}%" --output-format=json \
         ${extra_args[@]+"${extra_args[@]}"} >"$json_out" 2>>"$err_out" || rc=$?
       if [ "$rc" -ne 0 ]; then
         status="FAIL (rc=$rc)"
         failed=1
-        printf '--- %s::%s head stderr (rc=%s) ---\n' "$bench" "$id" "$rc" >&2
+        printf -- '=== %s::%s head stderr (rc=%s) ===\n' "$bench" "$id" "$rc" >&2
         cat "$err_out" >&2 || true
+        if [ ! -s "$err_out" ] && [ -s "$json_out" ]; then
+          cat "$json_out" >&2 || true
+        fi
       fi
     fi
   else
@@ -105,8 +112,11 @@ while IFS=$'\t' read -r bench id; do
     if [ "$rc" -ne 0 ]; then
       status="FAIL (rc=$rc)"
       failed=1
-      printf '--- %s::%s head stderr (rc=%s) ---\n' "$bench" "$id" "$rc" >&2
+      printf -- '=== %s::%s head stderr (rc=%s) ===\n' "$bench" "$id" "$rc" >&2
       cat "$err_out" >&2 || true
+      if [ ! -s "$err_out" ] && [ -s "$json_out" ]; then
+        cat "$json_out" >&2 || true
+      fi
     elif [ "$has_base" = "true" ]; then
       status="new"
     fi
