@@ -24,7 +24,7 @@ jobs:
     uses: victor-software-house/verctl/.github/workflows/release.yml@45f0b31cf0d1f79a0df78039c4fef284131f2c27 # v0.10.0-rc.13
     with:
       mise-version: 2026.12.11
-      mise-env: ci
+      mise-env: ci,release
       crates-io-trusted-publishing: false
     secrets:
       app-client-id: ${{ secrets.CHANGESET_VERSION_APP_CLIENT_ID }}
