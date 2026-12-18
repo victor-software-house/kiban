@@ -16,13 +16,8 @@ fn workflow_rules_flag_each_policy(#[case] expected: &str) {
     let bad = fixture_dir("checks/workflow_bad");
     let report = check_dir_with_selectors(&bad, &["workflow/*"]).expect("workflow check must run");
     let rendered = render_diagnostics(&report.diagnostics);
-    let rules: Vec<&str> = report
-        .diagnostics
-        .iter()
-        .map(|d| d.rule_id.as_str())
-        .collect();
     assert!(
-        rules.contains(&expected),
+        report.diagnostics.iter().any(|d| d.rule_id == expected),
         "expected {expected} in diagnostics: {rendered}"
     );
 }
