@@ -9,7 +9,9 @@ use kiban::core::pack::{
 };
 use kiban::core::plan::{PlanFilter, Severity, TargetOs};
 use kiban::engine::ide::{IdeSetupOptions, run_ide_setup};
+use kiban::luau::loader::discover_config_sources;
 use kiban::luau::sandbox::evaluate_plan;
+use rstest::rstest;
 use serde_json::Value;
 
 use crate::common::{Suite, fixture_dir, run_kiban_bin};
@@ -572,5 +574,72 @@ fn pm_state_kiban_root_resolves_xdg_and_home_fallbacks() {
                 .join("env")
         ),
         "HOME fallback must append .local/state/pm/env/<hash>/kiban"
+    );
+}
+
+#[rstest]
+#[case::dot_config_only(&[".config/pm.toml"], true)]
+#[case::root_only(&["pm.toml"], true)]
+#[case::both_fail_closed(&[".config/pm.toml", "pm.toml"], false)]
+fn pm_state_kiban_root_supports_config_dir_and_rejects_dual(
+    #[case] files: &[&str],
+    #[case] should_resolve: bool,
+) {
+    let suite = Suite::new("pm-state-dual").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+    let state_dir = suite.scenario("state").expect("create state dir");
+    for rel in files {
+        repo.file(rel, "version = 1\n").expect("write pm manifest");
+    }
+    let resolved = pm_state_kiban_root(
+        repo.path(),
+        PmEnv {
+            pm_state_dir: Some(state_dir.path().as_os_str()),
+            xdg_state_home: None,
+            home: None,
+        },
+    );
+    assert_eq!(resolved.is_some(), should_resolve);
+}
+
+#[rstest]
+#[case::dot_config_file(".config/kiban.luau")]
+#[case::dot_config_dir(".config/kiban/init.luau")]
+fn discover_config_sources_accepts_dot_config_layouts(#[case] entry: &str) {
+    let suite = Suite::new("dot-config-layout").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+    repo.file(entry, r#"use { "@std/rust" }"#)
+        .expect("write config");
+    let sources = discover_config_sources(repo.path()).expect("discover config");
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].display_path, entry);
+}
+
+#[rstest]
+#[case::single_conflict(".config/kiban.luau", "kiban.luau")]
+#[case::dir_conflict(".config/kiban/init.luau", ".kiban/init.luau")]
+fn discover_config_sources_rejects_multiple_layouts(#[case] first: &str, #[case] second: &str) {
+    let suite = Suite::new("layout-conflict").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+    repo.file(first, r#"use { "@std/rust" }"#)
+        .expect("write first config");
+    repo.file(second, r#"use { "@std/rust" }"#)
+        .expect("write second config");
+    let err = discover_config_sources(repo.path()).expect_err("must fail closed");
+    assert!(
+        err.to_string().contains("multiple configuration layouts"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn discover_config_sources_rejects_empty_dot_config_dir() {
+    let suite = Suite::new("empty-dot-config").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+    repo.dir(".config/kiban").expect("create empty dir");
+    let err = discover_config_sources(repo.path()).expect_err("empty dir must fail");
+    assert!(
+        err.to_string().contains("contains no .luau files to load"),
+        "unexpected error: {err}"
     );
 }

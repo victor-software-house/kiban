@@ -82,7 +82,7 @@ pub(crate) fn kiban_formats() -> Formats {
 }
 
 fn extract_diagnostics(output: &Output<'_>) -> Option<Vec<Diagnostic>> {
-    let value = serde_json::to_value(output.data()).ok()?;
+    let value = serde_json::to_value(output.payload()).ok()?;
     match value {
         Value::Array(_) => serde_json::from_value::<Vec<Diagnostic>>(value).ok(),
         Value::Object(mut map) => {

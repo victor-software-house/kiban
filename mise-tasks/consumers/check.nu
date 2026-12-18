@@ -316,7 +316,7 @@ def main [] {
     let fixtures_dir = $env.CONSUMERS_FIXTURES_DIR?
     | default ($repo_root | path join "crates" "cli" "tests" "fixtures" "consumers")
     let lockfile = $env.CARGO_LOCK_PATH? | default ($repo_root | path join "Cargo.lock")
-    let max_archive_bytes = $env.KIBAN_MAX_ARCHIVE_BYTES? | default "3500000" | into int
+    let max_archive_bytes = $env.KIBAN_MAX_ARCHIVE_BYTES? | default "3600000" | into int
     let skip_size_check = ($env.KIBAN_SKIP_SIZE_CHECK? | default "0") == "1"
 
     check-banned-crates $lockfile

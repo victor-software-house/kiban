@@ -142,12 +142,14 @@ impl CompositePackSource {
 
     /// Scans pack roots for `repo_root` in order:
     ///
-    /// 1. `<repo_root>/.kiban/packs/`
-    /// 2. `<repo_root>/.pm/kiban/`
-    /// 3. `$PM_STATE_DIR/env/<manifest-hash>/kiban/` when `<repo_root>/pm.toml`
-    ///    exists (matching `pm sync` out-of-tree placement)
-    /// 4. `$KIBAN_PACKS_DIR` (split with [`env::split_paths`])
-    /// 5. `<bin_dir>/../share/kiban/` for dirs on `$PATH`
+    /// 1. `<repo_root>/.config/kiban/packs/`
+    /// 2. `<repo_root>/.kiban/packs/`
+    /// 3. `<repo_root>/.pm/kiban/`
+    /// 4. `$PM_STATE_DIR/env/<manifest-hash>/kiban/` when `.config/pm.toml` or
+    ///    `pm.toml` exists exclusively (matching `pm sync` out-of-tree
+    ///    placement)
+    /// 5. `$KIBAN_PACKS_DIR` (split with [`env::split_paths`])
+    /// 6. `<bin_dir>/../share/kiban/` for dirs on `$PATH`
     #[must_use]
     pub fn for_repo(repo_root: &Path) -> Self {
         let kiban_packs = env::var_os(KIBAN_PACKS_DIR_ENV);
@@ -215,6 +217,7 @@ pub fn pack_roots_for_repo(
     pm_env: PmEnv<'_>,
 ) -> Vec<PathBuf> {
     let mut roots = vec![
+        repo_root.join(".config").join("kiban").join("packs"),
         repo_root.join(".kiban").join("packs"),
         repo_root.join(".pm").join("kiban"),
     ];
@@ -245,13 +248,20 @@ pub fn pack_roots_for_repo(
 }
 
 /// Resolves `pm`'s default out-of-tree `kiban` projection directory for
-/// `<repo_root>/pm.toml`, matching `pm-store`'s `env/<blake3-32>/kiban` layout.
+/// `<repo_root>/.config/pm.toml` or `<repo_root>/pm.toml`, matching
+/// `pm-store`'s `env/<blake3-32>/kiban` layout.
+///
+/// Returns `None` when neither file exists or when both exist (failing closed
+/// to match `pm`'s conflict rule).
 #[must_use]
 pub fn pm_state_kiban_root(repo_root: &Path, pm_env: PmEnv<'_>) -> Option<PathBuf> {
-    let manifest_path = repo_root.join("pm.toml");
-    if !manifest_path.is_file() {
-        return None;
-    }
+    let config_manifest = repo_root.join(".config").join("pm.toml");
+    let root_manifest = repo_root.join("pm.toml");
+    let manifest_path = match (config_manifest.is_file(), root_manifest.is_file()) {
+        (true, false) => config_manifest,
+        (false, true) => root_manifest,
+        (true, true) | (false, false) => return None,
+    };
     let state_root = pm_env
         .pm_state_dir
         .filter(|raw| !raw.is_empty())

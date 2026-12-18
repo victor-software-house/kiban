@@ -13,7 +13,7 @@ use kiban::core::trust::TrustStore;
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use crate::common::{Suite, fixture_dir, run_kiban_bin};
+use crate::common::{Suite, fixture_dir, run_kiban_bin, run_kiban_bin_in};
 
 #[rstest]
 #[case::root_help(&["--help"], "Usage: kiban")]
@@ -453,5 +453,34 @@ fn cli_check_explicit_cache_file_preserves_existing_parent_dir_mode() {
     assert_eq!(
         file_mode, 0o600,
         "explicit --cache-file must still write the cache file as 0600"
+    );
+}
+
+#[test]
+fn cli_plan_discovers_ancestor_root_and_stops_at_git_boundary() {
+    let suite = Suite::new("upward-root").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    repo.file(
+        ".config/kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            repo { default_branch = "trunk" }
+        "#},
+    )
+    .expect("config");
+    let nested = repo.dir("crates/sub").expect("nested dir");
+    let (code, stdout, stderr) = run_kiban_bin_in(&nested, &["plan", "--json"]);
+    assert_eq!(code, ExitCode::SUCCESS, "stderr={stderr}");
+    let plan: Value = serde_json::from_str(&stdout).expect("plan json");
+    assert_eq!(plan["repo"]["default_branch"].as_str(), Some("trunk"));
+
+    let child_git = repo.dir("child/.git").expect("child git dir");
+    assert!(child_git.is_dir());
+    let child_dir = repo.path().join("child");
+    let (blocked_code, _stdout, _stderr) = run_kiban_bin_in(&child_dir, &["plan", "--json"]);
+    assert_eq!(
+        blocked_code,
+        ExitCode::FAILURE,
+        "child git repo must not inherit parent config"
     );
 }

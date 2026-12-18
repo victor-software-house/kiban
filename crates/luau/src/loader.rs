@@ -1,4 +1,5 @@
-//! Auto-discovery of `.kiban/` and `kiban.luau` configuration files.
+//! Auto-discovery of `.config/kiban.luau`, `.config/kiban/`, `kiban.luau`, and
+//! `.kiban/` configuration files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,50 +19,87 @@ pub struct ConfigSource {
     pub digest: String,
 }
 
-/// Discovers repository `.kiban/` files or root `kiban.luau` in sorted order.
+/// Returns `true` when `repo_root` contains any supported `kiban` config entry:
+/// `.config/kiban.luau`, `.config/kiban/`, `kiban.luau`, or `.kiban/`.
+#[must_use]
+pub fn has_config(repo_root: &Path) -> bool {
+    let config_dir = repo_root.join(".config");
+    config_dir.join("kiban.luau").is_file()
+        || config_dir.join("kiban").is_dir()
+        || repo_root.join("kiban.luau").is_file()
+        || repo_root.join(".kiban").is_dir()
+}
+
+/// Discovers repository `kiban` Luau files in sorted order.
 ///
-/// Order:
-/// 1. Root `kiban.luau` (when `.kiban/` contains no `.luau` config files)
-/// 2. `.kiban/init.luau` (first when present)
-/// 3. `.kiban/*.luau` (sorted lexically, excluding `init.luau`)
-/// 4. `.kiban/components/*.luau` (sorted lexically)
-/// 5. `.kiban/checks/*.luau` (sorted lexically)
+/// Supported layouts (keep exactly one):
+/// - `.config/kiban.luau`
+/// - `.config/kiban/` (`init.luau`, `*.luau`, `components/*.luau`,
+///   `checks/*.luau`)
+/// - `kiban.luau`
+/// - `.kiban/` (`init.luau`, `*.luau`, `components/*.luau`, `checks/*.luau`)
 ///
-/// `.kiban/lib/` is never auto-executed; modules there are imported via
-/// `@lib/...`. Non-Luau state files such as `.kiban/baseline.toml` may coexist
-/// with root `kiban.luau`.
+/// `.kiban/lib/` and `.config/kiban/lib/` are never auto-executed; modules
+/// there are imported via `@lib/...`. Non-Luau state files such as
+/// `.kiban/baseline.toml` may coexist with a single-file config.
 ///
 /// # Errors
 ///
-/// Returns [`KibanError::Config`] if both `kiban.luau` and `.kiban/*.luau`
-/// exist or neither exists, or [`KibanError::Io`] on read errors.
+/// Returns [`KibanError::Config`] if multiple layouts contain `.luau` config
+/// files or none exist, or [`KibanError::Io`] on read errors.
 pub fn discover_config_sources(repo_root: &Path) -> Result<Vec<ConfigSource>, KibanError> {
-    let single = repo_root.join("kiban.luau");
-    let dir = repo_root.join(".kiban");
+    let config_root = repo_root.join(".config");
+    let single_candidates = [
+        (".config/kiban.luau", config_root.join("kiban.luau")),
+        ("kiban.luau", repo_root.join("kiban.luau")),
+    ];
+    let dir_candidates = [
+        (".config/kiban/", config_root.join("kiban")),
+        (".kiban/", repo_root.join(".kiban")),
+    ];
 
-    let has_single = single.is_file();
-    let dir_luau_paths = if dir.is_dir() { collect_dir_luau_sources(&dir)? } else { Vec::new() };
+    let mut active_layouts: Vec<(&'static str, Vec<PathBuf>)> = Vec::new();
+    for (label, path) in single_candidates {
+        if path.is_file() {
+            active_layouts.push((label, vec![path]));
+        }
+    }
 
-    if has_single && !dir_luau_paths.is_empty() {
+    let mut empty_dir: Option<(&'static str, PathBuf)> = None;
+    for (label, dir) in dir_candidates {
+        if dir.is_dir() {
+            let paths = collect_dir_luau_sources(&dir)?;
+            if paths.is_empty() {
+                if empty_dir.is_none() {
+                    empty_dir = Some((label, dir));
+                }
+            } else {
+                active_layouts.push((label, paths));
+            }
+        }
+    }
+
+    if active_layouts.len() > 1 {
+        let names: Vec<&str> = active_layouts.iter().map(|(label, _)| *label).collect();
         return Err(KibanError::config(
             repo_root,
-            "found both kiban.luau and .kiban/ Luau files; keep only one configuration layout",
+            format!(
+                "found multiple configuration layouts ({}); keep only one",
+                names.join(", ")
+            ),
         ));
     }
 
-    let ordered_paths = if has_single {
-        vec![single]
-    } else if !dir_luau_paths.is_empty() {
-        dir_luau_paths
-    } else if dir.is_dir() {
-        return Err(KibanError::config(
-            &dir,
-            ".kiban/ contains no .luau files to load",
-        ));
-    } else {
+    let Some((_, ordered_paths)) = active_layouts.pop() else {
+        if let Some((label, dir)) = empty_dir {
+            return Err(KibanError::config(
+                &dir,
+                format!("{label} contains no .luau files to load"),
+            ));
+        }
         return Err(KibanError::config(
             repo_root,
-            "no kiban.luau or .kiban/ directory found",
+            "no kiban.luau, .kiban/, .config/kiban.luau, or .config/kiban/ configuration found",
         ));
     };
 

@@ -11,9 +11,9 @@ mod output;
 mod plan;
 mod trust;
 
-use std::env;
 use std::num::NonZeroU8;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use anyhow::Result;
 use ctl_core::catalog::skill::SkillProse;
@@ -22,6 +22,7 @@ use ctl_core::prelude::*;
 use ctl_core::shell;
 use kiban_core::plan::TargetOs;
 use kiban_core::private_io;
+use kiban_luau::loader::has_config;
 
 pub use self::args::{
     CheckArgs, Cli, Command, CommitMsgArgs, FixArgs, HookArgs, HookCommand, HookCommonArgs,
@@ -165,18 +166,139 @@ pub fn execute(cli: Cli) -> Result<CliOutput> {
 }
 
 pub(super) fn resolve_root(root: Option<PathBuf>) -> Result<PathBuf> {
-    root.map_or_else(
-        || {
-            env::current_dir()
-                .map_err(|err| anyhow::anyhow!("cannot read current directory: {err}"))
-        },
-        Ok,
-    )
+    if let Some(path) = root {
+        return Ok(path);
+    }
+    let cwd = env::current_dir()
+        .map_err(|err| anyhow::anyhow!("cannot read current directory: {err}"))?;
+    Ok(discover_repo_root(&cwd))
+}
+
+#[cfg(unix)]
+const SHARED_DIR_BITS: u32 = 0o1002;
+
+struct WalkBoundaries {
+    home: Option<PathBuf>,
+    temp: Option<PathBuf>,
+    #[cfg(unix)]
+    process_uid: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WalkPosition {
+    Start,
+    Ancestor,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GitPresence {
+    Present,
+    Absent,
+}
+
+impl WalkBoundaries {
+    fn detect() -> Self {
+        let home = env::var_os("HOME")
+            .filter(|raw| !raw.is_empty())
+            .and_then(|raw| fs::canonicalize(raw).ok());
+        let temp = fs::canonicalize(env::temp_dir()).ok();
+        #[cfg(unix)]
+        let process_uid = private_io::current_uid();
+        Self {
+            home,
+            temp,
+            #[cfg(unix)]
+            process_uid,
+        }
+    }
+
+    fn should_probe(
+        &self,
+        dir: &Path,
+        marker: &Path,
+        position: WalkPosition,
+        git: GitPresence,
+    ) -> bool {
+        if position == WalkPosition::Start {
+            return true;
+        }
+        if dir.parent().is_none() || self.temp.as_deref() == Some(dir) {
+            return false;
+        }
+        #[cfg(unix)]
+        if !self.is_trusted_ancestor(dir) {
+            return false;
+        }
+        if self.home.as_deref() == Some(dir) {
+            if git != GitPresence::Present {
+                return false;
+            }
+            #[cfg(unix)]
+            if entry_uid(marker) != Some(self.process_uid) {
+                return false;
+            }
+            return true;
+        }
+        let _ = marker;
+        true
+    }
+
+    #[cfg(unix)]
+    fn is_trusted_ancestor(&self, dir: &Path) -> bool {
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+        let Ok(meta) = fs::symlink_metadata(dir) else {
+            return false;
+        };
+        let mode = meta.permissions().mode();
+        meta.uid() == self.process_uid && (mode & SHARED_DIR_BITS) == 0
+    }
+}
+
+#[cfg(unix)]
+fn entry_uid(path: &Path) -> Option<u32> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    fs::symlink_metadata(path).ok().map(|meta| meta.uid())
+}
+
+fn discover_repo_root(cwd: &Path) -> PathBuf {
+    let Ok(canonical_start) = fs::canonicalize(cwd) else {
+        return cwd.to_path_buf();
+    };
+    let boundaries = WalkBoundaries::detect();
+    let mut git_root: Option<PathBuf> = None;
+    let mut cursor = Some(canonical_start.as_path());
+    while let Some(dir) = cursor {
+        let position = if dir == canonical_start {
+            WalkPosition::Start
+        } else {
+            WalkPosition::Ancestor
+        };
+        let marker = dir.join(".git");
+        let git = if marker.try_exists().unwrap_or(false) {
+            GitPresence::Present
+        } else {
+            GitPresence::Absent
+        };
+        if !boundaries.should_probe(dir, &marker, position, git) {
+            break;
+        }
+        if has_config(dir) {
+            return dir.to_path_buf();
+        }
+        if git == GitPresence::Present {
+            git_root = Some(dir.to_path_buf());
+            break;
+        }
+        cursor = dir.parent();
+    }
+    git_root.unwrap_or_else(|| cwd.to_path_buf())
 }
 
 pub(super) fn usage_error(message: impl Into<String>) -> anyhow::Error {
     CommandError::new(message)
-        .kind("usage")
+        .code("usage")
         .exit_code(USAGE_EXIT)
         .into()
 }
@@ -194,11 +316,13 @@ pub(crate) const fn current_host_os() -> Option<TargetOs> {
 fn skill_prose() -> SkillProse {
     SkillProse::new()
         .trigger(
-            "Use in repositories with `kiban.luau` or `.kiban/` to run rules, checks, Git hooks, IDE setup, or the LSP server.",
+            "Use in repositories with `.config/kiban.luau`, `.config/kiban/`, `kiban.luau`, or `.kiban/` to run rules, checks, Git hooks, IDE setup, or the LSP server.",
         )
-        .constraint("Keep Phase 1 files (`kiban.luau`, `.kiban/*.luau`) pure and free of IO.")
         .constraint(
-            "Put external packs under `.kiban/packs/`, `.pm/kiban/`, `$PM_STATE_DIR/env/<hash>/kiban/`, `$KIBAN_PACKS_DIR`, or `<prefix>/share/kiban/`.",
+            "Keep Phase 1 files (`.config/kiban.luau`, `.config/kiban/*.luau`, `kiban.luau`, `.kiban/*.luau`) pure and free of IO.",
+        )
+        .constraint(
+            "Put external packs under `.config/kiban/packs/`, `.kiban/packs/`, `.pm/kiban/`, `$PM_STATE_DIR/env/<hash>/kiban/`, `$KIBAN_PACKS_DIR`, or `<prefix>/share/kiban/`.",
         )
         .constraint("Built-in `@std/*` packs always win over external packs with the same name.")
         .constraint("Run `kiban trust` before repo-local Phase 2 callbacks run inside `kiban lsp`.")
@@ -208,19 +332,4 @@ fn skill_prose() -> SkillProse {
 }
 
 #[cfg(test)]
-mod tests {
-    use clap::CommandFactory as _;
-    use ctl_core::parser;
-
-    use super::{Cli, build_app};
-
-    #[test]
-    fn cli_debug_assert_and_catalog() {
-        parser::verify::<Cli>();
-        let _ = Cli::command();
-        let catalog = build_app().catalog();
-        assert_eq!(catalog.name, "kiban", "catalog carries binary name");
-        assert!(catalog.command(&["check"]).is_some(), "check in catalog");
-        assert!(catalog.command(&["plan"]).is_some(), "plan in catalog");
-    }
-}
+mod tests;

@@ -198,13 +198,14 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "ctl-core"
-version = "0.8.0"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "313455777f8e14c6504b4c1ef19bc29ceacbe78e013ea53e69df1e2346a48a90"
+checksum = "032a2c774757d19abee8bb65c8b4fa5ea129e41b79cac3d39a40b1cf39d85a8b"
 dependencies = [
  "anyhow",
  "clap",
  "clap_complete",
+ "ctl-fixture",
  "ctl-input",
  "ctl-layout",
  "ctl-term",
@@ -217,29 +218,39 @@ dependencies = [
 ]
 
 [[package]]
-name = "ctl-input"
-version = "0.8.0"
+name = "ctl-fixture"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "051a0b7f0cf493b7bf9b71e2f55cc06ff3b7a33c62303b3b2e388c7fbf464eb8"
+checksum = "3d6ab330e6606226c8477a127cd7a268b4c2138bbc5d136a3dfc70e70062d845"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
+name = "ctl-input"
+version = "0.9.0-rc.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9b09dc2987aa159146cba4ae80634a5332cf41831f0d5bbc3c8c1897479f151"
 dependencies = [
  "document-features",
+ "rustix",
  "serde",
 ]
 
 [[package]]
 name = "ctl-layout"
-version = "0.8.0"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55f422d7ea8b8d8c5a33f1eb2e69e3f65bb67c0fc21f358bd7fa634fb599b70c"
+checksum = "1b1e4be4a0140802eccb3ad1389aaff279a7f609a7a8b51f8f5baac77087dad9"
 dependencies = [
  "ctl-text",
 ]
 
 [[package]]
 name = "ctl-term"
-version = "0.8.0"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "108bcabe1e5bb280a71429f9b78a9528ab5fd3547af691f2843fdedaf5a97d92"
+checksum = "4ce6a77edd15431085f90ef77eda8146f83ef5c74fa7474fd9280cd0f54089f2"
 dependencies = [
  "anstyle",
  "ctl-text",
@@ -248,9 +259,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-text"
-version = "0.8.0"
+version = "0.9.0-rc.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c6df7f2f158cb6694f3e3a759535a19e9b5007206b55501158a3625a48145f7"
+checksum = "0e05dccc7986d11f2cac8813270bf4ca01420e0d46ccf4e213db77b9592483c4"
 dependencies = [
  "anstyle",
  "unicode-bidi",
@@ -475,7 +486,6 @@ dependencies = [
  "rstest",
  "serde",
  "serde_json",
- "tempfile",
 ]
 
 [[package]]

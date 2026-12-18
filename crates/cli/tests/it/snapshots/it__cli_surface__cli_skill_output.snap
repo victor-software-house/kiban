@@ -13,12 +13,12 @@ Single-pass repo rule runner, LSP server, and pack runtime
 
 ## Triggers
 
-- Use in repositories with `kiban.luau` or `.kiban/` to run rules, checks, Git hooks, IDE setup, or the LSP server.
+- Use in repositories with `.config/kiban.luau`, `.config/kiban/`, `kiban.luau`, or `.kiban/` to run rules, checks, Git hooks, IDE setup, or the LSP server.
 
 ## Constraints
 
-- Keep Phase 1 files (`kiban.luau`, `.kiban/*.luau`) pure and free of IO.
-- Put external packs under `.kiban/packs/`, `.pm/kiban/`, `$PM_STATE_DIR/env/<hash>/kiban/`, `$KIBAN_PACKS_DIR`, or `<prefix>/share/kiban/`.
+- Keep Phase 1 files (`.config/kiban.luau`, `.config/kiban/*.luau`, `kiban.luau`, `.kiban/*.luau`) pure and free of IO.
+- Put external packs under `.config/kiban/packs/`, `.kiban/packs/`, `.pm/kiban/`, `$PM_STATE_DIR/env/<hash>/kiban/`, `$KIBAN_PACKS_DIR`, or `<prefix>/share/kiban/`.
 - Built-in `@std/*` packs always win over external packs with the same name.
 - Run `kiban trust` before repo-local Phase 2 callbacks run inside `kiban lsp`.
 

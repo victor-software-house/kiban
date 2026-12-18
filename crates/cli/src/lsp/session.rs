@@ -438,8 +438,10 @@ fn load_workspace_plan(repo_root: &Path) -> (CompositePackSource, Plan) {
 
 fn is_kiban_config_path(rel_path: &str) -> bool {
     rel_path == "kiban.luau"
+        || rel_path == ".config/kiban.luau"
         || rel_path == ".luaurc"
         || rel_path.starts_with(".kiban/")
+        || rel_path.starts_with(".config/kiban/")
         || rel_path.starts_with(".pm/kiban/")
 }
 
@@ -461,5 +463,24 @@ fn read_trust_stamp(path: &Path) -> Option<TrustStamp> {
             modified,
             len: meta.len(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::is_kiban_config_path;
+
+    #[rstest]
+    #[case::root("kiban.luau", true)]
+    #[case::dot_config_file(".config/kiban.luau", true)]
+    #[case::dir(".kiban/init.luau", true)]
+    #[case::dot_config_dir(".config/kiban/init.luau", true)]
+    #[case::pm(".pm/kiban/a/init.luau", true)]
+    #[case::luaurc(".luaurc", true)]
+    #[case::source("src/lib.rs", false)]
+    fn config_path_matching(#[case] path: &str, #[case] expected: bool) {
+        assert_eq!(is_kiban_config_path(path), expected);
     }
 }
