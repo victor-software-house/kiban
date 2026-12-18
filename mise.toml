@@ -40,6 +40,8 @@ rust = [
   { version = "nightly-2026-11-18", profile = "minimal", components = "rustfmt" },
 ]
 mr-boxington = "2.2.1-vsh.1"
+# consumers:check (mise-tasks/consumers/check.nu) runs on nushell in CI.
+nushell = "0.117.0"
 
 # The shared Rust tasks read their toolchains from here and name none.
 [env]

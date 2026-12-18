@@ -23,7 +23,7 @@ jobs:
       attestations: write # attests the tarballs packslip lists
     uses: victor-software-house/verctl/.github/workflows/release.yml@3c2af6971e7cc9b87fb7658ea5c7dc17284fe761 # v0.10.0-rc.2
     with:
-      mise-version: 2026.12.2
+      mise-version: 2026.12.11
       mise-env: ci
       crates-io-trusted-publishing: false
     secrets:
