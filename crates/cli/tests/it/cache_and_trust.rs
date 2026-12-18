@@ -109,9 +109,13 @@ fn eval_cache_rejects_unauthenticated_or_tampered_snapshots(
     #[case] tamper: bool,
 ) {
     let cache = populated_cache("cfg-1");
-    let _ = cache
+    let err = cache
         .encode_authenticated("   ")
         .expect_err("blank secret must be rejected");
+    assert_eq!(
+        err.to_string(),
+        "remote cache signing key must not be empty"
+    );
 
     let mut bytes = cache
         .encode_authenticated("super-secret-key")

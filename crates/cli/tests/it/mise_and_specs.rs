@@ -1,36 +1,32 @@
 use std::fmt::Write as _;
 
 use indoc::{formatdoc, indoc};
+use rstest::rstest;
 
 use crate::common::{Suite, check_dir_with_selectors, fixture_dir, render_diagnostics};
 
-#[test]
-fn mise_layout_flags_all_nine_rules_and_accepts_clean_layout() {
+#[rstest]
+#[case::short_script_task("mise/short-script-task")]
+#[case::inline_script("mise/inline-script")]
+#[case::no_and_chain("mise/no-and-chain")]
+#[case::no_nested_mise("mise/no-nested-mise")]
+#[case::no_flat_conf_d("mise/no-flat-conf-d")]
+#[case::no_task_tools("mise/no-task-tools")]
+#[case::no_wrapped_task_script("mise/no-wrapped-task-script")]
+#[case::no_tera_args("mise/no-tera-args")]
+#[case::no_inline_mise_env("mise/no-inline-mise-env")]
+fn mise_layout_flags_each_rule(#[case] expected: &str) {
     let bad = fixture_dir("checks/mise_bad");
     let report = check_dir_with_selectors(&bad, &["mise/*"]).expect("mise check must run");
     let rendered = render_diagnostics(&report.diagnostics);
-    let rules: Vec<&str> = report
-        .diagnostics
-        .iter()
-        .map(|d| d.rule_id.as_str())
-        .collect();
-    for expected in [
-        "mise/short-script-task",
-        "mise/inline-script",
-        "mise/no-and-chain",
-        "mise/no-nested-mise",
-        "mise/no-flat-conf-d",
-        "mise/no-task-tools",
-        "mise/no-wrapped-task-script",
-        "mise/no-tera-args",
-        "mise/no-inline-mise-env",
-    ] {
-        assert!(
-            rules.contains(&expected),
-            "expected {expected} in diagnostics: {rendered}"
-        );
-    }
+    assert!(
+        report.diagnostics.iter().any(|d| d.rule_id == expected),
+        "expected {expected} in diagnostics: {rendered}"
+    );
+}
 
+#[test]
+fn mise_layout_accepts_clean_layout() {
     let suite = Suite::new("mise-layout").expect("must create suite");
     let clean = suite.scenario("clean").expect("must create clean scenario");
     clean

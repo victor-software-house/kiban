@@ -21,6 +21,11 @@ pub(crate) fn fixture_dir(rel: &str) -> PathBuf {
         .join(rel)
 }
 
+pub(crate) fn repo_root() -> Option<PathBuf> {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir.parent()?.parent().map(Path::to_path_buf)
+}
+
 #[expect(
     clippy::expect_used,
     reason = "integration test helper fails the test if the compiled kiban binary cannot spawn"

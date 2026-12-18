@@ -36,9 +36,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up mise
-        uses: victor-software-house/actions/mise@a83827af8d934111a4acbe21b6af91db40757756 # main, 2026-12-04
+        uses: victor-software-house/actions/mise@c36ca36fe657ad69a0f5e445c1be0628fe63b02a # main, 2026-12-18
         with:
-          version: 2026.12.2
+          version: 2026.12.11
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
           install_args: rust nushell

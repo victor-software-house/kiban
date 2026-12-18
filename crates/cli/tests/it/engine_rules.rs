@@ -8,38 +8,34 @@ use kiban::engine::files::FileScope;
 use kiban::luau::sandbox::evaluate_plan;
 use kiban::syntax::Parser;
 use kiban::syntax::lang::Language;
+use rstest::rstest;
 
 use crate::common::{Suite, check_dir, fixture_dir, render_diagnostics, run_kiban_bin};
 
-#[test]
-fn all_ten_static_grammars_parse_cleanly() {
-    let samples: [(Language, &str); 10] = [
-        (Language::Rust, "pub fn answer() -> usize { 42 }"),
-        (Language::Bash, "echo ok"),
-        (Language::Nix, "{ pkgs }: pkgs.hello"),
-        (Language::Toml, "name = 'kiban'"),
-        (Language::Yaml, "name: CI"),
-        (Language::Luau, "local x: number = 1"),
-        (Language::Swift, "let value: Int = 1"),
-        (Language::Go, "package main"),
-        (Language::TypeScript, "export const x: number = 1;"),
-        (Language::Tsx, "export const El = () => <div />;"),
-    ];
-
+#[rstest]
+#[case::rust(Language::Rust, "pub fn answer() -> usize { 42 }")]
+#[case::bash(Language::Bash, "echo ok")]
+#[case::nix(Language::Nix, "{ pkgs }: pkgs.hello")]
+#[case::toml(Language::Toml, "name = 'kiban'")]
+#[case::yaml(Language::Yaml, "name: CI")]
+#[case::luau(Language::Luau, "local x: number = 1")]
+#[case::swift(Language::Swift, "let value: Int = 1")]
+#[case::go(Language::Go, "package main")]
+#[case::typescript(Language::TypeScript, "export const x: number = 1;")]
+#[case::tsx(Language::Tsx, "export const El = () => <div />;")]
+fn all_ten_static_grammars_parse_cleanly(#[case] lang: Language, #[case] src: &str) {
     let mut parser = Parser::new();
-    for (lang, src) in samples {
-        parser
-            .set_language(&lang.grammar())
-            .expect("static grammar must load cleanly");
-        let tree = parser
-            .parse(src, None)
-            .expect("static grammar must produce a tree");
-        assert!(
-            !tree.root_node().has_error(),
-            "sample for {} must parse without syntax errors",
-            lang.as_key()
-        );
-    }
+    parser
+        .set_language(&lang.grammar())
+        .expect("static grammar must load cleanly");
+    let tree = parser
+        .parse(src, None)
+        .expect("static grammar must produce a tree");
+    assert!(
+        !tree.root_node().has_error(),
+        "sample for {} must parse without syntax errors",
+        lang.as_key()
+    );
 }
 
 #[test]

@@ -1,32 +1,31 @@
 use indoc::indoc;
 use kiban::core::plan::Severity;
+use rstest::rstest;
 
 use crate::common::{Suite, check_dir, check_dir_with_selectors, fixture_dir, render_diagnostics};
 
-#[test]
-fn workflow_rules_cover_all_seven_policies_and_clean_workflows() {
+#[rstest]
+#[case::concurrency("workflow/concurrency")]
+#[case::drafts("workflow/drafts")]
+#[case::labels("workflow/labels")]
+#[case::mise_env("workflow/mise-env")]
+#[case::permissions("workflow/permissions")]
+#[case::pins("workflow/pins")]
+#[case::scripts("workflow/scripts")]
+fn workflow_rules_flag_each_policy(#[case] expected: &str) {
     let bad = fixture_dir("checks/workflow_bad");
     let report = check_dir_with_selectors(&bad, &["workflow/*"]).expect("workflow check must run");
     let rendered = render_diagnostics(&report.diagnostics);
-    let rules: Vec<&str> = report
-        .diagnostics
-        .iter()
-        .map(|d| d.rule_id.as_str())
-        .collect();
-    for expected in [
-        "workflow/concurrency",
-        "workflow/drafts",
-        "workflow/labels",
-        "workflow/mise-env",
-        "workflow/permissions",
-        "workflow/pins",
-        "workflow/scripts",
-    ] {
-        assert!(
-            rules.contains(&expected),
-            "expected {expected} in diagnostics: {rendered}"
-        );
-    }
+    assert!(
+        report.diagnostics.iter().any(|d| d.rule_id == expected),
+        "expected {expected} in diagnostics: {rendered}"
+    );
+}
+
+#[test]
+fn workflow_rules_flag_nested_pins_and_accept_clean_workflows() {
+    let bad = fixture_dir("checks/workflow_bad");
+    let report = check_dir_with_selectors(&bad, &["workflow/*"]).expect("workflow check must run");
 
     let pin_msgs: Vec<&str> = report
         .diagnostics

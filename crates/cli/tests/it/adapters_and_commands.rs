@@ -79,6 +79,18 @@ fn language_shebang_and_unknown_inputs(#[case] src: &[u8], #[case] expected: Opt
     assert_eq!(Language::from_path(Path::new("README.md")), None);
 }
 
+#[rstest]
+#[case::tombi("tombi")]
+#[case::rustfmt("rustfmt")]
+#[case::clippy("clippy")]
+#[case::cargo_deny("cargo-deny")]
+#[case::oxlint("oxlint")]
+#[case::golangci_lint("golangci-lint")]
+#[case::swift_format("swift-format")]
+fn fixed_root_tools_are_recognized(#[case] tool: &str) {
+    assert!(is_fixed_root_config(tool), "expected fixed tool: {tool}");
+}
+
 #[test]
 fn adapter_registry_and_config_materialization_cover_every_adapter() {
     let suite = Suite::new("adapter-configs").expect("suite");
@@ -88,17 +100,6 @@ fn adapter_registry_and_config_materialization_cover_every_adapter() {
     assert!(default_cfg_cache_dir().is_some());
     for fixed in FIXED_ROOT_CONFIGS {
         assert!(is_fixed_root_config(fixed), "expected fixed: {fixed}");
-    }
-    for tool in [
-        "tombi",
-        "rustfmt",
-        "clippy",
-        "cargo-deny",
-        "oxlint",
-        "golangci-lint",
-        "swift-format",
-    ] {
-        assert!(is_fixed_root_config(tool), "expected fixed tool: {tool}");
     }
     assert!(!is_fixed_root_config("typos"));
     assert_eq!(AdapterId::parse("unknown/rule"), None);

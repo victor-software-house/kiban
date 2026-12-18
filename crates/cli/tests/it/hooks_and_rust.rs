@@ -10,6 +10,7 @@ use kiban::engine::checks::commit_msg::{
 };
 use kiban::engine::checks::{Selector, line_span};
 use kiban::engine::hooks::{SecretScan, run_hook_head, run_hook_pushed};
+use rstest::rstest;
 
 use crate::common::{Suite, check_dir_with_selectors, render_diagnostics, run_kiban_bin};
 
@@ -84,68 +85,65 @@ fn run_lockfile_pre_push(repo_dir: &Path, test_path: &str, stdin_line: &str) -> 
     child.wait_with_output()
 }
 
-#[test]
-fn commit_msg_enforces_conventional_commits_rules() {
+#[rstest]
+#[case::feat("feat(engine): add workflow policy rules\n")]
+#[case::with_body(indoc! {"
+    fix: handle empty stdin
+
+    Body lines stay under 72 characters.
+    See https://example.com/very/long/url/that/exceeds/seventy/two/characters/easily
+
+    Signed-off-by: Example Person <example-very-long-address@example.com>
+"})]
+#[case::merge("Merge branch 'main' into feat/demo\n")]
+#[case::with_scissor(indoc! {"
+    chore: strip comments
+    # Please enter commit message.
+    # ------------------------ >8 ------------------------
+    This long line after the scissor is ignored completely by git commit.
+"})]
+fn commit_msg_accepts_valid_messages(#[case] good: &str) {
     let cfg = CommitMsgConfig::from_plan(&Plan::default()).expect("default commit config");
+    let diags = validate_commit_message("COMMIT_EDITMSG", good, &cfg);
+    let rendered = render_diagnostics(&diags);
+    assert!(
+        diags.is_empty(),
+        "expected valid commit message for {good:?}, got: {rendered}"
+    );
+}
 
-    let with_body = indoc! {"
-        fix: handle empty stdin
-
-        Body lines stay under 72 characters.
-        See https://example.com/very/long/url/that/exceeds/seventy/two/characters/easily
-
-        Signed-off-by: Example Person <example-very-long-address@example.com>
-    "};
-    let with_scissor = indoc! {"
-        chore: strip comments
-        # Please enter commit message.
-        # ------------------------ >8 ------------------------
-        This long line after the scissor is ignored completely by git commit.
-    "};
-
-    for good in [
-        "feat(engine): add workflow policy rules\n",
-        with_body,
-        "Merge branch 'main' into feat/demo\n",
-        with_scissor,
-    ] {
-        let diags = validate_commit_message("COMMIT_EDITMSG", good, &cfg);
-        let rendered = render_diagnostics(&diags);
-        assert!(
-            diags.is_empty(),
-            "expected valid commit message for {good:?}, got: {rendered}"
-        );
-    }
-
-    let missing_blank = indoc! {"
+#[rstest]
+#[case::bad_type("invalid: bad type\n", "is not allowed")]
+#[case::uppercase_subject("feat: Uppercase subject\n", "capitalized")]
+#[case::trailing_period("feat: trailing period.\n", "punctuation")]
+#[case::past_tense("feat: added past tense verb\n", "imperative mood")]
+#[case::fixup("fixup! feat: old commit\n", "fixup")]
+#[case::wip("feat: wip work\n", "WIP")]
+#[case::missing_blank(
+    indoc! {"
         feat: missing blank line
         Second line immediately follows.
-    "};
-    let long_body = indoc! {"
+    "},
+    "blank line"
+)]
+#[case::long_body(
+    indoc! {"
         feat: body too long
 
         This body line is intentionally much longer than the seventy two character maximum width.
-    "};
-
-    for (msg, expected_needle) in [
-        ("invalid: bad type\n", "is not allowed"),
-        ("feat: Uppercase subject\n", "capitalized"),
-        ("feat: trailing period.\n", "punctuation"),
-        ("feat: added past tense verb\n", "imperative mood"),
-        ("fixup! feat: old commit\n", "fixup"),
-        ("feat: wip work\n", "WIP"),
-        (missing_blank, "blank line"),
-        (long_body, "max length of 72"),
-    ] {
-        let diags = validate_commit_message("COMMIT_EDITMSG", msg, &cfg);
-        let rendered = render_diagnostics(&diags);
-        assert!(
-            diags
-                .iter()
-                .any(|d| d.rule_id == "git/commit-msg" && d.message.contains(expected_needle)),
-            "expected {expected_needle:?} for {msg:?}, got: {rendered}"
-        );
-    }
+    "},
+    "max length of 72"
+)]
+fn commit_msg_rejects_invalid_messages(#[case] msg: &str, #[case] expected_needle: &str) {
+    let cfg = CommitMsgConfig::from_plan(&Plan::default()).expect("default commit config");
+    let diags = validate_commit_message("COMMIT_EDITMSG", msg, &cfg);
+    let rendered = render_diagnostics(&diags);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.rule_id == "git/commit-msg" && d.message.contains(expected_needle)),
+        "expected {expected_needle:?} for {msg:?}, got: {rendered}"
+    );
 }
 
 #[test]
