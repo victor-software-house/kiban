@@ -40,12 +40,16 @@ jobs:
       contents: read
       id-token: write
       pull-requests: read
-    uses: victor-software-house/actions/.github/workflows/rust-ci.yml@dbf0dd5a88740349d22a50d72fbc8ef022f62d46 # main, 2026-12-05
+    uses: victor-software-house/actions/.github/workflows/rust-ci.yml@c36ca36fe657ad69a0f5e445c1be0628fe63b02a # main, 2026-12-18
     with:
-      mise-version: 2026.12.2
+      mise-version: 2026.12.11
       advisories: true
       semver: false
       coverage: true
+      coverage-min-lines: "80"
+      coverage-min-regions: "75"
+      coverage-min-diff: "85"
+      coverage-generated-paths: '["crates/cli/tests/fixtures/**"]'
       timeout-minutes: 8
       build-runner: '["ubuntu-26.04"]'
       read-only-runner: '["ubuntu-26.04"]'

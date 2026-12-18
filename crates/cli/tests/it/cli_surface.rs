@@ -144,19 +144,46 @@ fn cli_describe_skill_and_completions_work() {
     let (skill_code, skill_out, skill_err) = run_kiban_bin(&["skill"]);
     assert_eq!(skill_code, ExitCode::SUCCESS, "skill stderr={skill_err}");
     insta::assert_snapshot!("cli_skill_output", skill_out);
+}
 
-    for shell in ["bash", "zsh", "fish", "pwsh", "elvish"] {
-        let (comp_code, comp_out, comp_err) = run_kiban_bin(&["completion", shell]);
-        assert_eq!(
-            comp_code,
-            ExitCode::SUCCESS,
-            "completion {shell} stderr={comp_err}"
-        );
-        assert!(
-            !comp_out.trim().is_empty(),
-            "completion {shell} must print a script"
-        );
-    }
+#[rstest]
+#[case::bash("bash")]
+#[case::zsh("zsh")]
+#[case::fish("fish")]
+#[case::pwsh("pwsh")]
+#[case::elvish("elvish")]
+fn cli_completion_prints_script_for_each_shell(#[case] shell: &str) {
+    let (comp_code, comp_out, comp_err) = run_kiban_bin(&["completion", shell]);
+    assert_eq!(
+        comp_code,
+        ExitCode::SUCCESS,
+        "completion {shell} stderr={comp_err}"
+    );
+    assert!(
+        !comp_out.trim().is_empty(),
+        "completion {shell} must print a script"
+    );
+}
+
+#[rstest]
+#[case::commit_msg(&["commit-msg"])]
+#[case::hook_head(&["hook", "head"])]
+#[case::hook_pushed(&["hook", "pushed"])]
+#[case::hook_lockfile(&["hook", "lockfile"])]
+#[case::lsp(&["lsp"])]
+#[case::mcp(&["mcp"])]
+#[case::trust(&["trust"])]
+fn hidden_commands_stay_hidden_from_mcp(#[case] hidden: &[&str]) {
+    let app = build_app();
+    let catalog = app.catalog();
+    assert!(
+        !catalog
+            .command(hidden)
+            .expect("command in catalog")
+            .expose
+            .mcp,
+        "{hidden:?} must stay hidden from MCP"
+    );
 }
 
 #[test]
@@ -171,24 +198,6 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
             .read_only,
         "check supports --fix and writes the cache so it must not be marked read_only"
     );
-    for hidden in [
-        &["commit-msg"][..],
-        &["hook", "head"][..],
-        &["hook", "pushed"][..],
-        &["hook", "lockfile"][..],
-        &["lsp"][..],
-        &["mcp"][..],
-        &["trust"][..],
-    ] {
-        assert!(
-            !catalog
-                .command(hidden)
-                .expect("command in catalog")
-                .expose
-                .mcp,
-            "{hidden:?} must stay hidden from MCP"
-        );
-    }
 
     let server = app.mcp_server(execute);
 

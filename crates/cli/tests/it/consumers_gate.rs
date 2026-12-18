@@ -1,17 +1,12 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 use std::{fs, io};
 
 use indoc::indoc;
 
-use crate::common::Suite;
+use crate::common::{Suite, repo_root};
 
 const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
-
-fn repo_root() -> Option<PathBuf> {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent()?.parent().map(Path::to_path_buf)
-}
 
 fn run_consumers_gate(
     root: &Path,

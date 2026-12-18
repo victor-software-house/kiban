@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
 
 use kiban::core::diagnostic::OutputFormat;
 use kiban::core::luau_api::{
@@ -13,7 +12,7 @@ use kiban::luau::sandbox::evaluate_plan;
 use kiban::luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 use serde_json::Value;
 
-use crate::common::fixture_dir;
+use crate::common::{fixture_dir, repo_root};
 
 #[test]
 fn baseline_schema_matches_baseline_file_serde_keys() {
@@ -185,11 +184,7 @@ fn json_string_set(val: &Value) -> Option<BTreeSet<String>> {
 
 #[test]
 fn generated_pack_tables_match_catalog_toml() {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let root = manifest_dir
-        .parent()
-        .and_then(Path::parent)
-        .expect("workspace root");
+    let root = repo_root().expect("workspace root");
     let raw = fs::read_to_string(root.join("catalog/packs.toml")).expect("read catalog/packs.toml");
     let mut expected = BTreeSet::new();
     for line in raw.lines() {

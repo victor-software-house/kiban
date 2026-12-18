@@ -78,7 +78,6 @@ named=()
 noext=()
 for file in "${files[@]}"; do
   case $file in
-    .config/mise/scripts/* | ./.config/mise/scripts/*) ;;
     *.sh | *.bash) named+=("$file") ;;
     *) noext+=("$file") ;;
   esac
