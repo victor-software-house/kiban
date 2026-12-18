@@ -10,6 +10,8 @@ use std::{fs, io};
 #[cfg(unix)]
 use unixd_os::hardening;
 #[cfg(unix)]
+use unixd_os::identity;
+#[cfg(unix)]
 use unixd_os::lock::{KeyLockGuard, LockError};
 #[cfg(unix)]
 use unixd_os::private::{
@@ -84,6 +86,13 @@ pub fn write_private_atomic_with_policy(
         let _ = policy;
         write_private_atomic_fallback(path, bytes)
     }
+}
+
+/// Returns the effective user ID of the current process.
+#[cfg(unix)]
+#[must_use]
+pub fn current_uid() -> u32 {
+    identity::own_uid()
 }
 
 /// Sets `RLIMIT_CORE = 0`, Linux `PR_SET_DUMPABLE = 0`, and raises

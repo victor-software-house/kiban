@@ -438,8 +438,10 @@ fn load_workspace_plan(repo_root: &Path) -> (CompositePackSource, Plan) {
 
 fn is_kiban_config_path(rel_path: &str) -> bool {
     rel_path == "kiban.luau"
+        || rel_path == ".config/kiban.luau"
         || rel_path == ".luaurc"
         || rel_path.starts_with(".kiban/")
+        || rel_path.starts_with(".config/kiban/")
         || rel_path.starts_with(".pm/kiban/")
 }
 

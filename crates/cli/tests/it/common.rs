@@ -3,6 +3,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::{fs, io};
 
+use ctl_core::fixture::Suite as FixtureSuite;
 use kiban::core::cache::CacheMode;
 use kiban::core::diagnostic::Diagnostic;
 use kiban::core::error::KibanError;
@@ -11,8 +12,8 @@ use kiban::core::plan::{Plan, Severity};
 use kiban::engine::checks::Selector;
 use kiban::engine::engine::{CheckOptions, CheckReport, run_check};
 use kiban::engine::files::FileScope;
+use kiban::luau::loader::has_config;
 use kiban::luau::sandbox::evaluate_plan;
-use tempfile::{Builder, TempDir};
 
 pub(crate) fn fixture_dir(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -45,6 +46,26 @@ pub(crate) fn run_kiban_bin(args: &[&str]) -> (ExitCode, String, String) {
     )
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "integration test helper fails the test if the compiled kiban binary cannot spawn"
+)]
+pub(crate) fn run_kiban_bin_in(cwd: &Path, args: &[&str]) -> (ExitCode, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_kiban"))
+        .current_dir(cwd)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("spawn kiban binary");
+    let raw_code = output.status.code().unwrap_or(1);
+    let code = ExitCode::from(u8::try_from(raw_code).unwrap_or(1));
+    (
+        code,
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
 pub(crate) fn check_dir(dir: &Path) -> Result<CheckReport, KibanError> {
     check_dir_with_selectors(dir, &[])
 }
@@ -53,7 +74,7 @@ pub(crate) fn check_dir_with_selectors(
     dir: &Path,
     selectors: &[&str],
 ) -> Result<CheckReport, KibanError> {
-    let plan = if dir.join("kiban.luau").is_file() || dir.join(".kiban").is_dir() {
+    let plan = if has_config(dir) {
         evaluate_plan(dir, &BuiltinPackSource)?
     } else {
         Plan::default()
@@ -92,25 +113,28 @@ pub(crate) fn render_diagnostics(diagnostics: &[Diagnostic]) -> String {
 }
 
 pub(crate) struct Suite {
-    dir: TempDir,
+    prefix: String,
 }
 
 impl Suite {
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "keeps fallible Suite::new signature across integration tests"
+    )]
     pub(crate) fn new(name: &str) -> io::Result<Self> {
-        let dir = Builder::new().prefix(&format!("kiban-{name}-")).tempdir()?;
-        Ok(Self { dir })
+        Ok(Self {
+            prefix: format!("kiban-{name}"),
+        })
     }
 
     pub(crate) fn scenario(&self, label: &str) -> io::Result<Scenario> {
-        let base = Builder::new()
-            .prefix(&format!("{label}-"))
-            .tempdir_in(self.dir.path())?;
-        let repo = base.path().join("repo");
-        let cache = base.path().join("cache");
+        let suite = FixtureSuite::new(&format!("{}-{label}", self.prefix));
+        let repo = suite.root().path().join("repo");
+        let cache = suite.root().path().join("cache");
         fs::create_dir_all(&repo)?;
         fs::create_dir_all(&cache)?;
         Ok(Scenario {
-            _base: base,
+            _base: suite,
             repo,
             cache,
         })
@@ -118,7 +142,7 @@ impl Suite {
 }
 
 pub(crate) struct Scenario {
-    _base: TempDir,
+    _base: FixtureSuite,
     repo: PathBuf,
     cache: PathBuf,
 }

@@ -13,6 +13,7 @@ use kiban_engine::checks::commit_msg::{
 use kiban_engine::hooks::{
     LockfileCaller, SecretScan, git_raw_stdout, run_hook_head, run_hook_lockfile, run_hook_pushed,
 };
+use kiban_luau::loader::has_config;
 use kiban_luau::sandbox::evaluate_plan;
 
 use super::args::{CommitMsgArgs, HookArgs, HookCommand};
@@ -29,7 +30,7 @@ pub(super) fn load_optional_plan(
     repo_root: &Path,
     pack_source: &dyn PackSource,
 ) -> Result<Plan, KibanError> {
-    if repo_root.join("kiban.luau").is_file() || repo_root.join(".kiban").is_dir() {
+    if has_config(repo_root) {
         evaluate_plan(repo_root, pack_source)
     } else {
         Ok(Plan::default())
