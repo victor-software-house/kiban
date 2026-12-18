@@ -631,3 +631,15 @@ fn discover_config_sources_rejects_multiple_layouts(#[case] first: &str, #[case]
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn discover_config_sources_rejects_empty_dot_config_dir() {
+    let suite = Suite::new("empty-dot-config").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+    repo.dir(".config/kiban").expect("create empty dir");
+    let err = discover_config_sources(repo.path()).expect_err("empty dir must fail");
+    assert!(
+        err.to_string().contains("contains no .luau files to load"),
+        "unexpected error: {err}"
+    );
+}

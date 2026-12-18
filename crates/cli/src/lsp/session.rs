@@ -465,3 +465,22 @@ fn read_trust_stamp(path: &Path) -> Option<TrustStamp> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::is_kiban_config_path;
+
+    #[rstest]
+    #[case::root("kiban.luau", true)]
+    #[case::dot_config_file(".config/kiban.luau", true)]
+    #[case::dir(".kiban/init.luau", true)]
+    #[case::dot_config_dir(".config/kiban/init.luau", true)]
+    #[case::pm(".pm/kiban/a/init.luau", true)]
+    #[case::luaurc(".luaurc", true)]
+    #[case::source("src/lib.rs", false)]
+    fn config_path_matching(#[case] path: &str, #[case] expected: bool) {
+        assert_eq!(is_kiban_config_path(path), expected);
+    }
+}

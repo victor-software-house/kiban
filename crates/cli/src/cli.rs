@@ -332,19 +332,4 @@ fn skill_prose() -> SkillProse {
 }
 
 #[cfg(test)]
-mod tests {
-    use clap::CommandFactory as _;
-    use ctl_core::parser;
-
-    use super::{Cli, build_app};
-
-    #[test]
-    fn cli_debug_assert_and_catalog() {
-        parser::verify::<Cli>();
-        let _ = Cli::command();
-        let catalog = build_app().catalog();
-        assert_eq!(catalog.name, "kiban", "catalog carries binary name");
-        assert!(catalog.command(&["check"]).is_some(), "check in catalog");
-        assert!(catalog.command(&["plan"]).is_some(), "plan in catalog");
-    }
-}
+mod tests;
