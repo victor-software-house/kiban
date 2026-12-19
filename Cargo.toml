@@ -11,7 +11,7 @@ exclude = ["bench"]
 resolver = "3"
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 rust-version = "1.100.0"
 license = "MIT"
@@ -36,11 +36,11 @@ globset = { version = "0.4.22", default-features = false }
 ignore = { version = "0.4.35", default-features = false }
 indoc = { version = "2.0.8", default-features = false }
 insta = { version = "=1.49.0", default-features = false, features = ["filters", "glob"] }
-kiban-core = { path = "crates/core", version = "=0.0.1", default-features = false }
-kiban-duplicates = { path = "crates/duplicates", version = "=0.0.1", default-features = false }
-kiban-engine = { path = "crates/engine", version = "=0.0.1", default-features = false }
-kiban-luau = { path = "crates/luau", version = "=0.0.1", default-features = false }
-kiban-syntax = { path = "crates/syntax", version = "=0.0.1", default-features = false }
+kiban-core = { path = "crates/core", version = "=0.0.2", default-features = false }
+kiban-duplicates = { path = "crates/duplicates", version = "=0.0.2", default-features = false }
+kiban-engine = { path = "crates/engine", version = "=0.0.2", default-features = false }
+kiban-luau = { path = "crates/luau", version = "=0.0.2", default-features = false }
+kiban-syntax = { path = "crates/syntax", version = "=0.0.2", default-features = false }
 lsp-server = { version = "0.10.0", default-features = false }
 lsp-types = { version = "0.97.0", default-features = false }
 mlua = { version = "0.12.3", default-features = false, features = ["luau", "vendored"] }
