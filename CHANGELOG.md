@@ -1,5 +1,10 @@
 # Changelog
 
+## kiban [0.0.3](https://github.com/victor-software-house/kiban/compare/v0.0.2...v0.0.3) - 2026-12-21
+
+- Upgrade `unixd-os` to `0.1.0-rc.2`.
+  Reading a private file owned by another user now returns nothing ([`7d99c4a`](https://github.com/victor-software-house/kiban/commit/7d99c4adb3af354f8c07447219dfd0bc7dc1af48)).
+
 ## kiban [0.0.2](https://github.com/victor-software-house/kiban/compare/v0.0.1...v0.0.2) - 2026-12-18
 
 - Use `ctl-core` 0.8.0, `unixd-os` 0.0.7, and `pm` pack discovery ([`2a80bc7`](https://github.com/victor-software-house/kiban/commit/2a80bc77063c7b9c7a5a9739873225b9da497de4)).
