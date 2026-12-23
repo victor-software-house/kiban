@@ -38,7 +38,7 @@ jobs:
       - name: Set up mise
         uses: victor-software-house/actions/mise@c36ca36fe657ad69a0f5e445c1be0628fe63b02a # main, 2026-12-18
         with:
-          version: 2026.12.11
+          version: 2026.12.15
           mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
           mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
           install_args: rust nushell
