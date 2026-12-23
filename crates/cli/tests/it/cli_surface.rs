@@ -143,7 +143,11 @@ fn cli_describe_skill_and_completions_work() {
 
     let (skill_code, skill_out, skill_err) = run_kiban_bin(&["skill"]);
     assert_eq!(skill_code, ExitCode::SUCCESS, "skill stderr={skill_err}");
-    insta::assert_snapshot!("cli_skill_output", skill_out);
+    let normalized_skill = skill_out.replace(
+        &format!("end of guide v{}", env!("CARGO_PKG_VERSION")),
+        "end of guide v<VERSION>",
+    );
+    insta::assert_snapshot!("cli_skill_output", normalized_skill);
 
     let app = build_app();
     app.verify_skill().expect("kiban SkillDoc passes contract");

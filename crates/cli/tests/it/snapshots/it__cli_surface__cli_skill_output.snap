@@ -1,6 +1,6 @@
 ---
 source: crates/cli/tests/it/cli_surface.rs
-expression: skill_out
+expression: normalized_skill
 ---
 # kiban
 
@@ -65,4 +65,4 @@ kiban ide setup --json
 | `packs` | `kiban skill packs` | External pack search paths, @std precedence, and plan inspection |
 | `ide` | `kiban skill ide` | IDE setup, LSP server, callback trust, Git hooks, and MCP |
 
-[kiban:skill] end of guide v0.0.3
+[kiban:skill] end of guide v<VERSION>
