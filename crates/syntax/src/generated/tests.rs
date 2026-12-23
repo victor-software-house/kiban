@@ -23,6 +23,15 @@ fn skips_generated_headers_lockfiles_and_minified_files_unless_disabled() {
         Some(GeneratedReason::HeaderMarker("Code generated".to_owned())),
         "header marker skips generated file"
     );
+    assert_eq!(
+        classify_generated(
+            "src/generated.rs",
+            br#"const MARKER: &str = "DO NOT EDIT";"#,
+            &cfg,
+        ),
+        None,
+        "marker inside non-comment string literal must not skip file"
+    );
 
     let minified = "function a(b,c){return b+c;}".repeat(8);
     assert_eq!(

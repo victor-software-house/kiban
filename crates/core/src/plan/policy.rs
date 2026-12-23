@@ -1,6 +1,6 @@
 //! Policy settings for ignores, inline mutes, breakers, and count ratchets.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::error::KibanError;
 
@@ -14,7 +14,7 @@ pub const DEFAULT_DISABLE_PREFIX: &str = "kiban-disable";
 pub const DEFAULT_SUPPRESSIONS_PATH: &str = ".kiban/suppressions.toml";
 
 /// Audit mode for unused ignores, missing reasons, and unused mutes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AuditLevel {
     /// Skip this audit check.
@@ -48,7 +48,7 @@ impl AuditLevel {
 }
 
 /// One entry in the ordered `ignore` list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IgnoreEntry {
     /// Ordered path globs. A leading `!` puts a path back in.
     pub paths: Vec<String>,
@@ -64,7 +64,7 @@ pub struct IgnoreEntry {
 }
 
 /// Ordered ignore list and audit levels.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IgnoreConfig {
     /// Ignore entries checked from top to bottom.
     #[serde(default)]
@@ -88,7 +88,7 @@ impl Default for IgnoreConfig {
 }
 
 /// Inline mute settings shared across CLI, fix, and LSP.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DisableConfig {
     /// Comment tag prefix (default `"kiban-disable"`).
     pub prefix: String,
@@ -109,7 +109,7 @@ impl Default for DisableConfig {
 }
 
 /// Per-rule and per-file circuit-breaker caps for files with syntax errors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SanityConfig {
     /// Maximum hits emitted by one rule on one syntax-broken file (default
     /// `50`).
@@ -129,7 +129,7 @@ impl Default for SanityConfig {
 }
 
 /// Count-ratchet file settings (`.kiban/suppressions.toml`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SuppressionsConfig {
     /// Path to the ratchet file, relative to the repo root.
     pub path: String,

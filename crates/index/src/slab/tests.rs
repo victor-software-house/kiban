@@ -54,7 +54,9 @@ fn six_layer_slab_matches_exact_camel_substring_container_and_fuzzy() {
     let sym = "parseConfigFile";
     for start in 0..sym.len() {
         for end in (start + 3)..=sym.len() {
-            let sub = &sym[start..end];
+            let Some(sub) = sym.get(start..end) else {
+                continue;
+            };
             assert!(
                 slab.may_match_substring(sub, cfg),
                 "substring {sub:?} must never false-negative"

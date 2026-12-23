@@ -279,11 +279,13 @@ pub fn run_check(
         cache_source,
     )?;
 
+    let scoped_paths = (!matches!(options.scope, FileScope::All)).then_some(&pass.live_paths);
     let mut final_diagnostics = apply_count_ratchet(
         repo_root,
         &plan.suppressions,
         options.ratchet_mode,
         pass.diagnostics,
+        scoped_paths,
     )?;
     sort_diagnostics(&mut final_diagnostics);
 
@@ -304,7 +306,10 @@ fn discover_filtered_files(
     options: &CheckOptions,
 ) -> Result<(Vec<DiscoveredFile>, Vec<Diagnostic>), KibanError> {
     let all_discovered = discover_files(repo_root, &plan.repo.generated, &options.scope)?;
-    let ignore_cfg = effective_ignore_config(plan, options);
+    let mut ignore_cfg = effective_ignore_config(plan, options);
+    if !matches!(options.scope, FileScope::All) {
+        ignore_cfg.on_unused_ignore = AuditLevel::Ignore;
+    }
     let all_rel_paths: Vec<String> = all_discovered
         .iter()
         .map(|file| file.display_path.clone())
@@ -378,7 +383,10 @@ fn effective_ignore_config(plan: &Plan, options: &CheckOptions) -> IgnoreConfig 
     cfg
 }
 
-fn effective_disable_config(plan: &Plan, options: &CheckOptions) -> DisableConfig {
+/// Resolves [`DisableConfig`] from `plan` and `configure "disable"` overrides.
+#[must_use]
+#[inline(never)]
+pub(crate) fn effective_disable_from_plan(plan: &Plan) -> DisableConfig {
     let mut cfg = plan.disable_config.clone();
     if let Some(val) = plan.overrides.get("disable") {
         if let Some(prefix) = val.get("prefix").and_then(serde_json::Value::as_str) {
@@ -399,6 +407,11 @@ fn effective_disable_config(plan: &Plan, options: &CheckOptions) -> DisableConfi
             cfg.on_missing_reason = parsed;
         }
     }
+    cfg
+}
+
+fn effective_disable_config(plan: &Plan, options: &CheckOptions) -> DisableConfig {
+    let mut cfg = effective_disable_from_plan(plan);
     if let Some(level) = options.on_unused_disable {
         cfg.on_unused_disable = level;
     }
@@ -408,7 +421,10 @@ fn effective_disable_config(plan: &Plan, options: &CheckOptions) -> DisableConfi
     cfg
 }
 
-fn effective_generated_config(plan: &Plan, options: &CheckOptions) -> GeneratedFilterConfig {
+/// Resolves [`GeneratedFilterConfig`] from `configure "generated"` overrides.
+#[must_use]
+#[inline(never)]
+pub(crate) fn effective_generated_from_plan(plan: &Plan) -> GeneratedFilterConfig {
     let mut cfg = GeneratedFilterConfig::default();
     if let Some(val) = plan.overrides.get("generated") {
         if let Some(skip) = val
@@ -469,6 +485,11 @@ fn effective_generated_config(plan: &Plan, options: &CheckOptions) -> GeneratedF
             }
         }
     }
+    cfg
+}
+
+fn effective_generated_config(plan: &Plan, options: &CheckOptions) -> GeneratedFilterConfig {
+    let mut cfg = effective_generated_from_plan(plan);
     if options.include_generated {
         cfg.skip_generated = false;
     }

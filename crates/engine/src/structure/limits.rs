@@ -90,7 +90,7 @@ pub(crate) fn load_baseline(repo_root: &Path, out: &mut Vec<Diagnostic>) -> Base
         ));
         return BaselineFile::default();
     };
-    let parsed: BaselineFile = match toml::from_str(&raw) {
+    let parsed = match parse_baseline_toml(&raw) {
         Ok(parsed) => parsed,
         Err(err) => {
             out.push(structure_diag(
@@ -111,6 +111,37 @@ pub(crate) fn load_baseline(repo_root: &Path, out: &mut Vec<Diagnostic>) -> Base
         ));
     }
     parsed
+}
+
+fn parse_baseline_toml(raw: &str) -> Result<BaselineFile, String> {
+    let doc: toml::Value = toml::from_str(raw).map_err(|err| err.to_string())?;
+    let Some(root) = doc.as_table() else {
+        return Err("expected a TOML table".to_owned());
+    };
+    let mut parsed = BaselineFile::default();
+    for (key, value) in root {
+        let target = match key.as_str() {
+            "files" => &mut parsed.files,
+            "directories" => &mut parsed.directories,
+            "duplicates" => &mut parsed.duplicates,
+            other => return Err(format!("unknown field `{other}`")),
+        };
+        let Some(entries) = value.as_table() else {
+            return Err(format!("section `{key}` must be a table"));
+        };
+        for (entry_key, entry_val) in entries {
+            let Some(num) = entry_val
+                .as_integer()
+                .and_then(|val| usize::try_from(val).ok())
+            else {
+                return Err(format!(
+                    "entry `{key}.{entry_key}` must be a non-negative integer"
+                ));
+            };
+            target.insert(entry_key.clone(), num);
+        }
+    }
+    Ok(parsed)
 }
 
 pub(super) fn evaluate_file_limits(

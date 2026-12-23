@@ -4,7 +4,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -134,13 +134,40 @@ impl SuppressionRatchetFile {
         let mut encoded = format!("version = {}\n", self.version);
         for (file, rules) in &self.counts {
             encoded.push('\n');
-            let _ = writeln!(encoded, "[counts.{file:?}]");
+            let _ = writeln!(encoded, "[counts.{}]", quote_toml_basic_string(file));
             for (rule_id, cap) in rules {
-                let _ = writeln!(encoded, "{rule_id:?} = {cap}");
+                let _ = writeln!(encoded, "{} = {cap}", quote_toml_basic_string(rule_id));
             }
         }
         write_atomic(path, encoded.as_bytes())
     }
+}
+
+fn quote_toml_basic_string(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 2);
+    out.push('"');
+    for ch in raw.chars() {
+        match ch {
+            '"' => out.push_str(r#"\""#),
+            '\\' => out.push_str(r"\\"),
+            '\u{08}' => out.push_str(r"\b"),
+            '\t' => out.push_str(r"\t"),
+            '\n' => out.push_str(r"\n"),
+            '\u{0C}' => out.push_str(r"\f"),
+            '\r' => out.push_str(r"\r"),
+            c if c.is_control() => {
+                let code = u32::from(c);
+                if code <= 0xffff {
+                    let _ = write!(out, "\\u{code:04X}");
+                } else {
+                    let _ = write!(out, "\\U{code:08X}");
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,9 +194,16 @@ fn count_live(diagnostics: &[Diagnostic]) -> BTreeMap<String, BTreeMap<String, u
 fn prune_saved_counts(
     saved: &SuppressionRatchetFile,
     live_counts: &BTreeMap<String, BTreeMap<String, usize>>,
+    scoped_paths: Option<&BTreeSet<String>>,
 ) -> SuppressionRatchetFile {
     let mut pruned = BTreeMap::new();
     for (file, rules) in &saved.counts {
+        if let Some(scope) = scoped_paths
+            && !scope.contains(file)
+        {
+            pruned.insert(file.clone(), rules.clone());
+            continue;
+        }
         let mut kept_rules = BTreeMap::new();
         for (rule_id, &cap) in rules {
             let live = live_counts
@@ -195,6 +229,10 @@ fn prune_saved_counts(
 /// Applies the count ratchet in `mode` against `diagnostics` and returns the
 /// remaining diagnostics to report.
 ///
+/// When `scoped_paths` is `Some`, only files inside `scoped_paths` are checked
+/// for stale counts or updated during `--suppress-all` /
+/// `--prune-suppressions`.
+///
 /// # Errors
 ///
 /// Returns [`KibanError`] if reading or writing the suppressions file fails.
@@ -203,6 +241,7 @@ pub fn apply_count_ratchet(
     config: &SuppressionsConfig,
     mode: RatchetMode,
     diagnostics: Vec<Diagnostic>,
+    scoped_paths: Option<&BTreeSet<String>>,
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let ratchet_path = repo_root.join(&config.path);
     let live_counts = count_live(&diagnostics);
@@ -214,22 +253,36 @@ pub fn apply_count_ratchet(
 
     match mode {
         RatchetMode::SuppressAll => {
+            let mut next_counts = if scoped_paths.is_some() {
+                SuppressionRatchetFile::load(&ratchet_path)?.counts
+            } else {
+                BTreeMap::new()
+            };
+            if let Some(scope) = scoped_paths {
+                for path in scope {
+                    next_counts.remove(path);
+                }
+            }
+            for (file, rules) in live_counts {
+                next_counts.insert(file, rules);
+            }
             let next = SuppressionRatchetFile {
                 version: 1,
-                counts: live_counts,
+                counts: next_counts,
             };
             next.save(&ratchet_path)?;
             Ok(Vec::new())
         }
         RatchetMode::Prune => {
             let saved = SuppressionRatchetFile::load(&ratchet_path)?;
-            let next = prune_saved_counts(&saved, &live_counts);
+            let next = prune_saved_counts(&saved, &live_counts, scoped_paths);
             next.save(&ratchet_path)?;
             Ok(apply_check_ratchet(
                 &next,
                 strictness,
                 &live_counts,
                 diagnostics,
+                scoped_paths,
             ))
         }
         RatchetMode::Check => {
@@ -242,6 +295,7 @@ pub fn apply_count_ratchet(
                 strictness,
                 &live_counts,
                 diagnostics,
+                scoped_paths,
             ))
         }
     }
@@ -252,6 +306,7 @@ fn apply_check_ratchet(
     strictness: RatchetStrictness,
     live_counts: &BTreeMap<String, BTreeMap<String, usize>>,
     diagnostics: Vec<Diagnostic>,
+    scoped_paths: Option<&BTreeSet<String>>,
 ) -> Vec<Diagnostic> {
     let mut remaining_budget = saved.counts.clone();
     let mut out = Vec::new();
@@ -275,6 +330,11 @@ fn apply_check_ratchet(
 
     if strictness == RatchetStrictness::Strict {
         for (file, rules) in &saved.counts {
+            if let Some(scope) = scoped_paths
+                && !scope.contains(file)
+            {
+                continue;
+            }
             for (rule_id, &cap) in rules {
                 let live = live_counts
                     .get(file)

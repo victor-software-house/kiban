@@ -98,7 +98,16 @@ pub struct FileSuppressions {
 /// directive using the default prefix (`kiban-disable` or `kiban-ignore`).
 #[must_use]
 pub fn is_ignore_directive_comment(comment_text: &str) -> bool {
-    parse_directive_text(comment_text, "kiban-disable").is_some()
+    is_ignore_directive_comment_with_prefix(comment_text, "kiban-disable")
+}
+
+/// Returns `true` when `comment_text` parses as a valid native suppression
+/// directive using `prefix` (falling back to `kiban-disable` when empty) or
+/// legacy `kiban-ignore`.
+#[must_use]
+pub fn is_ignore_directive_comment_with_prefix(comment_text: &str, prefix: &str) -> bool {
+    let effective = if prefix.is_empty() { "kiban-disable" } else { prefix };
+    parse_directive_text(comment_text, effective).is_some()
 }
 
 /// Scans comment nodes in `tree` using default suppression settings.
@@ -235,6 +244,7 @@ impl CollectorState<'_> {
                     self.config,
                     &mut self.out.errors,
                 );
+                let single_rule = rule_ids.len() == 1;
                 for rule_id in rule_ids {
                     self.open_blocks
                         .entry(rule_id)
@@ -243,7 +253,7 @@ impl CollectorState<'_> {
                             span,
                             reason: reason.clone(),
                             task: task.clone(),
-                            removal_edit: removal_edit.clone(),
+                            removal_edit: if single_rule { removal_edit.clone() } else { None },
                         });
                 }
             }
@@ -398,7 +408,9 @@ pub fn apply_suppressions_with_config(
         };
         for rule_id in &entry.rule_ids {
             if !used.contains(&(idx, rule_id.as_str())) {
-                let label = if entry.structured { config.prefix.as_str() } else { LEGACY_TOKEN };
+                let structured_prefix =
+                    if config.prefix.is_empty() { "kiban-disable" } else { config.prefix.as_str() };
+                let label = if entry.structured { structured_prefix } else { LEGACY_TOKEN };
                 kept.push(Diagnostic {
                     rule_id: UNUSED_SUPPRESSION_RULE.to_owned(),
                     path: path.to_owned(),

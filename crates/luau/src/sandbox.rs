@@ -24,6 +24,9 @@ use self::policy_builders::bind_policy_builders;
 use crate::loader::{ConfigSource, discover_config_sources};
 use crate::luaurc::LuauRc;
 
+#[cfg(debug_assertions)]
+const PHASE1_CPU_CAP: Duration = Duration::from_millis(100);
+#[cfg(not(debug_assertions))]
 const PHASE1_CPU_CAP: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,9 +141,10 @@ pub(crate) fn evaluate_sandbox(
     let cpu_start = Instant::now();
     lua.set_interrupt(move |_| {
         if cpu_start.elapsed() > PHASE1_CPU_CAP {
-            Err(LuaError::RuntimeError(
-                "Phase 1 CPU budget exceeded (10 ms)".to_owned(),
-            ))
+            Err(LuaError::RuntimeError(format!(
+                "Phase 1 CPU budget exceeded ({} ms)",
+                PHASE1_CPU_CAP.as_millis()
+            )))
         } else {
             Ok(VmState::Continue)
         }

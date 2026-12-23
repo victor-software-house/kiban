@@ -13,6 +13,7 @@ use kiban_syntax::ignore::{apply_suppressions_with_config, collect_suppressions_
 use kiban_syntax::lang::Language;
 
 use super::duplicates::{DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions};
+use super::{effective_disable_from_plan, effective_generated_from_plan};
 use crate::adapters::{
     ResolvedAdapter, format_with_adapters, format_with_resolved_adapters, run_adapters_on_buffer,
 };
@@ -39,6 +40,8 @@ pub fn evaluate_in_process_buffer(
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let duplicate_runner = DuplicateRunner::from_plan(plan, selectors)?;
     let strip_dup_ignores = is_duplicates_enabled(plan);
+    let disable_cfg = effective_disable_from_plan(plan);
+    let generated_cfg = effective_generated_from_plan(plan);
     let mut diagnostics = evaluate_tree_sitter_buffer(
         rules,
         duplicate_runner.as_ref(),
@@ -47,7 +50,8 @@ pub fn evaluate_in_process_buffer(
         } else {
             DuplicateIgnoreMode::KeepAll
         },
-        &plan.disable_config,
+        &disable_cfg,
+        &generated_cfg,
         rel_path,
         source,
         selectors,
@@ -119,11 +123,14 @@ pub fn format_buffer(
     let mut current = source.to_owned();
     let mut changed = false;
 
+    let disable_cfg = effective_disable_from_plan(plan);
+    let generated_cfg = effective_generated_from_plan(plan);
     let diags = evaluate_tree_sitter_buffer(
         rules,
         None,
         DuplicateIgnoreMode::KeepAll,
-        &plan.disable_config,
+        &disable_cfg,
+        &generated_cfg,
         rel_path,
         &current,
         &[],
@@ -164,11 +171,14 @@ pub fn format_buffer_with_adapters(
     let mut current = source.to_owned();
     let mut changed = false;
 
+    let disable_cfg = effective_disable_from_plan(plan);
+    let generated_cfg = effective_generated_from_plan(plan);
     let diags = evaluate_tree_sitter_buffer(
         rules,
         None,
         DuplicateIgnoreMode::KeepAll,
-        &plan.disable_config,
+        &disable_cfg,
+        &generated_cfg,
         rel_path,
         &current,
         &[],
@@ -196,17 +206,22 @@ enum DuplicateIgnoreMode {
     StripCrossFile,
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "single-buffer evaluation passes explicit rule, filter, and selector context"
+)]
 fn evaluate_tree_sitter_buffer(
     rules: &CompiledRules,
     duplicate_runner: Option<&DuplicateRunner>,
     dup_ignores: DuplicateIgnoreMode,
     disable_cfg: &DisableConfig,
+    generated_cfg: &GeneratedFilterConfig,
     rel_path: &str,
     source: &str,
     selectors: &[Selector],
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let bytes = source.as_bytes();
-    if classify_generated(rel_path, bytes, &GeneratedFilterConfig::default()).is_some() {
+    if classify_generated(rel_path, bytes, generated_cfg).is_some() {
         return Ok(Vec::new());
     }
     let Some(lang) = detect_buffer_language(rel_path, source, rules, duplicate_runner, selectors)

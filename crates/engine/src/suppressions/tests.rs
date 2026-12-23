@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::plan::Severity;
 
@@ -37,7 +39,13 @@ fn ratchet_suppresses_fails_on_growth_flags_stale_and_prunes() {
     };
 
     // 2 hits match saved cap cleanly.
-    let at_cap = apply_check_ratchet(&saved, RatchetStrictness::Strict, &count_live(&two), two);
+    let at_cap = apply_check_ratchet(
+        &saved,
+        RatchetStrictness::Strict,
+        &count_live(&two),
+        two,
+        None,
+    );
     assert!(at_cap.is_empty(), "hits at saved cap must be suppressed");
 
     // 3 hits exceed cap of 2 -> 1 finding reported.
@@ -51,21 +59,48 @@ fn ratchet_suppresses_fails_on_growth_flags_stale_and_prunes() {
         RatchetStrictness::Strict,
         &count_live(&three),
         three,
+        None,
     );
     assert_eq!(grown.len(), 1, "extra hit above cap must report");
 
     // 1 hit below cap of 2 -> strict mode flags stale suppression.
     let one = vec![sample_diag("src/a.rs", "rust/unwrap", 1)];
     let live_one = count_live(&one);
-    let stale = apply_check_ratchet(&saved, RatchetStrictness::Strict, &live_one, one.clone());
+    let stale = apply_check_ratchet(
+        &saved,
+        RatchetStrictness::Strict,
+        &live_one,
+        one.clone(),
+        None,
+    );
     assert_eq!(
         stale.first().map(|d| d.rule_id.as_str()),
         Some(STALE_SUPPRESSION_RULE),
         "strict mode must flag stale count"
     );
 
+    // Partial scope excludes src/a.rs -> no false stale finding and prune
+    // preserves entry.
+    let other_scope = BTreeSet::from(["src/other.rs".to_owned()]);
+    let scoped_check = apply_check_ratchet(
+        &saved,
+        RatchetStrictness::Strict,
+        &count_live(&[]),
+        Vec::new(),
+        Some(&other_scope),
+    );
+    assert!(
+        scoped_check.is_empty(),
+        "unscanned files must not trigger stale warnings"
+    );
+    let scoped_prune = prune_saved_counts(&saved, &count_live(&[]), Some(&other_scope));
+    assert_eq!(
+        scoped_prune.counts, saved.counts,
+        "scoped prune must preserve unscanned entries"
+    );
+
     // Pruning shrinks saved count from 2 to 1 and clears stale warning.
-    let pruned_file = prune_saved_counts(&saved, &live_one);
+    let pruned_file = prune_saved_counts(&saved, &live_one, None);
     assert_eq!(
         pruned_file
             .counts
@@ -75,6 +110,12 @@ fn ratchet_suppresses_fails_on_growth_flags_stale_and_prunes() {
         Some(1),
         "saved cap must shrink to 1"
     );
-    let after_prune = apply_check_ratchet(&pruned_file, RatchetStrictness::Strict, &live_one, one);
+    let after_prune = apply_check_ratchet(
+        &pruned_file,
+        RatchetStrictness::Strict,
+        &live_one,
+        one,
+        None,
+    );
     assert!(after_prune.is_empty(), "prune clears stale warning");
 }

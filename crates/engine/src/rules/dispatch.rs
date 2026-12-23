@@ -175,79 +175,82 @@ pub(crate) fn evaluate_rules_bucketed<const TIMINGS: bool>(
 
     RULE_BUCKETS.with(|cell| {
         let mut buckets = cell.borrow_mut();
-        buckets.reset();
-
-        let mut active_count = 0usize;
-        for (idx, rule) in rules.iter().enumerate() {
-            let payload = rule.as_declarative();
-            if let Some(globs) = &payload.files
-                && !globs.is_match(path)
-            {
-                continue;
-            }
-            let rule_bits = payload.node_kinds_bitset();
-            if !rule_bits.is_empty() && !file_kinds.is_empty() && !file_kinds.intersects(&rule_bits)
-            {
-                continue;
-            }
-            active_count += 1;
-            if let Some(node_id) = payload.selector_kind_id {
-                buckets.push_for_node_id(node_id, idx);
-            } else {
-                buckets.wildcard.push(idx);
-            }
-        }
-
-        if active_count == 0 {
+        if !populate_rule_buckets(rules, path, file_kinds, &mut buckets) {
             return;
         }
-
-        let mut cursor = tree.walk();
-        loop {
-            let node = cursor.node();
-            let bucket_idx = usize::from(node.kind_id()) % KIND_BUCKETS;
-            if let Some(indices) = buckets.by_node_id.get(bucket_idx) {
-                for &rule_idx in indices {
-                    if let Some(rule) = rules.get(rule_idx) {
-                        run_one::<TIMINGS>(
-                            rule.as_declarative(),
-                            path,
-                            node,
-                            source,
-                            &mut out,
-                            &mut timings,
-                        );
-                    }
-                }
-            }
-            for &rule_idx in &buckets.wildcard {
-                if let Some(rule) = rules.get(rule_idx) {
-                    run_one::<TIMINGS>(
-                        rule.as_declarative(),
-                        path,
-                        node,
-                        source,
-                        &mut out,
-                        &mut timings,
-                    );
-                }
-            }
-
-            if cursor.goto_first_child() {
-                continue;
-            }
-            while !cursor.goto_next_sibling() {
-                if !cursor.goto_parent() {
-                    return;
-                }
-            }
-        }
+        walk_with_buckets::<TIMINGS>(rules, path, tree, source, &buckets, &mut out, &mut timings);
     });
 
     #[cfg(debug_assertions)]
     assert_dispatch_parity(rules, path, tree, source, &out);
 
     (out, timings)
+}
+
+fn populate_rule_buckets(
+    rules: &[RuleEnum],
+    path: &str,
+    file_kinds: &NodeKindsBitset,
+    buckets: &mut RuleBuckets,
+) -> bool {
+    buckets.reset();
+    let mut active_count = 0usize;
+    for (idx, rule) in rules.iter().enumerate() {
+        let payload = rule.as_declarative();
+        if let Some(globs) = &payload.files
+            && !globs.is_match(path)
+        {
+            continue;
+        }
+        let rule_bits = payload.node_kinds_bitset();
+        if !rule_bits.is_empty() && !file_kinds.is_empty() && !file_kinds.intersects(&rule_bits) {
+            continue;
+        }
+        active_count += 1;
+        if let Some(node_id) = payload.selector_kind_id {
+            buckets.push_for_node_id(node_id, idx);
+        } else {
+            buckets.wildcard.push(idx);
+        }
+    }
+    active_count > 0
+}
+
+fn walk_with_buckets<const TIMINGS: bool>(
+    rules: &[RuleEnum],
+    path: &str,
+    tree: &Tree,
+    source: &[u8],
+    buckets: &RuleBuckets,
+    out: &mut Vec<Diagnostic>,
+    timings: &mut BTreeMap<String, u64>,
+) {
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        let bucket_idx = usize::from(node.kind_id()) % KIND_BUCKETS;
+        if let Some(indices) = buckets.by_node_id.get(bucket_idx) {
+            for &rule_idx in indices {
+                if let Some(rule) = rules.get(rule_idx) {
+                    run_one::<TIMINGS>(rule.as_declarative(), path, node, source, out, timings);
+                }
+            }
+        }
+        for &rule_idx in &buckets.wildcard {
+            if let Some(rule) = rules.get(rule_idx) {
+                run_one::<TIMINGS>(rule.as_declarative(), path, node, source, out, timings);
+            }
+        }
+
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return;
+            }
+        }
+    }
 }
 
 fn run_one<const TIMINGS: bool>(

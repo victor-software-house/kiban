@@ -128,9 +128,20 @@ pub fn classify_generated(
     let header_end = bytes.len().min(config.header_scan_bytes);
     if let Some(prefix) = bytes.get(..header_end) {
         let header_text = String::from_utf8_lossy(prefix);
-        for marker in &config.markers {
-            if !marker.is_empty() && header_text.contains(marker.as_str()) {
-                return Some(GeneratedReason::HeaderMarker(marker.clone()));
+        for line in header_text.lines() {
+            let trimmed = line.trim_start();
+            let is_comment = trimmed.starts_with("//")
+                || trimmed.starts_with('#')
+                || trimmed.starts_with("--")
+                || trimmed.starts_with("/*")
+                || trimmed.starts_with('*');
+            if !is_comment {
+                continue;
+            }
+            for marker in &config.markers {
+                if !marker.is_empty() && trimmed.contains(marker.as_str()) {
+                    return Some(GeneratedReason::HeaderMarker(marker.clone()));
+                }
             }
         }
     }

@@ -4,13 +4,14 @@ use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
 use kiban_core::pack::CODE_PACKS;
 use kiban_core::plan::{Plan, Severity};
-use kiban_syntax::ignore::is_ignore_directive_comment;
+use kiban_syntax::ignore::is_ignore_directive_comment_with_prefix;
 use kiban_syntax::{Node, node_span};
 use regex::Regex;
 use serde::Deserialize;
 
 use super::{pack_enabled, rule_enabled};
 use crate::checks::parse_rule_config;
+use crate::engine::effective_disable_from_plan;
 
 /// Rule ID for historical, postmortem, and plan-phase comments.
 pub const COMMENTS_NO_HISTORY_RULE: &str = "comments/no-history";
@@ -67,6 +68,7 @@ struct CommentHistoryConfig {
     pr_ref_re: Option<Regex>,
     ban_history_phrases: bool,
     allow_patterns: Vec<Regex>,
+    disable_prefix: String,
 }
 
 /// Compiled `comments/no-history` rule state across all Tree-sitter languages.
@@ -115,6 +117,7 @@ impl CommentHistoryRules {
             pr_ref_re,
             ban_history_phrases: opts.ban_history_phrases,
             allow_patterns,
+            disable_prefix: effective_disable_from_plan(plan).prefix,
         })))
     }
 
@@ -139,7 +142,7 @@ impl CommentHistoryRules {
             return;
         };
         let body = strip_comment_prefix(raw);
-        if body.is_empty() || is_ignore_directive_comment(body) {
+        if body.is_empty() || is_ignore_directive_comment_with_prefix(body, &cfg.disable_prefix) {
             return;
         }
         if cfg.allow_patterns.iter().any(|re| re.is_match(body)) {
