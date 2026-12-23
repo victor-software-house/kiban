@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/it/arch_and_containment.rs
+expression: "rule_ids.join(\"\\n\")"
+---
+arch/diff-disable
+arch/observed-boundary

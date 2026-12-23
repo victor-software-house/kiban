@@ -1,0 +1,9 @@
+---
+source: crates/cli/tests/it/arch_and_containment.rs
+expression: stdout
+---
+      mod |  1  2  3
+----------+---------
+ src/leaf |  .      
+src/alpha*|     .  1
+ src/beta*|     1  .

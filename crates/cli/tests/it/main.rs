@@ -1,6 +1,7 @@
 //! Integration tests for `kiban`.
 
 mod adapters_and_commands;
+mod arch_and_containment;
 mod cache_and_trust;
 mod cargo_comments;
 mod cli_surface;

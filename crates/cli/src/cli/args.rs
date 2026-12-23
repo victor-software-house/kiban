@@ -55,6 +55,9 @@ pub enum Command {
     Search(SearchArgs),
     /// Rewrite matched syntax templates with safe auto-parens and `EditPlan`.
     Rewrite(RewriteArgs),
+    /// Check architecture boundaries, cycles, containment, and dependency
+    /// matrix.
+    Arch(ArchArgs),
     /// Print shell completion scripts.
     #[command(flatten)]
     Completion(CompletionCommand),
@@ -433,4 +436,51 @@ pub struct RewriteArgs {
     /// Disable Tree-sitter re-parse auto-parenthesization.
     #[arg(long)]
     pub no_auto_parens: bool,
+}
+
+/// Arguments for `kiban arch`.
+#[derive(Debug, Args)]
+pub struct ArchArgs {
+    /// Optional subcommand (`dsm`).
+    #[command(subcommand)]
+    pub subcommand: Option<ArchSubcommand>,
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Exit non-zero when parse errors or dynamic imports degrade evidence.
+    #[arg(long)]
+    pub require_evidence: bool,
+    /// Diff observed boundaries and guards against the default branch.
+    #[arg(long)]
+    pub changed: bool,
+    /// Diff observed boundaries and guards against a Git ref.
+    #[arg(long, value_name = "GIT_REF")]
+    pub baseline_from_ref: Option<String>,
+}
+
+/// Subcommands under `kiban arch`.
+#[derive(Debug, Subcommand)]
+pub enum ArchSubcommand {
+    /// Render a condensation-ordered Dependency Structure Matrix (DSM).
+    Dsm(ArchDsmArgs),
+}
+
+/// Arguments for `kiban arch dsm`.
+#[derive(Debug, Args)]
+pub struct ArchDsmArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// DSM render mode (`json`, `ascii`, or `html`).
+    #[arg(long, default_value = "ascii", value_name = "MODE")]
+    pub render: String,
+    /// Directory grouping depth (`0` for individual files).
+    #[arg(long, default_value_t = 2, value_name = "N")]
+    pub depth: usize,
+    /// Optional glob limiting output to matching modules and direct neighbors.
+    #[arg(long, value_name = "GLOB")]
+    pub focus: Option<String>,
+    /// Show only cyclic strongly connected component blocks.
+    #[arg(long)]
+    pub cycles_only: bool,
 }

@@ -29,6 +29,8 @@ use crate::common::{Suite, fixture_dir, run_kiban_bin, run_kiban_bin_in};
 #[case::lsp_help(&["lsp", "--help"], "Usage: kiban lsp")]
 #[case::mcp_help(&["mcp", "--help"], "Usage: kiban mcp")]
 #[case::completion_help(&["completion", "--help"], "Usage: kiban completion")]
+#[case::arch_help(&["arch", "--help"], "Usage: kiban arch")]
+#[case::arch_dsm_help(&["arch", "dsm", "--help"], "Usage: kiban arch dsm")]
 fn cli_help_and_version_commands_succeed(#[case] args: &[&str], #[case] expected: &str) {
     let (code, stdout, stderr) = run_kiban_bin(args);
     assert_eq!(code, ExitCode::SUCCESS, "stderr={stderr}");
@@ -245,6 +247,7 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
     assert_eq!(
         tool_names,
         vec![
+            "arch_dsm",
             "check",
             "fix",
             "ide_setup",

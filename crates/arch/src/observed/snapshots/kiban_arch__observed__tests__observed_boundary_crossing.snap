@@ -1,0 +1,36 @@
+---
+source: crates/arch/src/observed/tests.rs
+expression: "serde_json::to_string_pretty(&crossings).expect(\"json\")"
+---
+[
+  {
+    "rule_id": "arch/observed-boundary",
+    "path": "src/api/handler.rs",
+    "span": {
+      "line": 3,
+      "column": 1,
+      "end_line": 3,
+      "end_column": 1,
+      "byte_start": 0,
+      "byte_end": 0
+    },
+    "severity": "warn",
+    "message": "first-ever directory crossing: src/api -> src/db",
+    "note": "new cross-directory dependency not observed in baseline",
+    "fix": null,
+    "related": [
+      {
+        "path": "src/db/conn.rs",
+        "span": {
+          "line": 1,
+          "column": 1,
+          "end_line": 1,
+          "end_column": 1,
+          "byte_start": 0,
+          "byte_end": 0
+        },
+        "message": "new target via \"crate::db::conn\""
+      }
+    ]
+  }
+]

@@ -1,0 +1,34 @@
+---
+source: crates/arch/src/dsm/tests.rs
+expression: rendered
+---
+{
+  "labels": [
+    "src/a",
+    "src/b",
+    "src/c"
+  ],
+  "cycle_blocks": [
+    0,
+    0,
+    null
+  ],
+  "cells": [
+    [
+      0,
+      1,
+      1
+    ],
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0
+    ]
+  ],
+  "total_edges": 3
+}
