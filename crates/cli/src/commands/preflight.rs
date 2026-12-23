@@ -3,6 +3,7 @@
 use std::fs;
 use std::io::{self, Read as _};
 use std::path::Path;
+use std::time::Instant;
 
 use anyhow::Result;
 use kiban_core::plan::Plan;
@@ -65,6 +66,7 @@ pub(crate) fn run_preflight_cmd(args: PreflightArgs) -> Result<CliOutput> {
         None => None,
     };
 
+    let started = Instant::now();
     let (index, warmth) = load_or_refresh_index(&repo_root, &plan)?;
 
     let snippet_clones = match snippet.as_deref() {
@@ -86,7 +88,7 @@ pub(crate) fn run_preflight_cmd(args: PreflightArgs) -> Result<CliOutput> {
         snippet,
     };
 
-    let report = run_preflight(
+    let mut report = run_preflight(
         &index,
         &query,
         &map_cfg,
@@ -95,6 +97,7 @@ pub(crate) fn run_preflight_cmd(args: PreflightArgs) -> Result<CliOutput> {
         warmth,
         snippet_clones,
     );
+    report.elapsed_micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     Ok(CliOutput::Preflight(Box::new(report)))
 }
 
@@ -131,9 +134,7 @@ fn preview_snippet_clones_for_target(
                     || entry.symbols.iter().any(|sym| sym.name == **tok)
             })
             .count();
-        if shared > 0 {
-            ranked.push((shared, entry));
-        }
+        ranked.push((shared, entry));
     }
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
 

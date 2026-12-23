@@ -613,9 +613,10 @@ fn index_definers_and_callers<'a>(
     let mut callers_by_name: SymbolPostingMap<'a> = HashMap::new();
     for (caller_idx, entry) in files.iter().enumerate() {
         for ident in &entry.references {
-            // Skip names declared in this same file so duplicate symbol names
-            // across sibling files do not create fake mutual caller edges.
-            if entry.symbols.iter().any(|sym| sym.name == *ident) {
+            // Skip self-declared names unless explicitly imported from another
+            // module so sibling definers do not synthesize fake mutual edges.
+            let is_explicit_import = entry.imports.iter().any(|imp| imp.contains(ident.as_str()));
+            if !is_explicit_import && entry.symbols.iter().any(|sym| sym.name == *ident) {
                 continue;
             }
             if definers_by_name.contains_key(ident.as_str()) {

@@ -54,7 +54,7 @@ def check-banned-crates [lockfile: string]: nothing -> nothing {
 
 def check-binary-size [bin_path: string, repo_root: string, max_archive_override: string]: nothing -> nothing {
     let args = if ($max_archive_override | is-not-empty) {
-        [check-size $bin_path --dir $repo_root --json --max-compressed-bytes $max_archive_override]
+        [check-size $bin_path --dir $repo_root --json --compressed-max-bytes $max_archive_override]
     } else {
         [check-size $bin_path --dir $repo_root --json]
     }
