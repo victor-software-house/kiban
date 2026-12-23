@@ -78,8 +78,9 @@ pub(crate) fn load_or_refresh_index(
             continue;
         }
         if classify_generated(&file.display_path, &bytes, &gen_cfg).is_some() {
-            let _ = index.remove_file(&file.display_path);
-            dirty = true;
+            if index.remove_file(&file.display_path) {
+                dirty = true;
+            }
             continue;
         }
         if parser.set_language(&lang.grammar()).is_err() {

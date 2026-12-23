@@ -344,7 +344,7 @@ impl<'a> ReferenceGraph<'a> {
             .symbol_callers
             .get(&(target_idx, symbol_name.to_owned()))
             .cloned()
-            .unwrap_or_else(|| reverse.get(target_idx).cloned().unwrap_or_default());
+            .unwrap_or_default();
 
         let mut visited = vec![false; self.files.len()];
         if let Some(slot) = visited.get_mut(target_idx) {
@@ -613,6 +613,11 @@ fn index_definers_and_callers<'a>(
     let mut callers_by_name: SymbolPostingMap<'a> = HashMap::new();
     for (caller_idx, entry) in files.iter().enumerate() {
         for ident in &entry.references {
+            // Skip names declared in this same file so duplicate symbol names
+            // across sibling files do not create fake mutual caller edges.
+            if entry.symbols.iter().any(|sym| sym.name == *ident) {
+                continue;
+            }
             if definers_by_name.contains_key(ident.as_str()) {
                 let is_explicit = entry.imports.iter().any(|imp| imp.contains(ident.as_str()))
                     || entry.supertypes.iter().any(|sup| sup == ident);

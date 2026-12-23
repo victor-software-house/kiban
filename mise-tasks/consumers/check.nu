@@ -52,16 +52,27 @@ def check-banned-crates [lockfile: string]: nothing -> nothing {
     print "ok: Cargo.lock omits banned crates"
 }
 
-def check-binary-size [bin_path: string, max_archive_bytes: int, work_root: string]: nothing -> nothing {
-    let bin_dir = $bin_path | path dirname
-    let bin_name = $bin_path | path basename
-    let archive_path = $work_root | path join "kiban.tar.gz"
-    ^tar -cf - -C $bin_dir $bin_name | ^gzip -9 | save --raw --force $archive_path
-    let unpacked_bytes = ls $bin_path | first | get size | into int
-    let packed_bytes = ls $archive_path | first | get size | into int
-    print $"size: unpacked=($unpacked_bytes) bytes, gzip9=($packed_bytes) bytes \(limit=($max_archive_bytes) bytes\)"
-    if $packed_bytes > $max_archive_bytes {
-        fail $"archive size ($packed_bytes) bytes exceeds limit ($max_archive_bytes) bytes"
+def check-binary-size [bin_path: string, repo_root: string, max_archive_override: string]: nothing -> nothing {
+    let args = if ($max_archive_override | is-not-empty) {
+        [check-size $bin_path --dir $repo_root --json --max-compressed-bytes $max_archive_override]
+    } else {
+        [check-size $bin_path --dir $repo_root --json]
+    }
+    let res = do { ^$bin_path ...$args } | complete
+    let report = try { $res.stdout | from json } catch { null }
+    if $report != null {
+        let unpacked_bytes = $report | get --optional unpacked.actual_bytes | default 0
+        let packed_bytes = $report | get --optional compressed.actual_bytes | default 0
+        let limit_bytes = $report | get --optional compressed.max_bytes | default 0
+        print $"size: unpacked=($unpacked_bytes) bytes, gzip9=($packed_bytes) bytes \(limit=($limit_bytes) bytes\)"
+    }
+    if $res.exit_code != 0 {
+        if $report != null {
+            let packed_bytes = $report | get --optional compressed.actual_bytes | default 0
+            let limit_bytes = $report | get --optional compressed.max_bytes | default 0
+            fail $"archive size ($packed_bytes) bytes exceeds limit ($limit_bytes) bytes"
+        }
+        fail $"kiban check-size failed: ($res.stderr)"
     }
 }
 
@@ -316,7 +327,7 @@ def main [] {
     let fixtures_dir = $env.CONSUMERS_FIXTURES_DIR?
     | default ($repo_root | path join "crates" "cli" "tests" "fixtures" "consumers")
     let lockfile = $env.CARGO_LOCK_PATH? | default ($repo_root | path join "Cargo.lock")
-    let max_archive_bytes = $env.KIBAN_MAX_ARCHIVE_BYTES? | default "3600000" | into int
+    let max_archive_override = $env.KIBAN_MAX_ARCHIVE_BYTES? | default ""
     let skip_size_check = ($env.KIBAN_SKIP_SIZE_CHECK? | default "0") == "1"
 
     check-banned-crates $lockfile
@@ -327,8 +338,8 @@ def main [] {
         if not $skip_size_check {
             (check-binary-size
                 $bin_path
-                $max_archive_bytes
-                $work_root
+                $repo_root
+                $max_archive_override
             )
         }
 

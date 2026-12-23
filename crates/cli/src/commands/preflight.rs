@@ -7,13 +7,13 @@ use std::path::Path;
 use anyhow::Result;
 use kiban_core::plan::Plan;
 use kiban_engine::engine::duplicates::DuplicateRunner;
-use kiban_index::WorkspaceIndex;
+use kiban_index::{FileIndexEntry, WorkspaceIndex};
 use kiban_map::{
     CollisionConfig, MapConfig, PreflightConfig, PreflightQuery, SnippetCloneMatch, run_preflight,
 };
 use kiban_syntax::lang::Language;
 
-use crate::cli::{CliOutput, PreflightArgs, resolve_root};
+use crate::cli::{CliOutput, PreflightArgs, is_mcp_server_active, resolve_root, usage_error};
 use crate::commands::index_cache::{load_or_refresh_index, load_plan_or_default};
 
 pub(crate) fn run_preflight_cmd(args: PreflightArgs) -> Result<CliOutput> {
@@ -52,6 +52,11 @@ pub(crate) fn run_preflight_cmd(args: PreflightArgs) -> Result<CliOutput> {
 
     let snippet = match args.snippet.as_deref() {
         Some("-") => {
+            if is_mcp_server_active() {
+                return Err(usage_error(
+                    "--snippet - cannot read stdin in MCP mode; pass inline snippet text",
+                ));
+            }
             let mut buf = String::new();
             io::stdin().read_to_string(&mut buf)?;
             Some(buf)
@@ -108,13 +113,32 @@ fn preview_snippet_clones_for_target(
         return Vec::new();
     };
 
-    // Only read same-language files from disk when a snippet is explicitly
-    // provided for clone preview.
-    let mut workspace_files = Vec::new();
+    // Narrow candidate files with the index before reading disk bytes.
+    let snippet_tokens = extract_snippet_tokens(snippet);
+    let mut ranked: Vec<(usize, &FileIndexEntry)> = Vec::new();
     for entry in index.entries() {
         if entry.lang != lang {
             continue;
         }
+        if snippet_tokens.is_empty() {
+            ranked.push((1, entry));
+            continue;
+        }
+        let shared = snippet_tokens
+            .iter()
+            .filter(|tok| {
+                entry.references.binary_search(tok).is_ok()
+                    || entry.symbols.iter().any(|sym| sym.name == **tok)
+            })
+            .count();
+        if shared > 0 {
+            ranked.push((shared, entry));
+        }
+    }
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
+
+    let mut workspace_files = Vec::new();
+    for (_, entry) in ranked.into_iter().take(64) {
         let abs = repo_root.join(&entry.path);
         if let Ok(bytes) = fs::read(&abs) {
             workspace_files.push((entry.path.clone(), entry.lang, bytes));
@@ -144,4 +168,53 @@ fn preview_snippet_clones_for_target(
         }
     }
     out
+}
+
+fn extract_snippet_tokens(snippet: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    for ch in snippet.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            if cur.len() >= 3 && !is_common_keyword(&cur) {
+                tokens.push(cur.clone());
+            }
+            cur.clear();
+        }
+    }
+    if cur.len() >= 3 && !is_common_keyword(&cur) {
+        tokens.push(cur);
+    }
+    tokens.sort();
+    tokens.dedup();
+    tokens
+}
+
+fn is_common_keyword(tok: &str) -> bool {
+    matches!(
+        tok,
+        "pub"
+            | "let"
+            | "mut"
+            | "for"
+            | "while"
+            | "return"
+            | "else"
+            | "match"
+            | "struct"
+            | "impl"
+            | "enum"
+            | "const"
+            | "function"
+            | "true"
+            | "false"
+            | "self"
+            | "Self"
+            | "use"
+            | "mod"
+            | "local"
+            | "end"
+            | "func"
+    )
 }

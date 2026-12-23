@@ -13,8 +13,10 @@ mod size_budget;
 mod skill;
 mod trust;
 
+use std::mem::DropGuard;
 use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
 use anyhow::Result;
@@ -174,6 +176,12 @@ fn register_workspace_command_meta(
     )
 }
 
+static MCP_SERVER_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn is_mcp_server_active() -> bool {
+    MCP_SERVER_ACTIVE.load(Ordering::Acquire)
+}
+
 /// Executes one parsed [`Cli`] command and returns its typed [`CliOutput`].
 ///
 /// # Errors
@@ -192,6 +200,10 @@ pub fn execute(cli: Cli) -> Result<CliOutput> {
         Command::Lsp(args) => run_lsp_cmd(args),
         Command::Mcp => {
             private_io::harden_server_process();
+            MCP_SERVER_ACTIVE.store(true, Ordering::Release);
+            let _reset = DropGuard::new((), |()| {
+                MCP_SERVER_ACTIVE.store(false, Ordering::Release);
+            });
             build_app().mcp_server(execute).serve_stdio()?;
             Ok(CliOutput::Empty(EmptyOutcome::default()))
         }
