@@ -45,4 +45,17 @@ fn handles_empty_and_strict_rejections() {
         Some(json!({ "a": null })),
         "lossy mode maps non-finite floats to null"
     );
+    assert!(
+        parse_yaml_to_json_strict("{[1, 2]: val}").is_err(),
+        "strict mode rejects non-string mapping keys"
+    );
+    assert!(
+        parse_yaml_to_json("[invalid: yaml: [").is_err(),
+        "malformed YAML returns error"
+    );
+    assert_eq!(
+        parse_yaml_to_json("{1: one, true: yes}").ok(),
+        Some(json!({ "1": "one", "true": "yes" })),
+        "integer and boolean keys coerce to strings"
+    );
 }
