@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use super::{
-    CODE_ACTION_KIND_QUICKFIX, CodeAction, CodeActionParams, InitializeParams, LspDiagnostic,
-    LspTextEdit, Position, PublishDiagnosticsParams, Range, SEVERITY_ERROR, SYNC_KIND_FULL,
-    SaveOptions, ServerCapabilities, TextDocumentSyncOptions, Uri, WorkspaceEdit,
+    CODE_ACTION_KIND_QUICKFIX, CodeAction, CodeActionOptions, CodeActionParams, InitializeParams,
+    LspDiagnostic, LspTextEdit, Position, PublishDiagnosticsParams, Range, SEVERITY_ERROR,
+    SYNC_KIND_FULL, SaveOptions, ServerCapabilities, TextDocumentSyncOptions, Uri, WorkspaceEdit,
 };
 
 #[test]
@@ -38,7 +38,9 @@ fn server_capabilities_match_lsp_317_json_schema() {
             change: SYNC_KIND_FULL,
             save: SaveOptions { include_text: true },
         },
-        code_action_provider: true,
+        code_action_provider: CodeActionOptions {
+            resolve_provider: true,
+        },
         document_formatting_provider: true,
     };
     let encoded = serde_json::to_value(caps).expect("encode capabilities");
@@ -50,7 +52,7 @@ fn server_capabilities_match_lsp_317_json_schema() {
                 "change": 1,
                 "save": { "includeText": true }
             },
-            "codeActionProvider": true,
+            "codeActionProvider": { "resolveProvider": true },
             "documentFormattingProvider": true
         }),
         "server capabilities JSON must match LSP 3.17"
@@ -112,6 +114,7 @@ fn diagnostics_and_code_actions_round_trip_cleanly() {
         edit: Some(WorkspaceEdit {
             changes: Some(changes),
         }),
+        resolve_token: None,
     };
     let encoded_action = serde_json::to_value(&action).expect("encode code action");
     assert_eq!(

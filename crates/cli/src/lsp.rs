@@ -13,7 +13,8 @@ use lsp_server::Connection;
 
 use self::convert::resolve_workspace_root;
 use self::proto::{
-    InitializeParams, SYNC_KIND_FULL, SaveOptions, ServerCapabilities, TextDocumentSyncOptions,
+    CodeActionOptions, InitializeParams, SYNC_KIND_FULL, SaveOptions, ServerCapabilities,
+    TextDocumentSyncOptions,
 };
 use self::session::LspSession;
 
@@ -82,7 +83,9 @@ fn server_capabilities() -> ServerCapabilities {
             change: SYNC_KIND_FULL,
             save: SaveOptions { include_text: true },
         },
-        code_action_provider: true,
+        code_action_provider: CodeActionOptions {
+            resolve_provider: true,
+        },
         document_formatting_provider: true,
     }
 }

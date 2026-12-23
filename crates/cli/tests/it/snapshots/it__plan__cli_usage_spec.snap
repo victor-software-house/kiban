@@ -50,6 +50,10 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
         arg <NAME>
     }
     flag --fix help="Apply safe fixes in place and re-check edited files"
+    flag --dry-run help="Preview `--fix` edits as unified diffs without writing files to disk"
+    flag --min-confidence help="Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits" {
+        arg <SCORE>
+    }
     flag --changed help="Check only files changed against the default branch"
     flag --no-cache help="Skip cached entries and write nothing to the local cache"
     flag --cache-file help="Path to the local cache file" {
@@ -86,6 +90,10 @@ cmd fix display_order=7 args_override_self=#false help="Apply fixes and formatte
         arg <PATH>
     }
     flag --changed help="Fix only files changed against the default branch"
+    flag --dry-run help="Preview edits as unified diffs without writing files to disk"
+    flag --min-confidence help="Minimum confidence in `[0.0, 1.0]` required before writing edits" {
+        arg <SCORE>
+    }
     complete path type=dir
 }
 cmd commit-msg display_order=8 args_override_self=#false help="Check a commit message or Git range" unknown_flags=error {
@@ -250,7 +258,48 @@ cmd preflight display_order=17 args_override_self=#false help="Run a sub-30 ms p
     }
     complete path type=dir
 }
-cmd completion display_order=18 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
+cmd search display_order=18 args_override_self=#false help="Search workspace files with concrete-syntax Tree-sitter templates" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --lang help="Target Tree-sitter language key (for example `rust`, `typescript`, `go`)" required=#true {
+        arg <LANG>
+    }
+    flag --pattern help="Concrete-syntax pattern with `$VAR`, `$_`, and `$$$ARGS` slots" required=#true {
+        arg <PATTERN>
+    }
+    flag --where help="Optional pure sandboxed Luau boolean filter receiving `captures`" {
+        arg <LUAU>
+    }
+    complete path type=dir
+}
+cmd rewrite display_order=19 args_override_self=#false help="Rewrite matched syntax templates with safe auto-parens and `EditPlan`" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --lang help="Target Tree-sitter language key (for example `rust`, `typescript`, `go`)" required=#true {
+        arg <LANG>
+    }
+    flag --pattern help="Concrete-syntax search pattern" required=#true {
+        arg <PATTERN>
+    }
+    flag --replace help="Concrete-syntax replacement template" required=#true {
+        arg <TEMPLATE>
+    }
+    flag --where help="Optional pure sandboxed Luau boolean filter receiving `captures`" {
+        arg <LUAU>
+    }
+    flag --transform help="Optional pure sandboxed Luau transform body returning replacement text" {
+        arg <LUAU>
+    }
+    flag --dry-run help="Preview unified diffs without writing changes to disk"
+    flag --min-confidence help="Minimum confidence in `[0.0, 1.0]` required before writing edits" {
+        arg <SCORE>
+    }
+    flag --no-auto-parens help="Disable Tree-sitter re-parse auto-parenthesization"
+    complete path type=dir
+}
+cmd completion display_order=20 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
     arg <SHELL> help="Shell to load completion into: bash, zsh, fish, powershell, or elvish" {
         choices {
             choice bash help=Bash

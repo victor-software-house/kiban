@@ -21,13 +21,15 @@ use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::Value as JsonValue;
 
 use super::convert::{
-    full_document_edit, path_to_uri, quick_fix_actions, rel_path_for_uri, to_lsp_diagnostic,
+    full_document_edit, path_to_uri, quick_fix_actions, rel_path_for_uri, resolve_code_action,
+    to_lsp_diagnostic,
 };
 use super::proto::{
-    CodeActionParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    CodeAction, CodeActionParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentFormattingParams, LspDiagnostic,
-    LspTextEdit, METHOD_CODE_ACTION, METHOD_DID_CHANGE, METHOD_DID_CLOSE, METHOD_DID_OPEN,
-    METHOD_DID_SAVE, METHOD_FORMATTING, METHOD_PUBLISH_DIAGNOSTICS, PublishDiagnosticsParams, Uri,
+    LspTextEdit, METHOD_CODE_ACTION, METHOD_CODE_ACTION_RESOLVE, METHOD_DID_CHANGE,
+    METHOD_DID_CLOSE, METHOD_DID_OPEN, METHOD_DID_SAVE, METHOD_FORMATTING,
+    METHOD_PUBLISH_DIAGNOSTICS, PublishDiagnosticsParams, Uri,
 };
 use super::workspace::{SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool, spawn_warmup};
 use crate::cli::current_host_os;
@@ -266,12 +268,42 @@ impl LspSession {
     fn handle_request(&mut self, req: Request) -> Response {
         match req.method.as_str() {
             METHOD_CODE_ACTION => self.handle_code_action(req),
+            METHOD_CODE_ACTION_RESOLVE => self.handle_code_action_resolve(req),
             METHOD_FORMATTING => self.handle_formatting(req),
             other => Response::new_err(
                 req.id,
                 METHOD_NOT_FOUND,
                 format!("unsupported LSP request {other}"),
             ),
+        }
+    }
+
+    fn handle_code_action_resolve(&self, req: Request) -> Response {
+        let action: CodeAction = match serde_json::from_value(req.params) {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                return Response::new_err(req.id, INVALID_PARAMS, format!("invalid params: {err}"));
+            }
+        };
+        let resolved = action
+            .resolve_token
+            .as_ref()
+            .and_then(|token| self.documents.get(token.uri.as_str()))
+            .map_or_else(
+                || action.clone(),
+                |doc| {
+                    resolve_code_action(
+                        &doc.rel_path,
+                        &doc.uri,
+                        &doc.text,
+                        &doc.diagnostics,
+                        action.clone(),
+                    )
+                },
+            );
+        match serde_json::to_value(resolved) {
+            Ok(val) => Response::new_ok(req.id, val),
+            Err(err) => Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
         }
     }
 

@@ -7,6 +7,7 @@ members = [
   "crates/index",
   "crates/luau",
   "crates/map",
+  "crates/stm",
   "crates/syntax",
 ]
 exclude = ["bench"]
@@ -44,6 +45,7 @@ kiban-engine = { path = "crates/engine", version = "=0.0.4", default-features = 
 kiban-index = { path = "crates/index", version = "=0.0.4", default-features = false }
 kiban-luau = { path = "crates/luau", version = "=0.0.4", default-features = false }
 kiban-map = { path = "crates/map", version = "=0.0.4", default-features = false }
+kiban-stm = { path = "crates/stm", version = "=0.0.4", default-features = false }
 kiban-syntax = { path = "crates/syntax", version = "=0.0.4", default-features = false }
 lsp-server = { version = "0.10.0", default-features = false }
 mlua = { version = "0.12.3", default-features = false, features = ["luau"] }

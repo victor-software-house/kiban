@@ -554,6 +554,7 @@ dependencies = [
  "kiban-index",
  "kiban-luau",
  "kiban-map",
+ "kiban-stm",
  "kiban-syntax",
  "lsp-server",
  "rstest",
@@ -633,6 +634,20 @@ dependencies = [
  "kiban-core",
  "kiban-index",
  "kiban-syntax",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kiban-stm"
+version = "0.0.4"
+dependencies = [
+ "indoc",
+ "kiban-core",
+ "kiban-index",
+ "kiban-syntax",
+ "mlua",
+ "rstest",
  "serde",
  "serde_json",
 ]

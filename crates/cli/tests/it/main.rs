@@ -20,4 +20,5 @@ mod rust_structure;
 mod schema_ssot;
 mod size_budget;
 mod std_rules_parity;
+mod stm_and_edit_plan;
 mod workflow_policy;

@@ -30,7 +30,7 @@ use kiban_luau::loader::has_config;
 pub use self::args::{
     CheckArgs, CheckSizeArgs, Cli, Command, CommitMsgArgs, FixArgs, HookArgs, HookCommand,
     HookCommonArgs, HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs,
-    MapArgs, PlanArgs, PreflightArgs, TrustArgs,
+    MapArgs, PlanArgs, PreflightArgs, RewriteArgs, SearchArgs, TrustArgs,
 };
 use self::check::run_check_cmd;
 use self::fix::run_fix_cmd;
@@ -46,7 +46,7 @@ use self::size_budget::run_check_size_cmd;
 pub use self::size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMetricReport};
 use self::skill::skill_doc;
 use self::trust::run_trust_cmd;
-use crate::commands::{run_map_cmd, run_preflight_cmd};
+use crate::commands::{run_map_cmd, run_preflight_cmd, run_rewrite_cmd, run_search_cmd};
 
 const USAGE_EXIT: NonZeroU8 = NonZeroU8::MIN.saturating_add(1);
 
@@ -132,6 +132,8 @@ pub fn build_app() -> App<Cli> {
             | Command::Mcp
             | Command::Plan(_)
             | Command::Preflight(_)
+            | Command::Rewrite(_)
+            | Command::Search(_)
             | Command::Trust(_) => cli.output.view(),
         })
 }
@@ -174,6 +176,18 @@ fn register_workspace_command_meta(
             .error(usage.clone())
             .error(runtime.clone()),
     )
+    .command_meta(
+        CommandMeta::new(["search"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+    )
+    .command_meta(
+        CommandMeta::new(["rewrite"])
+            .hints(CommandHints::new().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+    )
 }
 
 static MCP_SERVER_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -212,6 +226,8 @@ pub fn execute(cli: Cli) -> Result<CliOutput> {
         Command::CheckSize(args) => run_check_size_cmd(args),
         Command::Map(args) => run_map_cmd(args),
         Command::Preflight(args) => run_preflight_cmd(args),
+        Command::Search(args) => run_search_cmd(args),
+        Command::Rewrite(args) => run_rewrite_cmd(args),
         Command::Completion(args) => Ok(CliOutput::Script(args.script("kiban")?)),
     }
 }

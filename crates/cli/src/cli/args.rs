@@ -51,6 +51,10 @@ pub enum Command {
     /// Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and
     /// blast radius.
     Preflight(PreflightArgs),
+    /// Search workspace files with concrete-syntax Tree-sitter templates.
+    Search(SearchArgs),
+    /// Rewrite matched syntax templates with safe auto-parens and `EditPlan`.
+    Rewrite(RewriteArgs),
     /// Print shell completion scripts.
     #[command(flatten)]
     Completion(CompletionCommand),
@@ -72,6 +76,12 @@ pub struct CheckArgs {
     /// Apply safe fixes in place and re-check edited files.
     #[arg(long)]
     pub fix: bool,
+    /// Preview `--fix` edits as unified diffs without writing files to disk.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits.
+    #[arg(long, value_name = "SCORE")]
+    pub min_confidence: Option<f32>,
     /// Check only files changed against the default branch.
     #[arg(long)]
     pub changed: bool,
@@ -129,6 +139,12 @@ pub struct FixArgs {
     /// Fix only files changed against the default branch.
     #[arg(long)]
     pub changed: bool,
+    /// Preview edits as unified diffs without writing files to disk.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Minimum confidence in `[0.0, 1.0]` required before writing edits.
+    #[arg(long, value_name = "SCORE")]
+    pub min_confidence: Option<f32>,
 }
 
 /// Arguments for `kiban commit-msg`.
@@ -366,4 +382,55 @@ pub struct PreflightArgs {
     /// Maximum caller hops for blast-radius traversal.
     #[arg(long, value_name = "DEPTH")]
     pub blast_radius_depth: Option<usize>,
+}
+
+/// Arguments for `kiban search`.
+#[derive(Debug, Args)]
+pub struct SearchArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Target Tree-sitter language key (for example `rust`, `typescript`,
+    /// `go`).
+    #[arg(long, value_name = "LANG")]
+    pub lang: String,
+    /// Concrete-syntax pattern with `$VAR`, `$_`, and `$$$ARGS` slots.
+    #[arg(long, value_name = "PATTERN")]
+    pub pattern: String,
+    /// Optional pure sandboxed Luau boolean filter receiving `captures`.
+    #[arg(long = "where", value_name = "LUAU")]
+    pub where_luau: Option<String>,
+}
+
+/// Arguments for `kiban rewrite`.
+#[derive(Debug, Args)]
+pub struct RewriteArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Target Tree-sitter language key (for example `rust`, `typescript`,
+    /// `go`).
+    #[arg(long, value_name = "LANG")]
+    pub lang: String,
+    /// Concrete-syntax search pattern.
+    #[arg(long, value_name = "PATTERN")]
+    pub pattern: String,
+    /// Concrete-syntax replacement template.
+    #[arg(long, value_name = "TEMPLATE")]
+    pub replace: String,
+    /// Optional pure sandboxed Luau boolean filter receiving `captures`.
+    #[arg(long = "where", value_name = "LUAU")]
+    pub where_luau: Option<String>,
+    /// Optional pure sandboxed Luau transform body returning replacement text.
+    #[arg(long = "transform", value_name = "LUAU")]
+    pub transform_luau: Option<String>,
+    /// Preview unified diffs without writing changes to disk.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Minimum confidence in `[0.0, 1.0]` required before writing edits.
+    #[arg(long, value_name = "SCORE")]
+    pub min_confidence: Option<f32>,
+    /// Disable Tree-sitter re-parse auto-parenthesization.
+    #[arg(long)]
+    pub no_auto_parens: bool,
 }

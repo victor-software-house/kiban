@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::error::KibanError;
-use kiban_core::plan::Plan;
+use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan, Plan};
 use kiban_core::private_io::write_atomic;
 use kiban_core::trust::TrustLevel;
 
@@ -31,6 +31,89 @@ pub struct FixReport {
 enum FileFixOutcome {
     SkippedOutsideRepo,
     Applied(usize),
+}
+
+/// Builds a verified, immutable [`EditPlan`] from diagnostic [`TextEdit`]s
+/// without writing any files to disk.
+///
+/// # Errors
+///
+/// Fails with [`KibanError`] when `repo_root` cannot be canonicalized or a
+/// file cannot be read.
+pub fn build_edit_plan_from_diagnostics(
+    repo_root: &Path,
+    diagnostics: &[Diagnostic],
+) -> Result<EditPlan, KibanError> {
+    let mut by_path: BTreeMap<&str, Vec<&TextEdit>> = BTreeMap::new();
+    for diag in diagnostics {
+        if let Some(edit) = &diag.fix {
+            by_path.entry(diag.path.as_str()).or_default().push(edit);
+        }
+    }
+
+    let canonical_root =
+        fs::canonicalize(repo_root).map_err(|err| KibanError::io(repo_root, err))?;
+
+    let mut files = Vec::new();
+    let mut total_edits = 0usize;
+    for (rel_path, edits) in by_path {
+        let full_path = repo_root.join(rel_path);
+        let Some(resolved) = resolve_confined_target(&canonical_root, &full_path)? else {
+            continue;
+        };
+        let original = fs::read(&resolved).map_err(|err| KibanError::io(&full_path, err))?;
+        let Ok(text) = String::from_utf8(original) else {
+            continue;
+        };
+        let byte_edits = select_non_overlapping_byte_edits(&text, &edits);
+        if byte_edits.is_empty() {
+            continue;
+        }
+        let file_plan = FileEditPlan::new(PathBuf::from(rel_path), &text, byte_edits)?;
+        if !file_plan.unified_diff.is_empty() {
+            total_edits += file_plan.edits.len();
+            files.push(file_plan);
+        }
+    }
+
+    Ok(EditPlan {
+        id: "kiban/check-fix".to_owned(),
+        summary: format!(
+            "apply {total_edits} diagnostic fix(es) across {} file(s)",
+            files.len()
+        ),
+        confidence: 1.0,
+        files,
+    })
+}
+
+fn select_non_overlapping_byte_edits(source: &str, edits: &[&TextEdit]) -> Vec<ByteEdit> {
+    let mut sorted = edits.to_vec();
+    sorted.sort_by(|a, b| {
+        a.byte_start
+            .cmp(&b.byte_start)
+            .then_with(|| a.byte_end.cmp(&b.byte_end))
+    });
+    let mut out = Vec::with_capacity(sorted.len());
+    let mut cursor = 0usize;
+    for edit in sorted {
+        if edit.byte_start > edit.byte_end || edit.byte_end > source.len() {
+            continue;
+        }
+        if !source.is_char_boundary(edit.byte_start) || !source.is_char_boundary(edit.byte_end) {
+            continue;
+        }
+        if edit.byte_start < cursor {
+            continue;
+        }
+        out.push(ByteEdit {
+            start: edit.byte_start,
+            end: edit.byte_end,
+            replacement: edit.replacement.clone(),
+        });
+        cursor = edit.byte_end;
+    }
+    out
 }
 
 /// Writes [`TextEdit`] fixes to disk for each file.
