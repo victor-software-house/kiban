@@ -120,10 +120,10 @@ fn preview_snippet_clones_for_target(
         return Vec::new();
     };
 
-    // Maintain a bounded top-64 min-heap over the warm index so memory stays
-    // O(K) without sorting all workspace files.
+    // Maintain a bounded top-64 heap ordered so the top stores the worst
+    // retained candidate (lowest shared score, alphabetically last path).
     let snippet_tokens = extract_snippet_tokens(snippet);
-    let mut top_heap: BinaryHeap<Reverse<(usize, &str)>> =
+    let mut top_heap: BinaryHeap<(Reverse<usize>, &str)> =
         BinaryHeap::with_capacity(MAX_CANDIDATES + 1);
     for entry in index.entries() {
         if entry.lang != lang {
@@ -140,17 +140,21 @@ fn preview_snippet_clones_for_target(
                 })
                 .count()
         };
+        let path = entry.path.as_str();
         if top_heap.len() < MAX_CANDIDATES {
-            top_heap.push(Reverse((shared, entry.path.as_str())));
-        } else if let Some(&Reverse((min_shared, min_path))) = top_heap.peek()
-            && (shared > min_shared || (shared == min_shared && entry.path.as_str() < min_path))
+            top_heap.push((Reverse(shared), path));
+        } else if let Some(&(Reverse(worst_shared), worst_path)) = top_heap.peek()
+            && (shared > worst_shared || (shared == worst_shared && path < worst_path))
         {
             let _ = top_heap.pop();
-            top_heap.push(Reverse((shared, entry.path.as_str())));
+            top_heap.push((Reverse(shared), path));
         }
     }
 
-    let mut ranked: Vec<(usize, &str)> = top_heap.into_iter().map(|Reverse(pair)| pair).collect();
+    let mut ranked: Vec<(usize, &str)> = top_heap
+        .into_iter()
+        .map(|(Reverse(score), path)| (score, path))
+        .collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
 
     let mut workspace_files = Vec::new();
