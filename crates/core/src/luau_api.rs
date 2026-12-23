@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 pub use self::tables::LUAU_TABLES;
 use crate::diagnostic::OutputFormat;
-use crate::plan::{Severity, TargetOs};
+use crate::plan::{AuditLevel, Severity, TargetOs};
 
 /// One field inside an exported Luau table type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +73,10 @@ pub mod phase1 {
     pub const OVERLAY: &str = "overlay";
     /// Global `size_budget { ... }`.
     pub const SIZE_BUDGET: &str = "size_budget";
+    /// Global `ignore { ... }`.
+    pub const IGNORE: &str = "ignore";
+    /// Global `sanity { ... }`.
+    pub const SANITY: &str = "sanity";
 
     /// Keys accepted by `RepoSpec`.
     pub mod repo {
@@ -96,6 +100,8 @@ pub mod phase1 {
         pub const SEVERITY: &str = "severity";
         /// Default diagnostic message.
         pub const MESSAGE: &str = "message";
+        /// Per-rule allow list.
+        pub const ALLOW: &str = "allow";
         /// Custom Luau match callback.
         pub const MATCH: &str = "match";
     }
@@ -160,6 +166,26 @@ pub mod phase1 {
         pub const COMPRESSION_LEVEL: &str = "compression_level";
         /// Headroom warning ratio (`0.0 < warn_ratio <= 1.0`).
         pub const WARN_RATIO: &str = "warn_ratio";
+    }
+
+    /// Keys accepted by `IgnoreSpec`.
+    pub mod ignore {
+        /// Ordered path globs.
+        pub const PATHS: &str = "paths";
+        /// Explanation for skipping these paths.
+        pub const REASON: &str = "reason";
+        /// Optional task or issue identifier.
+        pub const TASK: &str = "task";
+        /// Per-entry unused-ignore audit override.
+        pub const ON_UNUSED: &str = "on_unused";
+    }
+
+    /// Keys accepted by `SanitySpec`.
+    pub mod sanity {
+        /// Maximum findings per rule per syntax-broken file.
+        pub const MAX_PER_RULE_PER_FILE: &str = "max_per_rule_per_file";
+        /// Maximum total findings per syntax-broken file.
+        pub const MAX_TOTAL_PER_FILE: &str = "max_total_per_file";
     }
 }
 
@@ -352,6 +378,16 @@ pub const PHASE1_FUNCTIONS: &[LuauFunctionDecl] = &[
         params: "spec: SizeBudgetSpec",
         returns: "()",
     },
+    LuauFunctionDecl {
+        name: phase1::IGNORE,
+        params: "entries: { string | IgnoreSpec }",
+        returns: "()",
+    },
+    LuauFunctionDecl {
+        name: phase1::SANITY,
+        params: "spec: SanitySpec",
+        returns: "()",
+    },
 ];
 
 /// Ordered Phase 2 host globals bound during check callbacks.
@@ -406,6 +442,7 @@ pub fn render_std_luau_defs() -> String {
     );
     out.push('\n');
     write_literal_union(&mut out, "Severity", Severity::LUAU_LITERALS);
+    write_literal_union(&mut out, "AuditLevel", AuditLevel::LUAU_LITERALS);
     write_literal_union(&mut out, "TargetOs", TargetOs::LUAU_LITERALS);
     write_literal_union(&mut out, "OutputFormat", OutputFormat::LUAU_LITERALS);
     let _ = writeln!(out, "export type StringOrList = string | {{ string }}");

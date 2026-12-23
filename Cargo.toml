@@ -4,6 +4,7 @@ members = [
   "crates/core",
   "crates/duplicates",
   "crates/engine",
+  "crates/index",
   "crates/luau",
   "crates/syntax",
 ]
@@ -39,6 +40,7 @@ insta = { version = "=1.49.0", default-features = false, features = ["filters", 
 kiban-core = { path = "crates/core", version = "=0.0.4", default-features = false }
 kiban-duplicates = { path = "crates/duplicates", version = "=0.0.4", default-features = false }
 kiban-engine = { path = "crates/engine", version = "=0.0.4", default-features = false }
+kiban-index = { path = "crates/index", version = "=0.0.4", default-features = false }
 kiban-luau = { path = "crates/luau", version = "=0.0.4", default-features = false }
 kiban-syntax = { path = "crates/syntax", version = "=0.0.4", default-features = false }
 lsp-server = { version = "0.10.0", default-features = false }
@@ -46,7 +48,8 @@ mlua = { version = "0.12.3", default-features = false, features = ["luau"] }
 rayon = { version = "1.12.0", default-features = false }
 regex = { version = "1.13.2", default-features = false, features = [
   "std",
-  "perf",
+  "perf-literal",
+  "perf-inline",
   "unicode-perl",
   "unicode-case"
 ] }
@@ -66,7 +69,7 @@ toml = { version = "1.2.3", default-features = false, features = [
   "serde",
   "std"
 ] }
-tree-sitter = { version = "0.27.2", default-features = false, features = ["std"] }
+tree-sitter = { version = "0.27.2", default-features = false }
 tree-sitter-bash = "0.25.1"
 tree-sitter-go = "0.25.0"
 tree-sitter-luau = "1.2.0"

@@ -128,6 +128,6 @@ pub(super) fn strip_duplicate_suppressions(suppressions: &mut FileSuppressions) 
 
 fn is_line_suppressed(suppressions: &FileSuppressions, line: usize) -> bool {
     suppressions.entries.iter().any(|entry| {
-        entry.target_line == line && entry.rule_ids.iter().any(|id| id == DUPLICATES_RULE)
+        entry.covers_line(line) && entry.rule_ids.iter().any(|id| id == DUPLICATES_RULE)
     })
 }

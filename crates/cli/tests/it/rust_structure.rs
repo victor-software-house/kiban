@@ -31,6 +31,7 @@ fn check_cached(repo: &Scenario) -> Result<CheckReport, KibanError> {
             cache_file: Some(repo.cache_file()),
             remote_cache: None,
             selectors: Vec::new(),
+            ..CheckOptions::default()
         },
     )
 }
@@ -43,7 +44,7 @@ fn subtracts_inline_cfg_test_skips_moved_tests_and_rejects_cfg_not_test() {
         "kiban.luau",
         indoc! {r#"
             use { "@std/rust" }
-            disable { "rust/inline-test-module" }
+            disable { "rust/inline-test-module", "duplicates" }
         "#},
     )
     .expect("must write kiban.luau");
@@ -100,8 +101,14 @@ fn subtracts_inline_cfg_test_skips_moved_tests_and_rejects_cfg_not_test() {
 fn strict_baseline_ratchet_never_mutates_and_enforces_exact_caps() {
     let suite = Suite::new("rust-structure").expect("must create suite");
     let repo = suite.scenario("baseline").expect("must create scenario");
-    repo.file("kiban.luau", r#"use { "@std/rust" }"#)
-        .expect("must write kiban.luau");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            disable { "duplicates" }
+        "#},
+    )
+    .expect("must write kiban.luau");
     repo.file("src/big.rs", rust_fns(900))
         .expect("must write src/big.rs");
 
@@ -195,6 +202,7 @@ fn inline_allow_requires_reason_and_permits_documented_exceptions() {
         "kiban.luau",
         indoc! {r#"
             use { "@std/rust" }
+            disable { "duplicates" }
             configure "rust/structure" {
                 allow = {
                     ["src/big.rs"] = { max_lines = 1000, reason = "generated state table" },
@@ -215,6 +223,7 @@ fn inline_allow_requires_reason_and_permits_documented_exceptions() {
         "kiban.luau",
         indoc! {r#"
             use { "@std/rust" }
+            disable { "duplicates" }
             configure "rust/structure" {
                 allow = {
                     ["src/big.rs"] = { max_lines = 1000 },

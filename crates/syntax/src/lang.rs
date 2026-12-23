@@ -138,4 +138,61 @@ impl Language {
             Self::Tsx => "tsx",
         }
     }
+
+    /// Returns the default Tree-sitter statement-container node names for this
+    /// language across all built-in grammars.
+    #[must_use]
+    pub const fn default_statement_containers(self) -> &'static [&'static str] {
+        match self {
+            Self::Rust => &[
+                "block",
+                "match_block",
+                "declaration_list",
+                "source_file",
+                "token_tree",
+            ],
+            Self::TypeScript | Self::Tsx => &[
+                "statement_block",
+                "switch_body",
+                "program",
+                "module_body",
+                "class_body",
+            ],
+            Self::Go => &[
+                "block",
+                "statement_list",
+                "expression_case",
+                "default_case",
+                "communication_case",
+                "source_file",
+            ],
+            Self::Swift => &[
+                "statements",
+                "function_body",
+                "code_block",
+                "switch_entry",
+                "source_file",
+            ],
+            Self::Nix => &[
+                "let_expression",
+                "binding_set",
+                "attrset_expression",
+                "rec_attrset_expression",
+            ],
+            Self::Bash => &[
+                "compound_statement",
+                "do_group",
+                "case_item",
+                "elif_clause",
+                "else_clause",
+                "program",
+            ],
+            Self::Luau => &["block", "chunk"],
+            Self::Toml => &["document", "table", "table_array_element"],
+            Self::Yaml => &["block_mapping", "block_sequence", "stream"],
+        }
+    }
 }
+
+#[cfg(test)]
+mod tests;

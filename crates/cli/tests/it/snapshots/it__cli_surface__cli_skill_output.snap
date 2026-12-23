@@ -40,6 +40,8 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 kiban plan --profile pre-push --tools --json
 # Evaluate active rules and Luau checks as JSON
 kiban check --format json
+# Seed or prune count-ratchet suppressions
+kiban check --suppress-all && kiban check --prune-suppressions
 # Apply safe autofixes across changed files
 kiban fix --changed
 # Regenerate merged Luau type declarations and JSON Schema

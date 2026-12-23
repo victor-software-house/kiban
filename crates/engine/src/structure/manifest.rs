@@ -7,45 +7,39 @@ use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
 use kiban_core::fs_path::parent_dir;
 use kiban_core::plan::Severity;
-use serde::Deserialize;
+use toml::Value as TomlValue;
 
 use super::{RUST_STRUCTURE_RULE, normalize_rel_path};
 use crate::files::DiscoveredFile;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default)]
 struct CargoManifest {
     package: Option<PackageSection>,
     workspace: Option<WorkspaceSection>,
     lib: Option<TargetPathSection>,
-    #[serde(default)]
     bin: Vec<TargetPathSection>,
-    #[serde(default)]
     example: Vec<TargetPathSection>,
-    #[serde(default)]
     bench: Vec<TargetPathSection>,
-    #[serde(default)]
     test: Vec<TestTargetSection>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct TargetPathSection {
     path: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct PackageSection {
     autotests: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct WorkspaceSection {
-    #[serde(default)]
     members: Vec<String>,
-    #[serde(default)]
     exclude: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct TestTargetSection {
     name: Option<String>,
     path: Option<String>,
@@ -209,7 +203,83 @@ fn workspace_manifests(
 
 fn read_manifest(path: &Path) -> Option<CargoManifest> {
     let raw = fs::read_to_string(path).ok()?;
-    toml::from_str(&raw).ok()
+    let doc: TomlValue = toml::from_str(&raw).ok()?;
+    let table = doc.as_table()?;
+    let package = table
+        .get("package")
+        .and_then(TomlValue::as_table)
+        .map(|pkg| PackageSection {
+            autotests: pkg.get("autotests").and_then(TomlValue::as_bool),
+        });
+    let workspace = table
+        .get("workspace")
+        .and_then(TomlValue::as_table)
+        .map(|ws| WorkspaceSection {
+            members: string_array(ws.get("members")),
+            exclude: string_array(ws.get("exclude")),
+        });
+    let lib = table
+        .get("lib")
+        .and_then(TomlValue::as_table)
+        .map(|sec| TargetPathSection {
+            path: sec
+                .get("path")
+                .and_then(TomlValue::as_str)
+                .map(str::to_owned),
+        });
+    let test = table
+        .get("test")
+        .and_then(TomlValue::as_array)
+        .map_or_default(|items| {
+            items
+                .iter()
+                .filter_map(TomlValue::as_table)
+                .map(|sec| TestTargetSection {
+                    name: sec
+                        .get("name")
+                        .and_then(TomlValue::as_str)
+                        .map(str::to_owned),
+                    path: sec
+                        .get("path")
+                        .and_then(TomlValue::as_str)
+                        .map(str::to_owned),
+                })
+                .collect()
+        });
+    Some(CargoManifest {
+        package,
+        workspace,
+        lib,
+        bin: target_sections(table.get("bin")),
+        example: target_sections(table.get("example")),
+        bench: target_sections(table.get("bench")),
+        test,
+    })
+}
+
+fn string_array(value: Option<&TomlValue>) -> Vec<String> {
+    value.and_then(TomlValue::as_array).map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(TomlValue::as_str)
+            .map(str::to_owned)
+            .collect()
+    })
+}
+
+fn target_sections(value: Option<&TomlValue>) -> Vec<TargetPathSection> {
+    value.and_then(TomlValue::as_array).map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(TomlValue::as_table)
+            .map(|sec| TargetPathSection {
+                path: sec
+                    .get("path")
+                    .and_then(TomlValue::as_str)
+                    .map(str::to_owned),
+            })
+            .collect()
+    })
 }
 
 fn compile_literal_globs(patterns: &[String]) -> Result<GlobSet, KibanError> {

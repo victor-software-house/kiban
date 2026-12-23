@@ -61,6 +61,7 @@ fn incremental_blake3_cache_hits_and_invalidates_on_config_change() {
         cache_file: Some(scenario.cache_file()),
         remote_cache: None,
         selectors: Vec::new(),
+        ..CheckOptions::default()
     };
 
     let first = run_check(&fixture, &plan, &opts).expect("first run must succeed");
@@ -109,6 +110,7 @@ fn remote_blake3_cache_hydrates_cold_local_and_invalidates_on_config_change() {
             timeout_ms: RemoteCacheConfig::DEFAULT_TIMEOUT_MS,
         }),
         selectors: Vec::new(),
+        ..CheckOptions::default()
     };
     let seeded = run_check(&fixture, &plan, &writer_opts).expect("seed remote cache");
     assert_eq!(seeded.cache_source, CacheSource::Cold);
@@ -123,6 +125,7 @@ fn remote_blake3_cache_hydrates_cold_local_and_invalidates_on_config_change() {
             "test-cache-secret",
         )),
         selectors: Vec::new(),
+        ..CheckOptions::default()
     };
     let hydrated = run_check(&fixture, &plan, &reader_opts).expect("hydrate from remote cache");
     assert_eq!(hydrated.cache_source, CacheSource::Remote);
@@ -139,6 +142,7 @@ fn remote_blake3_cache_hydrates_cold_local_and_invalidates_on_config_change() {
             "different-secret",
         )),
         selectors: Vec::new(),
+        ..CheckOptions::default()
     };
     let rejected = run_check(&fixture, &plan, &wrong_key_opts).expect("reject forged remote cache");
     assert_eq!(rejected.cache_source, CacheSource::Cold);
@@ -151,6 +155,7 @@ fn remote_blake3_cache_hydrates_cold_local_and_invalidates_on_config_change() {
         cache_file: Some(empty_key.cache_file()),
         remote_cache: Some(RemoteCacheConfig::read_only(endpoint, "")),
         selectors: Vec::new(),
+        ..CheckOptions::default()
     };
     let unkeyed = run_check(&fixture, &plan, &empty_key_opts).expect("reject unkeyed remote cache");
     assert_eq!(unkeyed.cache_source, CacheSource::Cold);
@@ -181,6 +186,7 @@ fn warm_local_cache_seeds_empty_remote_when_write_enabled() {
         cache_file: Some(local_dir.cache_file()),
         remote_cache: None,
         selectors: Vec::new(),
+        ..CheckOptions::default()
     };
     let first = run_check(&fixture, &plan, &local_only).expect("populate local cache");
     assert_eq!(first.cache_source, CacheSource::Cold);
@@ -198,6 +204,7 @@ fn warm_local_cache_seeds_empty_remote_when_write_enabled() {
             timeout_ms: RemoteCacheConfig::DEFAULT_TIMEOUT_MS,
         }),
         selectors: Vec::new(),
+        ..CheckOptions::default()
     };
     let seeded = run_check(&fixture, &plan, &seed_opts).expect("seed remote from warm local");
     assert_eq!(seeded.cache_source, CacheSource::Local);
@@ -208,6 +215,7 @@ fn warm_local_cache_seeds_empty_remote_when_write_enabled() {
         cache_file: Some(reader_dir.cache_file()),
         remote_cache: Some(RemoteCacheConfig::read_only(endpoint, "seed-secret")),
         selectors: Vec::new(),
+        ..CheckOptions::default()
     };
     let hydrated = run_check(&fixture, &plan, &hydrate_opts).expect("hydrate from seeded remote");
     assert_eq!(hydrated.cache_source, CacheSource::Remote);

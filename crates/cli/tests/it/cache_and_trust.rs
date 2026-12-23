@@ -178,6 +178,7 @@ fn remote_file_cache_hydrates_respects_read_only_and_rejects_tampering() {
                 timeout_ms: RemoteCacheConfig::DEFAULT_TIMEOUT_MS,
             }),
             selectors: Vec::new(),
+            ..CheckOptions::default()
         },
     )
     .expect("seed check");
@@ -193,6 +194,7 @@ fn remote_file_cache_hydrates_respects_read_only_and_rejects_tampering() {
             cache_file: Some(fresh_local.cache_file()),
             remote_cache: Some(RemoteCacheConfig::read_only(&endpoint, "test-hmac-key")),
             selectors: Vec::new(),
+            ..CheckOptions::default()
         },
     )
     .expect("hydrated check");
@@ -209,6 +211,7 @@ fn remote_file_cache_hydrates_respects_read_only_and_rejects_tampering() {
             cache_file: Some(wrong_key_local.cache_file()),
             remote_cache: Some(RemoteCacheConfig::read_only(&endpoint, "wrong-key")),
             selectors: Vec::new(),
+            ..CheckOptions::default()
         },
     )
     .expect("wrong key check");
@@ -226,6 +229,7 @@ fn remote_file_cache_hydrates_respects_read_only_and_rejects_tampering() {
             cache_file: Some(ro_local.cache_file()),
             remote_cache: Some(RemoteCacheConfig::read_only(&ro_endpoint, "test-hmac-key")),
             selectors: Vec::new(),
+            ..CheckOptions::default()
         },
     )
     .expect("read-only check");

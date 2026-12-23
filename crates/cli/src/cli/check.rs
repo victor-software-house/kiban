@@ -9,11 +9,12 @@ use kiban_core::cache::{CacheMode, RemoteCacheConfig, RemoteCacheWrite};
 use kiban_core::diagnostic::{OutputFormat, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::pack::{CompositePackSource, PackSource};
-use kiban_core::plan::{Plan, TargetOs};
+use kiban_core::plan::{AuditLevel, Plan, TargetOs};
 use kiban_engine::checks::{Selector, rule_selected};
 use kiban_engine::engine::{CheckOptions, CheckReport, run_check};
 use kiban_engine::files::{FileScope, discover_files};
 use kiban_engine::fix::apply_fixes;
+use kiban_engine::suppressions::RatchetMode;
 use kiban_luau::sandbox::evaluate_plan;
 use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 
@@ -61,12 +62,41 @@ pub(super) fn run_check_cmd(
     let remote_cache =
         resolve_remote_cache_config(args.cache_url, args.cache_signing_key, cache_write);
 
+    let on_unused_ignore = args
+        .on_unused_ignore
+        .as_deref()
+        .map(|raw| AuditLevel::parse(raw).map_err(|err| usage_error(err.to_string())))
+        .transpose()?;
+    let on_missing_reason = args
+        .on_missing_reason
+        .as_deref()
+        .map(|raw| AuditLevel::parse(raw).map_err(|err| usage_error(err.to_string())))
+        .transpose()?;
+    let on_unused_disable = args
+        .on_unused_disable
+        .as_deref()
+        .map(|raw| AuditLevel::parse(raw).map_err(|err| usage_error(err.to_string())))
+        .transpose()?;
+    let ratchet_mode = if args.suppress_all {
+        RatchetMode::SuppressAll
+    } else if args.prune_suppressions {
+        RatchetMode::Prune
+    } else {
+        RatchetMode::Check
+    };
+
     let options = CheckOptions {
         scope: scope.clone(),
         cache_mode,
         cache_file: args.cache_file,
         remote_cache,
         selectors: selectors.clone(),
+        include_generated: args.generated,
+        on_unused_ignore,
+        on_missing_reason,
+        on_unused_disable,
+        ratchet_mode,
+        timings: args.timings,
     };
 
     let mut report = run_check(&repo_root, &plan, &options)?;

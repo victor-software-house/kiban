@@ -6,7 +6,7 @@ use kiban::core::luau_api::{
     LUAU_TABLES, PHASE1_FUNCTIONS, PHASE2_GLOBALS, find_table, render_std_luau_defs,
 };
 use kiban::core::pack::{BUILTIN_PACKS, BuiltinPackSource};
-use kiban::core::plan::{Severity, TargetOs};
+use kiban::core::plan::{AuditLevel, Severity, TargetOs};
 use kiban::engine::structure::BaselineFile;
 use kiban::luau::sandbox::evaluate_plan;
 use kiban::luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
@@ -81,6 +81,17 @@ fn enum_luau_literals_round_trip_and_appear_in_std_defs() {
         assert!(
             defs.contains(&format!(r#""{literal}""#)),
             "std.d.luau must include OutputFormat literal {literal:?}"
+        );
+    }
+
+    for literal in AuditLevel::LUAU_LITERALS {
+        assert!(
+            AuditLevel::parse(literal).is_ok(),
+            "AuditLevel::parse must accept {literal:?}"
+        );
+        assert!(
+            defs.contains(&format!(r#""{literal}""#)),
+            "std.d.luau must include AuditLevel literal {literal:?}"
         );
     }
 }

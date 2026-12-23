@@ -235,6 +235,7 @@ pub fn setup_engine_corpus(cache: CacheState) -> EngineCorpus {
                 cache_file: Some(cache_file.clone()),
                 remote_cache: None,
                 selectors: Vec::new(),
+                ..CheckOptions::default()
             },
         )
         .unwrap_or_else(|err| panic!("warm seed run_check: {err}"));
@@ -266,6 +267,7 @@ pub fn run_engine_check(corpus: &EngineCorpus, cache: CacheState) -> usize {
             cache_file: use_cache.then(|| corpus.cache_file.clone()),
             remote_cache: None,
             selectors: Vec::new(),
+            ..CheckOptions::default()
         },
     )
     .unwrap_or_else(|err| panic!("run_check: {err}"));

@@ -1,6 +1,7 @@
 //! Runs Phase 1 Luau files in a pure sandbox to build a [`Plan`].
 
 pub(crate) mod builders;
+mod policy_builders;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,15 +14,19 @@ use blake3::Hasher;
 use kiban_core::error::KibanError;
 use kiban_core::pack::{ExternalPack, PackSource};
 use kiban_core::plan::{
-    CheckSpec, ComponentSpec, OverlaySpec, Plan, ProfileSpec, RepoSettings, RuleSpec,
-    SizeBudgetOverride, ToolAdapterSpec,
+    CheckSpec, ComponentSpec, DisableConfig, IgnoreConfig, OverlaySpec, Plan, ProfileSpec,
+    RepoSettings, RuleSpec, SanityConfig, SizeBudgetOverride, SuppressionsConfig, ToolAdapterSpec,
 };
 use mlua::{Error as LuaError, Lua, RegistryKey, Value, VmState};
 
 use self::builders::bind_phase1_builders;
+use self::policy_builders::bind_policy_builders;
 use crate::loader::{ConfigSource, discover_config_sources};
 use crate::luaurc::LuauRc;
 
+#[cfg(debug_assertions)]
+const PHASE1_CPU_CAP: Duration = Duration::from_millis(100);
+#[cfg(not(debug_assertions))]
 const PHASE1_CPU_CAP: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +49,10 @@ pub(crate) struct EvaluatedSandbox {
 pub(super) struct PlanBuilder {
     pub(super) repo: RepoSettings,
     pub(super) size_budget: Option<SizeBudgetOverride>,
+    pub(super) ignore: IgnoreConfig,
+    pub(super) disable_config: DisableConfig,
+    pub(super) sanity: SanityConfig,
+    pub(super) suppressions: SuppressionsConfig,
     pub(super) packs: Vec<String>,
     pub(super) disabled: BTreeSet<String>,
     pub(super) overrides: BTreeMap<String, serde_json::Value>,
@@ -124,6 +133,7 @@ pub(crate) fn evaluate_sandbox(
     strip_impure_globals(&lua)?;
     bind_require(&lua, &state, &req_state)?;
     bind_phase1_builders(&lua, &state, capture_mode)?;
+    bind_policy_builders(&lua, &state)?;
 
     lua.sandbox(true)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
@@ -131,9 +141,10 @@ pub(crate) fn evaluate_sandbox(
     let cpu_start = Instant::now();
     lua.set_interrupt(move |_| {
         if cpu_start.elapsed() > PHASE1_CPU_CAP {
-            Err(LuaError::RuntimeError(
-                "Phase 1 CPU budget exceeded (10 ms)".to_owned(),
-            ))
+            Err(LuaError::RuntimeError(format!(
+                "Phase 1 CPU budget exceeded ({} ms)",
+                PHASE1_CPU_CAP.as_millis()
+            )))
         } else {
             Ok(VmState::Continue)
         }
@@ -164,6 +175,10 @@ pub(crate) fn evaluate_sandbox(
             elapsed_micros,
             repo: built.repo.clone(),
             size_budget: built.size_budget.clone(),
+            ignore: built.ignore.clone(),
+            disable_config: built.disable_config.clone(),
+            sanity: built.sanity,
+            suppressions: built.suppressions.clone(),
             packs: built.packs.clone(),
             disabled: built.disabled.clone(),
             overrides: built.overrides.clone(),

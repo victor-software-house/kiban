@@ -5,13 +5,15 @@ use std::path::Path;
 use kiban_core::diagnostic::{Diagnostic, TextEdit, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::fs_path::is_executable_file;
-use kiban_core::plan::Plan;
+use kiban_core::plan::{DisableConfig, Plan};
 use kiban_core::trust::TrustLevel;
 use kiban_syntax::Parser;
-use kiban_syntax::ignore::{apply_suppressions, collect_suppressions};
+use kiban_syntax::generated::{GeneratedFilterConfig, classify_generated};
+use kiban_syntax::ignore::{apply_suppressions_with_config, collect_suppressions_with_config};
 use kiban_syntax::lang::Language;
 
 use super::duplicates::{DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions};
+use super::{effective_disable_from_plan, effective_generated_from_plan};
 use crate::adapters::{
     ResolvedAdapter, format_with_adapters, format_with_resolved_adapters, run_adapters_on_buffer,
 };
@@ -38,6 +40,8 @@ pub fn evaluate_in_process_buffer(
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let duplicate_runner = DuplicateRunner::from_plan(plan, selectors)?;
     let strip_dup_ignores = is_duplicates_enabled(plan);
+    let disable_cfg = effective_disable_from_plan(plan);
+    let generated_cfg = effective_generated_from_plan(plan);
     let mut diagnostics = evaluate_tree_sitter_buffer(
         rules,
         duplicate_runner.as_ref(),
@@ -46,6 +50,8 @@ pub fn evaluate_in_process_buffer(
         } else {
             DuplicateIgnoreMode::KeepAll
         },
+        &disable_cfg,
+        &generated_cfg,
         rel_path,
         source,
         selectors,
@@ -117,10 +123,14 @@ pub fn format_buffer(
     let mut current = source.to_owned();
     let mut changed = false;
 
+    let disable_cfg = effective_disable_from_plan(plan);
+    let generated_cfg = effective_generated_from_plan(plan);
     let diags = evaluate_tree_sitter_buffer(
         rules,
         None,
         DuplicateIgnoreMode::KeepAll,
+        &disable_cfg,
+        &generated_cfg,
         rel_path,
         &current,
         &[],
@@ -161,10 +171,14 @@ pub fn format_buffer_with_adapters(
     let mut current = source.to_owned();
     let mut changed = false;
 
+    let disable_cfg = effective_disable_from_plan(plan);
+    let generated_cfg = effective_generated_from_plan(plan);
     let diags = evaluate_tree_sitter_buffer(
         rules,
         None,
         DuplicateIgnoreMode::KeepAll,
+        &disable_cfg,
+        &generated_cfg,
         rel_path,
         &current,
         &[],
@@ -192,14 +206,24 @@ enum DuplicateIgnoreMode {
     StripCrossFile,
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "single-buffer evaluation passes explicit rule, filter, and selector context"
+)]
 fn evaluate_tree_sitter_buffer(
     rules: &CompiledRules,
     duplicate_runner: Option<&DuplicateRunner>,
     dup_ignores: DuplicateIgnoreMode,
+    disable_cfg: &DisableConfig,
+    generated_cfg: &GeneratedFilterConfig,
     rel_path: &str,
     source: &str,
     selectors: &[Selector],
 ) -> Result<Vec<Diagnostic>, KibanError> {
+    let bytes = source.as_bytes();
+    if classify_generated(rel_path, bytes, generated_cfg).is_some() {
+        return Ok(Vec::new());
+    }
     let Some(lang) = detect_buffer_language(rel_path, source, rules, duplicate_runner, selectors)
     else {
         return Ok(Vec::new());
@@ -208,19 +232,18 @@ fn evaluate_tree_sitter_buffer(
     parser.set_language(&lang.grammar()).map_err(|err| {
         KibanError::Eval(format!("failed to load {} grammar: {err}", lang.as_key()))
     })?;
-    let bytes = source.as_bytes();
     let Some(tree) = parser.parse(bytes, None) else {
         return Err(KibanError::Eval(format!(
             "tree-sitter failed to parse {rel_path}"
         )));
     };
-    let mut suppressions = collect_suppressions(rel_path, &tree, bytes);
+    let mut suppressions = collect_suppressions_with_config(rel_path, &tree, bytes, disable_cfg);
     let mut raw_diags = rules.evaluate_tree(lang, rel_path, &tree, bytes);
     if let Some(runner) = duplicate_runner {
         let mut dup_diags = runner.detect_buffer(rel_path, lang, &tree, bytes);
         dup_diags.retain(|diag| {
             !suppressions.entries.iter().any(|entry| {
-                entry.target_line == diag.span.line
+                entry.covers_line(diag.span.line)
                     && entry.rule_ids.iter().any(|id| id == &diag.rule_id)
             })
         });
@@ -229,7 +252,12 @@ fn evaluate_tree_sitter_buffer(
     if dup_ignores == DuplicateIgnoreMode::StripCrossFile {
         strip_duplicate_suppressions(&mut suppressions);
     }
-    Ok(apply_suppressions(rel_path, &suppressions, raw_diags))
+    Ok(apply_suppressions_with_config(
+        rel_path,
+        &suppressions,
+        raw_diags,
+        disable_cfg,
+    ))
 }
 
 fn detect_buffer_language(

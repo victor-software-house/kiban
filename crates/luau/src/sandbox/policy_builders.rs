@@ -1,0 +1,158 @@
+//! Phase 1 Luau builders for `ignore`, `sanity`, and legacy `exclude`
+//! rejection.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use kiban_core::error::KibanError;
+use kiban_core::luau_api::phase1;
+use kiban_core::plan::{AuditLevel, IgnoreEntry};
+use mlua::{Error as LuaError, Lua, Table, Value};
+
+use super::builders::{read_luau_string_list, read_string_or_list};
+use crate::sandbox::PlanBuilder;
+
+pub(super) fn bind_policy_builders(
+    lua: &Lua,
+    state: &Rc<RefCell<PlanBuilder>>,
+) -> Result<(), KibanError> {
+    bind_ignore(lua, state)?;
+    bind_legacy_exclude_rejection(lua)?;
+    bind_sanity(lua, state)?;
+    Ok(())
+}
+
+fn bind_ignore(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            phase1::IGNORE,
+            lua.create_function(move |_, tbl: Table| {
+                let mut entries = Vec::new();
+                for pair in tbl.sequence_values::<Value>() {
+                    #[expect(
+                        clippy::wildcard_enum_match_arm,
+                        reason = "mlua::Value has many non-string/table variants rejected uniformly"
+                    )]
+                    match pair? {
+                        Value::String(raw) => {
+                            entries.push(IgnoreEntry {
+                                paths: vec![raw.to_str()?.to_owned()],
+                                reason: None,
+                                task: None,
+                                on_unused: None,
+                            });
+                        }
+                        Value::Table(item) => {
+                            let paths = read_string_or_list(&item, phase1::ignore::PATHS)?;
+                            if paths.is_empty() {
+                                return Err(LuaError::RuntimeError(
+                                    "ignore table entry must set non-empty `paths`".to_owned(),
+                                ));
+                            }
+                            let reason = item.get::<Option<String>>(phase1::ignore::REASON)?;
+                            let task = item.get::<Option<String>>(phase1::ignore::TASK)?;
+                            let on_unused = item
+                                .get::<Option<String>>(phase1::ignore::ON_UNUSED)?
+                                .map(|raw| {
+                                    AuditLevel::parse(&raw)
+                                        .map_err(|err| LuaError::RuntimeError(err.to_string()))
+                                })
+                                .transpose()?;
+                            entries.push(IgnoreEntry {
+                                paths,
+                                reason,
+                                task,
+                                on_unused,
+                            });
+                        }
+                        other => {
+                            return Err(LuaError::RuntimeError(format!(
+                                "ignore entry must be a string or table, got {}",
+                                other.type_name()
+                            )));
+                        }
+                    }
+                }
+                let mut builder = st.borrow_mut();
+                if let Some(raw_unused) = tbl.get::<Option<String>>("on_unused_ignore")? {
+                    builder.ignore.on_unused_ignore = AuditLevel::parse(&raw_unused)
+                        .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+                }
+                if let Some(raw_missing) = tbl.get::<Option<String>>("on_missing_reason")? {
+                    builder.ignore.on_missing_reason = AuditLevel::parse(&raw_missing)
+                        .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+                }
+                builder.ignore.entries.extend(entries);
+                Ok(())
+            })
+            .map_err(|err| KibanError::luau(None, err.to_string()))?,
+        )
+        .map_err(|err| KibanError::luau(None, err.to_string()))
+}
+
+fn bind_legacy_exclude_rejection(lua: &Lua) -> Result<(), KibanError> {
+    lua.globals()
+        .set(
+            "exclude",
+            lua.create_function(|_, _arg: Value| -> mlua::Result<()> {
+                Err(LuaError::RuntimeError(
+                    "`exclude` is removed; migrate to ordered `ignore { ... }` with `!` negation and optional `reason`/`task`/`on_unused`"
+                        .to_owned(),
+                ))
+            })
+            .map_err(|err| KibanError::luau(None, err.to_string()))?,
+        )
+        .map_err(|err| KibanError::luau(None, err.to_string()))
+}
+
+fn bind_sanity(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            phase1::SANITY,
+            lua.create_function(move |_, tbl: Table| {
+                let mut builder = st.borrow_mut();
+                if let Some(val) = tbl.get::<Option<i64>>(phase1::sanity::MAX_PER_RULE_PER_FILE)? {
+                    builder.sanity.max_per_rule_per_file = usize::try_from(val)
+                        .ok()
+                        .filter(|&n| n > 0)
+                        .ok_or_else(|| {
+                            LuaError::RuntimeError(
+                                "sanity.max_per_rule_per_file must be a positive integer"
+                                    .to_owned(),
+                            )
+                        })?;
+                }
+                if let Some(val) = tbl.get::<Option<i64>>(phase1::sanity::MAX_TOTAL_PER_FILE)? {
+                    builder.sanity.max_total_per_file = usize::try_from(val)
+                        .ok()
+                        .filter(|&n| n > 0)
+                        .ok_or_else(|| {
+                            LuaError::RuntimeError(
+                                "sanity.max_total_per_file must be a positive integer".to_owned(),
+                            )
+                        })?;
+                }
+                Ok(())
+            })
+            .map_err(|err| KibanError::luau(None, err.to_string()))?,
+        )
+        .map_err(|err| KibanError::luau(None, err.to_string()))
+}
+
+pub(super) fn read_rule_allow_list(tbl: &Table) -> mlua::Result<Vec<String>> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "mlua::Value has many non-string/table variants rejected uniformly"
+    )]
+    match tbl.get::<Value>(phase1::rule::ALLOW)? {
+        Value::Nil => Ok(Vec::new()),
+        Value::String(raw) => Ok(vec![raw.to_str()?.to_owned()]),
+        Value::Table(list) => read_luau_string_list(&list),
+        other => Err(LuaError::RuntimeError(format!(
+            "rule `allow` must be a string or list of strings, got {}",
+            other.type_name()
+        ))),
+    }
+}

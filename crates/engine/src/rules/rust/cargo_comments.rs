@@ -10,12 +10,13 @@ use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
 use kiban_core::pack::RUST_PACKS;
 use kiban_core::plan::{Plan, Severity};
-use kiban_syntax::ignore::is_ignore_directive_comment;
+use kiban_syntax::ignore::is_ignore_directive_comment_with_prefix;
 use kiban_syntax::{Node, Tree, node_span};
 use serde::Deserialize;
 
 use super::super::{pack_enabled, rule_enabled};
 use crate::checks::{ThresholdPair, ThresholdSpec, parse_rule_config};
+use crate::engine::effective_disable_from_plan;
 
 /// Rule ID for long comment blocks or high comment share in `Cargo.toml`.
 pub const RUST_CARGO_COMMENTS_RULE: &str = "rust/cargo-comments";
@@ -58,18 +59,19 @@ impl Default for CargoCommentOptions {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct CargoCommentConfig {
     block: ThresholdPair,
     percent: ThresholdPair,
     min_lines: usize,
+    disable_prefix: String,
 }
 
 /// Compiled `rust/cargo-comments` rule state.
 ///
 /// Stores `Some(config)` only when the rule is active and at least one limit is
 /// enabled.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(in crate::rules) struct CargoCommentRules(Option<CargoCommentConfig>);
 
 impl CargoCommentRules {
@@ -111,6 +113,7 @@ impl CargoCommentRules {
             block,
             percent,
             min_lines: opts.min_lines,
+            disable_prefix: effective_disable_from_plan(plan).prefix,
         })))
     }
 
@@ -125,13 +128,13 @@ impl CargoCommentRules {
         source: &[u8],
         out: &mut Vec<Diagnostic>,
     ) {
-        let Some(cfg) = self.0 else {
+        let Some(cfg) = &self.0 else {
             return;
         };
         if !(path == "Cargo.toml" || path.ends_with("/Cargo.toml")) {
             return;
         }
-        let scanned = scan_comment_lines(tree, source);
+        let scanned = scan_comment_lines(tree, source, &cfg.disable_prefix);
         check_blocks(cfg.block, path, &scanned.comment_lines, out);
         check_percent(cfg, path, source, &scanned, out);
     }
@@ -189,7 +192,7 @@ fn check_blocks(
 }
 
 fn check_percent(
-    cfg: CargoCommentConfig,
+    cfg: &CargoCommentConfig,
     path: &str,
     source: &[u8],
     scanned: &ScannedManifest,
@@ -271,7 +274,7 @@ struct RawComment {
     is_ignore: bool,
 }
 
-fn scan_comment_lines(tree: &Tree, source: &[u8]) -> ScannedManifest {
+fn scan_comment_lines(tree: &Tree, source: &[u8], disable_prefix: &str) -> ScannedManifest {
     let mut headers: Vec<(usize, Vec<String>)> = Vec::new();
     let mut raw_comments: Vec<RawComment> = Vec::new();
     let mut cursor = tree.walk();
@@ -290,7 +293,7 @@ fn scan_comment_lines(tree: &Tree, source: &[u8]) -> ScannedManifest {
                         row: node.start_position().row,
                         span: node_span(node),
                         is_doc_marker: is_document_features_comment(trimmed),
-                        is_ignore: is_ignore_directive_comment(trimmed),
+                        is_ignore: is_ignore_directive_comment_with_prefix(trimmed, disable_prefix),
                     });
                 }
             }

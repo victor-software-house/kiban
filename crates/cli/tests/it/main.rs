@@ -9,6 +9,7 @@ mod consumers_gate;
 mod duplicates_and_rules;
 mod engine_rules;
 mod hooks_and_rust;
+mod index_and_ignore;
 mod lsp_and_ide;
 mod luau_workers;
 mod mise_and_specs;

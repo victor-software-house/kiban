@@ -1,9 +1,16 @@
 //! Immutable Phase 1 execution plan types and profile filtering.
 
+mod policy;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+pub use self::policy::{
+    AuditLevel, DEFAULT_DISABLE_PREFIX, DEFAULT_SANITY_MAX_PER_RULE_PER_FILE,
+    DEFAULT_SANITY_MAX_TOTAL_PER_FILE, DEFAULT_SUPPRESSIONS_PATH, DisableConfig, IgnoreConfig,
+    IgnoreEntry, SanityConfig, SuppressionsConfig,
+};
 use crate::error::KibanError;
 
 /// Diagnostic severity for a rule.
@@ -183,6 +190,9 @@ pub struct RuleSpec {
     pub severity: Severity,
     /// Default diagnostic message.
     pub message: Option<String>,
+    /// Per-rule allow list (symbols, names, paths, or regex patterns).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<String>,
     /// Whether the rule registered a Luau `match` callback (not run in Phase
     /// 1).
     pub has_callback: bool,
@@ -278,6 +288,18 @@ pub struct Plan {
     /// Optional release binary-size budget overrides declared in Phase 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_budget: Option<SizeBudgetOverride>,
+    /// Unified ordered ignore list and audit levels.
+    #[serde(default)]
+    pub ignore: IgnoreConfig,
+    /// Inline suppression directive settings.
+    #[serde(default)]
+    pub disable_config: DisableConfig,
+    /// Per-file syntax-error circuit-breaker caps.
+    #[serde(default)]
+    pub sanity: SanityConfig,
+    /// Count-ratchet suppression settings.
+    #[serde(default)]
+    pub suppressions: SuppressionsConfig,
     /// Enabled pack references (`@std/...`, etc.).
     pub packs: Vec<String>,
     /// Disabled rule or check IDs.

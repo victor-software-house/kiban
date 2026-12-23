@@ -11,6 +11,7 @@ use kiban_core::plan::{
 use mlua::{Error as LuaError, Function, Integer, Lua, Table, Value};
 use serde_json::{Map, Number, Value as JsonValue};
 
+use super::policy_builders::read_rule_allow_list;
 use crate::sandbox::{CaptureMode, CheckCallbacks, PlanBuilder};
 
 const MAX_CONFIG_DEPTH: usize = 64;
@@ -40,6 +41,11 @@ fn bind_repo(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
         .set(
             phase1::REPO,
             lua.create_function(move |_, tbl: Table| {
+                if tbl.get::<Value>("exclude")? != Value::Nil {
+                    return Err(LuaError::RuntimeError(
+                        "`repo.exclude` is removed; migrate to ordered `ignore { ... }`".to_owned(),
+                    ));
+                }
                 let branch = tbl.get::<Option<String>>(phase1::repo::DEFAULT_BRANCH)?;
                 let generated = match tbl.get::<Option<Table>>(phase1::repo::GENERATED)? {
                     Some(gen_tbl) => read_luau_string_list(&gen_tbl)?,
@@ -124,6 +130,7 @@ fn bind_rule(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
                     let on: Option<String> = tbl.get(phase1::rule::ON)?;
                     let pattern: Option<String> = tbl.get(phase1::rule::PATTERN)?;
                     let message: Option<String> = tbl.get(phase1::rule::MESSAGE)?;
+                    let allow = read_rule_allow_list(&tbl)?;
                     let has_callback = tbl.get::<Option<Function>>(phase1::rule::MATCH)?.is_some();
 
                     let mut builder = inner.borrow_mut();
@@ -139,6 +146,7 @@ fn bind_rule(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
                         pattern,
                         severity,
                         message,
+                        allow,
                         has_callback,
                         defined_in,
                     });
@@ -402,7 +410,7 @@ pub(crate) fn read_luau_string_list(tbl: &Table) -> mlua::Result<Vec<String>> {
     Ok(out)
 }
 
-fn read_string_or_list(tbl: &Table, key: &str) -> mlua::Result<Vec<String>> {
+pub(super) fn read_string_or_list(tbl: &Table, key: &str) -> mlua::Result<Vec<String>> {
     match tbl.get::<Value>(key)? {
         Value::Nil => Ok(Vec::new()),
         Value::String(s) => Ok(vec![s.to_str()?.to_owned()]),
