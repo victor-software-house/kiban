@@ -66,13 +66,20 @@ pub(super) fn rel_path_for_uri(repo_root: &Path, uri: &Uri) -> Option<String> {
 
 pub(super) fn path_to_uri(repo_root: &Path, rel_path: &str) -> Uri {
     let joined = repo_root.join(rel_path);
-    let raw = joined.to_string_lossy();
+    let raw = joined.to_string_lossy().replace('\\', "/");
+    let has_drive = raw.as_bytes().get(1) == Some(&b':')
+        && raw.as_bytes().first().is_some_and(u8::is_ascii_alphabetic);
     let mut encoded = String::from("file://");
-    for byte in raw.as_bytes() {
-        match *byte {
+    if !raw.starts_with('/') {
+        encoded.push('/');
+    }
+    for (idx, &byte) in raw.as_bytes().iter().enumerate() {
+        let is_drive_colon = has_drive && idx == 1 && byte == b':';
+        match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
-                encoded.push(char::from(*byte));
+                encoded.push(char::from(byte));
             }
+            _ if is_drive_colon => encoded.push(':'),
             other => {
                 use std::fmt::Write as _;
                 let _ = write!(encoded, "%{other:02X}");

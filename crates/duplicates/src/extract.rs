@@ -412,8 +412,10 @@ fn collect_unit_multiset(
     ctx: &ExtractCtx<'_>,
     enc_bytes: Option<&[u8]>,
 ) -> Vec<u64> {
+    const MAX_UNIT_SPAN_BYTES: usize = 512;
     let cap = ctx.config.max_unit_tokens;
     let mut hashes = Vec::new();
+    let mut toks = Vec::new();
     let mut cursor = node.walk();
     loop {
         if hashes.len() >= cap {
@@ -421,10 +423,11 @@ fn collect_unit_multiset(
         }
         let cur = cursor.node();
         let kind = cur.kind();
+        let span_bytes = cur.end_byte().saturating_sub(cur.start_byte());
         if !ctx.profile.is_comment(kind) && !ctx.profile.is_skipped_subtree(kind) {
             let child_count = cur.named_child_count();
-            if (1..=8).contains(&child_count) {
-                let mut toks = Vec::new();
+            if (1..=8).contains(&child_count) && span_bytes <= MAX_UNIT_SPAN_BYTES {
+                toks.clear();
                 collect_spst_tokens(
                     cur,
                     ctx.lang,

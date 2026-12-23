@@ -16,7 +16,7 @@ use kiban_core::error::KibanError;
 use kiban_core::plan::{BaselineRow, Plan, StructuralBaseline};
 use kiban_duplicates::spst::{compute_ast_shape, enclosing_decl_name};
 use kiban_syntax::lang::Language;
-use kiban_syntax::{Parser, Point};
+use kiban_syntax::{Parser, Point, Tree};
 
 use crate::engine::{CheckOptions, run_check};
 use crate::files::FileScope;
@@ -43,6 +43,12 @@ impl TempRefWorktree {
         sweep_stale_worktrees(repo_root, &base_dir);
         fs::create_dir_all(&base_dir).map_err(|err| KibanError::io(&base_dir, err))?;
 
+        if git_ref.is_empty() || git_ref.starts_with('-') {
+            return Err(KibanError::Eval(format!(
+                "invalid git ref {git_ref:?}: ref must be non-empty and must not start with '-'"
+            )));
+        }
+
         let pid = process::id();
         let nonce = WORKTREE_NONCE.fetch_add(1, Ordering::Relaxed);
         let worktree_dir = base_dir.join(format!("ref-{pid}-{nonce}"));
@@ -57,6 +63,7 @@ impl TempRefWorktree {
                 "add",
                 "--detach",
                 "--quiet",
+                "--end-of-options",
             ])
             .arg(&worktree_dir)
             .arg(git_ref)
@@ -173,34 +180,30 @@ pub fn filter_diagnostics_against_ref(
 }
 
 fn build_baseline_rows(root: &Path, diagnostics: &[Diagnostic]) -> Vec<BaselineRow> {
-    let mut source_cache: BTreeMap<&str, String> = BTreeMap::new();
+    let mut parsed_cache: BTreeMap<&str, (String, Option<Tree>)> = BTreeMap::new();
     let mut parser = Parser::new();
     let mut rows = Vec::with_capacity(diagnostics.len());
 
     for diag in diagnostics {
-        let src = source_cache
-            .entry(diag.path.as_str())
-            .or_insert_with(|| fs::read_to_string(root.join(&diag.path)).unwrap_or_default());
-        let (scope, ast_shape) =
-            extract_scope_and_shape(&mut parser, &diag.path, src, diag.span.line);
+        let (src, tree) = parsed_cache.entry(diag.path.as_str()).or_insert_with(|| {
+            let source = fs::read_to_string(root.join(&diag.path)).unwrap_or_default();
+            let parsed = Language::from_path(Path::new(&diag.path))
+                .filter(|lang| parser.set_language(&lang.grammar()).is_ok())
+                .and_then(|_| parser.parse(&source, None));
+            (source, parsed)
+        });
+        let (scope, ast_shape) = extract_scope_and_shape(tree.as_ref(), src, diag.span.line);
         rows.push(BaselineRow::from_diagnostic(diag, src, scope, ast_shape));
     }
     rows
 }
 
 fn extract_scope_and_shape(
-    parser: &mut Parser,
-    rel_path: &str,
+    tree: Option<&Tree>,
     source: &str,
     line: usize,
 ) -> (Option<String>, u64) {
-    let Some(lang) = Language::from_path(Path::new(rel_path)) else {
-        return (None, 0);
-    };
-    if parser.set_language(&lang.grammar()).is_err() {
-        return (None, 0);
-    }
-    let Some(tree) = parser.parse(source, None) else {
+    let Some(tree) = tree else {
         return (None, 0);
     };
     let row = line.saturating_sub(1);
@@ -269,5 +272,7 @@ fn process_alive(pid: u32) -> bool {
 
 #[cfg(not(unix))]
 const fn process_alive(_pid: u32) -> bool {
-    false
+    // Without a native liveness probe, assume alive so parallel runs never
+    // remove each other's active worktrees.
+    true
 }

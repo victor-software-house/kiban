@@ -141,7 +141,6 @@ impl DuplicateRunner {
                 changed.contains(&diag.path)
                     || diag.related.iter().any(|rel| changed.contains(&rel.path))
             });
-            out.retain(|diag| changed.contains(&diag.path));
         }
         if baseline_errors == BaselineErrors::Emit {
             out.extend(baseline_diags);

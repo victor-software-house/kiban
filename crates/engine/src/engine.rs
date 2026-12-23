@@ -424,6 +424,16 @@ fn populate_unchanged_fragments(
     changed_paths: &BTreeSet<String>,
     fragments: &mut BTreeMap<String, Vec<DuplicateFragment>>,
 ) -> Result<(), KibanError> {
+    if fragments.is_empty() {
+        return Ok(());
+    }
+    let active_langs: BTreeSet<Language> = changed_paths
+        .iter()
+        .filter_map(|path| Language::from_path(Path::new(path)))
+        .collect();
+    if active_langs.is_empty() {
+        return Ok(());
+    }
     let all_files = discover_files(repo_root, &plan.repo.generated, &FileScope::All)?;
     let all_rel_paths: Vec<String> = all_files.iter().map(|f| f.display_path.clone()).collect();
     let (ignored_flags, _) = filter_ignored_paths(&all_rel_paths, &plan.ignore)?;
@@ -435,7 +445,7 @@ fn populate_unchanged_fragments(
         let Some(lang) = Language::from_path(&file.path) else {
             continue;
         };
-        if !runner.accepts(lang, &file.display_path) {
+        if !active_langs.contains(&lang) || !runner.accepts(lang, &file.display_path) {
             continue;
         }
         let Ok(source) = fs::read(&file.path) else {

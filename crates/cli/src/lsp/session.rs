@@ -250,6 +250,15 @@ impl LspSession {
             self.plan = plan.clone();
             self.rules = rules;
             self.pool = WorkspacePool::new();
+            for doc in self.documents.values() {
+                let _ = self.pool.update_buffer(
+                    &self.plan,
+                    self.duplicate_runner.as_ref(),
+                    &doc.rel_path,
+                    &doc.text,
+                    SyntaxErrorPolicy::IncludePeers,
+                );
+            }
             self.warmup_rx = Some(spawn_warmup(self.repo_root.clone(), plan));
         }
     }
@@ -381,7 +390,10 @@ impl LspSession {
                     );
                 }
                 publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
-                self.refresh_cross_file_peers(connection)?;
+                if self.duplicate_runner.is_some() {
+                    let delay = Duration::from_millis(self.lsp_policy.debounce_ms);
+                    self.pending_peer_deadline = Some(Instant::now() + delay);
+                }
             }
             _ => {}
         }
@@ -506,17 +518,13 @@ impl LspSession {
         let syntax_recovered = prev_had_syntax_error && !has_syntax_error;
         let skip_peer_now = has_syntax_error && self.lsp_policy.skip_peers_on_syntax_error;
         if !skip_peer_now && self.duplicate_runner.is_some() {
-            match mode {
-                EvalMode::Full => {
-                    self.pending_peer_deadline = None;
-                    self.refresh_cross_file_peers(connection)?;
-                }
-                EvalMode::FastOnChange => {
-                    if dup_changed || syntax_recovered {
-                        let delay = Duration::from_millis(self.lsp_policy.debounce_ms);
-                        self.pending_peer_deadline = Some(Instant::now() + delay);
-                    }
-                }
+            let should_schedule = match mode {
+                EvalMode::Full => true,
+                EvalMode::FastOnChange => dup_changed || syntax_recovered,
+            };
+            if should_schedule {
+                let delay = Duration::from_millis(self.lsp_policy.debounce_ms);
+                self.pending_peer_deadline = Some(Instant::now() + delay);
             }
         }
         Ok(())
@@ -623,6 +631,9 @@ impl LspSession {
             .collect();
         for stale_path in stale_closed {
             self.published_closed_peers.remove(&stale_path);
+            if open_paths.contains(&stale_path) {
+                continue;
+            }
             let uri = path_to_uri(&self.repo_root, &stale_path);
             publish_diagnostics(connection, uri, None, Vec::new())?;
         }
