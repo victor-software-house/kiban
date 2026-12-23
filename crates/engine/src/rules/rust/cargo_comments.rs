@@ -168,6 +168,7 @@ fn check_blocks(
                         .to_owned(),
                 ),
                 fix: None,
+                related: Vec::new(),
             });
         } else if let Some(warn_limit) = limits.warn
             && block_len > warn_limit.get()
@@ -186,6 +187,7 @@ fn check_blocks(
                     "Trim consecutive comment lines or move background notes to docs.".to_owned(),
                 ),
                 fix: None,
+                related: Vec::new(),
             });
         }
     }
@@ -240,6 +242,7 @@ fn check_percent(
                     .to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     } else if let Some(warn_limit) = cfg.percent.warn
         && comment_count * 100 > warn_limit.get() * non_blank
@@ -258,6 +261,7 @@ fn check_percent(
             ),
             note: None,
             fix: None,
+            related: Vec::new(),
         });
     }
 }

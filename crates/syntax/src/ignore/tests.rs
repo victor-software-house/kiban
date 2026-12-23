@@ -33,6 +33,7 @@ fn diag_at(rule_id: &str, line: usize) -> Diagnostic {
         message: "finding".to_owned(),
         note: None,
         fix: None,
+        related: Vec::new(),
     }
 }
 

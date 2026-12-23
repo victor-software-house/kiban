@@ -1,58 +1,80 @@
-//! Cross-file clone index, span pruning, and baseline checks.
+//! Groups clone hits across files, prunes spans, and checks caps.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kiban_core::cache::DuplicateFragment;
-use kiban_core::diagnostic::{Diagnostic, Span};
+use kiban_core::diagnostic::{Diagnostic, RelatedLocation, Span};
 use kiban_core::plan::Severity;
 
 use crate::config::{DUPLICATES_RULE, DuplicateConfig};
+use crate::tiers::{
+    CloneOccurrence, DetectedGroup, detect_tier2_gapped, detect_tier3_near_miss,
+    rank_canonical_copy,
+};
 
 const BASELINE_REL_PATH: &str = ".kiban/baseline.toml";
 
-#[derive(Debug, Clone)]
-struct Occurrence<'a> {
-    path: &'a str,
-    span: Span,
-    tokens: usize,
-    lines: usize,
-}
-
-struct CloneGroup<'a> {
-    fingerprint: String,
-    tokens: usize,
-    lines: usize,
-    occurrences: Vec<Occurrence<'a>>,
-}
-
-/// Groups matching fragments, prunes nested spans, and checks caps.
+/// Groups matching fragments across Tiers 1, 2, and 3, prunes nested spans,
+/// ranks canonical copies, and checks baseline caps.
 #[must_use]
 pub fn detect_duplicates(
     files: &[(&str, &[DuplicateFragment])],
     config: &DuplicateConfig,
     baseline: &BTreeMap<String, usize>,
 ) -> Vec<Diagnostic> {
-    let mut by_key: BTreeMap<(&str, &str), Vec<Occurrence<'_>>> = BTreeMap::new();
+    detect_duplicates_with_fan_in(files, config, baseline, &BTreeMap::new())
+}
+
+/// Runs three-tier clone detection using caller `fan_in_by_symbol` counts from
+/// `kiban-index` for canonical-copy hints.
+#[must_use]
+pub fn detect_duplicates_with_fan_in(
+    files: &[(&str, &[DuplicateFragment])],
+    config: &DuplicateConfig,
+    baseline: &BTreeMap<String, usize>,
+    fan_in_by_symbol: &BTreeMap<String, usize>,
+) -> Vec<Diagnostic> {
+    enum OccSlot<'a> {
+        Single(CloneOccurrence<'a>),
+        Many(Vec<CloneOccurrence<'a>>),
+    }
+
+    let mut by_key: BTreeMap<(&str, &str), OccSlot<'_>> = BTreeMap::new();
     for &(path, fragments) in files {
         for frag in fragments {
             if frag.tokens < config.warn_tokens || frag.lines < config.warn_lines {
                 continue;
             }
-            by_key
-                .entry((frag.language.as_str(), frag.digest.as_str()))
-                .or_default()
-                .push(Occurrence {
-                    path,
-                    span: frag.span,
-                    tokens: frag.tokens,
-                    lines: frag.lines,
-                });
+            let occ = CloneOccurrence {
+                path,
+                span: frag.span,
+                tokens: frag.tokens,
+                lines: frag.lines,
+                scope: frag.scope.as_deref(),
+                is_exported: frag.is_exported,
+            };
+            match by_key.entry((frag.language.as_str(), frag.digest.as_str())) {
+                Entry::Vacant(slot) => {
+                    slot.insert(OccSlot::Single(occ));
+                }
+                Entry::Occupied(mut slot) => match slot.get_mut() {
+                    OccSlot::Single(first) => {
+                        let first_occ = *first;
+                        *slot.get_mut() = OccSlot::Many(vec![first_occ, occ]);
+                    }
+                    OccSlot::Many(list) => list.push(occ),
+                },
+            }
         }
     }
 
     let mut groups = Vec::new();
-    for ((lang, digest), mut occs) in by_key {
-        occs.sort_by(|a, b| {
+    for ((lang, digest), slot) in by_key {
+        let OccSlot::Many(mut occs) = slot else {
+            continue;
+        };
+        occs.sort_unstable_by(|a, b| {
             a.path
                 .cmp(b.path)
                 .then_with(|| a.span.byte_start.cmp(&b.span.byte_start))
@@ -65,15 +87,16 @@ pub fn detect_duplicates(
         let max_tokens = non_overlapping.iter().map(|o| o.tokens).max().unwrap_or(0);
         let max_lines = non_overlapping.iter().map(|o| o.lines).max().unwrap_or(0);
         let short_hash = digest.get(..digest.len().min(16)).unwrap_or(digest);
-        groups.push(CloneGroup {
+        groups.push(DetectedGroup {
             fingerprint: format!("{lang}:{short_hash}"),
+            tier: 1,
             tokens: max_tokens,
             lines: max_lines,
             occurrences: non_overlapping,
         });
     }
 
-    groups.sort_by(|a, b| {
+    groups.sort_unstable_by(|a, b| {
         b.tokens
             .cmp(&a.tokens)
             .then_with(|| b.lines.cmp(&a.lines))
@@ -81,9 +104,28 @@ pub fn detect_duplicates(
             .then_with(|| a.fingerprint.cmp(&b.fingerprint))
     });
 
-    let mut accepted: Vec<CloneGroup<'_>> = Vec::new();
+    let mut accepted: Vec<DetectedGroup<'_>> = Vec::new();
     let mut covered_by_file: BTreeMap<&str, Vec<(usize, usize)>> = BTreeMap::new();
-    for mut candidate in groups {
+    accept_non_overlapping(groups, config, &mut covered_by_file, &mut accepted);
+
+    // Tier 2: gapped sibling chains on uncovered blocks.
+    let tier2 = detect_tier2_gapped(files, config, &covered_by_file);
+    accept_non_overlapping(tier2, config, &mut covered_by_file, &mut accepted);
+
+    // Tier 3: near-miss and reordered units on remaining uncovered blocks.
+    let tier3 = detect_tier3_near_miss(files, config, &covered_by_file);
+    accept_non_overlapping(tier3, config, &mut covered_by_file, &mut accepted);
+
+    emit_diagnostics(&accepted, config, baseline, fan_in_by_symbol)
+}
+
+fn accept_non_overlapping<'a>(
+    candidates: Vec<DetectedGroup<'a>>,
+    config: &DuplicateConfig,
+    covered_by_file: &mut BTreeMap<&'a str, Vec<(usize, usize)>>,
+    accepted: &mut Vec<DetectedGroup<'a>>,
+) {
+    for mut candidate in candidates {
         candidate.occurrences.retain(|occ| {
             covered_by_file
                 .get(occ.path)
@@ -100,12 +142,10 @@ pub fn detect_duplicates(
         }
         accepted.push(candidate);
     }
-
-    emit_diagnostics(&accepted, config, baseline)
 }
 
-fn drop_overlapping(occs: Vec<Occurrence<'_>>) -> Vec<Occurrence<'_>> {
-    let mut kept: Vec<Occurrence<'_>> = Vec::with_capacity(occs.len());
+fn drop_overlapping(occs: Vec<CloneOccurrence<'_>>) -> Vec<CloneOccurrence<'_>> {
+    let mut kept: Vec<CloneOccurrence<'_>> = Vec::with_capacity(occs.len());
     for occ in occs {
         let overlaps_prev = kept
             .last()
@@ -124,9 +164,10 @@ fn overlaps_any(start: usize, end: usize, spans: &[(usize, usize)]) -> bool {
 }
 
 fn emit_diagnostics(
-    groups: &[CloneGroup<'_>],
+    groups: &[DetectedGroup<'_>],
     config: &DuplicateConfig,
     baseline: &BTreeMap<String, usize>,
+    fan_in_by_symbol: &BTreeMap<String, usize>,
 ) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let mut seen_baseline = BTreeSet::new();
@@ -136,6 +177,11 @@ fn emit_diagnostics(
         let is_error = count >= config.error_occurrences
             || group.tokens >= config.error_tokens
             || group.lines >= config.error_lines;
+        let canonical_idx = rank_canonical_copy(
+            &group.occurrences,
+            &config.canonical_weights,
+            fan_in_by_symbol,
+        );
 
         if let Some(&cap) = baseline.get(&group.fingerprint) {
             seen_baseline.insert(group.fingerprint.as_str());
@@ -151,6 +197,7 @@ fn emit_diagnostics(
             }
             emit_group_occurrences(
                 group,
+                canonical_idx,
                 Severity::Error,
                 &format!(
                     "duplicate code block ({} lines, {} tokens, {count} copies) grew past baseline {cap}",
@@ -162,11 +209,16 @@ fn emit_diagnostics(
         }
 
         let severity = if is_error { Severity::Error } else { Severity::Warn };
+        let tier_label = match group.tier {
+            2 => "gapped duplicate code block",
+            3 => "near-miss duplicate code block",
+            _ => "duplicate code block",
+        };
         let message = format!(
-            "duplicate code block ({} lines, {} tokens, {count} copies); extract a shared helper",
+            "{tier_label} ({} lines, {} tokens, {count} copies); extract a shared helper",
             group.lines, group.tokens
         );
-        emit_group_occurrences(group, severity, &message, &mut out);
+        emit_group_occurrences(group, canonical_idx, severity, &message, &mut out);
     }
 
     for (fingerprint, &cap) in baseline {
@@ -181,22 +233,48 @@ fn emit_diagnostics(
 }
 
 fn emit_group_occurrences(
-    group: &CloneGroup<'_>,
+    group: &DetectedGroup<'_>,
+    canonical_idx: usize,
     severity: Severity,
     message: &str,
     out: &mut Vec<Diagnostic>,
 ) {
+    let canonical = group.occurrences.get(canonical_idx);
     for (idx, occ) in group.occurrences.iter().enumerate() {
-        let peers: Vec<String> = group
-            .occurrences
-            .iter()
-            .enumerate()
-            .filter(|&(other_idx, _)| other_idx != idx)
-            .map(|(_, peer)| format!("{}:{}..{}", peer.path, peer.span.line, peer.span.end_line))
-            .collect();
+        let mut peers = Vec::new();
+        let mut related = Vec::new();
+        for (other_idx, peer) in group.occurrences.iter().enumerate() {
+            if other_idx == idx {
+                continue;
+            }
+            peers.push(format!(
+                "{}:{}..{}",
+                peer.path, peer.span.line, peer.span.end_line
+            ));
+            let rel_msg = if other_idx == canonical_idx {
+                format!(
+                    "Canonical shared copy ({} lines, {} tokens)",
+                    peer.lines, peer.tokens
+                )
+            } else {
+                format!(
+                    "Duplicate peer ({} lines, {} tokens)",
+                    peer.lines, peer.tokens
+                )
+            };
+            related.push(RelatedLocation {
+                path: peer.path.to_owned(),
+                span: peer.span,
+                message: rel_msg,
+            });
+        }
+        let canonical_hint = canonical.map_or_else(String::new, |best| {
+            format!("; canonical copy: {}:{}", best.path, best.span.line)
+        });
         let note = Some(format!(
-            "Also found at: {} (fingerprint {})",
+            "Also found at: {}{} (fingerprint {})",
             peers.join(", "),
+            canonical_hint,
             group.fingerprint
         ));
         out.push(Diagnostic {
@@ -207,6 +285,7 @@ fn emit_group_occurrences(
             message: message.to_owned(),
             note,
             fix: None,
+            related,
         });
     }
 }
@@ -227,5 +306,6 @@ fn baseline_diag(message: String) -> Diagnostic {
         message,
         note: Some("Update or remove the entry in .kiban/baseline.toml.".to_owned()),
         fix: None,
+        related: Vec::new(),
     }
 }

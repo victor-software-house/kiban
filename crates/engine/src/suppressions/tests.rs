@@ -25,6 +25,7 @@ fn sample_diag(path: &str, rule_id: &str, line: usize) -> Diagnostic {
         message: "hit".to_owned(),
         note: None,
         fix: None,
+        related: Vec::new(),
     }
 }
 

@@ -33,6 +33,7 @@ pub(super) fn check_include_placement(
         message: "File embed macro used outside an asset module or test code".to_owned(),
         note: Some("Move static embeds into src/assets.rs as named constants.".to_owned()),
         fix: None,
+        related: Vec::new(),
     });
 }
 
@@ -63,6 +64,7 @@ pub(super) fn check_include_parent_path(
                 .to_owned(),
         ),
         fix: None,
+        related: Vec::new(),
     });
 }
 
@@ -89,6 +91,7 @@ pub(super) fn check_concat_manifest_dir(
                 "Move production embedded files under src/assets/ with a relative path.".to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 }

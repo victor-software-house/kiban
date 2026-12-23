@@ -3,6 +3,7 @@
 mod convert;
 mod proto;
 mod session;
+mod workspace;
 
 use std::path::PathBuf;
 
@@ -25,6 +26,10 @@ pub struct LspOptions {
     pub trust_file: Option<PathBuf>,
     /// Optional cache dir for hashed `--config` files.
     pub cfg_cache_dir: Option<PathBuf>,
+    /// Optional CLI override for debounced cross-file peer refresh delay in ms.
+    pub debounce_ms: Option<u64>,
+    /// Optional CLI override to run peer checks even on syntax-broken buffers.
+    pub skip_peers_on_syntax_error: Option<bool>,
 }
 
 /// Starts `kiban lsp` over standard input and output.
@@ -64,6 +69,8 @@ pub fn serve_connection(connection: &Connection, options: &LspOptions) -> Result
         root,
         options.trust_file.clone(),
         options.cfg_cache_dir.clone(),
+        options.debounce_ms,
+        options.skip_peers_on_syntax_error,
     )?;
     session.run(connection)
 }

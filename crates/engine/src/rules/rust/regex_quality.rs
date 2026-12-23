@@ -113,6 +113,7 @@ fn inspect_pattern_node(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec
             message,
             note: Some("Simplify the regex pattern without changing what it matches.".to_owned()),
             fix: None,
+            related: Vec::new(),
         });
     }
 }

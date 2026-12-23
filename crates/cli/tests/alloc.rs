@@ -144,6 +144,12 @@ fn check_duplicate_index_bounded_allocations() -> Result<(), String> {
                     },
                     tokens: 30,
                     lines: 8,
+                    tier: 1,
+                    scope: None,
+                    is_exported: false,
+                    ast_shape: 0,
+                    subtree_hashes: Vec::new(),
+                    stmt_hashes: Vec::new(),
                 })
                 .collect();
             (format!("src/file_{i}.rs"), frags)

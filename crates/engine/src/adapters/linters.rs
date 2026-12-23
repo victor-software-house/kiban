@@ -158,6 +158,7 @@ pub(super) fn run_typos(
             message: format!("`{typo}` is a typo{suggestion}"),
             note: None,
             fix,
+            related: Vec::new(),
         });
     }
     out
@@ -209,6 +210,7 @@ pub(super) fn run_rumdl_check(
                 message: alert.message,
                 note: None,
                 fix,
+                related: Vec::new(),
             }
         })
         .collect()
@@ -267,6 +269,7 @@ pub(super) fn run_hakkiri(
                 message: alert.message,
                 note: None,
                 fix: None,
+                related: Vec::new(),
             }
         })
         .collect()
@@ -315,6 +318,7 @@ pub(super) fn run_shellcheck(
                 message: item.message,
                 note: None,
                 fix: None,
+                related: Vec::new(),
             }
         })
         .collect()
@@ -377,6 +381,7 @@ pub(super) fn run_jactionlint(
                 message: item.message,
                 note: None,
                 fix,
+                related: Vec::new(),
             }
         })
         .collect()

@@ -75,6 +75,9 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
     flag --suppress-all help="Record current finding counts into `.kiban/suppressions.toml`" conflicts=--prune-suppressions
     flag --prune-suppressions help="Lower saved counts in `.kiban/suppressions.toml` to match live hits" conflicts=--suppress-all
     flag --timings help="Include per-rule timing totals in microseconds"
+    flag --baseline-from-ref help="Gate only findings new relative to a Git ref without a committed baseline file" {
+        arg <GIT_REF>
+    }
     arg "[SELECTOR]…" help="Optional rule, check, or group selectors (for example `rust/*`)" required=#false var=#true var_min=1
     complete path type=path
 }
@@ -134,6 +137,10 @@ cmd lsp display_order=11 args_override_self=#false help="Start the LSP server ov
     flag --dir help="Repo root overriding LSP `workspaceFolders` or `rootUri`" {
         arg <PATH>
     }
+    flag --debounce-ms help="Debounce delay in milliseconds before cross-file peer refresh runs" {
+        arg <MS>
+    }
+    flag --no-skip-peers-on-syntax-error help="Run cross-file peer checks even while the active buffer has syntax errors"
     complete path type=dir
 }
 cmd mcp display_order=12 args_override_self=#false help="Start the MCP server over stdio" unknown_flags=error

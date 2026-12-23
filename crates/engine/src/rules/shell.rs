@@ -108,6 +108,7 @@ fn check_inline_mise_env(path: &str, node: Node<'_>, source: &[u8], out: &mut Ve
                     .to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 }
@@ -174,6 +175,7 @@ fn push_usage_diag(path: &str, node: Node<'_>, out: &mut Vec<Diagnostic>) {
             "Declare CLI flags with #USAGE headers and read ${usage_<name>} variables.".to_owned(),
         ),
         fix: None,
+        related: Vec::new(),
     });
 }
 
@@ -206,6 +208,7 @@ fn check_code_heredoc(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<D
                     .to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 }
@@ -243,6 +246,7 @@ fn check_embedded_language(path: &str, node: Node<'_>, source: &[u8], out: &mut 
                     .to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 }

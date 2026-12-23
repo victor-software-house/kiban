@@ -1,6 +1,6 @@
-//! Engine bridge for `kiban-duplicates` clone checks.
+//! Engine bridge for `kiban-duplicates` three-tier clone checks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use globset::GlobSet;
@@ -10,20 +10,20 @@ use kiban_core::error::KibanError;
 use kiban_core::pack::CODE_PACKS;
 use kiban_core::plan::Plan;
 use kiban_duplicates::{
-    DUPLICATES_RULE, DuplicateConfig, DuplicateOptions, detect_duplicates, detect_in_buffer,
+    DUPLICATES_RULE, DuplicateConfig, detect_duplicates_with_fan_in, detect_in_buffer,
     extract_fragments, profile_for,
 };
 use kiban_syntax::Tree;
 use kiban_syntax::ignore::FileSuppressions;
 use kiban_syntax::lang::Language;
 
-use crate::checks::{Selector, pack_or_selector_active, parse_rule_config, rule_selected};
+use crate::checks::{Selector, pack_or_selector_active, rule_selected};
 use crate::files::compile_glob_set;
 use crate::structure::load_baseline;
 
 /// Compiled `duplicates` rule settings and exclusion globs.
 #[derive(Debug)]
-pub(super) struct DuplicateRunner {
+pub struct DuplicateRunner {
     config: DuplicateConfig,
     exclude: Option<GlobSet>,
 }
@@ -35,17 +35,23 @@ pub(super) enum BaselineErrors {
 }
 
 impl DuplicateRunner {
-    pub(super) fn from_plan(
-        plan: &Plan,
-        selectors: &[Selector],
-    ) -> Result<Option<Self>, KibanError> {
+    /// Compiles a [`DuplicateRunner`] from `plan` when the `duplicates` rule is
+    /// enabled for `selectors`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError::Plan`] when the `duplicates` override or exclude
+    /// globs are invalid.
+    pub fn from_plan(plan: &Plan, selectors: &[Selector]) -> Result<Option<Self>, KibanError> {
         let active = pack_or_selector_active(plan, selectors, CODE_PACKS, DUPLICATES_RULE)
             && rule_selected(plan, selectors, DUPLICATES_RULE);
         if !active {
             return Ok(None);
         }
-        let opts: DuplicateOptions = parse_rule_config(plan, DUPLICATES_RULE)?;
-        let config = DuplicateConfig::from_options(opts)?;
+        let config = match plan.overrides.get(DUPLICATES_RULE) {
+            Some(val) => DuplicateConfig::from_json_override(val)?,
+            None => DuplicateConfig::default(),
+        };
         let exclude = if config.exclude.is_empty() {
             None
         } else {
@@ -54,7 +60,9 @@ impl DuplicateRunner {
         Ok(Some(Self { config, exclude }))
     }
 
-    pub(super) fn accepts(&self, lang: Language, rel_path: &str) -> bool {
+    /// Returns `true` when `lang` and `rel_path` participate in clone checks.
+    #[must_use]
+    pub fn accepts(&self, lang: Language, rel_path: &str) -> bool {
         profile_for(lang).is_some()
             && self
                 .exclude
@@ -62,7 +70,9 @@ impl DuplicateRunner {
                 .is_none_or(|globs| !globs.is_match(rel_path))
     }
 
-    pub(super) fn extract(
+    /// Extracts unsuppressed clone fragments from one parsed file.
+    #[must_use]
+    pub fn extract(
         &self,
         rel_path: &str,
         lang: Language,
@@ -84,13 +94,55 @@ impl DuplicateRunner {
         per_file: &BTreeMap<String, Vec<DuplicateFragment>>,
         baseline_errors: BaselineErrors,
     ) -> Vec<Diagnostic> {
+        self.detect_workspace_filtered(repo_root, per_file, baseline_errors, &BTreeMap::new(), None)
+    }
+
+    /// Runs three-tier workspace clone checks with optional caller fan-in
+    /// rankings and optional `--changed` path filter.
+    #[must_use]
+    pub fn detect_workspace_with_fan_in(
+        &self,
+        repo_root: &Path,
+        per_file: &BTreeMap<String, Vec<DuplicateFragment>>,
+        fan_in_by_symbol: &BTreeMap<String, usize>,
+        changed_only: Option<&BTreeSet<String>>,
+    ) -> Vec<Diagnostic> {
+        self.detect_workspace_filtered(
+            repo_root,
+            per_file,
+            BaselineErrors::Skip,
+            fan_in_by_symbol,
+            changed_only,
+        )
+    }
+
+    pub(super) fn detect_workspace_filtered(
+        &self,
+        repo_root: &Path,
+        per_file: &BTreeMap<String, Vec<DuplicateFragment>>,
+        baseline_errors: BaselineErrors,
+        fan_in_by_symbol: &BTreeMap<String, usize>,
+        changed_only: Option<&BTreeSet<String>>,
+    ) -> Vec<Diagnostic> {
         let mut baseline_diags = Vec::new();
         let baseline = load_baseline(repo_root, &mut baseline_diags);
         let slices: Vec<(&str, &[DuplicateFragment])> = per_file
             .iter()
             .map(|(path, frags)| (path.as_str(), frags.as_slice()))
             .collect();
-        let mut out = detect_duplicates(&slices, &self.config, &baseline.duplicates);
+        let mut out = detect_duplicates_with_fan_in(
+            &slices,
+            &self.config,
+            &baseline.duplicates,
+            fan_in_by_symbol,
+        );
+        if let Some(changed) = changed_only {
+            out.retain(|diag| {
+                changed.contains(&diag.path)
+                    || diag.related.iter().any(|rel| changed.contains(&rel.path))
+            });
+            out.retain(|diag| changed.contains(&diag.path));
+        }
         if baseline_errors == BaselineErrors::Emit {
             out.extend(baseline_diags);
         }

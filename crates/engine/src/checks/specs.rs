@@ -360,6 +360,7 @@ fn check_one_budget_file(
                     .to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 
@@ -386,6 +387,7 @@ fn flush_note(
                     .to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 }

@@ -42,6 +42,11 @@ pub(super) struct Uri(String);
 
 impl Uri {
     #[must_use]
+    pub(super) const fn from_string(raw: String) -> Self {
+        Self(raw)
+    }
+
+    #[must_use]
     pub(super) fn as_str(&self) -> &str {
         &self.0
     }
@@ -105,6 +110,22 @@ pub(super) struct Range {
     pub(super) end: Position,
 }
 
+/// LSP 3.17 `Location`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Location {
+    pub(super) uri: Uri,
+    pub(super) range: Range,
+}
+
+/// LSP 3.17 `DiagnosticRelatedInformation`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DiagnosticRelatedInformation {
+    pub(super) location: Location,
+    pub(super) message: String,
+}
+
 /// LSP 3.17 `Diagnostic`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,6 +138,8 @@ pub(super) struct LspDiagnostic {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) source: Option<String>,
     pub(super) message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) related_information: Option<Vec<DiagnosticRelatedInformation>>,
 }
 
 /// LSP 3.17 `TextEdit`.

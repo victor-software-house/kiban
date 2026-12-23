@@ -131,6 +131,7 @@ pub(super) fn check_no_imperative_test_fs(
                 .to_owned(),
         ),
         fix: None,
+        related: Vec::new(),
     });
 }
 
@@ -175,6 +176,7 @@ pub(super) fn check_no_contains_chain_assert(
                     .to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 }

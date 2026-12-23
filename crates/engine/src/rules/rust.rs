@@ -270,6 +270,7 @@ impl RustRules {
                     byte_end: span.byte_end,
                     replacement,
                 }),
+                related: Vec::new(),
             });
         }
 
@@ -282,6 +283,7 @@ impl RustRules {
                 message: "multiline string uses escaped \\n instead of readable lines".to_owned(),
                 note: Some("Move fixtures to tests/fixtures/ or indent inside indoc!.".to_owned()),
                 fix: None,
+                related: Vec::new(),
             });
         }
 
@@ -305,6 +307,7 @@ impl RustRules {
                             .to_owned(),
                     ),
                     fix: None,
+                    related: Vec::new(),
                 });
             }
         }
@@ -321,6 +324,7 @@ impl RustRules {
                 message: format!("embedded string literal exceeds {limit} lines"),
                 note: Some("Move long text into src/assets/ or tests/fixtures/.".to_owned()),
                 fix: None,
+                related: Vec::new(),
             });
         }
 
@@ -338,6 +342,7 @@ impl RustRules {
                     "Accept a file snapshot under snapshots/ instead of inline @.".to_owned(),
                 ),
                 fix: None,
+                related: Vec::new(),
             });
         }
     }
@@ -365,6 +370,7 @@ fn check_placeholder_name(path: &str, node: Node<'_>, source: &[u8], out: &mut V
             message: format!("type name {name:?} ends with a generic placeholder suffix"),
             note: Some("Name the type for what it represents in the domain.".to_owned()),
             fix: None,
+            related: Vec::new(),
         });
     }
 }
@@ -389,6 +395,7 @@ fn check_inline_test_module(
             message: format!("inline test module has {lines} lines (limit {limit})"),
             note: Some("Move the module into a sibling tests.rs file.".to_owned()),
             fix: None,
+            related: Vec::new(),
         });
     }
 }
@@ -416,5 +423,6 @@ fn check_concat_macro(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<D
         message: "concat! joins strings inline instead of using indoc! or formatdoc!".to_owned(),
         note: Some("Replace concat! with indoc!, formatdoc!, or a fixture file.".to_owned()),
         fix: None,
+        related: Vec::new(),
     });
 }

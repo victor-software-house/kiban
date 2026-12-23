@@ -20,6 +20,7 @@ clap.workspace = true
 ctl-core.workspace = true
 kiban-core.workspace = true
 kiban-engine.workspace = true
+kiban-index.workspace = true
 kiban-luau.workspace = true
 kiban-syntax.workspace = true
 lsp-server.workspace = true

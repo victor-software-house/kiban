@@ -109,6 +109,7 @@ impl DeclarativeRulePayload {
             message: self.message.clone(),
             note: None,
             fix: None,
+            related: Vec::new(),
         });
     }
 }
@@ -457,5 +458,6 @@ fn breaker_notice(path: &str, message: String) -> Diagnostic {
                 .to_owned(),
         ),
         fix: None,
+        related: Vec::new(),
     }
 }

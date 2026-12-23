@@ -550,6 +550,7 @@ dependencies = [
  "kiban-core",
  "kiban-duplicates",
  "kiban-engine",
+ "kiban-index",
  "kiban-luau",
  "kiban-syntax",
  "lsp-server",
@@ -576,7 +577,7 @@ dependencies = [
  "blake3",
  "kiban-core",
  "kiban-syntax",
- "serde",
+ "serde_json",
 ]
 
 [[package]]

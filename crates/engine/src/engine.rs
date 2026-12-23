@@ -1,7 +1,7 @@
 //! Parallel Tree-sitter check runner with file caching.
 
 pub mod buffer;
-mod duplicates;
+pub mod duplicates;
 pub mod fix;
 pub mod ide;
 mod remote_cache;
@@ -33,6 +33,7 @@ use self::duplicates::{
 };
 use self::remote_cache::{load_eval_cache, open_remote_cache, save_cache_if_needed};
 use crate::adapters::run_adapters_on_files;
+use crate::baseline_ref::filter_diagnostics_against_ref;
 use crate::checks::{Selector, evaluate_native_checks, rule_selected};
 use crate::files::{DiscoveredFile, FileScope, discover_files};
 use crate::ignore_eval::filter_ignored_paths;
@@ -89,6 +90,8 @@ pub struct CheckOptions {
     pub ratchet_mode: RatchetMode,
     /// Save rule timings in microseconds.
     pub timings: bool,
+    /// Optional Git ref used for zero-file PR baseline gating.
+    pub baseline_from_ref: Option<String>,
 }
 
 /// Summary and findings produced by [`run_check`].
@@ -214,11 +217,7 @@ pub fn run_check(
     } else {
         DuplicateMode::Disabled
     };
-    let duplicate_runner = if matches!(options.scope, FileScope::All) {
-        DuplicateRunner::from_plan(plan, &options.selectors)?
-    } else {
-        None
-    };
+    let duplicate_runner = DuplicateRunner::from_plan(plan, &options.selectors)?;
     let (discovered, ignore_diags) = discover_filtered_files(repo_root, plan, options)?;
     let generated_cfg = effective_generated_config(plan, options);
     let disable_cfg = effective_disable_config(plan, options);
@@ -266,6 +265,9 @@ pub fn run_check(
         &discovered,
         structure_mode,
         duplicate_runner.as_ref(),
+        &cache,
+        &generated_cfg,
+        &disable_cfg,
         &mut pass,
     )?;
 
@@ -279,12 +281,18 @@ pub fn run_check(
         cache_source,
     )?;
 
+    let gated = if let Some(git_ref) = &options.baseline_from_ref {
+        filter_diagnostics_against_ref(repo_root, plan, options, git_ref, pass.diagnostics)?
+    } else {
+        pass.diagnostics
+    };
+
     let scoped_paths = (!matches!(options.scope, FileScope::All)).then_some(&pass.live_paths);
     let mut final_diagnostics = apply_count_ratchet(
         repo_root,
         &plan.suppressions,
         options.ratchet_mode,
-        pass.diagnostics,
+        gated,
         scoped_paths,
     )?;
     sort_diagnostics(&mut final_diagnostics);
@@ -323,6 +331,10 @@ fn discover_filtered_files(
     Ok((discovered, ignore_diags))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "workspace pass aggregates structure, cross-file clones, native checks, and adapters"
+)]
 fn run_workspace_checks(
     repo_root: &Path,
     plan: &Plan,
@@ -330,6 +342,9 @@ fn run_workspace_checks(
     discovered: &[DiscoveredFile],
     structure_mode: StructureMode,
     duplicate_runner: Option<&DuplicateRunner>,
+    cache: &EvalCache,
+    generated_cfg: &GeneratedFilterConfig,
+    disable_cfg: &DisableConfig,
     pass: &mut AggregatedPass,
 ) -> Result<(), KibanError> {
     if structure_mode == StructureMode::Enabled {
@@ -347,11 +362,34 @@ fn run_workspace_checks(
         } else {
             BaselineErrors::Emit
         };
-        pass.diagnostics.extend(runner.detect_workspace(
-            repo_root,
-            &pass.duplicate_fragments,
-            baseline_errors,
-        ));
+        if matches!(options.scope, FileScope::All) {
+            pass.diagnostics.extend(runner.detect_workspace(
+                repo_root,
+                &pass.duplicate_fragments,
+                baseline_errors,
+            ));
+        } else {
+            let changed_paths: BTreeSet<String> =
+                discovered.iter().map(|f| f.display_path.clone()).collect();
+            let mut full_fragments = pass.duplicate_fragments.clone();
+            populate_unchanged_fragments(
+                repo_root,
+                plan,
+                runner,
+                cache,
+                generated_cfg,
+                disable_cfg,
+                &changed_paths,
+                &mut full_fragments,
+            )?;
+            pass.diagnostics.extend(runner.detect_workspace_filtered(
+                repo_root,
+                &full_fragments,
+                BaselineErrors::Skip,
+                &BTreeMap::new(),
+                Some(&changed_paths),
+            ));
+        }
     }
 
     pass.diagnostics.extend(evaluate_native_checks(
@@ -369,6 +407,65 @@ fn run_workspace_checks(
         TrustLevel::Trusted,
         None,
     )?);
+    Ok(())
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "hydrates unchanged peer fragments for --changed cross-file clone checks"
+)]
+fn populate_unchanged_fragments(
+    repo_root: &Path,
+    plan: &Plan,
+    runner: &DuplicateRunner,
+    cache: &EvalCache,
+    generated_cfg: &GeneratedFilterConfig,
+    disable_cfg: &DisableConfig,
+    changed_paths: &BTreeSet<String>,
+    fragments: &mut BTreeMap<String, Vec<DuplicateFragment>>,
+) -> Result<(), KibanError> {
+    let all_files = discover_files(repo_root, &plan.repo.generated, &FileScope::All)?;
+    let all_rel_paths: Vec<String> = all_files.iter().map(|f| f.display_path.clone()).collect();
+    let (ignored_flags, _) = filter_ignored_paths(&all_rel_paths, &plan.ignore)?;
+    let mut parser = Parser::new();
+    for (file, ignored) in all_files.into_iter().zip(ignored_flags) {
+        if ignored || changed_paths.contains(&file.display_path) {
+            continue;
+        }
+        let Some(lang) = Language::from_path(&file.path) else {
+            continue;
+        };
+        if !runner.accepts(lang, &file.display_path) {
+            continue;
+        }
+        let Ok(source) = fs::read(&file.path) else {
+            continue;
+        };
+        if classify_generated(&file.display_path, &source, generated_cfg).is_some() {
+            continue;
+        }
+        let digest = blake3::hash(&source).to_hex().to_string();
+        if let Some(cached) = cache.lookup_full(&file.display_path, &digest)
+            && let Some(frags) = cached.duplicates
+        {
+            if !frags.is_empty() {
+                fragments.insert(file.display_path, frags.to_vec());
+            }
+            continue;
+        }
+        if parser.set_language(&lang.grammar()).is_err() {
+            continue;
+        }
+        let Some(tree) = parser.parse(&source, None) else {
+            continue;
+        };
+        let suppressions =
+            collect_suppressions_with_config(&file.display_path, &tree, &source, disable_cfg);
+        let frags = runner.extract(&file.display_path, lang, &tree, &source, &suppressions);
+        if !frags.is_empty() {
+            fragments.insert(file.display_path, frags);
+        }
+    }
     Ok(())
 }
 

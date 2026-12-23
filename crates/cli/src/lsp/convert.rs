@@ -4,14 +4,15 @@ use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, TextEdit as KibanTextEdit};
+use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, Span, TextEdit as KibanTextEdit};
 use kiban_core::error::KibanError;
 use kiban_core::fs_path::percent_decode;
 use kiban_core::plan::Severity;
 
 use super::proto::{
-    CODE_ACTION_KIND_QUICKFIX, CodeAction, InitializeParams, LspDiagnostic, LspTextEdit, Position,
-    Range, SEVERITY_ERROR, SEVERITY_WARNING, Uri, WorkspaceEdit,
+    CODE_ACTION_KIND_QUICKFIX, CodeAction, DiagnosticRelatedInformation, InitializeParams,
+    Location, LspDiagnostic, LspTextEdit, Position, Range, SEVERITY_ERROR, SEVERITY_WARNING, Uri,
+    WorkspaceEdit,
 };
 
 pub(super) fn resolve_workspace_root(
@@ -63,7 +64,29 @@ pub(super) fn rel_path_for_uri(repo_root: &Path, uri: &Uri) -> Option<String> {
     (!rel.is_empty()).then_some(rel)
 }
 
-pub(super) fn to_lsp_diagnostic(source: &str, diag: &KibanDiagnostic) -> Option<LspDiagnostic> {
+pub(super) fn path_to_uri(repo_root: &Path, rel_path: &str) -> Uri {
+    let joined = repo_root.join(rel_path);
+    let raw = joined.to_string_lossy();
+    let mut encoded = String::from("file://");
+    for byte in raw.as_bytes() {
+        match *byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                encoded.push(char::from(*byte));
+            }
+            other => {
+                use std::fmt::Write as _;
+                let _ = write!(encoded, "%{other:02X}");
+            }
+        }
+    }
+    Uri::from_string(encoded)
+}
+
+pub(super) fn to_lsp_diagnostic(
+    repo_root: &Path,
+    source: &str,
+    diag: &KibanDiagnostic,
+) -> Option<LspDiagnostic> {
     let severity = match diag.severity {
         Severity::Error => SEVERITY_ERROR,
         Severity::Warn => SEVERITY_WARNING,
@@ -74,16 +97,34 @@ pub(super) fn to_lsp_diagnostic(source: &str, diag: &KibanDiagnostic) -> Option<
         Some(note) if !note.is_empty() => format!("{} ({note})", diag.message),
         _ => diag.message.clone(),
     };
+    let related_information = if diag.related.is_empty() {
+        None
+    } else {
+        Some(
+            diag.related
+                .iter()
+                .map(|rel| DiagnosticRelatedInformation {
+                    location: Location {
+                        uri: path_to_uri(repo_root, &rel.path),
+                        range: line_col_span_to_range(rel.span),
+                    },
+                    message: rel.message.clone(),
+                })
+                .collect(),
+        )
+    };
     Some(LspDiagnostic {
         range,
         severity: Some(severity),
         code: Some(diag.rule_id.clone()),
         source: Some("kiban".to_owned()),
         message,
+        related_information,
     })
 }
 
 pub(super) fn quick_fix_actions(
+    repo_root: &Path,
     uri: &Uri,
     source: &str,
     diagnostics: &[KibanDiagnostic],
@@ -101,7 +142,7 @@ pub(super) fn quick_fix_actions(
         let lsp_edit = text_edit_to_lsp(source, fix);
         let mut changes = BTreeMap::new();
         changes.insert(uri.clone(), vec![lsp_edit]);
-        let lsp_diag = to_lsp_diagnostic(source, diag);
+        let lsp_diag = to_lsp_diagnostic(repo_root, source, diag);
         let action = CodeAction {
             title: format!("Fix [{}]: {}", diag.rule_id, diag.message),
             action_category: Some(CODE_ACTION_KIND_QUICKFIX.to_owned()),
@@ -154,10 +195,14 @@ fn span_to_range(source: &str, diag: &KibanDiagnostic) -> Range {
             end: byte_offset_to_position(source, diag.span.byte_end),
         };
     }
-    let start_line = u32::try_from(diag.span.line.saturating_sub(1)).unwrap_or(0);
-    let start_char = u32::try_from(diag.span.column.saturating_sub(1)).unwrap_or(0);
-    let end_line = u32::try_from(diag.span.end_line.saturating_sub(1)).unwrap_or(start_line);
-    let end_char = u32::try_from(diag.span.end_column.saturating_sub(1)).unwrap_or(start_char);
+    line_col_span_to_range(diag.span)
+}
+
+fn line_col_span_to_range(span: Span) -> Range {
+    let start_line = u32::try_from(span.line.saturating_sub(1)).unwrap_or(0);
+    let start_char = u32::try_from(span.column.saturating_sub(1)).unwrap_or(0);
+    let end_line = u32::try_from(span.end_line.saturating_sub(1)).unwrap_or(start_line);
+    let end_char = u32::try_from(span.end_column.saturating_sub(1)).unwrap_or(start_char);
     Range {
         start: Position {
             line: start_line,

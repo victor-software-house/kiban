@@ -302,6 +302,12 @@ pub fn setup_fragment_index_corpus() -> FragmentIndexCorpus {
                     },
                     tokens: 40,
                     lines: 8,
+                    tier: 1,
+                    scope: None,
+                    is_exported: false,
+                    ast_shape: 0,
+                    subtree_hashes: Vec::new(),
+                    stmt_hashes: Vec::new(),
                 })
                 .collect();
             (format!("src/mod_{file_idx}.rs"), frags)

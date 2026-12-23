@@ -115,6 +115,7 @@ fn check_no_escaped_quote(path: &str, node: Node<'_>, source: &[u8], out: &mut V
             "Use a Nix ''...'' indented string literal instead of escaping quotes.".to_owned(),
         ),
         fix,
+        related: Vec::new(),
     });
 }
 
@@ -264,6 +265,7 @@ fn push_inline_shell_diag(path: &str, node: Node<'_>, out: &mut Vec<Diagnostic>)
             "Move the script to a standalone .sh file loaded with builtins.readFile.".to_owned(),
         ),
         fix: None,
+        related: Vec::new(),
     });
 }
 
@@ -280,6 +282,7 @@ fn check_no_parent_path(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec
             message: "Nix path climbs a parent directory with ..".to_owned(),
             note: Some("Anchor paths from repoRoot = ./. in flake.nix instead of ../.".to_owned()),
             fix: None,
+            related: Vec::new(),
         });
     }
 }

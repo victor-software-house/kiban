@@ -11,7 +11,7 @@ use crate::diagnostic::{Diagnostic, Span};
 use crate::error::KibanError;
 use crate::{VERSION, private_io};
 
-const CACHE_SCHEMA_VERSION: u32 = 3;
+const CACHE_SCHEMA_VERSION: u32 = 4;
 const MAX_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAC_KEY_CONTEXT: &str = "kiban remote eval cache snapshot v1";
 const MAC_PREFIX: &[u8] = b"kiban-mac-v1:";
@@ -122,6 +122,34 @@ pub struct CachedFileView<'a> {
     pub duplicates: Option<&'a [DuplicateFragment]>,
 }
 
+const fn default_fragment_tier() -> u8 {
+    1
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+const fn is_tier_one(tier: &u8) -> bool {
+    *tier == 1
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+const fn is_false(flag: &bool) -> bool {
+    !*flag
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+const fn is_zero_u64(val: &u64) -> bool {
+    *val == 0
+}
+
 /// Cached structural clone fragment extracted from one source file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DuplicateFragment {
@@ -135,6 +163,24 @@ pub struct DuplicateFragment {
     pub tokens: usize,
     /// Inclusive source line count.
     pub lines: usize,
+    /// Detection tier (`1` exact or renamed, `2` gapped, `3` near-miss).
+    #[serde(default = "default_fragment_tier", skip_serializing_if = "is_tier_one")]
+    pub tier: u8,
+    /// Optional enclosing function, method, or type name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// True when the fragment sits inside a public or exported item.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_exported: bool,
+    /// Depth-2 AST-shape hash for structural baseline matching.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub ast_shape: u64,
+    /// Optional normalized subtree multiset hashes for Tier-3 near-miss checks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtree_hashes: Vec<u64>,
+    /// Optional per-statement digests for Tier-2 gapped sibling chaining.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stmt_hashes: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
