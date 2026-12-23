@@ -229,3 +229,53 @@ fn detect_language(rel_path: &str, bytes: &[u8]) -> Option<Language> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use kiban_core::plan::Plan;
+    use kiban_syntax::lang::Language;
+
+    use super::{SyntaxErrorPolicy, WorkspacePool, detect_language};
+
+    #[test]
+    fn workspace_pool_handles_syntax_errors_shebangs_and_missing_disk_files() {
+        let mut pool = WorkspacePool::new();
+        let plan = Plan::default();
+        let broken = pool
+            .update_buffer(
+                &plan,
+                None,
+                "src/bad.rs",
+                "pub fn broken( {",
+                SyntaxErrorPolicy::SkipPeers,
+            )
+            .expect("broken outcome");
+        assert!(
+            broken.has_syntax_error && !broken.delta.dup_changed,
+            "SkipPeers guards syntax errors"
+        );
+        let ok = pool
+            .update_buffer(
+                &plan,
+                None,
+                "src/ok.rs",
+                "pub fn ok() -> i32 { 1 }",
+                SyntaxErrorPolicy::IncludePeers,
+            )
+            .expect("valid outcome");
+        assert!(!ok.has_syntax_error, "valid code parses cleanly");
+        pool.reload_from_disk(
+            Path::new("/nonexistent-kiban-dir"),
+            &plan,
+            None,
+            "src/ok.rs",
+        );
+        assert_eq!(
+            detect_language("bin/tool", b"#!/usr/bin/env bash\necho hi\n"),
+            Some(Language::Bash),
+            "shebang detects bash"
+        );
+    }
+}

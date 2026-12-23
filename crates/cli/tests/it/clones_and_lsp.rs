@@ -553,5 +553,20 @@ fn lsp_publishes_cross_file_clones_with_related_information_and_debounced_update
         "LSP relatedInformation must link to peer_a.rs: {published:?}"
     );
 
+    // Reload config and close peer_b.
+    let cfg_uri = format!("file://{}/kiban.luau", repo.path().display());
+    client
+        .notify(
+            "textDocument/didSave",
+            &json!({ "textDocument": { "uri": cfg_uri } }),
+        )
+        .expect("didSave config reload");
+    client
+        .notify(
+            "textDocument/didClose",
+            &json!({ "textDocument": { "uri": edited_uri } }),
+        )
+        .expect("didClose peer_b");
+
     client.shutdown();
 }
