@@ -15,5 +15,6 @@ mod mise_and_specs;
 mod plan;
 mod rust_structure;
 mod schema_ssot;
+mod size_budget;
 mod std_rules_parity;
 mod workflow_policy;

@@ -196,6 +196,27 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         ],
     },
     LuauTable {
+        name: "SizeBudgetSpec",
+        fields: &[
+            LuauField {
+                name: phase1::size_budget::COMPRESSED_MAX_BYTES,
+                annotation: "number?",
+            },
+            LuauField {
+                name: phase1::size_budget::UNPACKED_MAX_BYTES,
+                annotation: "number?",
+            },
+            LuauField {
+                name: phase1::size_budget::COMPRESSION_LEVEL,
+                annotation: "number?",
+            },
+            LuauField {
+                name: phase1::size_budget::WARN_RATIO,
+                annotation: "number?",
+            },
+        ],
+    },
+    LuauTable {
         name: "SyntaxNode",
         fields: &[
             LuauField {

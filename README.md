@@ -17,7 +17,7 @@ The name comes from Japanese 基盤 ("foundation, bedrock").
 
 ## Status
 
-Version `0.0.0` (first release will be `0.0.1`).
+Version `0.0.4` (pre-1.0 active development; see `Cargo.toml` for the current release).
 
 ## License
 

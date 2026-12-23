@@ -10,6 +10,7 @@ use std::path::Path;
 use kiban_core::cache::FileStructureSummary;
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
+use kiban_core::fs_path::parent_dir;
 use kiban_core::pack::RUST_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::rust_scope::is_cfg_test_only_attribute;
@@ -460,8 +461,4 @@ fn join_posix(dir: &str, leaf: &str) -> String {
 
 fn has_src_component(rel_path: &str) -> bool {
     rel_path.split('/').any(|part| part == "src")
-}
-
-fn parent_dir(rel_path: &str) -> &str {
-    rel_path.rsplit_once('/').map_or("", |(parent, _)| parent)
 }

@@ -16,19 +16,15 @@ use kiban_engine::rules::CompiledRules;
 use kiban_luau::sandbox::evaluate_plan;
 use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 use lsp_server::{Connection, Message, Notification, Request, Response};
-use lsp_types::notification::{
-    DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, DidSaveTextDocument,
-    Notification as LspNotification, PublishDiagnostics,
-};
-use lsp_types::request::{CodeActionRequest, Formatting, Request as LspRequest};
-use lsp_types::{
-    CodeActionParams, Diagnostic as LspDiagnostic, DidChangeTextDocumentParams,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
-    DocumentFormattingParams, PublishDiagnosticsParams, TextEdit as LspTextEdit, Uri,
-};
 use serde_json::Value as JsonValue;
 
 use super::convert::{full_document_edit, quick_fix_actions, rel_path_for_uri, to_lsp_diagnostic};
+use super::proto::{
+    CodeActionParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentFormattingParams, LspDiagnostic,
+    LspTextEdit, METHOD_CODE_ACTION, METHOD_DID_CHANGE, METHOD_DID_CLOSE, METHOD_DID_OPEN,
+    METHOD_DID_SAVE, METHOD_FORMATTING, METHOD_PUBLISH_DIAGNOSTICS, PublishDiagnosticsParams, Uri,
+};
 use crate::cli::current_host_os;
 
 const METHOD_NOT_FOUND: i32 = -32601;
@@ -152,8 +148,8 @@ impl LspSession {
 
     fn handle_request(&mut self, req: Request) -> Response {
         match req.method.as_str() {
-            CodeActionRequest::METHOD => self.handle_code_action(req),
-            Formatting::METHOD => self.handle_formatting(req),
+            METHOD_CODE_ACTION => self.handle_code_action(req),
+            METHOD_FORMATTING => self.handle_formatting(req),
             other => Response::new_err(
                 req.id,
                 METHOD_NOT_FOUND,
@@ -221,7 +217,7 @@ impl LspSession {
         not: Notification,
     ) -> Result<(), KibanError> {
         match not.method.as_str() {
-            DidOpenTextDocument::METHOD => {
+            METHOD_DID_OPEN => {
                 let Ok(params) = serde_json::from_value::<DidOpenTextDocumentParams>(not.params)
                 else {
                     return Ok(());
@@ -234,7 +230,7 @@ impl LspSession {
                     EvalMode::Full,
                 )?;
             }
-            DidChangeTextDocument::METHOD => {
+            METHOD_DID_CHANGE => {
                 let Ok(params) = serde_json::from_value::<DidChangeTextDocumentParams>(not.params)
                 else {
                     return Ok(());
@@ -249,14 +245,14 @@ impl LspSession {
                     )?;
                 }
             }
-            DidSaveTextDocument::METHOD => {
+            METHOD_DID_SAVE => {
                 let Ok(params) = serde_json::from_value::<DidSaveTextDocumentParams>(not.params)
                 else {
                     return Ok(());
                 };
                 self.handle_save(connection, params)?;
             }
-            DidCloseTextDocument::METHOD => {
+            METHOD_DID_CLOSE => {
                 let Ok(params) = serde_json::from_value::<DidCloseTextDocumentParams>(not.params)
                 else {
                     return Ok(());
@@ -423,7 +419,7 @@ fn publish_diagnostics(
     };
     let encoded = serde_json::to_value(params)
         .map_err(|err| KibanError::Eval(format!("failed to encode publishDiagnostics: {err}")))?;
-    let note = Notification::new(PublishDiagnostics::METHOD.to_owned(), encoded);
+    let note = Notification::new(METHOD_PUBLISH_DIAGNOSTICS.to_owned(), encoded);
     connection
         .sender
         .send(Message::Notification(note))

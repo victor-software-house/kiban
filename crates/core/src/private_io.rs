@@ -1,11 +1,8 @@
 //! Private file IO, file locks, and server hardening via [`unixd_os`].
 
 use std::path::Path;
-#[cfg(unix)]
-use std::process;
-#[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::{fs, io};
+use std::{fs, io, process};
 
 #[cfg(unix)]
 use unixd_os::hardening;
@@ -21,7 +18,6 @@ use unixd_os::private::{
 
 use crate::error::KibanError;
 
-#[cfg(unix)]
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Reads a regular user-owned file up to `max_bytes` without following links.
@@ -86,6 +82,52 @@ pub fn write_private_atomic_with_policy(
         let _ = policy;
         write_private_atomic_fallback(path, bytes)
     }
+}
+
+/// Writes `bytes` to `target` atomically via a sibling temporary file and
+/// rename, creating missing parent directories and preserving existing file
+/// permissions when `target` already exists.
+///
+/// # Errors
+///
+/// Returns [`KibanError::Io`] if directory creation, temp-file write, or
+/// atomic rename fails.
+pub fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), KibanError> {
+    if let Some(parent) = target.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|err| KibanError::io(parent, err))?;
+    }
+    let parent = target
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let file_name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("file");
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = process::id();
+    let temp_path = parent.join(format!(".{file_name}.kiban-tmp.{pid}.{seq}"));
+
+    let original_perms = fs::metadata(target).ok().map(|meta| meta.permissions());
+
+    if let Err(err) = fs::write(&temp_path, bytes) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(KibanError::io(&temp_path, err));
+    }
+
+    if let Some(perms) = original_perms {
+        let _ = fs::set_permissions(&temp_path, perms);
+    }
+
+    if let Err(err) = fs::rename(&temp_path, target) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(KibanError::io(target, err));
+    }
+
+    Ok(())
 }
 
 /// Returns the effective user ID of the current process.

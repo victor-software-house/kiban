@@ -44,6 +44,8 @@ pub enum Command {
     Plan(PlanArgs),
     /// Manage trust for repo LSP callbacks.
     Trust(TrustArgs),
+    /// Check stripped release binary size against configurable byte caps.
+    CheckSize(CheckSizeArgs),
     /// Print shell completion scripts.
     #[command(flatten)]
     Completion(CompletionCommand),
@@ -218,6 +220,30 @@ pub struct PlanArgs {
     /// Named overlay merged on top of the selected profile.
     #[arg(long, value_name = "NAME")]
     pub overlay: Option<String>,
+}
+
+/// Arguments for `kiban check-size`.
+#[derive(Debug, Args)]
+pub struct CheckSizeArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Override maximum compressed archive size in bytes.
+    #[arg(long, value_name = "BYTES")]
+    pub compressed_max_bytes: Option<u64>,
+    /// Override maximum unpacked binary size in bytes.
+    #[arg(long, value_name = "BYTES")]
+    pub unpacked_max_bytes: Option<u64>,
+    /// Override gzip compression level (`1` through `9`).
+    #[arg(long, value_name = "LEVEL")]
+    pub compression_level: Option<u8>,
+    /// Override headroom warning ratio (`0.0 < ratio <= 1.0`).
+    #[arg(long, value_name = "RATIO")]
+    pub warn_ratio: Option<f64>,
+    /// Path to the stripped release binary (defaults to
+    /// `target/release/kiban`).
+    #[arg(value_name = "BINARY", value_hint = ValueHint::FilePath)]
+    pub binary: Option<PathBuf>,
 }
 
 /// Arguments for `kiban trust`.

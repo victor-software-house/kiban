@@ -28,6 +28,7 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 | `kiban mcp` | Start the MCP server over stdio | none |
 | `kiban plan` | Read Phase 1 config and print the plan or needed tools | read-only, idempotent |
 | `kiban trust` | Manage trust for repo LSP callbacks | idempotent |
+| `kiban check-size` | Check stripped release binary size against configurable byte caps | read-only, idempotent |
 | `kiban completion` | Print the script that loads shell completion for this command | none |
 
 Run `kiban describe <command> --json` or `kiban <command> --help` for exact flags, defaults, and input schemas.
@@ -43,6 +44,8 @@ kiban check --format json
 kiban fix --changed
 # Regenerate merged Luau type declarations and JSON Schema
 kiban ide setup --json
+# Check a stripped release binary against size caps
+kiban check-size target/release/kiban --json
 ```
 
 ## Output, input, and environment

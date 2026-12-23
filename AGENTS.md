@@ -18,7 +18,7 @@
 
 ## Releases
 
-- Starts at `0.0.0`; the first release is `0.0.1`.
+- Versioned in `Cargo.toml` and managed via changesets.
 - Releases ship static archives for `linux-x64-musl`, `linux-arm64-musl`, and `darwin-arm64` with `packslip.sigstore.json`, usage specs, skills, and `luau-lsp` types.
 
 ## Writing

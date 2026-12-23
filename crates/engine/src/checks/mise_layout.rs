@@ -9,12 +9,13 @@ use std::sync::LazyLock;
 
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
+use kiban_core::fs_path::is_executable_file;
 use kiban_core::pack::MISE_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use regex::Regex;
 
 pub use self::script_rules::ScriptMode;
-use self::script_rules::{evaluate_script_file, is_executable_file};
+use self::script_rules::evaluate_script_file;
 use self::toml_rules::evaluate_toml_file;
 use super::{Selector, line_span, pack_or_selector_active};
 use crate::files::DiscoveredFile;

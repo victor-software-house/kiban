@@ -5,9 +5,10 @@ use std::fs;
 use std::path::Path;
 
 use kiban_core::error::KibanError;
+use kiban_core::fs_path::read_json_string_list;
 use kiban_core::plan::Plan;
+use kiban_core::yaml::parse_yaml_to_json;
 use regex::Regex;
-use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde_json::{Map, Value};
 
 use super::super::lookup_override;
@@ -106,7 +107,7 @@ impl WorkflowConfig {
             }
         }
 
-        let draft_events = read_string_list(&merged, "drafts", "types").unwrap_or_else(|| {
+        let draft_events = read_json_string_list(&merged, "drafts", "types").unwrap_or_else(|| {
             DEFAULT_DRAFT_TYPES
                 .iter()
                 .map(|s| (*s).to_owned())
@@ -114,7 +115,7 @@ impl WorkflowConfig {
         });
         let draft_condition = read_string(&merged, "drafts", "condition")
             .unwrap_or_else(|| DEFAULT_DRAFT_CONDITION.to_owned());
-        let concurrency_endings = read_string_list(&merged, "concurrency", "endings")
+        let concurrency_endings = read_json_string_list(&merged, "concurrency", "endings")
             .unwrap_or_else(|| {
                 DEFAULT_CONCURRENCY_ENDINGS
                     .iter()
@@ -128,7 +129,7 @@ impl WorkflowConfig {
                     .map(|s| (*s).to_owned())
                     .collect()
             });
-        let hosted_runners: BTreeSet<String> = read_string_list(&merged, "labels", "hosted")
+        let hosted_runners: BTreeSet<String> = read_json_string_list(&merged, "labels", "hosted")
             .unwrap_or_else(|| {
                 DEFAULT_HOSTED_RUNNERS
                     .iter()
@@ -137,7 +138,7 @@ impl WorkflowConfig {
             })
             .into_iter()
             .collect();
-        let allowed_runners: BTreeSet<String> = read_string_list(&merged, "labels", "allowed")
+        let allowed_runners: BTreeSet<String> = read_json_string_list(&merged, "labels", "allowed")
             .unwrap_or_default()
             .into_iter()
             .collect();
@@ -148,7 +149,7 @@ impl WorkflowConfig {
             KibanError::Plan(format!("invalid workflow labels.superseded regex: {err}"))
         })?;
         let top_level_permissions: BTreeSet<String> =
-            read_string_list(&merged, "permissions", "top_level")
+            read_json_string_list(&merged, "permissions", "top_level")
                 .unwrap_or_else(|| {
                     DEFAULT_TOP_LEVEL_PERMISSIONS
                         .iter()
@@ -163,7 +164,7 @@ impl WorkflowConfig {
             KibanError::Plan(format!("invalid workflow pins.pattern regex: {err}"))
         })?;
         let max_script_commands = read_usize(&merged, "scripts", "commands").unwrap_or(1);
-        let mise_env_profiles = read_string_list(&merged, "mise_env", "profiles")
+        let mise_env_profiles = read_json_string_list(&merged, "mise_env", "profiles")
             .unwrap_or_else(|| vec!["ci".to_owned()]);
         let mise_env_exempt = read_mise_env_exempt(&merged);
         let exceptions = read_exceptions(&merged);
@@ -244,15 +245,6 @@ fn read_usize(root: &Value, section: &str, key: &str) -> Option<usize> {
         .and_then(|n| usize::try_from(n).ok())
 }
 
-fn read_string_list(root: &Value, section: &str, key: &str) -> Option<Vec<String>> {
-    let arr = root.get(section)?.get(key)?.as_array()?;
-    Some(
-        arr.iter()
-            .filter_map(|item| item.as_str().map(str::to_owned))
-            .collect(),
-    )
-}
-
 fn read_stringish_list(root: &Value, section: &str, key: &str) -> Option<Vec<String>> {
     let arr = root.get(section)?.get(key)?.as_array()?;
     Some(arr.iter().map(json_scalar_to_string).collect())
@@ -317,57 +309,6 @@ pub(super) fn json_scalar_to_string(val: &Value) -> String {
         Value::Number(n) => n.to_string(),
         Value::Null => String::new(),
         Value::Array(_) | Value::Object(_) => val.to_string(),
-    }
-}
-
-pub(super) fn parse_yaml_to_json(raw: &str) -> Result<Value, KibanError> {
-    let docs = Yaml::load_from_str(raw)
-        .map_err(|err| KibanError::Eval(format!("invalid YAML document: {err}")))?;
-    let Some(first) = docs.first() else {
-        return Ok(Value::Object(Map::new()));
-    };
-    Ok(yaml_to_json(first))
-}
-
-fn yaml_scalar_key(node: &Yaml<'_>) -> Option<String> {
-    match node {
-        Yaml::Value(Scalar::String(s)) => Some(s.as_ref().to_owned()),
-        Yaml::Value(Scalar::Integer(n)) => Some(n.to_string()),
-        Yaml::Value(Scalar::Boolean(b)) => Some(b.to_string()),
-        Yaml::Representation(raw, _, _) => Some(raw.as_ref().to_owned()),
-        Yaml::Value(Scalar::Null | Scalar::FloatingPoint(_))
-        | Yaml::Sequence(_)
-        | Yaml::Mapping(_)
-        | Yaml::Tagged(_, _)
-        | Yaml::Alias(_)
-        | Yaml::BadValue => None,
-    }
-}
-
-fn yaml_to_json(node: &Yaml<'_>) -> Value {
-    match node {
-        Yaml::Value(scalar) => match scalar {
-            Scalar::Null => Value::Null,
-            Scalar::Boolean(b) => Value::Bool(*b),
-            Scalar::Integer(i) => Value::from(*i),
-            Scalar::FloatingPoint(f) => {
-                serde_json::Number::from_f64(f.into_inner()).map_or(Value::Null, Value::Number)
-            }
-            Scalar::String(s) => Value::String(s.as_ref().to_owned()),
-        },
-        Yaml::Representation(raw, _, _) => Value::String(raw.as_ref().to_owned()),
-        Yaml::Sequence(items) => Value::Array(items.iter().map(yaml_to_json).collect()),
-        Yaml::Mapping(entries) => {
-            let mut map = Map::with_capacity(entries.len());
-            for (k, v) in entries {
-                if let Some(key) = yaml_scalar_key(k) {
-                    map.insert(key, yaml_to_json(v));
-                }
-            }
-            Value::Object(map)
-        }
-        Yaml::Tagged(_, inner) => yaml_to_json(inner),
-        Yaml::Alias(_) | Yaml::BadValue => Value::Null,
     }
 }
 

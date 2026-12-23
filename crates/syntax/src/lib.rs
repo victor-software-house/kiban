@@ -20,6 +20,7 @@
 
 pub mod ignore;
 pub mod lang;
+pub mod path;
 pub mod rust_scope;
 pub mod rust_string;
 

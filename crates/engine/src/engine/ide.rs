@@ -2,12 +2,13 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::{env, fs, process};
+use std::{env, fs};
 
 use kiban_core::error::KibanError;
 use kiban_core::luau_api::render_std_luau_defs;
 use kiban_core::pack::PackSource;
 use kiban_core::plan::Plan;
+use kiban_core::private_io::write_atomic;
 use serde::Serialize;
 use toml::Value as TomlValue;
 use toml::map::Map as TomlMap;
@@ -57,7 +58,7 @@ pub fn run_ide_setup(
 ) -> Result<IdeSetupReport, KibanError> {
     let types_path = repo_root.join(".kiban").join(".cache").join("types.d.luau");
     let merged_defs = render_merged_defs(plan, pack_source);
-    atomic_write_text(&types_path, &merged_defs)?;
+    write_atomic(&types_path, merged_defs.as_bytes())?;
 
     let schema_path = match &options.schema_output_path {
         Some(path) => path.clone(),
@@ -66,7 +67,7 @@ pub fn run_ide_setup(
         })?,
     };
     let baseline_schema = BaselineFile::render_json_schema();
-    atomic_write_text(&schema_path, &baseline_schema)?;
+    write_atomic(&schema_path, baseline_schema.as_bytes())?;
 
     let tombi_config_path = match &options.tombi_config_path {
         Some(path) => path.clone(),
@@ -200,7 +201,7 @@ fn register_tombi_baseline_schema(
 
     let rendered = toml::to_string_pretty(&TomlValue::Table(root_table))
         .map_err(|err| KibanError::Eval(format!("failed to encode tombi config: {err}")))?;
-    atomic_write_text(tombi_config_path, &rendered)
+    write_atomic(tombi_config_path, rendered.as_bytes())
 }
 
 fn build_baseline_schema_entry(schema_path: &Path) -> TomlValue {
@@ -232,24 +233,4 @@ fn is_kiban_baseline_schema_entry(val: &TomlValue) -> bool {
                 .filter_map(TomlValue::as_str)
                 .any(|pat| pat.contains(".kiban/baseline.toml"))
         })
-}
-
-fn atomic_write_text(target: &Path, content: &str) -> Result<(), KibanError> {
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|err| KibanError::io(parent, err))?;
-    }
-    let tmp_name = format!(
-        ".{}.kiban.tmp.{}",
-        target
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("file"),
-        process::id()
-    );
-    let tmp = target.with_file_name(tmp_name);
-    fs::write(&tmp, content.as_bytes()).map_err(|err| KibanError::io(&tmp, err))?;
-    fs::rename(&tmp, target).map_err(|err| {
-        let _ = fs::remove_file(&tmp);
-        KibanError::io(target, err)
-    })
 }

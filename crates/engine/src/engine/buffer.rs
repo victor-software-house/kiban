@@ -4,6 +4,7 @@ use std::path::Path;
 
 use kiban_core::diagnostic::{Diagnostic, TextEdit, sort_diagnostics};
 use kiban_core::error::KibanError;
+use kiban_core::fs_path::is_executable_file;
 use kiban_core::plan::Plan;
 use kiban_core::trust::TrustLevel;
 use kiban_syntax::Parser;
@@ -261,17 +262,4 @@ fn script_mode_for_path(repo_root: &Path, rel_path: &str, source: &str) -> Scrip
         return ScriptMode::Executable;
     }
     ScriptMode::NotExecutable
-}
-
-#[cfg(unix)]
-fn is_executable_file(path: &Path) -> bool {
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::metadata(path).is_ok_and(|meta| meta.is_file() && (meta.permissions().mode() & 0o111 != 0))
-}
-
-#[cfg(not(unix))]
-fn is_executable_file(path: &Path) -> bool {
-    path.is_file()
 }

@@ -13,8 +13,9 @@ use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
 use kiban_core::pack::WORKFLOW_PACKS;
 use kiban_core::plan::{Plan, Severity};
+use kiban_core::yaml::parse_yaml_to_json;
 
-use self::config::{WorkflowConfig, WorkflowException, parse_yaml_to_json};
+use self::config::{WorkflowConfig, WorkflowException};
 use super::{Selector, file_diag, line_span, pack_or_selector_active, rule_selected};
 use crate::files::DiscoveredFile;
 

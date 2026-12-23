@@ -71,6 +71,8 @@ pub mod phase1 {
     pub const PROFILE: &str = "profile";
     /// Global `overlay "<name>" { ... }`.
     pub const OVERLAY: &str = "overlay";
+    /// Global `size_budget { ... }`.
+    pub const SIZE_BUDGET: &str = "size_budget";
 
     /// Keys accepted by `RepoSpec`.
     pub mod repo {
@@ -146,6 +148,18 @@ pub mod phase1 {
         pub const DISABLE: &str = "disable";
         /// Extra check IDs enabled by the overlay.
         pub const RUN: &str = "run";
+    }
+
+    /// Keys accepted by `SizeBudgetSpec`.
+    pub mod size_budget {
+        /// Maximum compressed release binary bytes.
+        pub const COMPRESSED_MAX_BYTES: &str = "compressed_max_bytes";
+        /// Maximum unpacked stripped release binary bytes.
+        pub const UNPACKED_MAX_BYTES: &str = "unpacked_max_bytes";
+        /// Gzip compression level (`1` through `9`).
+        pub const COMPRESSION_LEVEL: &str = "compression_level";
+        /// Headroom warning ratio (`0.0 < warn_ratio <= 1.0`).
+        pub const WARN_RATIO: &str = "warn_ratio";
     }
 }
 
@@ -332,6 +346,11 @@ pub const PHASE1_FUNCTIONS: &[LuauFunctionDecl] = &[
         name: phase1::OVERLAY,
         params: "name: string",
         returns: "(spec: OverlaySpec) -> ()",
+    },
+    LuauFunctionDecl {
+        name: phase1::SIZE_BUDGET,
+        params: "spec: SizeBudgetSpec",
+        returns: "()",
     },
 ];
 

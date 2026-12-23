@@ -12,6 +12,8 @@ use kiban_engine::engine::CheckReport;
 use kiban_engine::ide::IdeSetupReport;
 use serde::Serialize;
 
+use super::size_budget::SizeBudgetOutcome;
+
 /// Unified output returned by [`super::execute`] for every subcommand.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
@@ -30,6 +32,8 @@ pub enum CliOutput {
     IdeSetup(IdeSetupReport),
     /// Result of `kiban trust`.
     Trust(TrustOutcome),
+    /// Result of `kiban check-size`.
+    SizeBudget(SizeBudgetOutcome),
     /// Shell completion script returned by `kiban completion <shell>`.
     Script(Script),
     /// Empty result for long-lived stdio servers (`kiban lsp`, `kiban mcp`).
@@ -46,6 +50,7 @@ impl Present for CliOutput {
             Self::Fix(outcome) => outcome.present(),
             Self::IdeSetup(report) => present_ide_setup(report),
             Self::Trust(outcome) => outcome.present(),
+            Self::SizeBudget(outcome) => outcome.present(),
             Self::Script(script) => script.present(),
             Self::Empty(empty) => empty.present(),
         }
@@ -56,6 +61,7 @@ impl Present for CliOutput {
             Self::Check(outcome) => outcome.exit_code(),
             Self::Diagnostics(outcome) => outcome.exit_code(),
             Self::Fix(outcome) => outcome.exit_code(),
+            Self::SizeBudget(outcome) => outcome.exit_code(),
             Self::Plan(_)
             | Self::PlanTools(_)
             | Self::IdeSetup(_)
