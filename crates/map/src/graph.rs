@@ -613,9 +613,12 @@ fn index_definers_and_callers<'a>(
     let mut callers_by_name: SymbolPostingMap<'a> = HashMap::new();
     for (caller_idx, entry) in files.iter().enumerate() {
         for ident in &entry.references {
-            // Skip self-declared names unless explicitly imported from another
-            // module so sibling definers do not synthesize fake mutual edges.
-            let is_explicit_import = entry.imports.iter().any(|imp| imp.contains(ident.as_str()));
+            // Skip self-declared names unless explicitly imported as a whole
+            // segment from another module.
+            let is_explicit_import = entry.imports.iter().any(|imp| {
+                imp.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .any(|seg| seg == ident.as_str())
+            });
             if !is_explicit_import && entry.symbols.iter().any(|sym| sym.name == *ident) {
                 continue;
             }

@@ -1,5 +1,7 @@
 //! `kiban preflight` subcommand handler.
 
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::fs;
 use std::io::{self, Read as _};
 use std::path::Path;
@@ -8,7 +10,7 @@ use std::time::Instant;
 use anyhow::Result;
 use kiban_core::plan::Plan;
 use kiban_engine::engine::duplicates::DuplicateRunner;
-use kiban_index::{FileIndexEntry, WorkspaceIndex};
+use kiban_index::WorkspaceIndex;
 use kiban_map::{
     CollisionConfig, MapConfig, PreflightConfig, PreflightQuery, SnippetCloneMatch, run_preflight,
 };
@@ -16,6 +18,8 @@ use kiban_syntax::lang::Language;
 
 use crate::cli::{CliOutput, PreflightArgs, is_mcp_server_active, resolve_root, usage_error};
 use crate::commands::index_cache::{load_or_refresh_index, load_plan_or_default};
+
+const MAX_CANDIDATES: usize = 64;
 
 pub(crate) fn run_preflight_cmd(args: PreflightArgs) -> Result<CliOutput> {
     let repo_root = resolve_root(args.dir)?;
@@ -116,33 +120,44 @@ fn preview_snippet_clones_for_target(
         return Vec::new();
     };
 
-    // Narrow candidate files with the index before reading disk bytes.
+    // Maintain a bounded top-64 min-heap over the warm index so memory stays
+    // O(K) without sorting all workspace files.
     let snippet_tokens = extract_snippet_tokens(snippet);
-    let mut ranked: Vec<(usize, &FileIndexEntry)> = Vec::new();
+    let mut top_heap: BinaryHeap<Reverse<(usize, &str)>> =
+        BinaryHeap::with_capacity(MAX_CANDIDATES + 1);
     for entry in index.entries() {
         if entry.lang != lang {
             continue;
         }
-        if snippet_tokens.is_empty() {
-            ranked.push((1, entry));
-            continue;
+        let shared = if snippet_tokens.is_empty() {
+            1
+        } else {
+            snippet_tokens
+                .iter()
+                .filter(|tok| {
+                    entry.references.binary_search(tok).is_ok()
+                        || entry.symbols.iter().any(|sym| sym.name == **tok)
+                })
+                .count()
+        };
+        if top_heap.len() < MAX_CANDIDATES {
+            top_heap.push(Reverse((shared, entry.path.as_str())));
+        } else if let Some(&Reverse((min_shared, min_path))) = top_heap.peek()
+            && (shared > min_shared || (shared == min_shared && entry.path.as_str() < min_path))
+        {
+            let _ = top_heap.pop();
+            top_heap.push(Reverse((shared, entry.path.as_str())));
         }
-        let shared = snippet_tokens
-            .iter()
-            .filter(|tok| {
-                entry.references.binary_search(tok).is_ok()
-                    || entry.symbols.iter().any(|sym| sym.name == **tok)
-            })
-            .count();
-        ranked.push((shared, entry));
     }
-    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
+
+    let mut ranked: Vec<(usize, &str)> = top_heap.into_iter().map(|Reverse(pair)| pair).collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
 
     let mut workspace_files = Vec::new();
-    for (_, entry) in ranked.into_iter().take(64) {
-        let abs = repo_root.join(&entry.path);
+    for (_, path) in ranked {
+        let abs = repo_root.join(path);
         if let Ok(bytes) = fs::read(&abs) {
-            workspace_files.push((entry.path.clone(), entry.lang, bytes));
+            workspace_files.push((path.to_owned(), lang, bytes));
         }
     }
 
