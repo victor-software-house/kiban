@@ -140,7 +140,7 @@ pub fn classify_generated(
                 && !trimmed.starts_with("//!"))
                 || (trimmed.starts_with('#')
                     && !trimmed.starts_with("#[")
-                    && !trimmed.starts_with("#!"))
+                    && !trimmed.starts_with("#!["))
                 || trimmed.starts_with("--");
             if !in_block_comment && !starts_block && !is_line_comment {
                 break;

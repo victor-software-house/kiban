@@ -1,3 +1,5 @@
+use std::{env, fs};
+
 use kiban_syntax::Parser;
 use kiban_syntax::lang::Language;
 
@@ -74,9 +76,9 @@ fn persists_round_trip_and_handles_missing_or_corrupt_cache() {
     );
     assert_eq!(cfg.slab_config().min_ngram_len, 3);
 
-    let cache_dir = std::env::temp_dir().join("kiban-index-test-cache");
+    let cache_dir = env::temp_dir().join("kiban-index-test-cache");
     let cache_path = cache_dir.join("index.json");
-    let _ = std::fs::remove_dir_all(&cache_dir);
+    let _ = fs::remove_dir_all(&cache_dir);
     assert!(
         WorkspaceIndex::load_cache(&cache_path).is_empty(),
         "missing cache falls back to empty index"
@@ -95,5 +97,5 @@ fn persists_round_trip_and_handles_missing_or_corrupt_cache() {
         WorkspaceIndex::load_cache(&cache_dir).is_empty(),
         "unreadable cache path falls back to empty index"
     );
-    let _ = std::fs::remove_dir_all(&cache_dir);
+    let _ = fs::remove_dir_all(&cache_dir);
 }

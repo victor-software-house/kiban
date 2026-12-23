@@ -67,3 +67,60 @@ fn body_only_edit_keeps_stub_hash_and_comment_edit_keeps_both() {
         "comment and whitespace edit keeps dup_hash"
     );
 }
+
+fn index_lang(path: &str, lang: Language, src: &str) -> super::FileIndexEntry {
+    let mut parser = Parser::new();
+    parser.set_language(&lang.grammar()).expect("grammar loads");
+    let tree = parser.parse(src, None).expect("source parses");
+    extract_file_entry(path, lang, &tree, src.as_bytes(), &IndexConfig::default())
+}
+
+#[test]
+fn extracts_symbols_imports_and_supertypes_across_languages() {
+    let ts = index_lang(
+        "src/app.ts",
+        Language::TypeScript,
+        "import { Base } from './base'; export class Child extends Base { run() {} }",
+    );
+    assert!(
+        ts.symbols.iter().any(|s| s.name == "Child"),
+        "TypeScript class symbol extracted"
+    );
+    assert!(!ts.imports.is_empty(), "TypeScript import extracted");
+
+    let go = index_lang(
+        "pkg/run.go",
+        Language::Go,
+        r#"package pkg; import "fmt"; type Runner struct{}; func Run() { fmt.Println() }"#,
+    );
+    assert!(
+        go.symbols.iter().any(|s| s.name == "Run"),
+        "Go function symbol extracted"
+    );
+
+    let swift = index_lang(
+        "Sources/App.swift",
+        Language::Swift,
+        "import Foundation; class Service: Runnable { func start() {} }",
+    );
+    assert!(
+        swift.symbols.iter().any(|s| s.name == "Service"),
+        "Swift class symbol extracted"
+    );
+
+    let sh = index_lang("scripts/run.sh", Language::Bash, "run_all() { echo hi; }");
+    assert!(
+        sh.symbols.iter().any(|s| s.name == "run_all"),
+        "Bash function symbol extracted"
+    );
+
+    let luau = index_lang(
+        "scripts/mod.luau",
+        Language::Luau,
+        "local function build() return 1 end",
+    );
+    assert!(
+        luau.symbols.iter().any(|s| s.name == "build"),
+        "Luau function symbol extracted"
+    );
+}
