@@ -225,16 +225,14 @@ fn check_fix_dry_run_prints_edit_plan_without_touching_disk() {
         "--fix --dry-run must leave file bytes untouched on disk"
     );
 
-    // `kiban fix --dry-run` previews diagnostic fixes as unified diff too.
+    // `kiban fix --dry-run` previews formatter diffs without touching disk.
     let fix_dry = Command::new(KIBAN_BIN)
-        .args(["fix", "--dir", root_str, "--dry-run"])
+        .args(["fix", "--dir", root_str, "--dry-run", "--json"])
         .output()
         .expect("run kiban fix --dry-run");
     assert!(fix_dry.status.success(), "fix --dry-run succeeds");
-    assert!(
-        String::from_utf8_lossy(&fix_dry.stdout).contains("--- a/src/lib.rs"),
-        "fix --dry-run prints unified diff"
-    );
+    let fix_plan: Value = serde_json::from_slice(&fix_dry.stdout).expect("valid fix plan json");
+    assert_eq!(fix_plan["id"].as_str(), Some("kiban/fix"));
     let bad_fix = Command::new(KIBAN_BIN)
         .args(["fix", "--dir", root_str, "--min-confidence", "1.5"])
         .output()

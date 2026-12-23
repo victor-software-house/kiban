@@ -4,9 +4,8 @@ use anyhow::Result;
 use kiban_core::pack::CompositePackSource;
 use kiban_core::plan::DEFAULT_FIX_MIN_CONFIDENCE;
 use kiban_core::trust::TrustLevel;
-use kiban_engine::engine::{CheckOptions, run_check};
 use kiban_engine::files::{FileScope, discover_files};
-use kiban_engine::fix::{build_edit_plan_from_diagnostics, format_repo_files};
+use kiban_engine::fix::build_format_edit_plan;
 use kiban_luau::sandbox::evaluate_plan;
 
 use super::args::FixArgs;
@@ -32,15 +31,9 @@ pub(super) fn run_fix_cmd(args: FixArgs) -> Result<CliOutput> {
         FileScope::All
     };
 
-    let check = run_check(
-        &repo_root,
-        &plan,
-        &CheckOptions {
-            scope: scope.clone(),
-            ..CheckOptions::default()
-        },
-    )?;
-    let edit_plan = build_edit_plan_from_diagnostics(&repo_root, &check.diagnostics)?;
+    let discovered = discover_files(&repo_root, &plan.repo.generated, &scope)?;
+    let (edit_plan, errors) =
+        build_format_edit_plan(&repo_root, &plan, &discovered, TrustLevel::Trusted, None)?;
     if args.dry_run {
         return Ok(CliOutput::EditPlan(Box::new(edit_plan)));
     }
@@ -48,16 +41,13 @@ pub(super) fn run_fix_cmd(args: FixArgs) -> Result<CliOutput> {
     let mut files_modified = 0usize;
     if !edit_plan.files.is_empty() {
         let applied = edit_plan.apply_atomic(&repo_root, min_confidence)?;
-        files_modified += applied.files_modified;
+        files_modified = applied.files_modified;
     }
-
-    let discovered = discover_files(&repo_root, &plan.repo.generated, &scope)?;
-    let report = format_repo_files(&repo_root, &plan, &discovered, TrustLevel::Trusted, None)?;
-    for msg in &report.errors {
+    for msg in &errors {
         let _ = writeln!(io::stderr().lock(), "kiban fix: {msg}");
     }
     Ok(CliOutput::Fix(FixOutcome {
-        files_modified: files_modified + report.files_modified,
-        errors: report.errors,
+        files_modified,
+        errors,
     }))
 }

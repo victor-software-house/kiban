@@ -181,6 +181,67 @@ pub fn apply_text_edits(source: &str, edits: &[&TextEdit]) -> Option<String> {
     apply_text_edits_counted(source, edits).map(|(text, _)| text)
 }
 
+/// Builds an immutable [`EditPlan`] from [`format_buffer_with_adapters`] across
+/// all discovered repository files without writing to disk.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] if compiling rules or canonicalizing `repo_root`
+/// fails.
+pub fn build_format_edit_plan(
+    repo_root: &Path,
+    plan: &Plan,
+    discovered: &[DiscoveredFile],
+    trust_level: TrustLevel,
+    cache_dir: Option<&Path>,
+) -> Result<(EditPlan, Vec<String>), KibanError> {
+    let rules = CompiledRules::from_plan(plan)?;
+    let adapters = resolve_active_adapters(plan, &[], trust_level, cache_dir)?;
+    let canonical_root =
+        fs::canonicalize(repo_root).map_err(|err| KibanError::io(repo_root, err))?;
+    let mut files = Vec::new();
+    let mut errors = Vec::new();
+
+    for file in discovered {
+        let Some(resolved) = resolve_confined_target(&canonical_root, &file.path)? else {
+            continue;
+        };
+        let Ok(source) = fs::read_to_string(&resolved) else {
+            continue;
+        };
+        match format_buffer_with_adapters(
+            repo_root,
+            plan,
+            &rules,
+            &adapters,
+            &file.display_path,
+            &source,
+        ) {
+            Ok(Some(formatted)) => {
+                let edit = ByteEdit {
+                    start: 0,
+                    end: source.len(),
+                    replacement: formatted,
+                };
+                let fp = FileEditPlan::new(PathBuf::from(&file.display_path), &source, vec![edit])?;
+                if !fp.unified_diff.is_empty() {
+                    files.push(fp);
+                }
+            }
+            Ok(None) => {}
+            Err(err) => errors.push(err.to_string()),
+        }
+    }
+
+    let edit_plan = EditPlan {
+        id: "kiban/fix".to_owned(),
+        summary: format!("format {} file(s)", files.len()),
+        confidence: 1.0,
+        files,
+    };
+    Ok((edit_plan, errors))
+}
+
 /// Runs [`format_buffer_with_adapters`] across all discovered repository files
 /// and writes changed files atomically on disk.
 ///
