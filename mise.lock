@@ -49,9 +49,9 @@ url = "https://github.com/nushell/nushell/releases/download/0.117.0/nu-0.117.0-a
 url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/729066896"
 
 [[tools.rust]]
-version = "1.100.0"
+version = "1.100.1"
 backend = "core:rust"
-specifiers = ["1.100.0"]
+specifiers = ["1.100.1"]
 
 [tools.rust.options]
 components = "clippy"

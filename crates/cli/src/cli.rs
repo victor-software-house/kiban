@@ -9,6 +9,7 @@ mod ide;
 mod lsp;
 mod output;
 mod plan;
+mod skill;
 mod trust;
 
 use std::num::NonZeroU8;
@@ -16,7 +17,6 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use anyhow::Result;
-use ctl_core::catalog::skill::SkillProse;
 use ctl_core::catalog::{CommandHints, CommandMeta, ErrorKindDoc, Exposure};
 use ctl_core::prelude::*;
 use ctl_core::shell;
@@ -39,6 +39,7 @@ pub use self::output::{
     CheckOutcome, CliOutput, DiagnosticsOutcome, EmptyOutcome, FixOutcome, TrustOutcome,
 };
 use self::plan::run_plan_cmd;
+use self::skill::skill_doc;
 use self::trust::run_trust_cmd;
 
 const USAGE_EXIT: NonZeroU8 = NonZeroU8::MIN.saturating_add(1);
@@ -123,7 +124,7 @@ pub fn build_app() -> App<Cli> {
                 .error(usage)
                 .error(runtime),
         )
-        .with_skill_prose(skill_prose())
+        .skill(skill_doc())
         .view(|cli| match &cli.command {
             Command::Completion(_) => shell::view(cli.output.format),
             Command::Check(_)
@@ -311,24 +312,6 @@ pub(crate) const fn current_host_os() -> Option<TargetOs> {
     } else {
         None
     }
-}
-
-fn skill_prose() -> SkillProse {
-    SkillProse::new()
-        .trigger(
-            "Use in repositories with `.config/kiban.luau`, `.config/kiban/`, `kiban.luau`, or `.kiban/` to run rules, checks, Git hooks, IDE setup, or the LSP server.",
-        )
-        .constraint(
-            "Keep Phase 1 files (`.config/kiban.luau`, `.config/kiban/*.luau`, `kiban.luau`, `.kiban/*.luau`) pure and free of IO.",
-        )
-        .constraint(
-            "Put external packs under `.config/kiban/packs/`, `.kiban/packs/`, `.pm/kiban/`, `$PM_STATE_DIR/env/<hash>/kiban/`, `$KIBAN_PACKS_DIR`, or `<prefix>/share/kiban/`.",
-        )
-        .constraint("Built-in `@std/*` packs always win over external packs with the same name.")
-        .constraint("Run `kiban trust` before repo-local Phase 2 callbacks run inside `kiban lsp`.")
-        .workflow("Run `kiban plan --json` or `kiban plan --profile pre-push --tools` to inspect the active config and required tools.")
-        .workflow("Run `kiban check --format json` to evaluate active rules and Luau checks, or add `--fix` to apply safe autofixes.")
-        .workflow("Run `kiban ide setup --json` to regenerate merged Luau type declarations and the baseline JSON Schema.")
 }
 
 #[cfg(test)]

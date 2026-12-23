@@ -8,8 +8,8 @@ format = "usage"
 bin = "kiban"
 archive = "share/usage/kiban.kdl"
 
-# Agent skill shipped at the release commit.
+# Tier 1 agent skill stub packed into each release archive from `kiban skill --stub`.
 [[resource]]
 kind = "skill"
 name = "kiban"
-repo = "skills/kiban"
+archive = "share/skills/kiban"
