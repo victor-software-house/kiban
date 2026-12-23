@@ -1,5 +1,16 @@
 # Changelog
 
+## kiban [0.0.4](https://github.com/victor-software-house/kiban/compare/v0.0.3...v0.0.4) - 2026-12-23
+
+### Changed
+
+- Allow indented code blocks inside `ctl-core` `doc!`, `skill!`, and `topic!` macros under `rust/no-bare-multiline-string` ([`2750638`](https://github.com/victor-software-house/kiban/commit/2750638b223e2eb07c077639b8fae80959931728)).
+
+### Breaking
+
+- Move `kiban` to `ctl-core` `0.9.0-rc.9` with structured docs and native `kiban skill` topics (`packs`, `ide`).
+  Pack `share/skills/kiban/SKILL.md` in release tarballs via `packslip`, and drop `skills/kiban/SKILL.md` ([`a8dcabd`](https://github.com/victor-software-house/kiban/commit/a8dcabd67ed25a930b33dbaaf5094e2b560cd298)).
+
 ## kiban [0.0.3](https://github.com/victor-software-house/kiban/compare/v0.0.2...v0.0.3) - 2026-12-21
 
 - Upgrade `unixd-os` to `0.1.0-rc.2`.
