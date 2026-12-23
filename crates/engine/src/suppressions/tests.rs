@@ -119,3 +119,58 @@ fn ratchet_suppresses_fails_on_growth_flags_stale_and_prunes() {
     );
     assert!(after_prune.is_empty(), "prune clears stale warning");
 }
+
+#[test]
+fn scoped_suppress_all_preserves_out_of_scope_rules_and_escapes_control_chars() {
+    let dir = std::env::temp_dir().join("kiban-suppressions-scoped-test");
+    let _ = std::fs::remove_dir_all(&dir);
+    let cfg = kiban_core::plan::SuppressionsConfig {
+        path: ".kiban/suppressions.toml".to_owned(),
+        strict: true,
+    };
+
+    // Seed full file with two rules on src/other.rs.
+    let initial = vec![
+        sample_diag("src/other.rs", "rule/alpha", 1),
+        sample_diag("src/other.rs", "rule/beta", 2),
+        sample_diag("src/scoped.rs", "rule/alpha", 1),
+    ];
+    let _ = super::apply_count_ratchet(&dir, &cfg, super::RatchetMode::SuppressAll, initial, None)
+        .expect("initial suppress-all");
+
+    // Scoped runs touching only src/scoped.rs may still emit workspace findings
+    // on src/other.rs. Saved caps for rule/alpha and rule/beta must remain.
+    let scope = BTreeSet::from(["src/scoped.rs".to_owned()]);
+    let partial = vec![
+        sample_diag("src/scoped.rs", "rule/alpha", 1),
+        sample_diag("src/other.rs", "rule/gamma", 1),
+    ];
+    let _ = super::apply_count_ratchet(
+        &dir,
+        &cfg,
+        super::RatchetMode::SuppressAll,
+        partial,
+        Some(&scope),
+    )
+    .expect("scoped suppress-all");
+
+    let saved = SuppressionRatchetFile::load(&dir.join(&cfg.path)).expect("reload ratchet");
+    let other_rules = saved.counts.get("src/other.rs").expect("other entry");
+    assert_eq!(other_rules.get("rule/alpha"), Some(&1));
+    assert_eq!(other_rules.get("rule/beta"), Some(&1));
+    assert_eq!(other_rules.get("rule/gamma"), Some(&1));
+
+    // Escaping handles quotes, backslashes, and control characters cleanly.
+    let mut weird = SuppressionRatchetFile::default();
+    weird
+        .counts
+        .entry("src/a\"b\x07.rs".to_owned())
+        .or_default()
+        .insert("rule/x".to_owned(), 1);
+    let weird_path = dir.join(".kiban/weird.toml");
+    weird.save(&weird_path).expect("save escaped toml");
+    let loaded_weird = SuppressionRatchetFile::load(&weird_path).expect("parse escaped toml");
+    assert_eq!(loaded_weird.counts, weird.counts);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

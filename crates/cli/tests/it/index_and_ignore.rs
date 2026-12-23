@@ -216,3 +216,78 @@ fn inline_disable_and_count_ratchet_cli_flow() {
         "--prune-suppressions must shrink ratchet cleanly (stderr={stderr})"
     );
 }
+
+#[test]
+fn luau_policy_builders_and_sanity_circuit_breaker_work_end_to_end() {
+    let suite = Suite::new("s1-policy-builders").expect("create policy suite");
+    let repo = suite.scenario("repo").expect("create policy repo");
+    let config = indoc! {r#"
+        ignore {
+          "target/**",
+          { paths = "src/gen.gen.rs", reason = "generated", task = "T-1", on_unused = "warn" },
+          on_unused_ignore = "warn",
+          on_missing_reason = "off",
+        }
+        sanity {
+          max_per_rule_per_file = 2,
+          max_total_per_file = 3,
+        }
+        rule "custom/no-todo" {
+          lang = "rust",
+          on = "line_comment",
+          pattern = "TODO",
+          allow = { "src/allowed.rs" },
+          message = "Remove TODO",
+        }
+    "#};
+    repo.file("kiban.luau", config).expect("write kiban.luau");
+    repo.file("src/gen.gen.rs", "// TODO ignored by path rule\n")
+        .expect("write generated file");
+    repo.file("src/allowed.rs", "// TODO allowed by rule.allow\n")
+        .expect("write allowed file");
+    repo.file(
+        "src/lib.rs",
+        indoc! {"
+            fn broken( {
+            // TODO one
+            // TODO two
+            // TODO three
+            // TODO four
+        "},
+    )
+    .expect("write src/lib.rs");
+
+    let dir_str = repo.path().display().to_string();
+    let (code, stdout, stderr) =
+        run_kiban_bin(&["check", "--dir", &dir_str, "--no-cache", "--format", "json"]);
+    assert_eq!(
+        code,
+        ExitCode::FAILURE,
+        "excess TODOs must fail check (stderr={stderr})"
+    );
+    let parsed: Value = serde_json::from_str(&stdout).expect("parse json report");
+    let diags = parsed["diagnostics"].as_array().expect("diagnostics array");
+    let has_truncated = diags
+        .iter()
+        .any(|d| d["rule_id"].as_str() == Some("kiban/sanity-breaker"));
+    let has_gen = diags
+        .iter()
+        .any(|d| d["path"].as_str() == Some("src/gen.gen.rs"));
+    let has_allowed = diags
+        .iter()
+        .any(|d| d["path"].as_str() == Some("src/allowed.rs"));
+    assert!(has_truncated, "per-rule sanity cap must emit truncation");
+    assert!(!has_gen, "ignore table entry must skip matching file");
+    assert!(!has_allowed, "rule allow list must skip allowed file");
+
+    let bad = suite.scenario("legacy-exclude").expect("create bad repo");
+    bad.file("kiban.luau", r#"exclude { "target/**" }"#)
+        .expect("write legacy exclude");
+    let bad_dir = bad.path().display().to_string();
+    let (bad_code, _out, bad_err) = run_kiban_bin(&["check", "--dir", &bad_dir, "--no-cache"]);
+    assert_ne!(bad_code, ExitCode::SUCCESS, "legacy exclude must fail");
+    assert!(
+        bad_err.contains("ignore"),
+        "legacy exclude error must point to ignore: {bad_err}"
+    );
+}

@@ -1,0 +1,45 @@
+use super::Language;
+
+#[test]
+fn default_statement_containers_cover_all_languages() {
+    assert_eq!(
+        Language::Rust.default_statement_containers().first(),
+        Some(&"block")
+    );
+    assert_eq!(
+        Language::TypeScript.default_statement_containers().first(),
+        Some(&"statement_block")
+    );
+    assert_eq!(
+        Language::Tsx.default_statement_containers().first(),
+        Some(&"statement_block")
+    );
+    assert_eq!(
+        Language::Go.default_statement_containers().first(),
+        Some(&"block")
+    );
+    assert_eq!(
+        Language::Swift.default_statement_containers().first(),
+        Some(&"statements")
+    );
+    assert_eq!(
+        Language::Nix.default_statement_containers().first(),
+        Some(&"let_expression")
+    );
+    assert_eq!(
+        Language::Bash.default_statement_containers().first(),
+        Some(&"compound_statement")
+    );
+    assert_eq!(
+        Language::Luau.default_statement_containers().first(),
+        Some(&"block")
+    );
+    assert_eq!(
+        Language::Toml.default_statement_containers().first(),
+        Some(&"document")
+    );
+    assert_eq!(
+        Language::Yaml.default_statement_containers().first(),
+        Some(&"block_mapping")
+    );
+}

@@ -264,7 +264,17 @@ pub fn apply_count_ratchet(
                 }
             }
             for (file, rules) in live_counts {
-                next_counts.insert(file, rules);
+                if let Some(scope) = scoped_paths
+                    && !scope.contains(&file)
+                {
+                    let entry = next_counts.entry(file).or_default();
+                    for (rule_id, count) in rules {
+                        let cap = entry.entry(rule_id).or_insert(0);
+                        *cap = (*cap).max(count);
+                    }
+                } else {
+                    next_counts.insert(file, rules);
+                }
             }
             let next = SuppressionRatchetFile {
                 version: 1,

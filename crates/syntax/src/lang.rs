@@ -193,3 +193,6 @@ impl Language {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

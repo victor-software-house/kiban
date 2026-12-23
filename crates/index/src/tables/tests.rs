@@ -45,4 +45,55 @@ fn live_upsert_rename_and_delete_match_fresh_build() {
     );
     assert_eq!(index.files_for_symbol("Engine"), Vec::<&str>::new());
     assert_eq!(index.files_for_subtype("Runner"), Vec::<&str>::new());
+    assert!(
+        !index.remove_file("src/missing.rs"),
+        "removing unknown file returns false"
+    );
+    assert!(index.is_empty(), "empty index reports is_empty");
+}
+
+#[test]
+fn persists_round_trip_and_handles_missing_or_corrupt_cache() {
+    let mut index = WorkspaceIndex::new();
+    let entry = index_rust(
+        "src/mod.rs",
+        "pub struct Widget; impl Display for Widget {}",
+    );
+    let _ = index.upsert_entry(entry);
+    assert_eq!(index.len(), 1, "index has one file");
+    assert!(
+        index.get_by_path("src/mod.rs").is_some(),
+        "get_by_path finds indexed entry"
+    );
+    assert_eq!(index.entries().count(), 1, "entries iterator yields 1");
+
+    let cfg = IndexConfig::default();
+    assert!(
+        cfg.is_statement_container(Language::Rust, "block"),
+        "default Rust statement container includes block"
+    );
+    assert_eq!(cfg.slab_config().min_ngram_len, 3);
+
+    let cache_dir = std::env::temp_dir().join("kiban-index-test-cache");
+    let cache_path = cache_dir.join("index.json");
+    let _ = std::fs::remove_dir_all(&cache_dir);
+    assert!(
+        WorkspaceIndex::load_cache(&cache_path).is_empty(),
+        "missing cache falls back to empty index"
+    );
+    assert!(
+        !index
+            .candidate_files_for_query("Widget", 1, &cfg)
+            .is_empty(),
+        "candidate_files_for_query must find indexed symbol"
+    );
+    index.save_cache(&cache_path).expect("save index");
+    let loaded = WorkspaceIndex::load_cache(&cache_path);
+    assert_eq!(loaded.files_for_symbol("Widget"), vec!["src/mod.rs"]);
+    assert_eq!(loaded.files_for_subtype("Display"), vec!["src/mod.rs"]);
+    assert!(
+        WorkspaceIndex::load_cache(&cache_dir).is_empty(),
+        "unreadable cache path falls back to empty index"
+    );
+    let _ = std::fs::remove_dir_all(&cache_dir);
 }

@@ -128,20 +128,32 @@ pub fn classify_generated(
     let header_end = bytes.len().min(config.header_scan_bytes);
     if let Some(prefix) = bytes.get(..header_end) {
         let header_text = String::from_utf8_lossy(prefix);
+        let mut in_block_comment = false;
         for line in header_text.lines() {
             let trimmed = line.trim_start();
-            let is_comment = trimmed.starts_with("//")
-                || trimmed.starts_with('#')
-                || trimmed.starts_with("--")
-                || trimmed.starts_with("/*")
-                || trimmed.starts_with('*');
-            if !is_comment {
+            if trimmed.is_empty() {
                 continue;
+            }
+            let starts_block = trimmed.starts_with("/*") || trimmed.starts_with("<!--");
+            let is_line_comment = (trimmed.starts_with("//")
+                && !trimmed.starts_with("///")
+                && !trimmed.starts_with("//!"))
+                || (trimmed.starts_with('#')
+                    && !trimmed.starts_with("#[")
+                    && !trimmed.starts_with("#!"))
+                || trimmed.starts_with("--");
+            if !in_block_comment && !starts_block && !is_line_comment {
+                break;
             }
             for marker in &config.markers {
                 if !marker.is_empty() && trimmed.contains(marker.as_str()) {
                     return Some(GeneratedReason::HeaderMarker(marker.clone()));
                 }
+            }
+            if starts_block {
+                in_block_comment = !(trimmed.contains("*/") || trimmed.contains("-->"));
+            } else if in_block_comment && (trimmed.contains("*/") || trimmed.contains("-->")) {
+                in_block_comment = false;
             }
         }
     }
