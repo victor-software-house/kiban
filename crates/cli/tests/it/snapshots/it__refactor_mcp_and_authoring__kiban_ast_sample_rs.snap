@@ -1,0 +1,31 @@
+---
+source: crates/cli/tests/it/refactor_mcp_and_authoring.rs
+expression: ast_out
+---
+source_file [0..44]
+  function_item [0..43]
+    visibility_modifier [0..3]
+      pub [0..3] "pub"
+    fn [4..6] "fn"
+    name: identifier [7..10] "add"
+    parameters: parameters [10..26]
+      ( [10..11] "("
+      parameter [11..17]
+        pattern: identifier [11..12] "a"
+        : [12..13] ":"
+        type: primitive_type [14..17] "i32"
+      , [17..18] ","
+      parameter [19..25]
+        pattern: identifier [19..20] "b"
+        : [20..21] ":"
+        type: primitive_type [22..25] "i32"
+      ) [25..26] ")"
+    -> [27..29] "->"
+    return_type: primitive_type [30..33] "i32"
+    body: block [34..43]
+      { [34..35] "{"
+      binary_expression [36..41]
+        left: identifier [36..37] "a"
+        operator: + [38..39] "+"
+        right: identifier [40..41] "b"
+      } [42..43] "}"

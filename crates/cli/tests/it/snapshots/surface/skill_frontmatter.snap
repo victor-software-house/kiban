@@ -41,25 +41,32 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 | `kiban preflight`     | Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and blast radius | read-only, idempotent |
 | `kiban search`        | Search workspace files with concrete-syntax Tree-sitter templates                | read-only, idempotent |
 | `kiban rewrite`       | Rewrite matched syntax templates with safe auto-parens and `EditPlan`            | idempotent            |
+| `kiban refactor`      | Extract shared helpers from clones or syntax templates                           | idempotent            |
 | `kiban arch dsm`      | Render a condensation-ordered Dependency Structure Matrix (DSM)                  | read-only, idempotent |
+| `kiban ast`           | Print an indented Tree-sitter concrete syntax tree for a file or stdin           | read-only, idempotent |
+| `kiban test-rule`     | Run a Luau rule inside the Phase-1 sandbox against inline text or fixtures       | read-only, idempotent |
+| `kiban luau-api`      | Print `.d.luau` type stubs and optional runnable configuration examples          | read-only, idempotent |
 | `kiban completion`    | Print the script that loads shell completion for this command                    | none                  |
 
 Run `kiban describe <command> --json` or `kiban <command> --help` for exact flags, defaults, and input schemas.
 
 ## Examples
 
-| Task                                                             | Command                                                                             |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Inspect active configuration and required tools                  | `kiban plan --profile pre-push --tools --json`                                      |
-| Evaluate active rules and Luau checks as JSON                    | `kiban check --format json`                                                         |
-| Seed or prune count-ratchet suppressions                         | `kiban check --suppress-all && kiban check --prune-suppressions`                    |
-| Gate new findings against a git ref                              | `kiban check --baseline-from-ref origin/main`                                       |
-| Render a token-capped workspace map with utility hotspots        | `kiban map --tokens 1024 --json`                                                    |
-| Run a pre-write clash, clone, boundary, and blast-radius gate    | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json` |
-| Search or preview syntax template rewrites with safe auto-parens | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`     |
-| Apply safe autofixes across changed files                        | `kiban fix --changed`                                                               |
-| Regenerate merged Luau type declarations and JSON Schema         | `kiban ide setup --json`                                                            |
-| Check a stripped release binary against size caps                | `kiban check-size target/release/kiban --json`                                      |
+| Task                                                              | Command                                                                                              |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Inspect active configuration and required tools                   | `kiban plan --profile pre-push --tools --json`                                                       |
+| Evaluate active rules and Luau checks as JSON                     | `kiban check --format json`                                                                          |
+| Seed or prune count-ratchet suppressions                          | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
+| Gate new findings against a git ref                               | `kiban check --baseline-from-ref origin/main`                                                        |
+| Render a token-capped workspace map with utility hotspots         | `kiban map --tokens 1024 --json`                                                                     |
+| Run a pre-write clash, clone, boundary, and blast-radius gate     | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json`                  |
+| Search or preview syntax template rewrites with safe auto-parens  | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`                      |
+| Preview anti-unification helper extractions or template refactors | `kiban refactor --dry-run`                                                                           |
+| Dump a concrete syntax tree or test a Luau rule in the sandbox    | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
+| Print Luau API type definitions with runnable examples            | `kiban luau-api --examples`                                                                          |
+| Apply safe autofixes across changed files                         | `kiban fix --changed`                                                                                |
+| Regenerate merged Luau type declarations and JSON Schema          | `kiban ide setup --json`                                                                             |
+| Check a stripped release binary against size caps                 | `kiban check-size target/release/kiban --json`                                                       |
 
 ## Output, input, and environment
 

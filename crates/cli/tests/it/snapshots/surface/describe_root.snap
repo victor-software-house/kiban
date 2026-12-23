@@ -19,7 +19,8 @@ expression: __ctl_rendered
       "possible_values": [
         "json",
         "terminal",
-        "github"
+        "github",
+        "ai"
       ],
       "requirement": "optional",
       "scope": "global",
@@ -159,7 +160,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -299,7 +301,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -499,7 +502,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -929,7 +933,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -1289,7 +1294,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -1549,7 +1555,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -1782,7 +1789,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -1995,7 +2003,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -2215,7 +2224,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -2419,7 +2429,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -2644,7 +2655,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -2825,6 +2837,34 @@ expression: __ctl_rendered
       "about": "Start the MCP server over stdio",
       "hidden": false,
       "aliases": [],
+      "arguments": [
+        {
+          "id": "dir",
+          "long": "dir",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Repo root path (defaults to current dir)",
+          "env": "KIBAN_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "tools",
+          "long": "tools",
+          "value_names": [
+            "MASK"
+          ],
+          "help": "Comma-separated deny-first tool mask (for example `\"-*,kiban_preflight,kiban_symbols\"`)",
+          "env": "KIBAN_TOOLS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
       "inherited_arguments": [
         {
           "id": "format",
@@ -2838,7 +2878,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -2961,11 +3002,21 @@ expression: __ctl_rendered
       "input_schema": {
         "additionalProperties": false,
         "properties": {
+          "dir": {
+            "description": "Repo root path (defaults to current dir)",
+            "type": "string",
+            "x-ctl-flag": "--dir"
+          },
           "quiet": {
             "default": false,
             "description": "Suppress successful pretty output",
             "type": "boolean",
             "x-ctl-flag": "--quiet"
+          },
+          "tools": {
+            "description": "Comma-separated deny-first tool mask (for example `\"-*,kiban_preflight,kiban_symbols\"`)",
+            "type": "string",
+            "x-ctl-flag": "--tools"
           }
         },
         "required": [],
@@ -3085,7 +3136,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -3356,7 +3408,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -3654,7 +3707,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -3994,7 +4048,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -4373,7 +4428,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -4666,7 +4722,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -4995,7 +5052,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -5210,6 +5268,405 @@ expression: __ctl_rendered
     },
     {
       "path": [
+        "refactor"
+      ],
+      "about": "Extract shared helpers from clones or syntax templates",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "dir",
+          "long": "dir",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Repo root path (defaults to current dir)",
+          "env": "KIBAN_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run",
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "help": "Preview unified diffs without writing files to disk (default)",
+          "env": "KIBAN_DRY_RUN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "apply",
+          "long": "apply",
+          "value_names": [
+            "APPLY"
+          ],
+          "help": "Write generated `EditPlan` changes atomically to disk",
+          "env": "KIBAN_APPLY",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "helper_name",
+          "long": "helper-name",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "Name for the extracted shared helper function",
+          "env": "KIBAN_HELPER_NAME",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "min_confidence",
+          "long": "min-confidence",
+          "value_names": [
+            "SCORE"
+          ],
+          "help": "Minimum confidence in `[0.0, 1.0]` required before `--apply` writes",
+          "env": "KIBAN_MIN_CONFIDENCE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "roi_multiplier",
+          "long": "roi-multiplier",
+          "value_names": [
+            "RATIO"
+          ],
+          "help": "Override leaf-compression ratio required to extract a helper",
+          "env": "KIBAN_ROI_MULTIPLIER",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "max_total_params",
+          "long": "max-total-params",
+          "value_names": [
+            "N"
+          ],
+          "help": "Override maximum total parameters allowed on an extracted helper",
+          "env": "KIBAN_MAX_TOTAL_PARAMS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "max_divergence_params",
+          "long": "max-divergence-params",
+          "value_names": [
+            "N"
+          ],
+          "help": "Override maximum divergence parameters allowed on an extracted helper",
+          "env": "KIBAN_MAX_DIVERGENCE_PARAMS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "lang",
+          "long": "lang",
+          "value_names": [
+            "LANG"
+          ],
+          "help": "Optional language key for `kiban-stm` pattern/replace mode",
+          "env": "KIBAN_LANG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "pattern",
+          "long": "pattern",
+          "value_names": [
+            "PATTERN"
+          ],
+          "help": "Optional concrete-syntax search pattern",
+          "env": "KIBAN_PATTERN",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "replace",
+          "long": "replace",
+          "value_names": [
+            "TEMPLATE"
+          ],
+          "help": "Optional concrete-syntax replacement template",
+          "env": "KIBAN_REPLACE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "KIBAN_FORMAT",
+          "possible_values": [
+            "json",
+            "terminal",
+            "github",
+            "ai"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "color",
+          "short": "c",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "KIBAN_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "KIBAN_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "KIBAN_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "KIBAN_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "KIBAN_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "KIBAN_INPUT_FORMAT",
+          "possible_values": [
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "apply": {
+            "default": false,
+            "description": "Write generated `EditPlan` changes atomically to disk",
+            "type": "boolean",
+            "x-ctl-flag": "--apply"
+          },
+          "dir": {
+            "description": "Repo root path (defaults to current dir)",
+            "type": "string",
+            "x-ctl-flag": "--dir"
+          },
+          "dry-run": {
+            "default": false,
+            "description": "Preview unified diffs without writing files to disk (default)",
+            "type": "boolean",
+            "x-ctl-flag": "--dry-run"
+          },
+          "helper-name": {
+            "description": "Name for the extracted shared helper function",
+            "type": "string",
+            "x-ctl-flag": "--helper-name"
+          },
+          "lang": {
+            "description": "Optional language key for `kiban-stm` pattern/replace mode",
+            "type": "string",
+            "x-ctl-flag": "--lang"
+          },
+          "max-divergence-params": {
+            "description": "Override maximum divergence parameters allowed on an extracted helper",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--max-divergence-params"
+          },
+          "max-total-params": {
+            "description": "Override maximum total parameters allowed on an extracted helper",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--max-total-params"
+          },
+          "min-confidence": {
+            "description": "Minimum confidence in `[0.0, 1.0]` required before `--apply` writes",
+            "type": "number",
+            "x-ctl-flag": "--min-confidence"
+          },
+          "pattern": {
+            "description": "Optional concrete-syntax search pattern",
+            "type": "string",
+            "x-ctl-flag": "--pattern"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "replace": {
+            "description": "Optional concrete-syntax replacement template",
+            "type": "string",
+            "x-ctl-flag": "--replace"
+          },
+          "roi-multiplier": {
+            "description": "Override leaf-compression ratio required to extract a helper",
+            "type": "number",
+            "x-ctl-flag": "--roi-multiplier"
+          }
+        },
+        "required": [],
+        "type": "object",
+        "x-ctl-conflicts": [
+          [
+            "apply",
+            "dry-run"
+          ]
+        ]
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [
+        {
+          "kind": "usage",
+          "exit_code": 2,
+          "description": "Invalid CLI arguments, profile, or selector"
+        },
+        {
+          "kind": "runtime",
+          "exit_code": 1,
+          "description": "Config, rule evaluation, hook, or I/O failure"
+        }
+      ],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "refactor",
+      "as_resource": false
+    },
+    {
+      "path": [
         "arch",
         "dsm"
       ],
@@ -5305,7 +5762,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -5498,6 +5956,718 @@ expression: __ctl_rendered
     },
     {
       "path": [
+        "ast"
+      ],
+      "about": "Print an indented Tree-sitter concrete syntax tree for a file or stdin",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "file",
+          "index": 1,
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Source file path, or `-` to read from stdin",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "lang",
+          "long": "lang",
+          "value_names": [
+            "LANG"
+          ],
+          "help": "Target Tree-sitter language key (inferred from extension when omitted)",
+          "env": "KIBAN_LANG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "max_depth",
+          "long": "max-depth",
+          "value_names": [
+            "N"
+          ],
+          "help": "Optional maximum syntax tree depth to print",
+          "env": "KIBAN_MAX_DEPTH",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "KIBAN_FORMAT",
+          "possible_values": [
+            "json",
+            "terminal",
+            "github",
+            "ai"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "color",
+          "short": "c",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "KIBAN_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "KIBAN_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "KIBAN_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "KIBAN_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "KIBAN_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "KIBAN_INPUT_FORMAT",
+          "possible_values": [
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "description": "Source file path, or `-` to read from stdin",
+            "type": "string",
+            "x-ctl-positional": 0
+          },
+          "lang": {
+            "description": "Target Tree-sitter language key (inferred from extension when omitted)",
+            "type": "string",
+            "x-ctl-flag": "--lang"
+          },
+          "max-depth": {
+            "description": "Optional maximum syntax tree depth to print",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--max-depth"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [
+        {
+          "kind": "usage",
+          "exit_code": 2,
+          "description": "Invalid CLI arguments, profile, or selector"
+        },
+        {
+          "kind": "runtime",
+          "exit_code": 1,
+          "description": "Config, rule evaluation, hook, or I/O failure"
+        }
+      ],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": false
+      },
+      "mcp_name": "ast",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "test-rule"
+      ],
+      "about": "Run a Luau rule inside the Phase-1 sandbox against inline text or fixtures",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "rule",
+          "index": 1,
+          "value_names": [
+            "RULE"
+          ],
+          "help": "Path to a `.luau` rule file evaluated in the Phase-1 sandbox",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "inline",
+          "long": "inline",
+          "value_names": [
+            "CODE"
+          ],
+          "help": "Inline snippet text (or `-` to read from stdin) to test the rule against",
+          "env": "KIBAN_INLINE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "fixture",
+          "long": "fixture",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Directory containing `expect-violation*` and `expect-clean*` fixtures",
+          "env": "KIBAN_FIXTURE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "lang",
+          "long": "lang",
+          "value_names": [
+            "LANG"
+          ],
+          "help": "Target Tree-sitter language key override",
+          "env": "KIBAN_LANG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "KIBAN_FORMAT",
+          "possible_values": [
+            "json",
+            "terminal",
+            "github",
+            "ai"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "color",
+          "short": "c",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "KIBAN_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "KIBAN_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "KIBAN_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "KIBAN_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "KIBAN_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "KIBAN_INPUT_FORMAT",
+          "possible_values": [
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "fixture": {
+            "description": "Directory containing `expect-violation*` and `expect-clean*` fixtures",
+            "type": "string",
+            "x-ctl-flag": "--fixture"
+          },
+          "inline": {
+            "description": "Inline snippet text (or `-` to read from stdin) to test the rule against",
+            "type": "string",
+            "x-ctl-flag": "--inline"
+          },
+          "lang": {
+            "description": "Target Tree-sitter language key override",
+            "type": "string",
+            "x-ctl-flag": "--lang"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "rule": {
+            "description": "Path to a `.luau` rule file evaluated in the Phase-1 sandbox",
+            "type": "string",
+            "x-ctl-positional": 0
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "type": "object",
+        "x-ctl-conflicts": [
+          [
+            "fixture",
+            "inline"
+          ]
+        ]
+      },
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [
+        {
+          "kind": "usage",
+          "exit_code": 2,
+          "description": "Invalid CLI arguments, profile, or selector"
+        },
+        {
+          "kind": "runtime",
+          "exit_code": 1,
+          "description": "Config, rule evaluation, hook, or I/O failure"
+        }
+      ],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": false
+      },
+      "mcp_name": "test-rule",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "luau-api"
+      ],
+      "about": "Print `.d.luau` type stubs and optional runnable configuration examples",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "examples",
+          "long": "examples",
+          "value_names": [
+            "EXAMPLES"
+          ],
+          "help": "Append curated runnable examples covering every configurable block",
+          "env": "KIBAN_EXAMPLES",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "KIBAN_FORMAT",
+          "possible_values": [
+            "json",
+            "terminal",
+            "github",
+            "ai"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "color",
+          "short": "c",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "KIBAN_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "KIBAN_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "KIBAN_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "KIBAN_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "KIBAN_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "KIBAN_INPUT_FORMAT",
+          "possible_values": [
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "examples": {
+            "default": false,
+            "description": "Append curated runnable examples covering every configurable block",
+            "type": "boolean",
+            "x-ctl-flag": "--examples"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [
+        {
+          "kind": "usage",
+          "exit_code": 2,
+          "description": "Invalid CLI arguments, profile, or selector"
+        },
+        {
+          "kind": "runtime",
+          "exit_code": 1,
+          "description": "Config, rule evaluation, hook, or I/O failure"
+        }
+      ],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": false
+      },
+      "mcp_name": "luau-api",
+      "as_resource": false
+    },
+    {
+      "path": [
         "completion"
       ],
       "about": "Print the script that loads shell completion for this command",
@@ -5537,7 +6707,8 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
-            "github"
+            "github",
+            "ai"
           ],
           "requirement": "optional",
           "scope": "global",

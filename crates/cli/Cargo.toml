@@ -21,6 +21,7 @@ clap.workspace = true
 ctl-core.workspace = true
 kiban-arch.workspace = true
 kiban-core.workspace = true
+kiban-duplicates.workspace = true
 kiban-engine.workspace = true
 kiban-index.workspace = true
 kiban-luau.workspace = true
@@ -35,7 +36,6 @@ serde_json.workspace = true
 ctl-core = { workspace = true, features = ["fixture"] }
 indoc.workspace = true
 insta.workspace = true
-kiban-duplicates.workspace = true
 rstest.workspace = true
 
 [[test]]

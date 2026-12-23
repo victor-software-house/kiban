@@ -1,6 +1,5 @@
 ---
 source: crates/cli/tests/it/surface.rs
-assertion_line: 7
 expression: __ctl_rendered
 ---
 Usage: kiban commit-msg [OPTIONS] [FILE]
@@ -22,22 +21,23 @@ Options
 └──┴─────────┴──────┴───────────────────────────────────────────────────────┘
 
 Output
-┌────┬────────────┬────────────────────────┬───────────────────────────────────┐
-│ -f ┆ --format   ┆ [json|terminal|github] ┆ Output representation [env:       │
-│    ┆            ┆                        ┆ KIBAN_FORMAT]                     │
-│ -c ┆ --color    ┆ [auto|always|never]    ┆ Pretty-output colour policy. JSON │
-│    ┆            ┆                        ┆ never contains ANSI [default:     │
-│    ┆            ┆                        ┆ auto] [env: KIBAN_COLOR]          │
-│    ┆ --no-color ┆                        ┆ Force colourless pretty output.   │
-│    ┆            ┆                        ┆ Wins over `--color`               │
-│ -q ┆ --quiet    ┆                        ┆ Suppress successful pretty output │
-│    ┆            ┆                        ┆ [env: KIBAN_QUIET]                │
-│    ┆ --stream   ┆                        ┆ Write each record when the        │
-│    ┆            ┆                        ┆ command produces it [env:         │
-│    ┆            ┆                        ┆ KIBAN_STREAM]                     │
-│    ┆ --json     ┆                        ┆ Shorthand for `--format json`     │
-│    ┆            ┆                        ┆ [env: KIBAN_JSON]                 │
-└────┴────────────┴────────────────────────┴───────────────────────────────────┘
+┌────┬────────────┬───────────────────────────┬───────────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github|ai] ┆ Output representation [env:   │
+│    ┆            ┆                           ┆ KIBAN_FORMAT]                 │
+│ -c ┆ --color    ┆ [auto|always|never]       ┆ Pretty-output colour policy.  │
+│    ┆            ┆                           ┆ JSON never contains ANSI      │
+│    ┆            ┆                           ┆ [default: auto] [env:         │
+│    ┆            ┆                           ┆ KIBAN_COLOR]                  │
+│    ┆ --no-color ┆                           ┆ Force colourless pretty       │
+│    ┆            ┆                           ┆ output. Wins over `--color`   │
+│ -q ┆ --quiet    ┆                           ┆ Suppress successful pretty    │
+│    ┆            ┆                           ┆ output [env: KIBAN_QUIET]     │
+│    ┆ --stream   ┆                           ┆ Write each record when the    │
+│    ┆            ┆                           ┆ command produces it [env:     │
+│    ┆            ┆                           ┆ KIBAN_STREAM]                 │
+│    ┆ --json     ┆                           ┆ Shorthand for `--format json` │
+│    ┆            ┆                           ┆ [env: KIBAN_JSON]             │
+└────┴────────────┴───────────────────────────┴───────────────────────────────┘
 
 Input
 ┌──┬────────────────┬────────┬────────────────────────────────────────────────┐

@@ -598,8 +598,12 @@ name = "kiban-duplicates"
 version = "0.0.4"
 dependencies = [
  "blake3",
+ "indoc",
+ "insta",
  "kiban-core",
  "kiban-syntax",
+ "rstest",
+ "serde",
  "serde_json",
 ]
 

@@ -14,7 +14,10 @@ use kiban_map::{MapReport, PreflightReport, render_map_text, render_preflight_te
 use serde::Serialize;
 
 use super::size_budget::SizeBudgetOutcome;
-use crate::commands::{ArchOutcome, DsmOutcome, SearchOutcome};
+use crate::commands::{
+    ArchOutcome, AstOutcome, DsmOutcome, LuauApiOutcome, RefactorCliOutcome, SearchOutcome,
+    TestRuleOutcome,
+};
 
 /// Unified output returned by [`super::execute`] for every subcommand.
 #[derive(Debug, Serialize)]
@@ -48,6 +51,14 @@ pub enum CliOutput {
     Arch(Box<ArchOutcome>),
     /// Output of `kiban arch dsm`.
     Dsm(Box<DsmOutcome>),
+    /// Output of `kiban refactor`.
+    Refactor(Box<RefactorCliOutcome>),
+    /// Output of `kiban ast`.
+    Ast(Box<AstOutcome>),
+    /// Output of `kiban test-rule`.
+    TestRule(Box<TestRuleOutcome>),
+    /// Output of `kiban luau-api`.
+    LuauApi(Box<LuauApiOutcome>),
     /// Shell completion script returned by `kiban completion <shell>`.
     Script(Script),
     /// Empty result for long-lived stdio servers (`kiban lsp`, `kiban mcp`).
@@ -71,6 +82,10 @@ impl Present for CliOutput {
             Self::EditPlan(plan) => present_edit_plan(plan),
             Self::Arch(outcome) => present_arch(outcome),
             Self::Dsm(outcome) => verbatim_lines(&outcome.rendered_text),
+            Self::Refactor(outcome) => present_refactor(outcome),
+            Self::Ast(outcome) => verbatim_lines(&outcome.tree_text),
+            Self::TestRule(outcome) => present_test_rule(outcome),
+            Self::LuauApi(outcome) => verbatim_lines(&outcome.text),
             Self::Script(script) => script.present(),
             Self::Empty(empty) => empty.present(),
         }
@@ -90,6 +105,7 @@ impl Present for CliOutput {
                         .iter()
                         .any(|d| d.severity == Severity::Error),
             ),
+            Self::TestRule(outcome) => u8::from(!outcome.passed),
             Self::Plan(_)
             | Self::PlanTools(_)
             | Self::IdeSetup(_)
@@ -99,6 +115,9 @@ impl Present for CliOutput {
             | Self::Search(_)
             | Self::EditPlan(_)
             | Self::Dsm(_)
+            | Self::Refactor(_)
+            | Self::Ast(_)
+            | Self::LuauApi(_)
             | Self::Script(_)
             | Self::Empty(_) => 0,
         }
@@ -331,6 +350,57 @@ fn present_arch(outcome: &ArchOutcome) -> Document {
             "architecture ok ({} files parsed, 0 violations)",
             outcome.report.evidence.parsed_files
         );
+    }
+    verbatim_lines(&text)
+}
+
+fn present_refactor(outcome: &RefactorCliOutcome) -> Document {
+    if let Some(plan) = &outcome.edit_plan {
+        let diff = plan.combined_diff();
+        if !diff.is_empty() {
+            return verbatim_lines(&diff);
+        }
+    }
+    let mut text = String::new();
+    for item in &outcome.outcomes {
+        if let Some(reason) = &item.not_applicable_reason {
+            let _ = writeln!(text, "skipped ({reason:?}): {}", item.message);
+        } else {
+            let _ = writeln!(text, "{}", item.message);
+        }
+    }
+    if text.is_empty() {
+        text.push_str("no extractable clones found\n");
+    }
+    verbatim_lines(&text)
+}
+
+fn present_test_rule(outcome: &TestRuleOutcome) -> Document {
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "test-rule {} ({} rule(s), {} us): {}",
+        outcome.rule_path,
+        outcome.rule_count,
+        outcome.elapsed_micros,
+        if outcome.passed { "PASS" } else { "FAIL" }
+    );
+    for case in &outcome.cases {
+        let status = if case.passed { "ok" } else { "FAIL" };
+        let _ = writeln!(
+            text,
+            "  [{status}] {} (expect={} hits={})",
+            case.name,
+            case.expectation,
+            case.hits.len()
+        );
+        for hit in &case.hits {
+            let _ = writeln!(
+                text,
+                "    {}:{} [{}..{}] {} {}",
+                hit.line, hit.column, hit.byte_start, hit.byte_end, hit.rule_id, hit.message
+            );
+        }
     }
     verbatim_lines(&text)
 }

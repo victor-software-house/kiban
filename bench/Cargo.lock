@@ -375,6 +375,7 @@ dependencies = [
  "blake3",
  "kiban-core",
  "kiban-syntax",
+ "serde",
  "serde_json",
 ]
 

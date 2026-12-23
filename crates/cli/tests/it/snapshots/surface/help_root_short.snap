@@ -27,29 +27,37 @@ Commands
 │            ┆ templates                                                       │
 │ rewrite    ┆ Rewrite matched syntax templates with safe auto-parens and      │
 │            ┆ `EditPlan`                                                      │
+│ refactor   ┆ Extract shared helpers from clones or syntax templates          │
 │ arch       ┆ Check architecture boundaries, cycles, containment, and         │
 │            ┆ dependency matrix                                               │
+│ ast        ┆ Print an indented Tree-sitter concrete syntax tree for a file   │
+│            ┆ or stdin                                                        │
+│ test-rule  ┆ Run a Luau rule inside the Phase-1 sandbox against inline text  │
+│            ┆ or fixtures                                                     │
+│ luau-api   ┆ Print `.d.luau` type stubs and optional runnable configuration  │
+│            ┆ examples                                                        │
 │ completion ┆ Print the script that loads shell completion for this command   │
 │ help       ┆ Print this message or the help of the given subcommand(s)       │
 └────────────┴─────────────────────────────────────────────────────────────────┘
 
 Output
-┌────┬────────────┬────────────────────────┬───────────────────────────────────┐
-│ -f ┆ --format   ┆ [json|terminal|github] ┆ Output representation [env:       │
-│    ┆            ┆                        ┆ KIBAN_FORMAT]                     │
-│ -c ┆ --color    ┆ [auto|always|never]    ┆ Pretty-output colour policy. JSON │
-│    ┆            ┆                        ┆ never contains ANSI [default:     │
-│    ┆            ┆                        ┆ auto] [env: KIBAN_COLOR]          │
-│    ┆ --no-color ┆                        ┆ Force colourless pretty output.   │
-│    ┆            ┆                        ┆ Wins over `--color`               │
-│ -q ┆ --quiet    ┆                        ┆ Suppress successful pretty output │
-│    ┆            ┆                        ┆ [env: KIBAN_QUIET]                │
-│    ┆ --stream   ┆                        ┆ Write each record when the        │
-│    ┆            ┆                        ┆ command produces it [env:         │
-│    ┆            ┆                        ┆ KIBAN_STREAM]                     │
-│    ┆ --json     ┆                        ┆ Shorthand for `--format json`     │
-│    ┆            ┆                        ┆ [env: KIBAN_JSON]                 │
-└────┴────────────┴────────────────────────┴───────────────────────────────────┘
+┌────┬────────────┬───────────────────────────┬───────────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github|ai] ┆ Output representation [env:   │
+│    ┆            ┆                           ┆ KIBAN_FORMAT]                 │
+│ -c ┆ --color    ┆ [auto|always|never]       ┆ Pretty-output colour policy.  │
+│    ┆            ┆                           ┆ JSON never contains ANSI      │
+│    ┆            ┆                           ┆ [default: auto] [env:         │
+│    ┆            ┆                           ┆ KIBAN_COLOR]                  │
+│    ┆ --no-color ┆                           ┆ Force colourless pretty       │
+│    ┆            ┆                           ┆ output. Wins over `--color`   │
+│ -q ┆ --quiet    ┆                           ┆ Suppress successful pretty    │
+│    ┆            ┆                           ┆ output [env: KIBAN_QUIET]     │
+│    ┆ --stream   ┆                           ┆ Write each record when the    │
+│    ┆            ┆                           ┆ command produces it [env:     │
+│    ┆            ┆                           ┆ KIBAN_STREAM]                 │
+│    ┆ --json     ┆                           ┆ Shorthand for `--format json` │
+│    ┆            ┆                           ┆ [env: KIBAN_JSON]             │
+└────┴────────────┴───────────────────────────┴───────────────────────────────┘
 
 Input
 ┌──┬────────────────┬────────┬────────────────────────────────────────────────┐

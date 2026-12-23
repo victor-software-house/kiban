@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use kiban_core::cache::DuplicateFragment;
 use kiban_core::diagnostic::{Diagnostic, RelatedLocation, Span};
 use kiban_core::plan::Severity;
+use serde::{Deserialize, Serialize};
 
 use crate::config::{DUPLICATES_RULE, DuplicateConfig};
 use crate::tiers::{
@@ -14,6 +15,56 @@ use crate::tiers::{
 };
 
 const BASELINE_REL_PATH: &str = ".kiban/baseline.toml";
+
+/// One occurrence inside a detected clone cluster exported for refactoring.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClusterSite {
+    /// Repository-relative POSIX path.
+    pub path: String,
+    /// Exact source span in the file.
+    pub span: Span,
+    /// Token count of this site.
+    pub tokens: usize,
+    /// Line count of this site.
+    pub lines: usize,
+}
+
+/// One Tier-1, Tier-2, or Tier-3 clone cluster with exact byte spans.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloneCluster {
+    /// Stable cluster fingerprint (`<lang>:<hash>`).
+    pub fingerprint: String,
+    /// Detection tier (`1`, `2`, or `3`).
+    pub tier: u8,
+    /// Occurrences ordered deterministically by path and byte offset.
+    pub sites: Vec<ClusterSite>,
+}
+
+/// Groups matching fragments across Tiers 1, 2, and 3 and returns structured
+/// clone clusters with exact spans for anti-unification refactoring.
+#[must_use]
+pub fn detect_clone_clusters(
+    files: &[(&str, &[DuplicateFragment])],
+    config: &DuplicateConfig,
+) -> Vec<CloneCluster> {
+    collect_accepted_groups(files, config)
+        .into_iter()
+        .map(|group| CloneCluster {
+            fingerprint: group.fingerprint,
+            tier: group.tier,
+            sites: group
+                .occurrences
+                .into_iter()
+                .map(|occ| ClusterSite {
+                    path: occ.path.to_owned(),
+                    span: occ.span,
+                    tokens: occ.tokens,
+                    lines: occ.lines,
+                })
+                .collect(),
+        })
+        .collect()
+}
 
 /// Groups matching fragments across Tiers 1, 2, and 3, prunes nested spans,
 /// ranks canonical copies, and checks baseline caps.
@@ -35,12 +86,20 @@ pub fn detect_duplicates_with_fan_in(
     baseline: &BTreeMap<String, usize>,
     fan_in_by_symbol: &BTreeMap<String, usize>,
 ) -> Vec<Diagnostic> {
-    enum OccSlot<'a> {
-        Single(CloneOccurrence<'a>),
-        Many(Vec<CloneOccurrence<'a>>),
+    let accepted = collect_accepted_groups(files, config);
+    emit_diagnostics(&accepted, config, baseline, fan_in_by_symbol)
+}
+
+fn collect_accepted_groups<'a>(
+    files: &[(&'a str, &'a [DuplicateFragment])],
+    config: &DuplicateConfig,
+) -> Vec<DetectedGroup<'a>> {
+    enum OccSlot<'b> {
+        Single(CloneOccurrence<'b>),
+        Many(Vec<CloneOccurrence<'b>>),
     }
 
-    let mut by_key: BTreeMap<(&str, &str), OccSlot<'_>> = BTreeMap::new();
+    let mut by_key: BTreeMap<(&'a str, &'a str), OccSlot<'a>> = BTreeMap::new();
     for &(path, fragments) in files {
         for frag in fragments {
             if frag.tokens < config.warn_tokens || frag.lines < config.warn_lines {
@@ -104,8 +163,8 @@ pub fn detect_duplicates_with_fan_in(
             .then_with(|| a.fingerprint.cmp(&b.fingerprint))
     });
 
-    let mut accepted: Vec<DetectedGroup<'_>> = Vec::new();
-    let mut covered_by_file: BTreeMap<&str, Vec<(usize, usize)>> = BTreeMap::new();
+    let mut accepted: Vec<DetectedGroup<'a>> = Vec::new();
+    let mut covered_by_file: BTreeMap<&'a str, Vec<(usize, usize)>> = BTreeMap::new();
     accept_non_overlapping(groups, config, &mut covered_by_file, &mut accepted);
 
     // Tier 2: gapped sibling chains on uncovered blocks.
@@ -116,7 +175,7 @@ pub fn detect_duplicates_with_fan_in(
     let tier3 = detect_tier3_near_miss(files, config, &covered_by_file);
     accept_non_overlapping(tier3, config, &mut covered_by_file, &mut accepted);
 
-    emit_diagnostics(&accepted, config, baseline, fan_in_by_symbol)
+    accepted
 }
 
 fn accept_non_overlapping<'a>(

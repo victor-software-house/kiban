@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, Span, TextEdit as KibanTextEdit};
 use kiban_core::error::KibanError;
 use kiban_core::fs_path::percent_decode;
-use kiban_core::plan::{ByteEdit, FileEditPlan, Severity};
+use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan, Severity};
 
 use super::proto::{
     CODE_ACTION_KIND_QUICKFIX, CodeAction, CodeActionResolveToken, DiagnosticRelatedInformation,
@@ -221,6 +221,40 @@ pub(super) fn resolve_code_action(
         changes: Some(changes),
     });
     action
+}
+
+/// Converts a pure [`EditPlan`] into an LSP 3.17 `WorkspaceEdit` JSON value so
+/// CLI `kiban refactor` and `kiban lsp` code actions produce identical edits.
+#[must_use]
+pub fn edit_plan_to_workspace_edit_json(
+    repo_root: &Path,
+    sources: &BTreeMap<String, String>,
+    plan: &EditPlan,
+) -> serde_json::Value {
+    let mut changes: BTreeMap<Uri, Vec<LspTextEdit>> = BTreeMap::new();
+    for file_plan in &plan.files {
+        let rel = file_plan.file_path.to_string_lossy().replace('\\', "/");
+        let Some(source) = sources.get(&rel) else {
+            continue;
+        };
+        let uri = path_to_uri(repo_root, &rel);
+        let edits = file_plan
+            .edits
+            .iter()
+            .map(|edit| LspTextEdit {
+                range: Range {
+                    start: byte_offset_to_position(source, edit.start),
+                    end: byte_offset_to_position(source, edit.end),
+                },
+                new_text: edit.replacement.clone(),
+            })
+            .collect();
+        changes.insert(uri, edits);
+    }
+    serde_json::to_value(WorkspaceEdit {
+        changes: Some(changes),
+    })
+    .unwrap_or_else(|_| serde_json::json!({ "changes": {} }))
 }
 
 pub(super) fn full_document_edit(original: &str, formatted: String) -> LspTextEdit {

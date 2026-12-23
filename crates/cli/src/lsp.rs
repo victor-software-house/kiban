@@ -11,6 +11,7 @@ use kiban_core::error::KibanError;
 use kiban_core::private_io;
 use lsp_server::Connection;
 
+pub use self::convert::edit_plan_to_workspace_edit_json;
 use self::convert::resolve_workspace_root;
 use self::proto::{
     CodeActionOptions, InitializeParams, SYNC_KIND_FULL, SaveOptions, ServerCapabilities,

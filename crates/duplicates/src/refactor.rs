@@ -1,0 +1,15 @@
+//! Cross-file clone extraction, dataflow checks, and
+//! [`kiban_core::plan::EditPlan`] output.
+
+pub mod anti_unify;
+pub mod config;
+pub mod dataflow;
+
+pub use self::anti_unify::{
+    CloneSite, NotApplicableReason, PlacementCandidate, RefactorOutcome, plan_extract_refactor,
+};
+pub use self::config::RefactorConfig;
+pub use self::dataflow::{
+    ExitPlan, OutputPresence, RecoveryMode, RustReturnShape, VarBindingPlan, VarFlowBits,
+    classify_var_dataflow, prune_overridden_outputs, synthesize_exits,
+};

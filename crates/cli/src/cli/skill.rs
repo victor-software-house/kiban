@@ -45,6 +45,9 @@ pub(super) fn skill_doc() -> SkillDoc {
             "Render a token-capped workspace map with utility hotspots" => "kiban map --tokens 1024 --json",
             "Run a pre-write clash, clone, boundary, and blast-radius gate" => "kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json",
             "Search or preview syntax template rewrites with safe auto-parens" => "kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run",
+            "Preview anti-unification helper extractions or template refactors" => "kiban refactor --dry-run",
+            "Dump a concrete syntax tree or test a Luau rule in the sandbox" => "kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'",
+            "Print Luau API type definitions with runnable examples" => "kiban luau-api --examples",
             "Apply safe autofixes across changed files" => "kiban fix --changed",
             "Regenerate merged Luau type declarations and JSON Schema" => "kiban ide setup --json",
             "Check a stripped release binary against size caps" => "kiban check-size target/release/kiban --json",
@@ -115,8 +118,8 @@ pub(super) fn skill_doc() -> SkillDoc {
                         code("kiban arch dsm --render ascii|json|html") "."
                     }
                     li {
-                        "Start the embedded MCP server over stdio with "
-                        code("kiban mcp") "."
+                        "Start the embedded symbolic MCP server over stdio with "
+                        code("kiban mcp [--tools <mask>]") "."
                     }
                 }
             }
@@ -204,6 +207,25 @@ pub(super) fn command_meta() -> Vec<CommandMeta> {
             .error(usage.clone())
             .error(runtime.clone()),
         CommandMeta::new(["arch", "dsm"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["refactor"])
+            .hints(CommandHints::new().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["ast"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["test-rule"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["luau-api"])
+            .expose(Exposure::default().hide_from_mcp())
             .hints(CommandHints::new().read_only().idempotent())
             .error(usage)
             .error(runtime),

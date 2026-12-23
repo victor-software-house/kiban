@@ -1,10 +1,12 @@
 //! Output formats registered on `kiban`'s [`ctl_core::App`]: `terminal`,
-//! `github`, and `json`.
+//! `github`, `ai`, and `json`.
 
+use std::fmt::Write as _;
 use std::io::{self, Write as _};
 
 use ctl_core::format::{Format, FormatName, Formats, Output, Sink};
 use kiban_core::diagnostic::{Diagnostic, OutputFormat, write_diagnostics};
+use kiban_core::plan::Severity;
 use serde_json::Value;
 
 /// `--format terminal` name.
@@ -12,6 +14,12 @@ pub(crate) const TERMINAL_NAME: FormatName = FormatName::new("terminal");
 
 /// `--format github` name.
 pub(crate) const GITHUB_NAME: FormatName = FormatName::new("github");
+
+/// `--format ai` name.
+pub(crate) const AI_NAME: FormatName = FormatName::new("ai");
+
+/// Default approximate token cap (4 chars per token) for `--format ai`.
+const AI_DEFAULT_CHAR_BUDGET: usize = 3_200;
 
 /// Human-readable terminal format used as `kiban`'s default on both terminals
 /// and pipes.
@@ -66,7 +74,112 @@ impl Format for GithubFormat {
     }
 }
 
-/// Builds the format registry for `kiban` (`terminal`, `github`, `json`).
+/// Concise, token-bounded text format tailored for agent consumption.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct AiFormat;
+
+/// Static instance of [`AiFormat`].
+pub(crate) static AI: AiFormat = AiFormat;
+
+impl Format for AiFormat {
+    fn name(&self) -> FormatName {
+        AI_NAME
+    }
+
+    fn about(&self) -> &'static str {
+        "Concise token-bounded agent summary with relative paths and next steps"
+    }
+
+    fn machine(&self) -> bool {
+        false
+    }
+
+    fn write(&self, output: &Output<'_>, sink: &mut Sink<'_>) -> io::Result<()> {
+        if let Some(diagnostics) = extract_diagnostics(output) {
+            let rendered = render_ai_diagnostics(&diagnostics, AI_DEFAULT_CHAR_BUDGET);
+            return sink.write_all(rendered.as_bytes());
+        }
+        let text = sink.render(output.document());
+        let bounded = truncate_ai_text(&text, AI_DEFAULT_CHAR_BUDGET);
+        sink.write_all(bounded.as_bytes())
+    }
+}
+
+/// Renders diagnostics in compact, token-bounded agent format.
+#[must_use]
+pub(crate) fn render_ai_diagnostics(diagnostics: &[Diagnostic], char_budget: usize) -> String {
+    if diagnostics.is_empty() {
+        return "status: ok (0 findings)\n".to_owned();
+    }
+    let errors = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .count();
+    let warnings = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Warn)
+        .count();
+
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "findings: total={} errors={errors} warnings={warnings}",
+        diagnostics.len()
+    );
+    let mut fixable = 0usize;
+    for (emitted, diag) in diagnostics.iter().enumerate() {
+        if diag.fix.is_some() {
+            fixable += 1;
+        }
+        let sev = match diag.severity {
+            Severity::Error => "ERR",
+            Severity::Warn => "WARN",
+            Severity::Off => "OFF",
+        };
+        let mut line = format!(
+            "- [{sev}] {} {}:{}:{} {}",
+            diag.rule_id, diag.path, diag.span.line, diag.span.column, diag.message
+        );
+        if let Some(note) = &diag.note {
+            let _ = write!(line, " | hint: {note}");
+        }
+        line.push('\n');
+        if out.len() + line.len() + 96 > char_budget && emitted > 0 {
+            let remaining = diagnostics.len().saturating_sub(emitted);
+            let _ = writeln!(
+                out,
+                "... (+{remaining} more findings truncated to token budget)"
+            );
+            break;
+        }
+        out.push_str(&line);
+    }
+    if fixable > 0 {
+        let _ = writeln!(
+            out,
+            "next: run `kiban check --fix --dry-run` to preview {fixable} fix(es)"
+        );
+    }
+    out
+}
+
+fn truncate_ai_text(text: &str, char_budget: usize) -> String {
+    if text.len() <= char_budget {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(char_budget + 64);
+    for line in text.lines() {
+        if out.len() + line.len() + 64 > char_budget && !out.is_empty() {
+            out.push_str("... (truncated to token budget)\n");
+            break;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// Builds the format registry for `kiban` (`terminal`, `github`, `ai`, `json`).
 #[must_use]
 pub(crate) fn kiban_formats() -> Formats {
     Formats::builtin()
@@ -76,6 +189,7 @@ pub(crate) fn kiban_formats() -> Formats {
         .remove(FormatName::MARKDOWN)
         .add(&TERMINAL)
         .add(&GITHUB)
+        .add(&AI)
         .terminal_default(TERMINAL_NAME)
         .piped_default(TERMINAL_NAME)
         .stream_default(FormatName::JSON)

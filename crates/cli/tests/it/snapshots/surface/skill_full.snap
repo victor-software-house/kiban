@@ -33,7 +33,11 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 | `kiban preflight`     | Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and blast radius | read-only, idempotent |
 | `kiban search`        | Search workspace files with concrete-syntax Tree-sitter templates                | read-only, idempotent |
 | `kiban rewrite`       | Rewrite matched syntax templates with safe auto-parens and `EditPlan`            | idempotent            |
+| `kiban refactor`      | Extract shared helpers from clones or syntax templates                           | idempotent            |
 | `kiban arch dsm`      | Render a condensation-ordered Dependency Structure Matrix (DSM)                  | read-only, idempotent |
+| `kiban ast`           | Print an indented Tree-sitter concrete syntax tree for a file or stdin           | read-only, idempotent |
+| `kiban test-rule`     | Run a Luau rule inside the Phase-1 sandbox against inline text or fixtures       | read-only, idempotent |
+| `kiban luau-api`      | Print `.d.luau` type stubs and optional runnable configuration examples          | read-only, idempotent |
 | `kiban completion`    | Print the script that loads shell completion for this command                    | none                  |
 
 Run `kiban describe <command> --json` or `kiban <command> --help` for exact flags, defaults, and input schemas.
@@ -127,9 +131,11 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban mcp`
 
-| Key     | Type      | Required | Details                                           |
-| ------- | --------- | -------- | ------------------------------------------------- |
-| `quiet` | `boolean` | no       | Suppress successful pretty output; default: false |
+| Key     | Type      | Required | Details                                                                                 |
+| ------- | --------- | -------- | --------------------------------------------------------------------------------------- |
+| `dir`   | `string`  | no       | Repo root path (defaults to current dir)                                                |
+| `quiet` | `boolean` | no       | Suppress successful pretty output; default: false                                       |
+| `tools` | `string`  | no       | Comma-separated deny-first tool mask (for example `"-*,kiban_preflight,kiban_symbols"`) |
 
 #### `kiban plan`
 
@@ -220,6 +226,23 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `transform`      | `string`  | no       | Optional pure sandboxed Luau transform body returning replacement text   |
 | `where`          | `string`  | no       | Optional pure sandboxed Luau boolean filter receiving `captures`         |
 
+#### `kiban refactor`
+
+| Key                     | Type      | Required | Details                                                                       |
+| ----------------------- | --------- | -------- | ----------------------------------------------------------------------------- |
+| `apply`                 | `boolean` | no       | Write generated `EditPlan` changes atomically to disk; default: false         |
+| `dir`                   | `string`  | no       | Repo root path (defaults to current dir)                                      |
+| `dry-run`               | `boolean` | no       | Preview unified diffs without writing files to disk (default); default: false |
+| `helper-name`           | `string`  | no       | Name for the extracted shared helper function                                 |
+| `lang`                  | `string`  | no       | Optional language key for `kiban-stm` pattern/replace mode                    |
+| `max-divergence-params` | `integer` | no       | Override maximum divergence parameters allowed on an extracted helper         |
+| `max-total-params`      | `integer` | no       | Override maximum total parameters allowed on an extracted helper              |
+| `min-confidence`        | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--apply` writes           |
+| `pattern`               | `string`  | no       | Optional concrete-syntax search pattern                                       |
+| `quiet`                 | `boolean` | no       | Suppress successful pretty output; default: false                             |
+| `replace`               | `string`  | no       | Optional concrete-syntax replacement template                                 |
+| `roi-multiplier`        | `number`  | no       | Override leaf-compression ratio required to extract a helper                  |
+
 #### `kiban arch dsm`
 
 | Key           | Type      | Required | Details                                                                |
@@ -231,6 +254,32 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `quiet`       | `boolean` | no       | Suppress successful pretty output; default: false                      |
 | `render`      | `string`  | no       | DSM render mode (`json`, `ascii`, or `html`); default: "ascii"         |
 
+#### `kiban ast`
+
+| Key         | Type      | Required | Details                                                                |
+| ----------- | --------- | -------- | ---------------------------------------------------------------------- |
+| `file`      | `string`  | yes      | Source file path, or `-` to read from stdin                            |
+| `lang`      | `string`  | no       | Target Tree-sitter language key (inferred from extension when omitted) |
+| `max-depth` | `integer` | no       | Optional maximum syntax tree depth to print                            |
+| `quiet`     | `boolean` | no       | Suppress successful pretty output; default: false                      |
+
+#### `kiban test-rule`
+
+| Key       | Type      | Required | Details                                                                  |
+| --------- | --------- | -------- | ------------------------------------------------------------------------ |
+| `fixture` | `string`  | no       | Directory containing `expect-violation*` and `expect-clean*` fixtures    |
+| `inline`  | `string`  | no       | Inline snippet text (or `-` to read from stdin) to test the rule against |
+| `lang`    | `string`  | no       | Target Tree-sitter language key override                                 |
+| `quiet`   | `boolean` | no       | Suppress successful pretty output; default: false                        |
+| `rule`    | `string`  | yes      | Path to a `.luau` rule file evaluated in the Phase-1 sandbox             |
+
+#### `kiban luau-api`
+
+| Key        | Type      | Required | Details                                                                            |
+| ---------- | --------- | -------- | ---------------------------------------------------------------------------------- |
+| `examples` | `boolean` | no       | Append curated runnable examples covering every configurable block; default: false |
+| `quiet`    | `boolean` | no       | Suppress successful pretty output; default: false                                  |
+
 #### `kiban completion`
 
 | Key     | Type      | Required | Details                                                                                                            |
@@ -240,18 +289,21 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Examples
 
-| Task                                                             | Command                                                                             |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Inspect active configuration and required tools                  | `kiban plan --profile pre-push --tools --json`                                      |
-| Evaluate active rules and Luau checks as JSON                    | `kiban check --format json`                                                         |
-| Seed or prune count-ratchet suppressions                         | `kiban check --suppress-all && kiban check --prune-suppressions`                    |
-| Gate new findings against a git ref                              | `kiban check --baseline-from-ref origin/main`                                       |
-| Render a token-capped workspace map with utility hotspots        | `kiban map --tokens 1024 --json`                                                    |
-| Run a pre-write clash, clone, boundary, and blast-radius gate    | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json` |
-| Search or preview syntax template rewrites with safe auto-parens | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`     |
-| Apply safe autofixes across changed files                        | `kiban fix --changed`                                                               |
-| Regenerate merged Luau type declarations and JSON Schema         | `kiban ide setup --json`                                                            |
-| Check a stripped release binary against size caps                | `kiban check-size target/release/kiban --json`                                      |
+| Task                                                              | Command                                                                                              |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Inspect active configuration and required tools                   | `kiban plan --profile pre-push --tools --json`                                                       |
+| Evaluate active rules and Luau checks as JSON                     | `kiban check --format json`                                                                          |
+| Seed or prune count-ratchet suppressions                          | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
+| Gate new findings against a git ref                               | `kiban check --baseline-from-ref origin/main`                                                        |
+| Render a token-capped workspace map with utility hotspots         | `kiban map --tokens 1024 --json`                                                                     |
+| Run a pre-write clash, clone, boundary, and blast-radius gate     | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json`                  |
+| Search or preview syntax template rewrites with safe auto-parens  | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`                      |
+| Preview anti-unification helper extractions or template refactors | `kiban refactor --dry-run`                                                                           |
+| Dump a concrete syntax tree or test a Luau rule in the sandbox    | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
+| Print Luau API type definitions with runnable examples            | `kiban luau-api --examples`                                                                          |
+| Apply safe autofixes across changed files                         | `kiban fix --changed`                                                                                |
+| Regenerate merged Luau type declarations and JSON Schema          | `kiban ide setup --json`                                                                             |
+| Check a stripped release binary against size caps                 | `kiban check-size target/release/kiban --json`                                                       |
 
 ## Output, input, and environment
 
@@ -302,6 +354,6 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 
 - Run native Git hook checks with `kiban hook head`, `kiban hook pushed`, `kiban hook lockfile`, and `kiban commit-msg`.
 - Audit module boundaries, cycles, containment, and `#L` links with `kiban arch`, or render a dependency matrix with `kiban arch dsm --render ascii|json|html`.
-- Start the embedded MCP server over stdio with `kiban mcp`.
+- Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]`.
 
 [kiban:skill] end of guide v<VERSION>

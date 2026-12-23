@@ -10,6 +10,7 @@
 //! - [`cache::EvalCache`] stores per-file diagnostics keyed by path, BLAKE3
 //!   digest, crate version, and config digest.
 
+mod assets;
 pub mod cache;
 pub mod diagnostic;
 pub mod error;

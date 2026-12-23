@@ -3,7 +3,7 @@
 mod args;
 mod check;
 mod fix;
-mod formats;
+pub(crate) mod formats;
 mod hooks;
 mod ide;
 mod lsp;
@@ -27,10 +27,10 @@ use kiban_core::private_io;
 use kiban_luau::loader::has_config;
 
 pub use self::args::{
-    ArchArgs, ArchDsmArgs, ArchSubcommand, CheckArgs, CheckSizeArgs, Cli, Command, CommitMsgArgs,
-    FixArgs, HookArgs, HookCommand, HookCommonArgs, HookLockfileArgs, HookPushedArgs, IdeArgs,
-    IdeCommand, IdeSetupArgs, LspArgs, MapArgs, PlanArgs, PreflightArgs, RewriteArgs, SearchArgs,
-    TrustArgs,
+    ArchArgs, ArchDsmArgs, ArchSubcommand, AstArgs, CheckArgs, CheckSizeArgs, Cli, Command,
+    CommitMsgArgs, FixArgs, HookArgs, HookCommand, HookCommonArgs, HookLockfileArgs,
+    HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs, LuauApiArgs, MapArgs, McpArgs,
+    PlanArgs, PreflightArgs, RefactorArgs, RewriteArgs, SearchArgs, TestRuleArgs, TrustArgs,
 };
 use self::check::run_check_cmd;
 use self::fix::run_fix_cmd;
@@ -47,7 +47,8 @@ pub use self::size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMe
 use self::skill::{command_meta, skill_doc};
 use self::trust::run_trust_cmd;
 use crate::commands::{
-    run_arch_cmd, run_map_cmd, run_preflight_cmd, run_rewrite_cmd, run_search_cmd,
+    run_arch_cmd, run_ast_cmd, run_luau_api_cmd, run_map_cmd, run_mcp_cmd, run_preflight_cmd,
+    run_refactor_cmd, run_rewrite_cmd, run_search_cmd, run_test_rule_cmd,
 };
 
 const USAGE_EXIT: NonZeroU8 = NonZeroU8::MIN.saturating_add(1);
@@ -71,10 +72,14 @@ pub fn build_app() -> App<Cli> {
             | Command::Ide(_)
             | Command::Lsp(_)
             | Command::Map(_)
-            | Command::Mcp
+            | Command::Mcp(_)
             | Command::Plan(_)
             | Command::Preflight(_)
+            | Command::Refactor(_)
             | Command::Arch(_)
+            | Command::Ast(_)
+            | Command::TestRule(_)
+            | Command::LuauApi(_)
             | Command::Rewrite(_)
             | Command::Search(_)
             | Command::Trust(_) => cli.output.view(),
@@ -103,14 +108,13 @@ pub fn execute(cli: Cli) -> Result<CliOutput> {
         Command::Hook(args) => run_hook_cmd(args),
         Command::Ide(args) => run_ide_cmd(args),
         Command::Lsp(args) => run_lsp_cmd(args),
-        Command::Mcp => {
+        Command::Mcp(args) => {
             private_io::harden_server_process();
             MCP_SERVER_ACTIVE.store(true, Ordering::Release);
             let _reset = DropGuard::new((), |()| {
                 MCP_SERVER_ACTIVE.store(false, Ordering::Release);
             });
-            build_app().mcp_server(execute).serve_stdio()?;
-            Ok(CliOutput::Empty(EmptyOutcome::default()))
+            run_mcp_cmd(args)
         }
         Command::Plan(args) => run_plan_cmd(args),
         Command::Trust(args) => run_trust_cmd(args),
@@ -119,7 +123,11 @@ pub fn execute(cli: Cli) -> Result<CliOutput> {
         Command::Preflight(args) => run_preflight_cmd(args),
         Command::Search(args) => run_search_cmd(args),
         Command::Rewrite(args) => run_rewrite_cmd(args),
+        Command::Refactor(args) => run_refactor_cmd(args),
         Command::Arch(args) => run_arch_cmd(args),
+        Command::Ast(args) => run_ast_cmd(&args),
+        Command::TestRule(args) => run_test_rule_cmd(&args),
+        Command::LuauApi(args) => Ok(run_luau_api_cmd(&args)),
         Command::Completion(args) => Ok(CliOutput::Script(args.script("kiban")?)),
     }
 }

@@ -31,6 +31,10 @@ use crate::common::{Suite, fixture_dir, run_kiban_bin, run_kiban_bin_in};
 #[case::completion_help(&["completion", "--help"], "Usage: kiban completion")]
 #[case::arch_help(&["arch", "--help"], "Usage: kiban arch")]
 #[case::arch_dsm_help(&["arch", "dsm", "--help"], "Usage: kiban arch dsm")]
+#[case::refactor_help(&["refactor", "--help"], "Usage: kiban refactor")]
+#[case::ast_help(&["ast", "--help"], "Usage: kiban ast")]
+#[case::test_rule_help(&["test-rule", "--help"], "Usage: kiban test-rule")]
+#[case::luau_api_help(&["luau-api", "--help"], "Usage: kiban luau-api")]
 fn cli_help_and_version_commands_succeed(#[case] args: &[&str], #[case] expected: &str) {
     let (code, stdout, stderr) = run_kiban_bin(args);
     assert_eq!(code, ExitCode::SUCCESS, "stderr={stderr}");
@@ -56,6 +60,7 @@ fn cli_rejects_invalid_arguments_with_usage_exit_code(#[case] args: &[&str]) {
 #[rstest]
 #[case::terminal("terminal")]
 #[case::github("github")]
+#[case::ai("ai")]
 #[case::json("json")]
 fn cli_check_renders_all_output_formats(#[case] format: &str) {
     let dir = fixture_dir("rules/rust/core");
@@ -82,6 +87,10 @@ fn cli_check_renders_all_output_formats(#[case] format: &str) {
                 .lines()
                 .any(|line| line.starts_with("::error ") || line.starts_with("::warning ")),
             "expected GitHub annotation line, got: {stdout}"
+        ),
+        "ai" => assert!(
+            stdout.starts_with("findings: total=") && stdout.contains("rust/"),
+            "expected concise AI summary, got: {stdout}"
         ),
         _ => assert!(
             stdout.lines().any(|line| line.contains("rust/")),
@@ -254,6 +263,7 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
             "map",
             "plan",
             "preflight",
+            "refactor",
             "rewrite",
             "search",
         ],

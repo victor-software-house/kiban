@@ -17,6 +17,7 @@ mod luau_workers;
 mod map_and_preflight;
 mod mise_and_specs;
 mod plan;
+mod refactor_mcp_and_authoring;
 mod rust_structure;
 mod schema_ssot;
 mod size_budget;
