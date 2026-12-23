@@ -159,9 +159,9 @@ fn bare_multiline_allows_ctl_core_auto_dedent_code_block_only() {
                 " } code_block { "
                     plain: block
                 " } };
-                let _b = topic! { code_block("sh") { r#"
+                let _b = vec![topic! { code_block("sh") { r#"
                     echo ok
-                "# } };
+                "# } }];
                 let _bad_verbatim = doc! { code_block(verbatim "yaml") { "
                     not_dedented: true
                 " } };

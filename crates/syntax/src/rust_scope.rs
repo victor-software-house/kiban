@@ -103,17 +103,28 @@ fn has_leading_verbatim_arg(arg_tree: Node<'_>, source: &[u8]) -> bool {
     false
 }
 
+fn is_ctl_doc_leaf(name: &str) -> bool {
+    let leaf = name.rsplit("::").next().unwrap_or(name);
+    matches!(leaf, "doc" | "skill" | "topic")
+}
+
 fn is_inside_ctl_doc_macro(node: Node<'_>, source: &[u8]) -> bool {
     let mut current = node.parent();
     while let Some(cur) = current {
         if cur.kind() == "macro_invocation"
             && let Some(mac) = cur.child_by_field_name("macro")
-            && let Ok(name) = mac.utf8_text(source)
+            && mac.utf8_text(source).is_ok_and(is_ctl_doc_leaf)
         {
-            let leaf = name.rsplit("::").next().unwrap_or(name);
-            if matches!(leaf, "doc" | "skill" | "topic") {
-                return true;
-            }
+            return true;
+        }
+        if cur.kind() == "token_tree"
+            && let Some(bang) = cur.prev_sibling()
+            && bang.utf8_text(source).ok() == Some("!")
+            && let Some(ident) = bang.prev_sibling()
+            && ident.kind() == "identifier"
+            && ident.utf8_text(source).is_ok_and(is_ctl_doc_leaf)
+        {
+            return true;
         }
         current = cur.parent();
     }
