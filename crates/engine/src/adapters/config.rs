@@ -43,8 +43,8 @@ pub fn materialize_adapter_config(
     };
     fs::create_dir_all(&dir).map_err(|err| KibanError::io(&dir, err))?;
 
-    let digest = blake3::hash(rendered.as_bytes()).to_hex().to_string();
-    let short_hash = &digest[..16];
+    let digest = blake3::hash(rendered.as_bytes()).to_hex();
+    let short_hash = digest.as_str().get(..16).unwrap_or(digest.as_str());
     let target = dir.join(format!("{}-{short_hash}.{ext}", adapter.as_str()));
     if target.is_file() {
         return Ok(Some(target));

@@ -126,7 +126,7 @@ pub fn run_hook_lockfile(
             remove_result?;
 
             if !changed.is_empty() {
-                let short = &commit[..commit.len().min(7)];
+                let short = commit.get(..7).unwrap_or(commit);
                 out.push(file_diag(
                     HOOK_LOCKFILE_RULE,
                     "mise.lock",

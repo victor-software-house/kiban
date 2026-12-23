@@ -109,7 +109,7 @@ fn run_worker(
     request: &LuauCheckRequest<'_>,
     next_index: &AtomicUsize,
 ) -> Result<Vec<Diagnostic>, KibanError> {
-    let mut evaluated = evaluate_sandbox(
+    let evaluated = evaluate_sandbox(
         request.repo_root,
         request.pack_source,
         CaptureMode::WithCallbacks,
@@ -122,7 +122,7 @@ fn run_worker(
         let Some(check_id) = request.check_ids.get(idx) else {
             break;
         };
-        let emitted = invoke_check_callback(&mut evaluated, check_id, request)?;
+        let emitted = invoke_check_callback(&evaluated, check_id, request)?;
         worker_diags.extend(emitted);
     }
     Ok(worker_diags)
@@ -147,7 +147,7 @@ fn verify_no_plan_drift(expected: &Plan, actual: &Plan) -> Result<(), KibanError
 }
 
 fn invoke_check_callback(
-    evaluated: &mut EvaluatedSandbox,
+    evaluated: &EvaluatedSandbox,
     check_id: &str,
     request: &LuauCheckRequest<'_>,
 ) -> Result<Vec<Diagnostic>, KibanError> {

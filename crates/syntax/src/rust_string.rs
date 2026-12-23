@@ -63,8 +63,8 @@ impl RustString {
         let mut saw_escaped_quote = false;
         let mut unescaped = String::with_capacity(self.body.len());
 
-        while idx < bytes.len() {
-            if bytes[idx] == b'\\' {
+        while let Some(&byte) = bytes.get(idx) {
+            if byte == b'\\' {
                 let next = *bytes.get(idx + 1)?;
                 if next == b'"' {
                     saw_escaped_quote = true;
@@ -74,7 +74,7 @@ impl RustString {
                     return None;
                 }
             } else {
-                let ch = self.body[idx..].chars().next()?;
+                let ch = self.body.get(idx..)?.chars().next()?;
                 unescaped.push(ch);
                 idx += ch.len_utf8();
             }
@@ -94,8 +94,8 @@ impl RustString {
         let mut has_cr = false;
         let mut has_mid_newline = false;
 
-        while idx < bytes.len() {
-            if bytes[idx] == b'\\'
+        while let Some(&byte) = bytes.get(idx) {
+            if byte == b'\\'
                 && let Some(&next) = bytes.get(idx + 1)
             {
                 if next == b'r' {
@@ -120,8 +120,8 @@ impl RustString {
         }
         let bytes = self.body.as_bytes();
         let mut idx = 0;
-        while idx < bytes.len() {
-            if bytes[idx] == b'\\' {
+        while let Some(&byte) = bytes.get(idx) {
+            if byte == b'\\' {
                 if bytes.get(idx + 1) == Some(&b'\n') {
                     idx += 2;
                     continue;
@@ -133,7 +133,7 @@ impl RustString {
                 idx += 2;
                 continue;
             }
-            if bytes[idx] == b'\n' {
+            if byte == b'\n' {
                 return true;
             }
             idx += 1;

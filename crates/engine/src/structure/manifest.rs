@@ -149,9 +149,12 @@ fn check_crate_manifest(
         ));
     }
 
-    let single_it = parsed.test.len() == 1
-        && parsed.test[0].name.as_deref() == Some("it")
-        && parsed.test[0].path.as_deref() == Some("tests/it/main.rs");
+    let single_it = matches!(
+        parsed.test.as_slice(),
+        [only]
+            if only.name.as_deref() == Some("it")
+                && only.path.as_deref() == Some("tests/it/main.rs")
+    );
     if !single_it {
         out.push(manifest_error(
             manifest_rel,

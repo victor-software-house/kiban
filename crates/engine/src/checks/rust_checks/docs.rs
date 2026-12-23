@@ -86,8 +86,8 @@ fn check_manifest_docs_rs(
         .and_then(|tbl| tbl.get("rustdoc-args"))
         .and_then(TomlValue::as_array)
         .is_some_and(|args| {
-            args.windows(2).any(|pair| {
-                pair[0].as_str() == Some("--cap-lints") && pair[1].as_str() == Some("warn")
+            args.array_windows().any(|[first, second]| {
+                first.as_str() == Some("--cap-lints") && second.as_str() == Some("warn")
             })
         });
 

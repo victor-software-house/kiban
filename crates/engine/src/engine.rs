@@ -443,5 +443,5 @@ fn detect_active_language(
     let n = handle
         .read(&mut buf)
         .map_err(|err| KibanError::io(path, err))?;
-    Ok(Language::from_shebang(&buf[..n]))
+    Ok(buf.get(..n).and_then(Language::from_shebang))
 }

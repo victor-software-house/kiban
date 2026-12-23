@@ -301,19 +301,19 @@ fn string_has_zero_expansion(string_node: Node<'_>, source: &[u8]) -> bool {
 
 fn contains_usage_dollar_zero(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    let bytes = lower.as_bytes();
-    let mut offset = 0usize;
-    while let Some(pos) = lower[offset..].find("usage:") {
-        let abs = offset + pos;
-        let word_boundary =
-            abs == 0 || (!bytes[abs - 1].is_ascii_alphanumeric() && bytes[abs - 1] != b'_');
+    let mut rest = lower.as_str();
+    while let Some((before, after)) = rest.split_once("usage:") {
+        let word_boundary = before
+            .as_bytes()
+            .last()
+            .is_none_or(|&b| !b.is_ascii_alphanumeric() && b != b'_');
         if word_boundary {
-            let rest = lower[abs + "usage:".len()..].trim_start();
-            if rest.starts_with("$0") || rest.starts_with("${0}") {
+            let trimmed = after.trim_start();
+            if trimmed.starts_with("$0") || trimmed.starts_with("${0}") {
                 return true;
             }
         }
-        offset = abs + "usage:".len();
+        rest = after;
     }
     false
 }

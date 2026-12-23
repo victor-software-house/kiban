@@ -140,16 +140,16 @@ fn validate_conventional_header<'a>(
     }
 
     let header = prefix.strip_suffix('!').unwrap_or(prefix);
-    let (commit_type, scope) = if let Some(open) = header.find('(') {
-        if !header.ends_with(')') {
+    let (commit_type, scope) = if let Some((kind, rest)) = header.split_once('(') {
+        let Some(scope_str) = rest.strip_suffix(')') else {
             out.push(commit_diag(
                 label,
                 1,
                 "commit scope must close with ')'".to_owned(),
             ));
             return None;
-        }
-        (&header[..open], Some(&header[open + 1..header.len() - 1]))
+        };
+        (kind, Some(scope_str))
     } else {
         (header, None)
     };
@@ -229,7 +229,7 @@ fn validate_subject_description(
 }
 
 fn validate_body(label: &str, lines: &[String], cfg: &CommitMsgConfig, out: &mut Vec<Diagnostic>) {
-    if lines.len() >= 2 && !lines[1].trim().is_empty() {
+    if lines.get(1).is_some_and(|line| !line.trim().is_empty()) {
         out.push(commit_diag(
             label,
             2,
@@ -311,12 +311,11 @@ fn is_exempt_body_line(trimmed: &str) -> bool {
 
 fn has_http_url(text: &str) -> bool {
     let mut rest = text;
-    while let Some(idx) = rest.find("://") {
-        let prefix = &rest[..idx];
+    while let Some((prefix, after)) = rest.split_once("://") {
         if prefix.ends_with("http") || prefix.ends_with("https") {
             return true;
         }
-        rest = &rest[idx + 3..];
+        rest = after;
     }
     false
 }

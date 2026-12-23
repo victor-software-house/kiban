@@ -39,6 +39,10 @@ fn init_git_repo(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "shell parameter expansion uses braces"
+)]
 fn write_stub_mise(bin_dir: &Path) -> io::Result<()> {
     fs::create_dir_all(bin_dir)?;
     let stub_mise = bin_dir.join("mise");

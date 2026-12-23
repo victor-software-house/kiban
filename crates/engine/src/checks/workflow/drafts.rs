@@ -155,43 +155,42 @@ fn overrides_skip(job: &Value) -> bool {
 
 fn contains_empty_call(lower: &str, name: &str) -> bool {
     let mut rest = lower;
-    while let Some(pos) = rest.find(name) {
-        let after = rest[pos + name.len()..].trim_start();
+    while let Some((_, after_name)) = rest.split_once(name) {
+        let after = after_name.trim_start();
         if let Some(inside) = after.strip_prefix('(')
             && inside.trim_start().starts_with(')')
         {
             return true;
         }
-        rest = &rest[pos + name.len()..];
+        rest = after_name;
     }
     false
 }
 
 fn has_negated_success(lower: &str) -> bool {
     let mut rest = lower;
-    while let Some(pos) = rest.find('!') {
-        let after = rest[pos + 1..].trim_start();
-        if after.starts_with("success") && contains_empty_call(after, "success") {
-            let tail = after["success".len()..].trim_start();
-            if tail
+    while let Some((_, after_bang)) = rest.split_once('!') {
+        let after = after_bang.trim_start();
+        if let Some(after_success) = after.strip_prefix("success")
+            && after_success
+                .trim_start()
                 .strip_prefix('(')
                 .is_some_and(|inner| inner.trim_start().starts_with(')'))
-            {
-                return true;
-            }
+        {
+            return true;
         }
-        rest = &rest[pos + 1..];
+        rest = after_bang;
     }
     false
 }
 
 fn contains_bang_paren(text: &str) -> bool {
     let mut rest = text;
-    while let Some(pos) = rest.find('!') {
-        if rest[pos + 1..].trim_start().starts_with('(') {
+    while let Some((_, after_bang)) = rest.split_once('!') {
+        if after_bang.trim_start().starts_with('(') {
             return true;
         }
-        rest = &rest[pos + 1..];
+        rest = after_bang;
     }
     false
 }

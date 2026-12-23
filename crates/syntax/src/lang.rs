@@ -96,7 +96,7 @@ impl Language {
             .iter()
             .position(|&b| b == b'\n')
             .unwrap_or(source.len());
-        let first = str::from_utf8(&source[..first_end]).ok()?.trim();
+        let first = str::from_utf8(source.get(..first_end)?).ok()?.trim();
         let rest = first.strip_prefix("#!")?.trim();
         let mut parts = rest.split_whitespace();
         let cmd = parts.next()?;

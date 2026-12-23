@@ -252,8 +252,8 @@ impl EvalCache {
         }
         let rest = bytes.strip_prefix(MAC_PREFIX)?;
         let newline = rest.iter().position(|&byte| byte == b'\n')?;
-        let mac_hex = &rest[..newline];
-        let payload = &rest[newline + 1..];
+        let mac_hex = rest.get(..newline)?;
+        let payload = rest.get(newline + 1..)?;
         let claimed = blake3::Hash::from_hex(mac_hex).ok()?;
         let key = blake3::derive_key(MAC_KEY_CONTEXT, signing_key.as_bytes());
         let expected = blake3::keyed_hash(&key, payload);

@@ -142,11 +142,14 @@ pub(super) fn run_typos(
         } else {
             format!("; should be {}", ev.corrections.join(" or "))
         };
-        let fix = (ev.corrections.len() == 1).then(|| TextEdit {
-            byte_start: span.byte_start,
-            byte_end: span.byte_end,
-            replacement: ev.corrections[0].clone(),
-        });
+        let fix = match ev.corrections.as_slice() {
+            [replacement] => Some(TextEdit {
+                byte_start: span.byte_start,
+                byte_end: span.byte_end,
+                replacement: replacement.clone(),
+            }),
+            _ => None,
+        };
         out.push(Diagnostic {
             rule_id: "typos/spelling".to_owned(),
             path: rel_path.to_owned(),
@@ -358,15 +361,13 @@ pub(super) fn run_jactionlint(
                 item.end_line.unwrap_or(item.line),
                 item.end_column.unwrap_or(item.column),
             );
-            let fix = item.fix.and_then(|fix| {
-                (fix.edits.len() == 1).then(|| {
-                    let edit = &fix.edits[0];
-                    TextEdit {
-                        byte_start: edit.start.min(source.len()),
-                        byte_end: edit.end.min(source.len()),
-                        replacement: edit.new_text.clone(),
-                    }
-                })
+            let fix = item.fix.and_then(|fix| match fix.edits.as_slice() {
+                [edit] => Some(TextEdit {
+                    byte_start: edit.start.min(source.len()),
+                    byte_end: edit.end.min(source.len()),
+                    replacement: edit.new_text.clone(),
+                }),
+                _ => None,
             });
             Diagnostic {
                 rule_id: format!("jactionlint/{suffix}"),
