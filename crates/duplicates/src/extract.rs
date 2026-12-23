@@ -1,6 +1,9 @@
-//! Per-file syntax fragment hashing with BLAKE3.
+//! Extracts clone blocks per file with linear prefix-sum windows.
+//!
+//! Builds Scope-Partitioned Parameterized Syntax Tree (SPST) tokens and extra
+//! Tier-2 and Tier-3 fields.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use kiban_core::cache::DuplicateFragment;
 use kiban_core::diagnostic::Span;
@@ -9,22 +12,18 @@ use kiban_syntax::path::is_test_path;
 use kiban_syntax::rust_scope::has_test_attribute;
 use kiban_syntax::{Node, Tree, node_line_count, node_span};
 
-use crate::config::{DuplicateConfig, IdentifierMode, LiteralMode, TestScope};
+use crate::config::{DuplicateConfig, TestScope};
 use crate::profile::{LanguageProfile, profile_for};
+use crate::spst::{
+    SpstToken, collect_spst_tokens, compute_ast_shape, enclosing_decl_name, hash_spst_tokens,
+    hash_spst_u64, is_class_member_container, is_exported_node, weighted_token_len,
+};
 
-const MAX_WINDOW_STMTS: usize = 12;
-const MAX_CONTAINER_STMTS: usize = 256;
-
-#[derive(Debug, Clone, Copy)]
-enum RawToken<'a> {
-    Ident(&'a [u8]),
-    Literal(&'a [u8]),
-    Exact(u16, &'a [u8]),
-}
-
-struct StatementTokens<'a> {
+struct StatementEntry<'a> {
     span: Span,
-    tokens: Vec<RawToken<'a>>,
+    weight: usize,
+    tokens: Vec<SpstToken<'a>>,
+    digest_u64: u64,
 }
 
 /// Extracts cacheable normalized clone fragments from one parsed source file.
@@ -39,6 +38,12 @@ pub fn extract_fragments(
     let Some(profile) = profile_for(lang) else {
         return Vec::new();
     };
+    if lang == Language::Swift
+        && config.noise_guards.skip_swift_interfaces
+        && rel_path.ends_with(".swiftinterface")
+    {
+        return Vec::new();
+    }
     if config.test_scope == TestScope::SkipTests && is_test_path(rel_path) {
         return Vec::new();
     }
@@ -80,13 +85,13 @@ fn walk_node(node: Node<'_>, ctx: &mut ExtractCtx<'_>) {
 
     let lines = node_line_count(node);
     if lines >= ctx.config.warn_lines && ctx.profile.is_candidate_subtree(kind) {
-        let mut tokens = Vec::new();
-        collect_tokens(node, ctx.profile, ctx.source, &mut tokens);
-        maybe_record(node_span(node), lines, &tokens, ctx);
+        extract_candidate_unit(node, lines, ctx);
     }
 
-    if ctx.profile.is_statement_container(kind) {
-        extract_statement_windows(node, ctx);
+    let skip_member_windows =
+        ctx.config.noise_guards.skip_class_member_windows && is_class_member_container(kind);
+    if ctx.profile.is_statement_container(kind) && !skip_member_windows {
+        extract_statement_windows_prefix_sum(node, ctx);
     }
 
     let mut cursor = node.walk();
@@ -95,8 +100,62 @@ fn walk_node(node: Node<'_>, ctx: &mut ExtractCtx<'_>) {
     }
 }
 
-fn extract_statement_windows(container: Node<'_>, ctx: &mut ExtractCtx<'_>) {
-    let mut stmts: Vec<StatementTokens<'_>> = Vec::new();
+fn extract_candidate_unit(node: Node<'_>, lines: usize, ctx: &mut ExtractCtx<'_>) {
+    let enc_bytes = enclosing_decl_name(node, ctx.source);
+    let mut tokens = Vec::new();
+    collect_spst_tokens(
+        node,
+        ctx.lang,
+        ctx.profile,
+        ctx.source,
+        ctx.config,
+        enc_bytes,
+        &mut tokens,
+    );
+    let weight = weighted_token_len(&tokens);
+    if weight < ctx.config.warn_tokens {
+        return;
+    }
+    let span = node_span(node);
+    if !ctx.seen_spans.insert((span.byte_start, span.byte_end)) {
+        return;
+    }
+    let digest = hash_spst_tokens(
+        ctx.lang.as_key(),
+        &tokens,
+        ctx.config.identifier_mode,
+        ctx.config.literal_mode,
+    );
+    let scope = enc_bytes.and_then(|b| str::from_utf8(b).ok().map(str::to_owned));
+    let is_exported = is_exported_node(node, ctx.source);
+    let ast_shape = compute_ast_shape(node);
+    let subtree_hashes = if ctx.config.tier3_enabled {
+        collect_unit_multiset(node, ctx, enc_bytes)
+    } else {
+        Vec::new()
+    };
+    let stmt_hashes = collect_direct_stmt_hashes(node, ctx, enc_bytes);
+
+    ctx.out.push(DuplicateFragment {
+        language: ctx.lang.as_key().to_owned(),
+        digest,
+        span,
+        tokens: weight,
+        lines,
+        tier: 1,
+        scope,
+        is_exported,
+        ast_shape,
+        subtree_hashes,
+        stmt_hashes,
+    });
+}
+
+/// Extracts statement windows in `O(N)` using prefix sums with zero fixed
+/// container-size or window-statement caps.
+fn extract_statement_windows_prefix_sum(container: Node<'_>, ctx: &mut ExtractCtx<'_>) {
+    let enc_bytes = enclosing_decl_name(container, ctx.source);
+    let mut stmts: Vec<StatementEntry<'_>> = Vec::new();
     let mut cursor = container.walk();
     for child in container.named_children(&mut cursor) {
         let kind = child.kind();
@@ -110,176 +169,296 @@ fn extract_statement_windows(container: Node<'_>, ctx: &mut ExtractCtx<'_>) {
             continue;
         }
         let mut tokens = Vec::new();
-        collect_tokens(child, ctx.profile, ctx.source, &mut tokens);
-        if tokens.is_empty() {
+        collect_spst_tokens(
+            child,
+            ctx.lang,
+            ctx.profile,
+            ctx.source,
+            ctx.config,
+            enc_bytes,
+            &mut tokens,
+        );
+        let weight = weighted_token_len(&tokens);
+        if weight == 0 {
             continue;
         }
-        stmts.push(StatementTokens {
+        let digest_u64 = hash_spst_u64(
+            ctx.lang.as_key(),
+            &tokens,
+            ctx.config.identifier_mode,
+            ctx.config.literal_mode,
+        );
+        stmts.push(StatementEntry {
             span: node_span(child),
+            weight,
             tokens,
+            digest_u64,
         });
-        if stmts.len() >= MAX_CONTAINER_STMTS {
-            break;
-        }
     }
 
     if stmts.len() < 2 {
         return;
     }
 
-    let mut window_tokens = Vec::new();
-    for (start, first_stmt) in stmts.iter().enumerate() {
-        window_tokens.clear();
-        window_tokens.extend_from_slice(&first_stmt.tokens);
-        let max_end = (start + MAX_WINDOW_STMTS).min(stmts.len());
-        let Some(tail) = stmts.get(start + 1..max_end) else {
-            continue;
-        };
-        for last_stmt in tail {
-            window_tokens.extend_from_slice(&last_stmt.tokens);
-            let first = first_stmt.span;
-            let last = last_stmt.span;
-            let lines = last.end_line.saturating_sub(first.line) + 1;
-            if lines < ctx.config.warn_lines || window_tokens.len() < ctx.config.warn_tokens {
-                continue;
-            }
-            let span = Span {
-                line: first.line,
-                column: first.column,
-                end_line: last.end_line,
-                end_column: last.end_column,
-                byte_start: first.byte_start,
-                byte_end: last.byte_end,
-            };
-            maybe_record(span, lines, &window_tokens, ctx);
-        }
+    // Prefix sums over weighted tokens find the shortest end index for every
+    // start in linear time. There is no fixed statement cap.
+    let mut prefix_w: Vec<usize> = Vec::with_capacity(stmts.len() + 1);
+    prefix_w.push(0);
+    for stmt in &stmts {
+        let prev = prefix_w.last().copied().unwrap_or(0);
+        prefix_w.push(prev.saturating_add(stmt.weight));
     }
+
+    let scope = enc_bytes.and_then(|b| str::from_utf8(b).ok().map(str::to_owned));
+    let meta = ContainerMeta {
+        scope: scope.as_deref(),
+        is_exported: is_exported_node(container, ctx.source),
+        ast_shape: compute_ast_shape(container),
+    };
+
+    emit_full_container_fragment(&stmts, &prefix_w, meta, ctx);
+    emit_two_pointer_windows(&stmts, &prefix_w, meta, ctx);
 }
 
-fn maybe_record(span: Span, lines: usize, tokens: &[RawToken<'_>], ctx: &mut ExtractCtx<'_>) {
-    if lines < ctx.config.warn_lines || tokens.len() < ctx.config.warn_tokens {
+#[derive(Clone, Copy)]
+struct ContainerMeta<'a> {
+    scope: Option<&'a str>,
+    is_exported: bool,
+    ast_shape: u64,
+}
+
+fn emit_full_container_fragment(
+    stmts: &[StatementEntry<'_>],
+    prefix_w: &[usize],
+    meta: ContainerMeta<'_>,
+    ctx: &mut ExtractCtx<'_>,
+) {
+    let (Some(first), Some(last)) = (stmts.first(), stmts.last()) else {
+        return;
+    };
+    let total_w = prefix_w.last().copied().unwrap_or(0);
+    let total_lines = last.span.end_line.saturating_sub(first.span.line) + 1;
+    if total_w < ctx.config.warn_tokens || total_lines < ctx.config.warn_lines {
         return;
     }
-    if !ctx.seen_spans.insert((span.byte_start, span.byte_end)) {
+    let full_span = Span {
+        line: first.span.line,
+        column: first.span.column,
+        end_line: last.span.end_line,
+        end_column: last.span.end_column,
+        byte_start: first.span.byte_start,
+        byte_end: last.span.byte_end,
+    };
+    if !ctx
+        .seen_spans
+        .insert((full_span.byte_start, full_span.byte_end))
+    {
         return;
     }
-    let digest = hash_normalized_tokens(
+    let mut all_toks = Vec::with_capacity(total_w);
+    for stmt in stmts {
+        all_toks.extend_from_slice(&stmt.tokens);
+    }
+    let digest = hash_spst_tokens(
         ctx.lang.as_key(),
-        tokens,
+        &all_toks,
         ctx.config.identifier_mode,
         ctx.config.literal_mode,
     );
+    let stmt_hashes: Vec<u64> = stmts.iter().map(|s| s.digest_u64).collect();
+    let subtree_hashes = if ctx.config.tier3_enabled {
+        let cap = ctx.config.max_unit_tokens;
+        stmt_hashes.iter().take(cap).copied().collect()
+    } else {
+        Vec::new()
+    };
     ctx.out.push(DuplicateFragment {
         language: ctx.lang.as_key().to_owned(),
         digest,
-        span,
-        tokens: tokens.len(),
-        lines,
+        span: full_span,
+        tokens: total_w,
+        lines: total_lines,
+        tier: 1,
+        scope: meta.scope.map(str::to_owned),
+        is_exported: meta.is_exported,
+        ast_shape: meta.ast_shape,
+        subtree_hashes,
+        stmt_hashes,
     });
 }
 
-fn collect_tokens<'a>(
-    node: Node<'_>,
-    profile: &LanguageProfile,
-    source: &'a [u8],
-    out: &mut Vec<RawToken<'a>>,
+fn emit_two_pointer_windows(
+    stmts: &[StatementEntry<'_>],
+    prefix_w: &[usize],
+    meta: ContainerMeta<'_>,
+    ctx: &mut ExtractCtx<'_>,
 ) {
-    let kind = node.kind();
-    if profile.is_comment(kind) || profile.is_skipped_subtree(kind) {
-        return;
-    }
-    if profile.is_literal(kind) {
-        let slice = node_bytes(node, source);
-        if !slice.is_empty() {
-            out.push(RawToken::Literal(slice));
+    let mut right = 1usize;
+    let mut window_toks = Vec::new();
+    for start in 0..stmts.len() {
+        let base_w = prefix_w.get(start).copied().unwrap_or(0);
+        let Some(first_stmt) = stmts.get(start) else {
+            continue;
+        };
+        if right <= start + 1 {
+            right = start + 1;
         }
-        return;
-    }
-    if node.child_count() == 0 {
-        let slice = node_bytes(node, source);
-        if slice.is_empty() {
-            return;
+        while right < stmts.len() {
+            let cur_w = prefix_w.get(right + 1).copied().unwrap_or(0) - base_w;
+            let cur_lines = stmts.get(right).map_or(0, |s| {
+                s.span.end_line.saturating_sub(first_stmt.span.line) + 1
+            });
+            if cur_w >= ctx.config.warn_tokens && cur_lines >= ctx.config.warn_lines {
+                break;
+            }
+            right += 1;
         }
-        if profile.is_identifier(kind) {
-            out.push(RawToken::Ident(slice));
-        } else {
-            out.push(RawToken::Exact(node.kind_id(), slice));
+        if right >= stmts.len() {
+            break;
         }
-        return;
-    }
 
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        collect_tokens(child, profile, source, out);
+        let end_candidates = [right, (right + 4).min(stmts.len() - 1)];
+        for end_idx in end_candidates {
+            if end_idx <= start {
+                continue;
+            }
+            let Some(last_stmt) = stmts.get(end_idx) else {
+                continue;
+            };
+            let w = prefix_w.get(end_idx + 1).copied().unwrap_or(0) - base_w;
+            let lines = last_stmt.span.end_line.saturating_sub(first_stmt.span.line) + 1;
+            if w < ctx.config.warn_tokens || lines < ctx.config.warn_lines {
+                continue;
+            }
+            let span = Span {
+                line: first_stmt.span.line,
+                column: first_stmt.span.column,
+                end_line: last_stmt.span.end_line,
+                end_column: last_stmt.span.end_column,
+                byte_start: first_stmt.span.byte_start,
+                byte_end: last_stmt.span.byte_end,
+            };
+            if !ctx.seen_spans.insert((span.byte_start, span.byte_end)) {
+                continue;
+            }
+            window_toks.clear();
+            let mut stmt_hashes = Vec::with_capacity(end_idx - start + 1);
+            if let Some(slice) = stmts.get(start..=end_idx) {
+                for stmt in slice {
+                    window_toks.extend_from_slice(&stmt.tokens);
+                    stmt_hashes.push(stmt.digest_u64);
+                }
+            }
+            let digest = hash_spst_tokens(
+                ctx.lang.as_key(),
+                &window_toks,
+                ctx.config.identifier_mode,
+                ctx.config.literal_mode,
+            );
+            ctx.out.push(DuplicateFragment {
+                language: ctx.lang.as_key().to_owned(),
+                digest,
+                span,
+                tokens: w,
+                lines,
+                tier: 1,
+                scope: meta.scope.map(str::to_owned),
+                is_exported: meta.is_exported,
+                ast_shape: meta.ast_shape,
+                subtree_hashes: Vec::new(),
+                stmt_hashes,
+            });
+        }
     }
 }
 
-fn hash_normalized_tokens(
-    lang_key: &str,
-    tokens: &[RawToken<'_>],
-    ident_mode: IdentifierMode,
-    lit_mode: LiteralMode,
-) -> String {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(lang_key.as_bytes());
-    hasher.update(&[0u8]);
+fn collect_direct_stmt_hashes(
+    node: Node<'_>,
+    ctx: &ExtractCtx<'_>,
+    enc_bytes: Option<&[u8]>,
+) -> Vec<u64> {
+    let body = node.child_by_field_name("body").unwrap_or(node);
+    let mut hashes = Vec::new();
+    let mut cursor = body.walk();
+    for child in body.named_children(&mut cursor) {
+        let kind = child.kind();
+        if ctx.profile.is_comment(kind) || ctx.profile.is_skipped_subtree(kind) {
+            continue;
+        }
+        let mut toks = Vec::new();
+        collect_spst_tokens(
+            child,
+            ctx.lang,
+            ctx.profile,
+            ctx.source,
+            ctx.config,
+            enc_bytes,
+            &mut toks,
+        );
+        if weighted_token_len(&toks) > 0 {
+            hashes.push(hash_spst_u64(
+                ctx.lang.as_key(),
+                &toks,
+                ctx.config.identifier_mode,
+                ctx.config.literal_mode,
+            ));
+        }
+    }
+    hashes
+}
 
-    let mut ident_ids: HashMap<&[u8], u32> = HashMap::new();
-    let mut lit_ids: HashMap<&[u8], u32> = HashMap::new();
-    let mut next_ident = 0u32;
-    let mut next_lit = 0u32;
+fn collect_unit_multiset(
+    node: Node<'_>,
+    ctx: &ExtractCtx<'_>,
+    enc_bytes: Option<&[u8]>,
+) -> Vec<u64> {
+    const MAX_UNIT_SPAN_BYTES: usize = 512;
+    let cap = ctx.config.max_unit_tokens;
+    let mut hashes = Vec::new();
+    let mut toks = Vec::new();
+    let mut cursor = node.walk();
+    loop {
+        if hashes.len() >= cap {
+            break;
+        }
+        let cur = cursor.node();
+        let kind = cur.kind();
+        let span_bytes = cur.end_byte().saturating_sub(cur.start_byte());
+        if !ctx.profile.is_comment(kind) && !ctx.profile.is_skipped_subtree(kind) {
+            let child_count = cur.named_child_count();
+            if (1..=8).contains(&child_count) && span_bytes <= MAX_UNIT_SPAN_BYTES {
+                toks.clear();
+                collect_spst_tokens(
+                    cur,
+                    ctx.lang,
+                    ctx.profile,
+                    ctx.source,
+                    ctx.config,
+                    enc_bytes,
+                    &mut toks,
+                );
+                let w = weighted_token_len(&toks);
+                if (2..=32).contains(&w) {
+                    hashes.push(hash_spst_u64(
+                        ctx.lang.as_key(),
+                        &toks,
+                        ctx.config.identifier_mode,
+                        ctx.config.literal_mode,
+                    ));
+                }
+            }
+        }
 
-    for token in tokens {
-        match *token {
-            RawToken::Ident(raw) => match ident_mode {
-                IdentifierMode::AlphaRename => {
-                    let id = *ident_ids.entry(raw).or_insert_with(|| {
-                        let cur = next_ident;
-                        next_ident = next_ident.saturating_add(1);
-                        cur
-                    });
-                    hasher.update(&[1u8]);
-                    hasher.update(&id.to_le_bytes());
-                }
-                IdentifierMode::Exact => {
-                    hasher.update(&[2u8]);
-                    hasher.update(raw);
-                    hasher.update(&[0u8]);
-                }
-            },
-            RawToken::Literal(raw) => match lit_mode {
-                LiteralMode::Normalize => {
-                    let id = *lit_ids.entry(raw).or_insert_with(|| {
-                        let cur = next_lit;
-                        next_lit = next_lit.saturating_add(1);
-                        cur
-                    });
-                    hasher.update(&[3u8]);
-                    hasher.update(&id.to_le_bytes());
-                }
-                LiteralMode::Exact => {
-                    hasher.update(&[4u8]);
-                    hasher.update(raw);
-                    hasher.update(&[0u8]);
-                }
-            },
-            RawToken::Exact(kind_id, raw) => {
-                hasher.update(&[5u8]);
-                hasher.update(&kind_id.to_le_bytes());
-                hasher.update(raw);
-                hasher.update(&[0u8]);
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return hashes;
             }
         }
     }
-
-    let hex = hasher.finalize().to_hex();
-    hex.as_str().get(..32).unwrap_or(hex.as_str()).to_owned()
-}
-
-fn node_bytes<'a>(node: Node<'_>, source: &'a [u8]) -> &'a [u8] {
-    source
-        .get(node.start_byte()..node.end_byte())
-        .unwrap_or(&[])
+    hashes
 }
 
 fn is_rust_test_block(node: Node<'_>, source: &[u8]) -> bool {

@@ -35,6 +35,18 @@ pub struct TextEdit {
     pub replacement: String,
 }
 
+/// Secondary source location linked from a [`Diagnostic`] (for example a
+/// cross-file clone peer or canonical helper site).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelatedLocation {
+    /// Repository-relative POSIX file path.
+    pub path: String,
+    /// Source span at the related site.
+    pub span: Span,
+    /// Short explanation of why this location relates to the diagnostic.
+    pub message: String,
+}
+
 /// One finding emitted by a rule or suppression check.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostic {
@@ -52,6 +64,10 @@ pub struct Diagnostic {
     pub note: Option<String>,
     /// Optional automated replacement edit.
     pub fix: Option<TextEdit>,
+    /// Optional peer or canonical locations surfaced in editors via LSP
+    /// `DiagnosticRelatedInformation`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<RelatedLocation>,
 }
 
 /// Sorts diagnostics stably by path, start line, start column, and rule ID.

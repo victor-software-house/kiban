@@ -48,6 +48,7 @@ pub(super) fn check_if_else_enum_chain(
                     .to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 }
@@ -108,6 +109,7 @@ pub(super) fn check_match_arm_if_else(path: &str, node: Node<'_>, out: &mut Vec<
                     .to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 }

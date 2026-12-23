@@ -82,6 +82,7 @@ fn sanity_breaker_halts_runaway_hits_on_syntax_error_file() {
             message: "hit".to_owned(),
             note: None,
             fix: None,
+            related: Vec::new(),
         })
         .collect();
 

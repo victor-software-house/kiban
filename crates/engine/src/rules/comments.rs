@@ -163,6 +163,7 @@ impl CommentHistoryRules {
                 "State only what the current code requires; Git records history.".to_owned(),
             ),
             fix: None,
+            related: Vec::new(),
         });
     }
 }

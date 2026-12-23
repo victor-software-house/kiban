@@ -132,5 +132,6 @@ fn config_diag(rule_id: &str, severity: Severity, message: String, note: &str) -
         message,
         note: Some(note.to_owned()),
         fix: None,
+        related: Vec::new(),
     }
 }

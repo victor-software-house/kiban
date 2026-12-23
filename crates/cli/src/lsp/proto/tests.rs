@@ -76,6 +76,7 @@ fn diagnostics_and_code_actions_round_trip_cleanly() {
         code: Some("rust/no-escaped-quote".to_owned()),
         source: Some("kiban".to_owned()),
         message: "use raw string".to_owned(),
+        related_information: None,
     };
     let pub_params = PublishDiagnosticsParams {
         uri: uri.clone(),

@@ -176,6 +176,7 @@ fn apply_exceptions(
             message: finding.message,
             note: None,
             fix: None,
+            related: Vec::new(),
         }
     } else {
         let joined: Vec<String> = reasons.into_iter().collect();
@@ -187,6 +188,7 @@ fn apply_exceptions(
             message: format!("excepted ({}): {}", joined.join("; "), finding.message),
             note: None,
             fix: None,
+            related: Vec::new(),
         }
     }
 }

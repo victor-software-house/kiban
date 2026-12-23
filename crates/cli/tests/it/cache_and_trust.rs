@@ -32,6 +32,7 @@ fn sample_diag(path: &str, rule_id: &str) -> Diagnostic {
         message: "sample warning".to_owned(),
         note: None,
         fix: None,
+        related: Vec::new(),
     }
 }
 
@@ -60,6 +61,12 @@ fn populated_cache(digest: &str) -> EvalCache {
             },
             tokens: 40,
             lines: 12,
+            tier: 1,
+            scope: None,
+            is_exported: false,
+            ast_shape: 0,
+            subtree_hashes: Vec::new(),
+            stmt_hashes: Vec::new(),
         }]),
     );
     cache.record(

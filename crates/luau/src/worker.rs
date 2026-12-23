@@ -293,6 +293,7 @@ fn build_callback_context(
                 message,
                 note,
                 fix: None,
+                related: Vec::new(),
             });
             Ok(())
         })

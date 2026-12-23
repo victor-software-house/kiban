@@ -106,6 +106,10 @@ pub struct CheckArgs {
     /// Include per-rule timing totals in microseconds.
     #[arg(long)]
     pub timings: bool,
+    /// Gate only findings new relative to a Git ref without a committed
+    /// baseline file.
+    #[arg(long, value_name = "GIT_REF")]
+    pub baseline_from_ref: Option<String>,
     /// Optional rule, check, or group selectors (for example `rust/*`).
     #[arg(value_name = "SELECTOR")]
     pub selectors: Vec<String>,
@@ -221,6 +225,13 @@ pub struct LspArgs {
     /// Repo root overriding LSP `workspaceFolders` or `rootUri`.
     #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub dir: Option<PathBuf>,
+    /// Debounce delay in milliseconds before cross-file peer refresh runs.
+    #[arg(long, value_name = "MS")]
+    pub debounce_ms: Option<u64>,
+    /// Run cross-file peer checks even while the active buffer has syntax
+    /// errors.
+    #[arg(long)]
+    pub no_skip_peers_on_syntax_error: bool,
 }
 
 /// Arguments for `kiban plan`.

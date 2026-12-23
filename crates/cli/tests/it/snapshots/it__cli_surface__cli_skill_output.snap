@@ -42,6 +42,8 @@ kiban plan --profile pre-push --tools --json
 kiban check --format json
 # Seed or prune count-ratchet suppressions
 kiban check --suppress-all && kiban check --prune-suppressions
+# Gate new findings against a git ref
+kiban check --baseline-from-ref origin/main
 # Apply safe autofixes across changed files
 kiban fix --changed
 # Regenerate merged Luau type declarations and JSON Schema

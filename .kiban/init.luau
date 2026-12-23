@@ -18,10 +18,11 @@ configure "comments/no-history" {
   allow_patterns = { "Phase [12]" },
 }
 
--- Static Tree-sitter parse tables account for 9.9 MB of unpacked .rodata until
--- dynamic grammars land; compressed size enforces the strict 3.5 MB cap.
+-- Static Tree-sitter parse tables take 9.95 MB of unpacked .rodata until
+-- dynamic grammars land. S2 links kiban-index, three-tier clones, baselines,
+-- and live cross-file LSP (+104 KB gzip-9 over S1).
 size_budget {
-  compressed_max_bytes = 3500000,
+  compressed_max_bytes = 3650000,
   unpacked_max_bytes = 17000000,
   compression_level = 9,
   warn_ratio = 0.95,

@@ -9,6 +9,8 @@ pub(super) fn run_lsp_cmd(args: LspArgs) -> Result<CliOutput> {
         root_override: args.dir,
         trust_file: None,
         cfg_cache_dir: None,
+        debounce_ms: args.debounce_ms,
+        skip_peers_on_syntax_error: args.no_skip_peers_on_syntax_error.then_some(false),
     };
     run_stdio(&options)?;
     Ok(CliOutput::Empty(EmptyOutcome::default()))

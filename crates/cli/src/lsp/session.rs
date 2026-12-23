@@ -1,35 +1,41 @@
-//! Stateful LSP document store, workspace trust gate, and request handlers.
+//! Live LSP loop for open files, peer sync, and trust checks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant, SystemTime};
 
 use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::pack::CompositePackSource;
-use kiban_core::plan::{Plan, TargetOs};
+use kiban_core::plan::{LspPolicyConfig, Plan, TargetOs};
 use kiban_core::trust::{TrustLevel, TrustStore, default_trust_file};
 use kiban_engine::adapters::run_adapters_on_buffer;
 use kiban_engine::buffer::{evaluate_in_process_buffer, format_buffer};
+use kiban_engine::duplicates::DuplicateRunner;
 use kiban_engine::rules::CompiledRules;
 use kiban_luau::sandbox::evaluate_plan;
 use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::Value as JsonValue;
 
-use super::convert::{full_document_edit, quick_fix_actions, rel_path_for_uri, to_lsp_diagnostic};
+use super::convert::{
+    full_document_edit, path_to_uri, quick_fix_actions, rel_path_for_uri, to_lsp_diagnostic,
+};
 use super::proto::{
     CodeActionParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentFormattingParams, LspDiagnostic,
     LspTextEdit, METHOD_CODE_ACTION, METHOD_DID_CHANGE, METHOD_DID_CLOSE, METHOD_DID_OPEN,
     METHOD_DID_SAVE, METHOD_FORMATTING, METHOD_PUBLISH_DIAGNOSTICS, PublishDiagnosticsParams, Uri,
 };
+use super::workspace::{SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool, spawn_warmup};
 use crate::cli::current_host_os;
 
 const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_PARAMS: i32 = -32602;
 const INTERNAL_ERROR: i32 = -32603;
+const DUPLICATES_RULE_ID: &str = "duplicates";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EvalMode {
@@ -66,8 +72,12 @@ struct OpenDocument {
     rel_path: String,
     text: String,
     version: Option<i32>,
-    diagnostics: Vec<KibanDiagnostic>,
+    local_diagnostics: Vec<KibanDiagnostic>,
+    peer_diagnostics: Vec<KibanDiagnostic>,
     external_diagnostics: Vec<KibanDiagnostic>,
+    diagnostics: Vec<KibanDiagnostic>,
+    last_published: Option<Vec<LspDiagnostic>>,
+    had_syntax_error: bool,
 }
 
 pub(super) struct LspSession {
@@ -75,10 +85,18 @@ pub(super) struct LspSession {
     trust_file: Option<PathBuf>,
     cached_trust: CachedTrust,
     cfg_cache_dir: Option<PathBuf>,
+    cli_debounce_ms: Option<u64>,
+    cli_skip_peers_on_syntax_error: Option<bool>,
     pack_source: CompositePackSource,
     plan: Plan,
     rules: CompiledRules,
+    duplicate_runner: Option<DuplicateRunner>,
+    lsp_policy: LspPolicyConfig,
     documents: BTreeMap<String, OpenDocument>,
+    pool: WorkspacePool,
+    warmup_rx: Option<Receiver<WarmupSnapshot>>,
+    pending_peer_deadline: Option<Instant>,
+    published_closed_peers: BTreeMap<String, Vec<LspDiagnostic>>,
 }
 
 impl LspSession {
@@ -86,46 +104,128 @@ impl LspSession {
         repo_root: PathBuf,
         trust_file: Option<PathBuf>,
         cfg_cache_dir: Option<PathBuf>,
+        cli_debounce_ms: Option<u64>,
+        cli_skip_peers_on_syntax_error: Option<bool>,
     ) -> Result<Self, KibanError> {
         let (pack_source, plan) = load_workspace_plan(&repo_root);
         let rules = CompiledRules::from_plan(&plan)?;
+        let duplicate_runner = DuplicateRunner::from_plan(&plan, &[])?;
+        let lsp_policy = resolve_lsp_policy(&plan, cli_debounce_ms, cli_skip_peers_on_syntax_error);
         let trust_path = trust_file.clone().or_else(default_trust_file);
         let cached_trust = CachedTrust::load(trust_path.as_deref());
+        let warmup_rx = Some(spawn_warmup(repo_root.clone(), plan.clone()));
         Ok(Self {
             repo_root,
             trust_file,
             cached_trust,
             cfg_cache_dir,
+            cli_debounce_ms,
+            cli_skip_peers_on_syntax_error,
             pack_source,
             plan,
             rules,
+            duplicate_runner,
+            lsp_policy,
             documents: BTreeMap::new(),
+            pool: WorkspacePool::new(),
+            warmup_rx,
+            pending_peer_deadline: None,
+            published_closed_peers: BTreeMap::new(),
         })
     }
 
     pub(super) fn run(&mut self, connection: &Connection) -> Result<(), KibanError> {
-        for msg in &connection.receiver {
-            match msg {
-                Message::Request(req) => {
-                    if connection
-                        .handle_shutdown(&req)
-                        .map_err(|err| KibanError::Eval(format!("LSP shutdown error: {err}")))?
-                    {
-                        return Ok(());
-                    }
-                    let resp = self.handle_request(req);
-                    connection
-                        .sender
-                        .send(Message::Response(resp))
-                        .map_err(|err| KibanError::Eval(format!("LSP send failed: {err}")))?;
-                }
-                Message::Notification(not) => {
-                    self.handle_notification(connection, not)?;
-                }
-                Message::Response(_) => {}
+        loop {
+            if self.poll_warmup(connection)? {
+                continue;
+            }
+            if let Some(deadline) = self.pending_peer_deadline
+                && Instant::now() >= deadline
+            {
+                self.pending_peer_deadline = None;
+                self.refresh_cross_file_peers(connection)?;
+                continue;
+            }
+            let wait = self.next_poll_timeout();
+            let recv_result = match wait {
+                Some(timeout) => match connection.receiver.recv_timeout(timeout) {
+                    Ok(msg) => Some(msg),
+                    Err(err) if err.is_timeout() => continue,
+                    Err(_) => return Ok(()),
+                },
+                None => connection.receiver.recv().ok(),
+            };
+            let Some(msg) = recv_result else {
+                return Ok(());
+            };
+            if self.handle_message(connection, msg)? {
+                return Ok(());
             }
         }
-        Ok(())
+    }
+
+    fn poll_warmup(&mut self, connection: &Connection) -> Result<bool, KibanError> {
+        let Some(rx) = self.warmup_rx.as_ref() else {
+            return Ok(false);
+        };
+        match rx.try_recv() {
+            Ok(snapshot) => {
+                self.warmup_rx = None;
+                let open_paths: BTreeSet<String> = self
+                    .documents
+                    .values()
+                    .map(|doc| doc.rel_path.clone())
+                    .collect();
+                self.pool.apply_warmup(snapshot, &open_paths);
+                self.refresh_cross_file_peers(connection)?;
+                Ok(true)
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.warmup_rx = None;
+                Ok(false)
+            }
+            Err(TryRecvError::Empty) => Ok(false),
+        }
+    }
+
+    fn next_poll_timeout(&self) -> Option<Duration> {
+        let debounce = self
+            .pending_peer_deadline
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()));
+        let warmup = self.warmup_rx.as_ref().map(|_| Duration::from_millis(20));
+        match (debounce, warmup) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
+    }
+
+    fn handle_message(
+        &mut self,
+        connection: &Connection,
+        msg: Message,
+    ) -> Result<bool, KibanError> {
+        match msg {
+            Message::Request(req) => {
+                if connection
+                    .handle_shutdown(&req)
+                    .map_err(|err| KibanError::Eval(format!("LSP shutdown error: {err}")))?
+                {
+                    return Ok(true);
+                }
+                let resp = self.handle_request(req);
+                connection
+                    .sender
+                    .send(Message::Response(resp))
+                    .map_err(|err| KibanError::Eval(format!("LSP send failed: {err}")))?;
+            }
+            Message::Notification(not) => {
+                self.handle_notification(connection, not)?;
+            }
+            Message::Response(_) => {}
+        }
+        Ok(false)
     }
 
     fn trust_level(&mut self) -> TrustLevel {
@@ -140,9 +240,26 @@ impl LspSession {
     fn reload_plan(&mut self) {
         let (pack_source, plan) = load_workspace_plan(&self.repo_root);
         if let Ok(rules) = CompiledRules::from_plan(&plan) {
+            self.duplicate_runner = DuplicateRunner::from_plan(&plan, &[]).ok().flatten();
+            self.lsp_policy = resolve_lsp_policy(
+                &plan,
+                self.cli_debounce_ms,
+                self.cli_skip_peers_on_syntax_error,
+            );
             self.pack_source = pack_source;
-            self.plan = plan;
+            self.plan = plan.clone();
             self.rules = rules;
+            self.pool = WorkspacePool::new();
+            for doc in self.documents.values() {
+                let _ = self.pool.update_buffer(
+                    &self.plan,
+                    self.duplicate_runner.as_ref(),
+                    &doc.rel_path,
+                    &doc.text,
+                    SyntaxErrorPolicy::IncludePeers,
+                );
+            }
+            self.warmup_rx = Some(spawn_warmup(self.repo_root.clone(), plan));
         }
     }
 
@@ -167,7 +284,13 @@ impl LspSession {
         };
         let key = params.text_document.uri.as_str();
         let actions = self.documents.get(key).map_or_else(Vec::new, |doc| {
-            quick_fix_actions(&doc.uri, &doc.text, &doc.diagnostics, params.range)
+            quick_fix_actions(
+                &self.repo_root,
+                &doc.uri,
+                &doc.text,
+                &doc.diagnostics,
+                params.range,
+            )
         });
         match serde_json::to_value(actions) {
             Ok(val) => Response::new_ok(req.id, val),
@@ -258,8 +381,19 @@ impl LspSession {
                     return Ok(());
                 };
                 let key = params.text_document.uri.as_str().to_owned();
-                self.documents.remove(&key);
+                if let Some(closed) = self.documents.remove(&key) {
+                    self.pool.reload_from_disk(
+                        &self.repo_root,
+                        &self.plan,
+                        self.duplicate_runner.as_ref(),
+                        &closed.rel_path,
+                    );
+                }
                 publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
+                if self.duplicate_runner.is_some() {
+                    let delay = Duration::from_millis(self.lsp_policy.debounce_ms);
+                    self.pending_peer_deadline = Some(Instant::now() + delay);
+                }
             }
             _ => {}
         }
@@ -315,7 +449,7 @@ impl LspSession {
             return Ok(());
         };
         let key = uri.as_str().to_owned();
-        let mut diags = evaluate_in_process_buffer(
+        let mut local_diags = evaluate_in_process_buffer(
             &self.repo_root,
             &self.plan,
             &self.rules,
@@ -325,42 +459,43 @@ impl LspSession {
         )
         .unwrap_or_default();
 
-        let external = match mode {
-            EvalMode::Full => {
-                let trust = self.trust_level();
-                let mut ext = run_adapters_on_buffer(
-                    &self.repo_root,
-                    &self.plan,
-                    &rel_path,
-                    &text,
-                    &[],
-                    trust,
-                    self.cfg_cache_dir.as_deref(),
-                )
-                .unwrap_or_default();
-                if trust == TrustLevel::Trusted {
-                    ext.extend(self.run_trusted_luau_callbacks(&rel_path));
-                }
-                ext
-            }
-            EvalMode::FastOnChange => self.documents.get(&key).map_or_else(Vec::new, |doc| {
-                doc.external_diagnostics
-                    .iter()
-                    .cloned()
-                    .map(|mut diag| {
-                        diag.fix = None;
-                        diag
-                    })
-                    .collect()
-            }),
+        let skip_policy = if self.lsp_policy.skip_peers_on_syntax_error {
+            SyntaxErrorPolicy::SkipPeers
+        } else {
+            SyntaxErrorPolicy::IncludePeers
         };
+        let idx_outcome = self.pool.update_buffer(
+            &self.plan,
+            self.duplicate_runner.as_ref(),
+            &rel_path,
+            &text,
+            skip_policy,
+        );
+        let prev_doc = self.documents.get(&key);
+        let prev_peer_diags = prev_doc.map_or_else(Vec::new, |doc| doc.peer_diagnostics.clone());
+        let prev_had_syntax_error = prev_doc.is_some_and(|doc| doc.had_syntax_error);
+        let has_syntax_error = idx_outcome.is_some_and(|out| out.has_syntax_error);
+        let dup_changed = idx_outcome.is_some_and(|out| out.delta.dup_changed);
 
-        diags.extend(external.iter().cloned());
-        sort_diagnostics(&mut diags);
+        // Drop local clone hits once peer checks take over.
+        let use_workspace_clones = self.duplicate_runner.is_some()
+            && (self.pool.is_warmed() || self.documents.len() > 1 || !prev_peer_diags.is_empty());
+        if use_workspace_clones {
+            local_diags.retain(|diag| diag.rule_id != DUPLICATES_RULE_ID);
+        }
 
-        let lsp_diags = diags
+        let external = self.collect_external_diagnostics(mode, &key, &rel_path, &text);
+
+        let mut merged = local_diags.clone();
+        if use_workspace_clones {
+            merged.extend(prev_peer_diags.iter().cloned());
+        }
+        merged.extend(external.iter().cloned());
+        sort_diagnostics(&mut merged);
+
+        let lsp_diags: Vec<LspDiagnostic> = merged
             .iter()
-            .filter_map(|diag| to_lsp_diagnostic(&text, diag))
+            .filter_map(|diag| to_lsp_diagnostic(&self.repo_root, &text, diag))
             .collect();
 
         self.documents.insert(
@@ -370,11 +505,147 @@ impl LspSession {
                 rel_path,
                 text,
                 version,
-                diagnostics: diags,
+                local_diagnostics: local_diags,
+                peer_diagnostics: prev_peer_diags,
                 external_diagnostics: external,
+                diagnostics: merged,
+                last_published: Some(lsp_diags.clone()),
+                had_syntax_error: has_syntax_error,
             },
         );
-        publish_diagnostics(connection, uri, version, lsp_diags)
+        publish_diagnostics(connection, uri, version, lsp_diags)?;
+
+        let syntax_recovered = prev_had_syntax_error && !has_syntax_error;
+        let skip_peer_now = has_syntax_error && self.lsp_policy.skip_peers_on_syntax_error;
+        if !skip_peer_now && self.duplicate_runner.is_some() {
+            let should_schedule = match mode {
+                EvalMode::Full => true,
+                EvalMode::FastOnChange => dup_changed || syntax_recovered,
+            };
+            if should_schedule {
+                let delay = Duration::from_millis(self.lsp_policy.debounce_ms);
+                self.pending_peer_deadline = Some(Instant::now() + delay);
+            }
+        }
+        Ok(())
+    }
+
+    fn collect_external_diagnostics(
+        &mut self,
+        mode: EvalMode,
+        key: &str,
+        rel_path: &str,
+        text: &str,
+    ) -> Vec<KibanDiagnostic> {
+        match mode {
+            EvalMode::Full => {
+                let trust = self.trust_level();
+                let mut ext = run_adapters_on_buffer(
+                    &self.repo_root,
+                    &self.plan,
+                    rel_path,
+                    text,
+                    &[],
+                    trust,
+                    self.cfg_cache_dir.as_deref(),
+                )
+                .unwrap_or_default();
+                if trust == TrustLevel::Trusted {
+                    ext.extend(self.run_trusted_luau_callbacks(rel_path));
+                }
+                ext
+            }
+            EvalMode::FastOnChange => self.documents.get(key).map_or_else(Vec::new, |doc| {
+                doc.external_diagnostics
+                    .iter()
+                    .cloned()
+                    .map(|mut diag| {
+                        diag.fix = None;
+                        diag
+                    })
+                    .collect()
+            }),
+        }
+    }
+
+    fn refresh_cross_file_peers(&mut self, connection: &Connection) -> Result<(), KibanError> {
+        let Some(runner) = self.duplicate_runner.as_ref() else {
+            return Ok(());
+        };
+        let mut clones_by_path = self.pool.detect_peer_clones(&self.repo_root, runner);
+        let open_paths: BTreeSet<String> = self
+            .documents
+            .values()
+            .map(|doc| doc.rel_path.clone())
+            .collect();
+
+        for doc in self.documents.values_mut() {
+            let next_peers = clones_by_path.remove(&doc.rel_path).unwrap_or_default();
+            doc.peer_diagnostics = next_peers;
+            doc.local_diagnostics
+                .retain(|diag| diag.rule_id != DUPLICATES_RULE_ID);
+            let mut merged = doc.local_diagnostics.clone();
+            merged.extend(doc.peer_diagnostics.iter().cloned());
+            merged.extend(doc.external_diagnostics.iter().cloned());
+            sort_diagnostics(&mut merged);
+            let lsp_diags: Vec<LspDiagnostic> = merged
+                .iter()
+                .filter_map(|diag| to_lsp_diagnostic(&self.repo_root, &doc.text, diag))
+                .collect();
+            doc.diagnostics = merged;
+            if doc.last_published.as_ref() != Some(&lsp_diags) {
+                doc.last_published = Some(lsp_diags.clone());
+                publish_diagnostics(connection, doc.uri.clone(), doc.version, lsp_diags)?;
+            }
+        }
+
+        // Send or clear peer clone hits for closed files linked to open files.
+        let mut next_closed: BTreeMap<String, Vec<LspDiagnostic>> = BTreeMap::new();
+        for (peer_path, peer_diags) in clones_by_path {
+            if open_paths.contains(&peer_path) {
+                continue;
+            }
+            let touches_open = peer_diags.iter().any(|diag| {
+                diag.related
+                    .iter()
+                    .any(|rel| open_paths.contains(&rel.path))
+            });
+            if !touches_open {
+                continue;
+            }
+            let source = fs::read_to_string(self.repo_root.join(&peer_path)).unwrap_or_default();
+            let lsp_diags: Vec<LspDiagnostic> = peer_diags
+                .iter()
+                .filter_map(|diag| to_lsp_diagnostic(&self.repo_root, &source, diag))
+                .collect();
+            if !lsp_diags.is_empty() {
+                next_closed.insert(peer_path, lsp_diags);
+            }
+        }
+
+        let stale_closed: Vec<String> = self
+            .published_closed_peers
+            .keys()
+            .filter(|path| !next_closed.contains_key(*path))
+            .cloned()
+            .collect();
+        for stale_path in stale_closed {
+            self.published_closed_peers.remove(&stale_path);
+            if open_paths.contains(&stale_path) {
+                continue;
+            }
+            let uri = path_to_uri(&self.repo_root, &stale_path);
+            publish_diagnostics(connection, uri, None, Vec::new())?;
+        }
+        for (peer_path, lsp_diags) in next_closed {
+            if self.published_closed_peers.get(&peer_path) != Some(&lsp_diags) {
+                let uri = path_to_uri(&self.repo_root, &peer_path);
+                self.published_closed_peers
+                    .insert(peer_path, lsp_diags.clone());
+                publish_diagnostics(connection, uri, None, lsp_diags)?;
+            }
+        }
+        Ok(())
     }
 
     fn run_trusted_luau_callbacks(&self, rel_path: &str) -> Vec<KibanDiagnostic> {
@@ -398,6 +669,21 @@ impl LspSession {
             .filter(|diag| diag.path == rel_path)
             .collect()
     }
+}
+
+fn resolve_lsp_policy(
+    plan: &Plan,
+    cli_debounce_ms: Option<u64>,
+    cli_skip_peers_on_syntax_error: Option<bool>,
+) -> LspPolicyConfig {
+    let mut cfg = plan.resolve_lsp_policy();
+    if let Some(ms) = cli_debounce_ms {
+        cfg.debounce_ms = ms;
+    }
+    if let Some(skip) = cli_skip_peers_on_syntax_error {
+        cfg.skip_peers_on_syntax_error = skip;
+    }
+    cfg
 }
 
 fn active_callback_ids(plan: &Plan, host_os: Option<TargetOs>) -> Vec<String> {

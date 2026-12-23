@@ -97,6 +97,7 @@ pub(super) fn run_check_cmd(
         on_unused_disable,
         ratchet_mode,
         timings: args.timings,
+        baseline_from_ref: args.baseline_from_ref,
     };
 
     let mut report = run_check(&repo_root, &plan, &options)?;

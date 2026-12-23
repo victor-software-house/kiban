@@ -1,15 +1,21 @@
 //! Immutable Phase 1 execution plan types and profile filtering.
 
+mod baseline;
 mod policy;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+pub use self::baseline::{
+    BaselineMatchTier, BaselineRow, DEFAULT_CONTEXT_WEIGHT, DEFAULT_DICE_LCS_FLOOR,
+    DEFAULT_LINE_WEIGHT, ShapeTraits, StructuralBaseline, TiebreakConfig, weighted_dice_lcs,
+};
 pub use self::policy::{
-    AuditLevel, DEFAULT_DISABLE_PREFIX, DEFAULT_SANITY_MAX_PER_RULE_PER_FILE,
-    DEFAULT_SANITY_MAX_TOTAL_PER_FILE, DEFAULT_SUPPRESSIONS_PATH, DisableConfig, IgnoreConfig,
-    IgnoreEntry, SanityConfig, SuppressionsConfig,
+    AuditLevel, DEFAULT_DISABLE_PREFIX, DEFAULT_LSP_DEBOUNCE_MS,
+    DEFAULT_SANITY_MAX_PER_RULE_PER_FILE, DEFAULT_SANITY_MAX_TOTAL_PER_FILE,
+    DEFAULT_SUPPRESSIONS_PATH, DisableConfig, IgnoreConfig, IgnoreEntry, LspPolicyConfig,
+    SanityConfig, SuppressionsConfig,
 };
 use crate::error::KibanError;
 
@@ -335,6 +341,50 @@ pub struct PlanFilter {
 }
 
 impl Plan {
+    /// Resolves tunable LSP debounce and peer-guard settings from
+    /// `configure "lsp" { ... }`.
+    #[must_use]
+    pub fn resolve_lsp_policy(&self) -> LspPolicyConfig {
+        let mut cfg = LspPolicyConfig::default();
+        if let Some(val) = self.overrides.get("lsp") {
+            if let Some(ms) = val.get("debounce_ms").and_then(serde_json::Value::as_u64) {
+                cfg.debounce_ms = ms;
+            }
+            if let Some(skip) = val
+                .get("skip_peers_on_syntax_error")
+                .and_then(serde_json::Value::as_bool)
+            {
+                cfg.skip_peers_on_syntax_error = skip;
+            }
+        }
+        cfg
+    }
+
+    /// Resolves tunable 5-signal baseline tiebreak settings from
+    /// `configure "baseline" { ... }`.
+    #[must_use]
+    pub fn resolve_tiebreak_config(&self) -> TiebreakConfig {
+        let mut cfg = TiebreakConfig::default();
+        if let Some(val) = self.overrides.get("baseline") {
+            if let Some(floor) = val
+                .get("dice_lcs_floor")
+                .and_then(serde_json::Value::as_f64)
+            {
+                cfg.dice_lcs_floor = floor;
+            }
+            if let Some(lw) = val.get("line_weight").and_then(serde_json::Value::as_f64) {
+                cfg.line_weight = lw;
+            }
+            if let Some(cw) = val
+                .get("context_weight")
+                .and_then(serde_json::Value::as_f64)
+            {
+                cfg.context_weight = cw;
+            }
+        }
+        cfg
+    }
+
     /// Resolves the active [`SizeBudgetConfig`] from `size_budget { ... }`
     /// and `configure "size-budget" { ... }` overrides layered on top of
     /// defaults.

@@ -4,6 +4,7 @@ mod adapters_and_commands;
 mod cache_and_trust;
 mod cargo_comments;
 mod cli_surface;
+mod clones_and_lsp;
 mod common;
 mod consumers_gate;
 mod duplicates_and_rules;

@@ -218,6 +218,7 @@ fn scan_lint_downgrades(
                         .to_owned(),
                 note: None,
                 fix: None,
+                related: Vec::new(),
             });
         }
     }

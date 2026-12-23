@@ -4,6 +4,27 @@ use serde::Serialize;
 
 use crate::error::KibanError;
 
+/// Default LSP debounce window in milliseconds for `didChange` peer checks.
+pub const DEFAULT_LSP_DEBOUNCE_MS: u64 = 250;
+
+/// Tunable LSP debounce and peer-check settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LspPolicyConfig {
+    /// Delay in milliseconds before debounced cross-file peer refresh runs.
+    pub debounce_ms: u64,
+    /// Skip cross-file peer refresh while the active buffer has syntax errors.
+    pub skip_peers_on_syntax_error: bool,
+}
+
+impl Default for LspPolicyConfig {
+    fn default() -> Self {
+        Self {
+            debounce_ms: DEFAULT_LSP_DEBOUNCE_MS,
+            skip_peers_on_syntax_error: true,
+        }
+    }
+}
+
 /// Default cap for one rule on one broken file.
 pub const DEFAULT_SANITY_MAX_PER_RULE_PER_FILE: usize = 50;
 /// Default cap for all rules on one broken file.

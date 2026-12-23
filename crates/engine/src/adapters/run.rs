@@ -136,6 +136,7 @@ fn format_mismatch_diag(
             byte_end: source.len(),
             replacement: formatted,
         }),
+        related: Vec::new(),
     }]
 }
 

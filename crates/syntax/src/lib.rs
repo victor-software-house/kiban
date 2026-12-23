@@ -29,7 +29,7 @@ pub mod rust_string;
 
 use kiban_core::diagnostic::Span;
 #[doc(no_inline)]
-pub use tree_sitter::{Node, Parser, Tree};
+pub use tree_sitter::{Node, Parser, Point, Tree};
 
 /// Builds a 1-indexed [`Span`] from a Tree-sitter node.
 #[must_use]

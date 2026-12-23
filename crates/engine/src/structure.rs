@@ -214,6 +214,7 @@ pub(super) fn structure_diag(
         message,
         note,
         fix: None,
+        related: Vec::new(),
     }
 }
 

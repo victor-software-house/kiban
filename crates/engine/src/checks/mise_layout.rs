@@ -158,6 +158,7 @@ pub(super) fn mise_diag(
         message,
         note: None,
         fix: None,
+        related: Vec::new(),
     }
 }
 

@@ -336,5 +336,6 @@ fn commit_diag(label: &str, line: usize, message: String) -> Diagnostic {
         message,
         note: None,
         fix: None,
+        related: Vec::new(),
     }
 }

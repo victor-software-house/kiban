@@ -372,6 +372,7 @@ fn apply_check_ratchet(
                                 .to_owned(),
                         ),
                         fix: None,
+                        related: Vec::new(),
                     });
                 }
             }
