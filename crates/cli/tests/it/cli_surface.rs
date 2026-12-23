@@ -250,7 +250,7 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
     tool_names.sort_unstable();
     assert_eq!(
         tool_names,
-        vec!["check", "fix", "ide_setup", "plan"],
+        vec!["check", "fix", "ide_setup", "map", "plan", "preflight"],
         "MCP tools must exclude stdio, hook, trust, and completion commands"
     );
     let check_tool = tools

@@ -4,8 +4,9 @@
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use kiban_core::cache::default_cache_file;
 use kiban_core::error::KibanError;
 use kiban_core::private_io::{read_private, write_private_atomic};
 use serde::{Deserialize, Serialize};
@@ -14,8 +15,14 @@ use crate::IndexConfig;
 use crate::entry::FileIndexEntry;
 use crate::slab::fnv1a_64;
 
-const INDEX_SCHEMA_VERSION: u32 = 1;
+const INDEX_SCHEMA_VERSION: u32 = 2;
 const MAX_INDEX_CACHE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Returns the default on-disk path for the persisted [`WorkspaceIndex`].
+#[must_use]
+pub fn default_index_file(repo_root: &Path) -> Option<PathBuf> {
+    default_cache_file(repo_root).map(|path| path.with_extension("index.json"))
+}
 
 /// Change flags returned by [`WorkspaceIndex::upsert_entry`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -13,8 +13,10 @@ mod size_budget;
 mod skill;
 mod trust;
 
+use std::mem::DropGuard;
 use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
 use anyhow::Result;
@@ -28,7 +30,7 @@ use kiban_luau::loader::has_config;
 pub use self::args::{
     CheckArgs, CheckSizeArgs, Cli, Command, CommitMsgArgs, FixArgs, HookArgs, HookCommand,
     HookCommonArgs, HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs,
-    PlanArgs, TrustArgs,
+    MapArgs, PlanArgs, PreflightArgs, TrustArgs,
 };
 use self::check::run_check_cmd;
 use self::fix::run_fix_cmd;
@@ -44,6 +46,7 @@ use self::size_budget::run_check_size_cmd;
 pub use self::size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMetricReport};
 use self::skill::skill_doc;
 use self::trust::run_trust_cmd;
+use crate::commands::{run_map_cmd, run_preflight_cmd};
 
 const USAGE_EXIT: NonZeroU8 = NonZeroU8::MIN.saturating_add(1);
 
@@ -57,7 +60,7 @@ pub fn build_app() -> App<Cli> {
         "Config, rule evaluation, hook, or I/O failure",
     );
 
-    App::<Cli>::new("kiban")
+    let app = App::<Cli>::new("kiban")
         .mounted_as("kiban")
         .formats(kiban_formats())
         .completion()
@@ -112,28 +115,9 @@ pub fn build_app() -> App<Cli> {
             CommandMeta::new(["mcp"])
                 .expose(Exposure::default().hide_from_mcp())
                 .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["plan"])
-                .hints(CommandHints::new().read_only().idempotent())
-                .error(usage.clone())
-                .error(runtime.clone())
-                .as_resource(),
-        )
-        .command_meta(
-            CommandMeta::new(["trust"])
-                .expose(Exposure::default().hide_from_mcp())
-                .hints(CommandHints::new().idempotent())
-                .error(usage.clone())
-                .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["check-size"])
-                .expose(Exposure::default().hide_from_mcp())
-                .hints(CommandHints::new().read_only().idempotent())
-                .error(usage)
-                .error(runtime),
-        )
+        );
+
+    register_workspace_command_meta(app, &usage, &runtime)
         .skill(skill_doc())
         .view(|cli| match &cli.command {
             Command::Completion(_) => shell::view(cli.output.format),
@@ -144,10 +128,58 @@ pub fn build_app() -> App<Cli> {
             | Command::Hook(_)
             | Command::Ide(_)
             | Command::Lsp(_)
+            | Command::Map(_)
             | Command::Mcp
             | Command::Plan(_)
+            | Command::Preflight(_)
             | Command::Trust(_) => cli.output.view(),
         })
+}
+
+fn register_workspace_command_meta(
+    app: App<Cli>,
+    usage: &ErrorKindDoc,
+    runtime: &ErrorKindDoc,
+) -> App<Cli> {
+    app.command_meta(
+        CommandMeta::new(["plan"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone())
+            .as_resource(),
+    )
+    .command_meta(
+        CommandMeta::new(["trust"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+    )
+    .command_meta(
+        CommandMeta::new(["check-size"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+    )
+    .command_meta(
+        CommandMeta::new(["map"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+    )
+    .command_meta(
+        CommandMeta::new(["preflight"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+    )
+}
+
+static MCP_SERVER_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn is_mcp_server_active() -> bool {
+    MCP_SERVER_ACTIVE.load(Ordering::Acquire)
 }
 
 /// Executes one parsed [`Cli`] command and returns its typed [`CliOutput`].
@@ -168,17 +200,23 @@ pub fn execute(cli: Cli) -> Result<CliOutput> {
         Command::Lsp(args) => run_lsp_cmd(args),
         Command::Mcp => {
             private_io::harden_server_process();
+            MCP_SERVER_ACTIVE.store(true, Ordering::Release);
+            let _reset = DropGuard::new((), |()| {
+                MCP_SERVER_ACTIVE.store(false, Ordering::Release);
+            });
             build_app().mcp_server(execute).serve_stdio()?;
             Ok(CliOutput::Empty(EmptyOutcome::default()))
         }
         Command::Plan(args) => run_plan_cmd(args),
         Command::Trust(args) => run_trust_cmd(args),
         Command::CheckSize(args) => run_check_size_cmd(args),
+        Command::Map(args) => run_map_cmd(args),
+        Command::Preflight(args) => run_preflight_cmd(args),
         Command::Completion(args) => Ok(CliOutput::Script(args.script("kiban")?)),
     }
 }
 
-pub(super) fn resolve_root(root: Option<PathBuf>) -> Result<PathBuf> {
+pub(crate) fn resolve_root(root: Option<PathBuf>) -> Result<PathBuf> {
     if let Some(path) = root {
         return Ok(path);
     }

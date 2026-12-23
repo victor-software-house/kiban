@@ -6,6 +6,7 @@
 //! `syntax`, and `engine`.
 
 pub mod cli;
+mod commands;
 pub mod lsp;
 
 #[doc(no_inline)]

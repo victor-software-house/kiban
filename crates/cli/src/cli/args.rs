@@ -46,6 +46,11 @@ pub enum Command {
     Trust(TrustArgs),
     /// Check stripped release binary size against configurable byte caps.
     CheckSize(CheckSizeArgs),
+    /// Render a token-capped Personalized `PageRank` map and utility hotspots.
+    Map(MapArgs),
+    /// Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and
+    /// blast radius.
+    Preflight(PreflightArgs),
     /// Print shell completion scripts.
     #[command(flatten)]
     Completion(CompletionCommand),
@@ -293,4 +298,72 @@ pub struct TrustArgs {
     /// List all trusted repo paths.
     #[arg(long, conflicts_with_all = ["revoke", "status"])]
     pub list: bool,
+}
+
+/// Arguments for `kiban map`.
+#[derive(Debug, Args)]
+pub struct MapArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Maximum token budget for the rendered skeleton.
+    #[arg(long, value_name = "N")]
+    pub tokens: Option<usize>,
+    /// Focused file paths boosted in Personalized `PageRank`.
+    #[arg(long, value_name = "PATH")]
+    pub focus: Vec<String>,
+    /// Symbol names boosted in graph edge weighting.
+    #[arg(long, value_name = "SYMBOL")]
+    pub mention: Vec<String>,
+    /// Render only cross-file declarations referenced by this file.
+    #[arg(long, value_name = "PATH", conflicts_with = "module_api")]
+    pub file_context: Option<String>,
+    /// Render exported declarations for one module or directory prefix.
+    #[arg(long, value_name = "MODULE", conflicts_with = "file_context")]
+    pub module_api: Option<String>,
+    /// Omit the Shared Utility Hotspots and clash summary section.
+    #[arg(long)]
+    pub no_hotspots: bool,
+    /// Override minimum symbol clash score in `[0.0, 1.0]`.
+    #[arg(long, value_name = "SCORE")]
+    pub collision_min_score: Option<f64>,
+    /// Include test files in cross-module symbol clash detection.
+    #[arg(long)]
+    pub include_tests: bool,
+}
+
+/// Arguments for `kiban preflight`.
+#[derive(Debug, Args)]
+pub struct PreflightArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Repository-relative target file path for the proposed symbol or edit.
+    #[arg(long, value_name = "PATH")]
+    pub target: String,
+    /// Proposed or edited symbol name.
+    #[arg(long, value_name = "IDENT")]
+    pub name: String,
+    /// Optional declaration signature for arity matching.
+    #[arg(long, value_name = "SIG")]
+    pub signature: Option<String>,
+    /// Optional code snippet (or `-` to read from stdin) for clone and
+    /// boundary previews.
+    #[arg(long, value_name = "CODE")]
+    pub snippet: Option<String>,
+    /// Override minimum symbol clash score in `[0.0, 1.0]`.
+    #[arg(long, value_name = "SCORE")]
+    pub collision_min_score: Option<f64>,
+    /// Include test files in clash detection.
+    #[arg(long)]
+    pub include_tests: bool,
+    /// Maximum results returned per section.
+    #[arg(long, value_name = "N")]
+    pub max_results: Option<usize>,
+    /// Disable zero-config observed module boundary warnings.
+    #[arg(long)]
+    pub no_observed_boundaries: bool,
+    /// Maximum caller hops for blast-radius traversal.
+    #[arg(long, value_name = "DEPTH")]
+    pub blast_radius_depth: Option<usize>,
 }

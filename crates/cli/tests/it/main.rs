@@ -13,6 +13,7 @@ mod hooks_and_rust;
 mod index_and_ignore;
 mod lsp_and_ide;
 mod luau_workers;
+mod map_and_preflight;
 mod mise_and_specs;
 mod plan;
 mod rust_structure;

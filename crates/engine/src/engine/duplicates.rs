@@ -13,9 +13,9 @@ use kiban_duplicates::{
     DUPLICATES_RULE, DuplicateConfig, detect_duplicates_with_fan_in, detect_in_buffer,
     extract_fragments, profile_for,
 };
-use kiban_syntax::Tree;
 use kiban_syntax::ignore::FileSuppressions;
 use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, Tree};
 
 use crate::checks::{Selector, pack_or_selector_active, rule_selected};
 use crate::files::compile_glob_set;
@@ -159,6 +159,81 @@ impl DuplicateRunner {
             return Vec::new();
         }
         detect_in_buffer(rel_path, lang, tree, source, &self.config)
+    }
+
+    /// Builds a [`DuplicateRunner`] to check snippet clones even when no
+    /// repo packs are set.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError::Plan`] when the `duplicates` override or exclude
+    /// globs are invalid.
+    pub fn from_plan_or_default(plan: &Plan) -> Result<Self, KibanError> {
+        let config = match plan.overrides.get(DUPLICATES_RULE) {
+            Some(val) => DuplicateConfig::from_json_override(val)?,
+            None => DuplicateConfig::default(),
+        };
+        let exclude = if config.exclude.is_empty() {
+            None
+        } else {
+            Some(compile_glob_set(&config.exclude)?)
+        };
+        Ok(Self { config, exclude })
+    }
+
+    /// Previews cross-file clone matches for a proposed code snippet against
+    /// indexed workspace files.
+    #[must_use]
+    pub fn preview_snippet_clones(
+        &self,
+        repo_root: &Path,
+        target_rel: &str,
+        lang: Language,
+        snippet: &str,
+        workspace_files: &[(String, Language, Vec<u8>)],
+    ) -> Vec<Diagnostic> {
+        let mut parser = Parser::new();
+        if parser.set_language(&lang.grammar()).is_err() {
+            return Vec::new();
+        }
+        let Some(snippet_tree) = parser.parse(snippet, None) else {
+            return Vec::new();
+        };
+        let virtual_path = format!("__preflight__/{target_rel}");
+        let snippet_frags = extract_fragments(
+            &virtual_path,
+            lang,
+            &snippet_tree,
+            snippet.as_bytes(),
+            &self.config,
+        );
+        if snippet_frags.is_empty() {
+            return Vec::new();
+        }
+
+        let mut per_file: BTreeMap<String, Vec<DuplicateFragment>> = BTreeMap::new();
+        per_file.insert(virtual_path.clone(), snippet_frags);
+
+        for (path, file_lang, bytes) in workspace_files {
+            if *file_lang != lang || path == target_rel || !self.accepts(*file_lang, path) {
+                continue;
+            }
+            if let Some(tree) = parser.parse(bytes, None) {
+                let frags = extract_fragments(path, *file_lang, &tree, bytes, &self.config);
+                if !frags.is_empty() {
+                    per_file.insert(path.clone(), frags);
+                }
+            }
+        }
+
+        let changed = BTreeSet::from([virtual_path]);
+        self.detect_workspace_filtered(
+            repo_root,
+            &per_file,
+            BaselineErrors::Skip,
+            &BTreeMap::new(),
+            Some(&changed),
+        )
     }
 }
 

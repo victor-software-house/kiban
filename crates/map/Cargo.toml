@@ -1,0 +1,27 @@
+[package]
+name = "kiban-map"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-dep Personalized PageRank workspace map, cross-case symbol collision detector, and preflight gate for kiban"
+keywords = ["lint", "pagerank", "map", "preflight", "kiban"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+kiban-core = { workspace = true }
+kiban-index = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+indoc = { workspace = true }
+kiban-syntax = { workspace = true }
+
+[lints]
+workspace = true

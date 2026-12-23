@@ -16,12 +16,14 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
 anyhow.workspace = true
+blake3.workspace = true
 clap.workspace = true
 ctl-core.workspace = true
 kiban-core.workspace = true
 kiban-engine.workspace = true
 kiban-index.workspace = true
 kiban-luau.workspace = true
+kiban-map.workspace = true
 kiban-syntax.workspace = true
 lsp-server.workspace = true
 serde.workspace = true
