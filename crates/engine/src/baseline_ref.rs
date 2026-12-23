@@ -273,10 +273,13 @@ fn process_alive(pid: u32, _path: &Path) -> bool {
 #[cfg(windows)]
 fn process_alive(pid: u32, _path: &Path) -> bool {
     let pid_text = pid.to_string();
-    Command::new("tasklist")
+    match Command::new("tasklist")
         .args(["/FI", &format!("PID eq {pid_text}"), "/NH"])
         .output()
-        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(&pid_text))
+    {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).contains(&pid_text),
+        Ok(_) | Err(_) => true,
+    }
 }
 
 #[cfg(all(not(unix), not(windows)))]
