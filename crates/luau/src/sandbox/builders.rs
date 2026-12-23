@@ -5,8 +5,8 @@ use std::rc::Rc;
 use kiban_core::error::KibanError;
 use kiban_core::luau_api::phase1;
 use kiban_core::plan::{
-    CheckSpec, ComponentSpec, OverlaySpec, ProfileSpec, RuleSpec, Severity, TargetOs,
-    ToolAdapterSpec,
+    CheckSpec, ComponentSpec, OverlaySpec, ProfileSpec, RuleSpec, Severity, SizeBudgetOverride,
+    TargetOs, ToolAdapterSpec,
 };
 use mlua::{Error as LuaError, Function, Integer, Lua, Table, Value};
 use serde_json::{Map, Number, Value as JsonValue};
@@ -30,6 +30,7 @@ pub(super) fn bind_phase1_builders(
     bind_component(lua, state)?;
     bind_profile(lua, state)?;
     bind_overlay(lua, state)?;
+    bind_size_budget(lua, state)?;
     Ok(())
 }
 
@@ -41,7 +42,7 @@ fn bind_repo(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
             lua.create_function(move |_, tbl: Table| {
                 let branch = tbl.get::<Option<String>>(phase1::repo::DEFAULT_BRANCH)?;
                 let generated = match tbl.get::<Option<Table>>(phase1::repo::GENERATED)? {
-                    Some(gen_tbl) => read_string_list(&gen_tbl)?,
+                    Some(gen_tbl) => read_luau_string_list(&gen_tbl)?,
                     None => Vec::new(),
                 };
                 let mut builder = st.borrow_mut();
@@ -62,7 +63,7 @@ fn bind_use(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErro
         .set(
             phase1::USE,
             lua.create_function(move |_, tbl: Table| {
-                let packs = read_string_list(&tbl)?;
+                let packs = read_luau_string_list(&tbl)?;
                 st.borrow_mut().packs.extend(packs);
                 Ok(())
             })
@@ -77,7 +78,7 @@ fn bind_disable(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kiban
         .set(
             phase1::DISABLE,
             lua.create_function(move |_, tbl: Table| {
-                let ids = read_string_list(&tbl)?;
+                let ids = read_luau_string_list(&tbl)?;
                 st.borrow_mut().disabled.extend(ids);
                 Ok(())
             })
@@ -315,13 +316,85 @@ fn bind_overlay(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kiban
         .map_err(|err| KibanError::luau(None, err.to_string()))
 }
 
+fn bind_size_budget(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            phase1::SIZE_BUDGET,
+            lua.create_function(move |_, tbl: Table| {
+                let compressed_max_bytes = tbl
+                    .get::<Option<i64>>(phase1::size_budget::COMPRESSED_MAX_BYTES)?
+                    .map(|val| {
+                        u64::try_from(val).ok().ok_or_else(|| {
+                            LuaError::RuntimeError(
+                                "size_budget.compressed_max_bytes must be a non-negative integer"
+                                    .to_owned(),
+                            )
+                        })
+                    })
+                    .transpose()?;
+                let unpacked_max_bytes = tbl
+                    .get::<Option<i64>>(phase1::size_budget::UNPACKED_MAX_BYTES)?
+                    .map(|val| {
+                        u64::try_from(val).ok().ok_or_else(|| {
+                            LuaError::RuntimeError(
+                                "size_budget.unpacked_max_bytes must be a non-negative integer"
+                                    .to_owned(),
+                            )
+                        })
+                    })
+                    .transpose()?;
+                let compression_level = tbl
+                    .get::<Option<i64>>(phase1::size_budget::COMPRESSION_LEVEL)?
+                    .map(|val| {
+                        u8::try_from(val)
+                            .ok()
+                            .filter(|&lvl| (1..=9).contains(&lvl))
+                            .ok_or_else(|| {
+                                LuaError::RuntimeError(
+                                    "size_budget.compression_level must be between 1 and 9"
+                                        .to_owned(),
+                                )
+                            })
+                    })
+                    .transpose()?;
+                let warn_ratio = tbl
+                    .get::<Option<f64>>(phase1::size_budget::WARN_RATIO)?
+                    .map(|val| {
+                        if val.is_finite() && val > 0.0 && val <= 1.0 {
+                            Ok(val)
+                        } else {
+                            Err(LuaError::RuntimeError(
+                                "size_budget.warn_ratio must be in (0.0, 1.0]".to_owned(),
+                            ))
+                        }
+                    })
+                    .transpose()?;
+
+                let entry = SizeBudgetOverride {
+                    compressed_max_bytes,
+                    unpacked_max_bytes,
+                    compression_level,
+                    warn_ratio,
+                };
+                st.borrow_mut()
+                    .size_budget
+                    .get_or_insert_with(SizeBudgetOverride::default)
+                    .merge_from(&entry);
+                Ok(())
+            })
+            .map_err(|err| KibanError::luau(None, err.to_string()))?,
+        )
+        .map_err(|err| KibanError::luau(None, err.to_string()))
+}
+
 fn parse_optional_os(tbl: &Table, key: &str) -> mlua::Result<Option<TargetOs>> {
     tbl.get::<Option<String>>(key)?
         .map(|raw| TargetOs::parse(&raw).map_err(|err| LuaError::RuntimeError(err.to_string())))
         .transpose()
 }
 
-pub(crate) fn read_string_list(tbl: &Table) -> mlua::Result<Vec<String>> {
+pub(crate) fn read_luau_string_list(tbl: &Table) -> mlua::Result<Vec<String>> {
     let mut out = Vec::new();
     for entry in tbl.sequence_values::<String>() {
         out.push(entry?);
@@ -333,7 +406,7 @@ fn read_string_or_list(tbl: &Table, key: &str) -> mlua::Result<Vec<String>> {
     match tbl.get::<Value>(key)? {
         Value::Nil => Ok(Vec::new()),
         Value::String(s) => Ok(vec![s.to_str()?.to_owned()]),
-        Value::Table(list) => read_string_list(&list),
+        Value::Table(list) => read_luau_string_list(&list),
         other @ (Value::Boolean(_)
         | Value::LightUserData(_)
         | Value::Integer(_)

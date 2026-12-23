@@ -71,15 +71,29 @@ pub fn discover_files(
 ///
 /// Fails with [`KibanError::Eval`] if any glob pattern is invalid.
 pub fn compile_glob_set(patterns: &[String]) -> Result<GlobSet, KibanError> {
+    compile_glob_set_labeled(patterns, "glob")
+}
+
+/// Compiles a list of glob strings into a [`GlobSet`], using `label` in error
+/// messages.
+///
+/// # Errors
+///
+/// Fails with [`KibanError::Plan`] when `label != "glob"` or
+/// [`KibanError::Eval`] if any glob pattern is invalid.
+pub fn compile_glob_set_labeled(patterns: &[String], label: &str) -> Result<GlobSet, KibanError> {
     let mut builder = GlobSetBuilder::new();
     for raw in patterns {
-        let glob = Glob::new(raw)
-            .map_err(|err| KibanError::Eval(format!("invalid glob {raw:?}: {err}")))?;
+        let glob = Glob::new(raw).map_err(|err| {
+            let msg = format!("invalid {label} {raw:?}: {err}");
+            if label == "glob" { KibanError::Eval(msg) } else { KibanError::Plan(msg) }
+        })?;
         builder.add(glob);
     }
-    builder
-        .build()
-        .map_err(|err| KibanError::Eval(format!("failed to compile globs: {err}")))
+    builder.build().map_err(|err| {
+        let msg = format!("failed to compile {label}s: {err}");
+        if label == "glob" { KibanError::Eval(msg) } else { KibanError::Plan(msg) }
+    })
 }
 
 fn git_paths(repo_root: &Path, scope: &FileScope) -> Result<BTreeSet<String>, KibanError> {

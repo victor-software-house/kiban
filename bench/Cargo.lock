@@ -362,6 +362,7 @@ name = "kiban-core"
 version = "0.0.4"
 dependencies = [
  "blake3",
+ "saphyr",
  "serde",
  "serde_json",
  "unixd-os",
@@ -390,7 +391,6 @@ dependencies = [
  "rayon",
  "regex",
  "regex-syntax",
- "saphyr",
  "serde",
  "serde_json",
  "tempfile",

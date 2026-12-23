@@ -1,8 +1,5 @@
 //! Script-file task checks under `mise-tasks/` for `mise/*`.
 
-use std::fs;
-use std::path::Path;
-
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::plan::Plan;
 
@@ -87,20 +84,5 @@ pub(super) fn evaluate_script_file(
                 break;
             }
         }
-    }
-}
-
-pub(super) fn is_executable_file(path: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(meta) = fs::metadata(path) {
-            return meta.permissions().mode() & 0o111 != 0;
-        }
-        false
-    }
-    #[cfg(not(unix))]
-    {
-        fs::read_to_string(path).is_ok_and(|text| text.starts_with("#!"))
     }
 }

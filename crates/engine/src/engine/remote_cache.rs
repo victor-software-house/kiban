@@ -8,6 +8,7 @@ use std::{fs, process};
 
 use kiban_core::cache::{CacheSource, EvalCache, RemoteCache, RemoteCacheConfig, RemoteCacheWrite};
 use kiban_core::error::KibanError;
+use kiban_core::fs_path::percent_decode;
 use tempfile::NamedTempFile;
 
 use super::{CacheState, CacheTarget, CheckOptions};
@@ -137,30 +138,6 @@ fn is_windows_drive_prefix(path: &str) -> bool {
         path.as_bytes(),
         [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic()
     )
-}
-
-fn percent_decode(input: &str) -> Option<String> {
-    let mut bytes = input.bytes();
-    let mut out = Vec::with_capacity(input.len());
-    while let Some(byte) = bytes.next() {
-        if byte == b'%' {
-            let hi = hex_nibble(bytes.next()?)?;
-            let lo = hex_nibble(bytes.next()?)?;
-            out.push((hi << 4) | lo);
-        } else {
-            out.push(byte);
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
-const fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 #[derive(Debug)]

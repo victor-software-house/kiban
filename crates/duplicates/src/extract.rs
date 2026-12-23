@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use kiban_core::cache::DuplicateFragment;
 use kiban_core::diagnostic::Span;
 use kiban_syntax::lang::Language;
+use kiban_syntax::path::is_test_path;
 use kiban_syntax::rust_scope::has_test_attribute;
 use kiban_syntax::{Node, Tree, node_line_count, node_span};
 
@@ -283,24 +284,4 @@ fn node_bytes<'a>(node: Node<'_>, source: &'a [u8]) -> &'a [u8] {
 
 fn is_rust_test_block(node: Node<'_>, source: &[u8]) -> bool {
     matches!(node.kind(), "mod_item" | "function_item") && has_test_attribute(node, source)
-}
-
-fn is_test_path(rel_path: &str) -> bool {
-    let lower = rel_path.to_ascii_lowercase();
-    let leaf = lower.rsplit_once('/').map_or(lower.as_str(), |(_, f)| f);
-    lower.starts_with("tests/")
-        || lower.contains("/tests/")
-        || lower.starts_with("benches/")
-        || lower.contains("/benches/")
-        || lower.starts_with("examples/")
-        || lower.contains("/examples/")
-        || lower.starts_with("__tests__/")
-        || lower.contains("/__tests__/")
-        || leaf == "tests.rs"
-        || leaf.ends_with("_test.go")
-        || leaf.ends_with(".test.ts")
-        || leaf.ends_with(".test.tsx")
-        || leaf.ends_with(".spec.ts")
-        || leaf.ends_with(".spec.tsx")
-        || leaf.ends_with("tests.swift")
 }

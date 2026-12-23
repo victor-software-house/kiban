@@ -1,21 +1,19 @@
 //! File edits for `kiban check --fix`.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::{fs, process};
 
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::error::KibanError;
 use kiban_core::plan::Plan;
+use kiban_core::private_io::write_atomic;
 use kiban_core::trust::TrustLevel;
 
 use crate::adapters::resolve_active_adapters;
 use crate::buffer::format_buffer_with_adapters;
 use crate::files::DiscoveredFile;
 use crate::rules::CompiledRules;
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Count of files and edits written by [`apply_fixes`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -88,7 +86,7 @@ fn apply_file_edits(
         return Ok(FileFixOutcome::Applied(0));
     };
 
-    atomic_write(&resolved, updated.as_bytes())?;
+    write_atomic(&resolved, updated.as_bytes())?;
     Ok(FileFixOutcome::Applied(count))
 }
 
@@ -136,7 +134,7 @@ pub fn format_repo_files(
             &file.display_path,
             &source,
         ) {
-            Ok(Some(formatted)) => match atomic_write(&resolved, formatted.as_bytes()) {
+            Ok(Some(formatted)) => match write_atomic(&resolved, formatted.as_bytes()) {
                 Ok(()) => {
                     report.files_modified += 1;
                     report.edits_applied += 1;
@@ -200,33 +198,4 @@ fn resolve_confined_target(
 ) -> Result<Option<PathBuf>, KibanError> {
     let resolved = fs::canonicalize(target).map_err(|err| KibanError::io(target, err))?;
     Ok(resolved.starts_with(canonical_root).then_some(resolved))
-}
-
-fn atomic_write(resolved: &Path, bytes: &[u8]) -> Result<(), KibanError> {
-    let parent = resolved.parent().unwrap_or_else(|| Path::new("."));
-    let file_name = resolved
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("file");
-    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid = process::id();
-    let temp_path = parent.join(format!(".{file_name}.kiban-fix.{pid}.{seq}"));
-
-    let original_perms = fs::metadata(resolved).ok().map(|meta| meta.permissions());
-
-    if let Err(err) = fs::write(&temp_path, bytes) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(KibanError::io(&temp_path, err));
-    }
-
-    if let Some(perms) = original_perms {
-        let _ = fs::set_permissions(&temp_path, perms);
-    }
-
-    if let Err(err) = fs::rename(&temp_path, resolved) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(KibanError::io(resolved, err));
-    }
-
-    Ok(())
 }

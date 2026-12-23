@@ -38,7 +38,7 @@ deny = [
     { crate = "regorus", reason = "policies run natively in Rust and Luau" },
     { crate = "wasmtime", reason = "static C Tree-sitter grammars avoid Cranelift/Wasmtime bloat" },
     { crate = "mlua", wrappers = ["kiban-luau"], reason = "only kiban-luau embeds the Luau VM" },
-    { crate = "saphyr", wrappers = ["kiban-luau", "kiban-engine"], reason = "YAML parsing stays isolated in kiban-luau and kiban-engine" },
+    { crate = "saphyr", wrappers = ["kiban-core"], reason = "YAML parsing stays isolated in kiban-core" },
     { crate = "toml", wrappers = ["kiban-luau", "kiban-engine"], reason = "TOML parsing stays isolated in kiban-luau and kiban-engine" },
     { crate = "tree-sitter", wrappers = ["kiban-syntax"], reason = "only kiban-syntax links Tree-sitter directly" },
     { crate = "tree-sitter-bash", wrappers = ["kiban-syntax"], reason = "static grammars stay isolated in kiban-syntax" },
@@ -54,11 +54,7 @@ deny = [
     { crate = "ignore", wrappers = ["kiban-engine"], reason = "repository file walking lives in kiban-engine" },
     { crate = "globset", wrappers = ["kiban-engine", "ignore", "insta"], reason = "glob matching lives in kiban-engine and transitively via ignore and insta" },
     { crate = "lsp-server", wrappers = ["kiban"], reason = "LSP stdio transport lives in the kiban binary" },
-    { crate = "lsp-types", wrappers = ["kiban"], reason = "LSP protocol types live in the kiban binary" },
     { crate = "unixd-os", wrappers = ["kiban-core"], reason = "private persistence, flock locks, and server hardening stay isolated in kiban-core" },
-]
-skip = [
-    { crate = "bitflags@1.3.2", reason = "lsp-types 0.97.0, the latest, requires bitflags 1" },
 ]
 
 # Declarations repeated outside [workspace.dependencies], and unused entries.

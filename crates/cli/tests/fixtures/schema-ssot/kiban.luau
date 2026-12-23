@@ -34,6 +34,7 @@ check "ssot/introspect" {
 				component = type(component) == "function",
 				profile = type(profile) == "function",
 				overlay = type(overlay) == "function",
+				size_budget = type(size_budget) == "function",
 			},
 		}
 

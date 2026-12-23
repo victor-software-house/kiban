@@ -5,6 +5,7 @@ use std::path::Path;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
+use kiban_core::fs_path::parent_dir;
 use kiban_core::plan::Severity;
 use serde::Deserialize;
 
@@ -240,10 +241,6 @@ fn nearest_crate_dir<'a>(rel_path: &str, crate_dirs: &BTreeSet<&'a str>) -> Opti
         }
         current = parent_dir(current);
     }
-}
-
-fn parent_dir(rel_path: &str) -> &str {
-    rel_path.rsplit_once('/').map_or("", |(parent, _)| parent)
 }
 
 fn strip_dir_prefix<'a>(rel_path: &'a str, dir: &str) -> &'a str {

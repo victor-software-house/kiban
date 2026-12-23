@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; edit with `copier update --data`.
-_commit: v0.0.248
+_commit: v0.0.250
 _src_path: https://github.com/victor-software-house/templates.git
 build_os: linux
 cargo_min_publish_age: 3 days
@@ -25,10 +25,9 @@ deny_bans:
     wrappers:
     - kiban-luau
 -   crate: saphyr
-    reason: YAML parsing stays isolated in kiban-luau and kiban-engine
+    reason: YAML parsing stays isolated in kiban-core
     wrappers:
-    - kiban-luau
-    - kiban-engine
+    - kiban-core
 -   crate: toml
     reason: TOML parsing stays isolated in kiban-luau and kiban-engine
     wrappers:
@@ -92,10 +91,11 @@ deny_bans:
     reason: LSP stdio transport lives in the kiban binary
     wrappers:
     - kiban
--   crate: lsp-types
-    reason: LSP protocol types live in the kiban binary
+-   crate: unixd-os
+    reason: private persistence, flock locks, and server hardening stay isolated in
+        kiban-core
     wrappers:
-    - kiban
+    - kiban-core
 deny_ignore: []
 deny_licenses:
 -   license: Zlib

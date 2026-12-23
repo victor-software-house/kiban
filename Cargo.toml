@@ -42,8 +42,7 @@ kiban-engine = { path = "crates/engine", version = "=0.0.4", default-features = 
 kiban-luau = { path = "crates/luau", version = "=0.0.4", default-features = false }
 kiban-syntax = { path = "crates/syntax", version = "=0.0.4", default-features = false }
 lsp-server = { version = "0.10.0", default-features = false }
-lsp-types = { version = "0.97.0", default-features = false }
-mlua = { version = "0.12.3", default-features = false, features = ["luau", "vendored"] }
+mlua = { version = "0.12.3", default-features = false, features = ["luau"] }
 rayon = { version = "1.12.0", default-features = false }
 regex = { version = "1.13.2", default-features = false, features = [
   "std",
@@ -51,7 +50,11 @@ regex = { version = "1.13.2", default-features = false, features = [
   "unicode-perl",
   "unicode-case"
 ] }
-regex-syntax = { version = "0.8.12", default-features = false, features = ["std", "unicode"] }
+regex-syntax = { version = "0.8.12", default-features = false, features = [
+  "std",
+  "unicode-perl",
+  "unicode-case",
+] }
 rstest = { version = "0.29.1", default-features = false }
 saphyr = { version = "0.4.1", default-features = false }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "std"] }

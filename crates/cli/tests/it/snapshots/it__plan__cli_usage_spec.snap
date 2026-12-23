@@ -155,7 +155,27 @@ cmd trust display_order=14 args_override_self=#false help="Manage trust for repo
     }
     complete path type=dir
 }
-cmd completion display_order=15 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
+cmd check-size display_order=15 args_override_self=#false help="Check stripped release binary size against configurable byte caps" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --compressed-max-bytes help="Override maximum compressed archive size in bytes" {
+        arg <BYTES>
+    }
+    flag --unpacked-max-bytes help="Override maximum unpacked binary size in bytes" {
+        arg <BYTES>
+    }
+    flag --compression-level help="Override gzip compression level (`1` through `9`)" {
+        arg <LEVEL>
+    }
+    flag --warn-ratio help="Override headroom warning ratio (`0.0 < ratio <= 1.0`)" {
+        arg <RATIO>
+    }
+    arg "[BINARY]" help="Path to the stripped release binary (defaults to `target/release/kiban`)" required=#false
+    complete path type=dir
+    complete binary type=path
+}
+cmd completion display_order=16 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
     arg <SHELL> help="Shell to load completion into: bash, zsh, fish, powershell, or elvish" {
         choices {
             choice bash help=Bash

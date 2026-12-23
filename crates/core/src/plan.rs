@@ -70,6 +70,93 @@ impl TargetOs {
     }
 }
 
+/// Default compressed release binary cap (`3_500_000` bytes at gzip level 9).
+pub const DEFAULT_COMPRESSED_MAX_BYTES: u64 = 3_500_000;
+/// Default unpacked stripped release binary cap (`9_000_000` bytes).
+pub const DEFAULT_UNPACKED_MAX_BYTES: u64 = 9_000_000;
+/// Default gzip compression level (`9`).
+pub const DEFAULT_COMPRESSION_LEVEL: u8 = 9;
+/// Default headroom warning ratio (`0.95` of either cap).
+pub const DEFAULT_SIZE_WARN_RATIO: f64 = 0.95;
+
+/// Configurable release binary-size budget declared via `size_budget { ... }`
+/// or `configure "size-budget" { ... }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SizeBudgetConfig {
+    /// Maximum allowed compressed binary size in bytes.
+    pub compressed_max_bytes: u64,
+    /// Maximum allowed unpacked stripped binary size in bytes.
+    pub unpacked_max_bytes: u64,
+    /// Gzip compression level (`1` through `9`).
+    pub compression_level: u8,
+    /// Ratio (`0.0 < warn_ratio <= 1.0`) above which a headroom warning fires.
+    pub warn_ratio: f64,
+}
+
+impl Default for SizeBudgetConfig {
+    fn default() -> Self {
+        Self {
+            compressed_max_bytes: DEFAULT_COMPRESSED_MAX_BYTES,
+            unpacked_max_bytes: DEFAULT_UNPACKED_MAX_BYTES,
+            compression_level: DEFAULT_COMPRESSION_LEVEL,
+            warn_ratio: DEFAULT_SIZE_WARN_RATIO,
+        }
+    }
+}
+
+/// Partial size-budget overrides declared in `.kiban/init.luau`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SizeBudgetOverride {
+    /// Optional override for compressed binary cap in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compressed_max_bytes: Option<u64>,
+    /// Optional override for unpacked binary cap in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unpacked_max_bytes: Option<u64>,
+    /// Optional override for gzip compression level (`1..=9`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression_level: Option<u8>,
+    /// Optional override for headroom warning ratio (`0.0 < ratio <= 1.0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warn_ratio: Option<f64>,
+}
+
+impl SizeBudgetOverride {
+    /// Merges non-empty fields from `other` onto `self`.
+    pub const fn merge_from(&mut self, other: &Self) {
+        if let Some(val) = other.compressed_max_bytes {
+            self.compressed_max_bytes = Some(val);
+        }
+        if let Some(val) = other.unpacked_max_bytes {
+            self.unpacked_max_bytes = Some(val);
+        }
+        if let Some(val) = other.compression_level {
+            self.compression_level = Some(val);
+        }
+        if let Some(val) = other.warn_ratio {
+            self.warn_ratio = Some(val);
+        }
+    }
+
+    /// Resolves a complete [`SizeBudgetConfig`] by layering `self` over
+    /// defaults.
+    #[must_use]
+    pub fn resolve(&self) -> SizeBudgetConfig {
+        let defaults = SizeBudgetConfig::default();
+        SizeBudgetConfig {
+            compressed_max_bytes: self
+                .compressed_max_bytes
+                .unwrap_or(defaults.compressed_max_bytes),
+            unpacked_max_bytes: self
+                .unpacked_max_bytes
+                .unwrap_or(defaults.unpacked_max_bytes),
+            compression_level: self.compression_level.unwrap_or(defaults.compression_level),
+            warn_ratio: self.warn_ratio.unwrap_or(defaults.warn_ratio),
+        }
+    }
+}
+
 /// Top-level repository settings declared via `repo { ... }`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct RepoSettings {
@@ -177,7 +264,7 @@ pub struct OverlaySpec {
 }
 
 /// Immutable output of Phase 1 planning.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct Plan {
     /// Source files evaluated in deterministic order.
     pub sources: Vec<String>,
@@ -188,6 +275,9 @@ pub struct Plan {
     pub elapsed_micros: u64,
     /// Top-level repository settings.
     pub repo: RepoSettings,
+    /// Optional release binary-size budget overrides declared in Phase 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_budget: Option<SizeBudgetOverride>,
     /// Enabled pack references (`@std/...`, etc.).
     pub packs: Vec<String>,
     /// Disabled rule or check IDs.
@@ -223,6 +313,31 @@ pub struct PlanFilter {
 }
 
 impl Plan {
+    /// Resolves the active [`SizeBudgetConfig`] from `size_budget { ... }`
+    /// and `configure "size-budget" { ... }` overrides layered on top of
+    /// defaults.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError::Plan`] when a `configure "size-budget"` override
+    /// contains invalid types or unknown fields.
+    pub fn resolve_size_budget(&self) -> Result<SizeBudgetConfig, KibanError> {
+        let mut merged = SizeBudgetOverride::default();
+        if let Some(val) = self
+            .overrides
+            .get("size-budget")
+            .or_else(|| self.overrides.get("size_budget"))
+        {
+            let cfg: SizeBudgetOverride = serde_json::from_value(val.clone())
+                .map_err(|err| KibanError::Plan(format!("invalid size-budget override: {err}")))?;
+            merged.merge_from(&cfg);
+        }
+        if let Some(direct) = &self.size_budget {
+            merged.merge_from(direct);
+        }
+        Ok(merged.resolve())
+    }
+
     /// Returns active callback-backed checks for `host_os` excluding disabled
     /// check IDs.
     pub fn active_callback_checks(

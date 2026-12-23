@@ -2,10 +2,12 @@
 
 use tree_sitter::Node;
 
+use crate::path::is_test_path;
+
 /// Returns true when `path` or any enclosing item is Rust test code.
 #[must_use]
 pub fn is_in_rust_test_code(path: &str, node: Node<'_>, source: &[u8]) -> bool {
-    if is_test_file_path(path) {
+    if is_test_path(path) {
         return true;
     }
     if root_has_cfg_test_inner_attribute(node, source) {
@@ -384,15 +386,4 @@ pub fn split_top_level_args(input: &str) -> Vec<&str> {
         parts.push(tail);
     }
     parts
-}
-
-fn is_test_file_path(path: &str) -> bool {
-    path == "tests.rs"
-        || path.ends_with("/tests.rs")
-        || path.starts_with("tests/")
-        || path.contains("/tests/")
-        || path.starts_with("benches/")
-        || path.contains("/benches/")
-        || path.starts_with("examples/")
-        || path.contains("/examples/")
 }

@@ -14,7 +14,7 @@ use kiban_core::error::KibanError;
 use kiban_core::pack::{ExternalPack, PackSource};
 use kiban_core::plan::{
     CheckSpec, ComponentSpec, OverlaySpec, Plan, ProfileSpec, RepoSettings, RuleSpec,
-    ToolAdapterSpec,
+    SizeBudgetOverride, ToolAdapterSpec,
 };
 use mlua::{Error as LuaError, Lua, RegistryKey, Value, VmState};
 
@@ -43,6 +43,7 @@ pub(crate) struct EvaluatedSandbox {
 #[derive(Default)]
 pub(super) struct PlanBuilder {
     pub(super) repo: RepoSettings,
+    pub(super) size_budget: Option<SizeBudgetOverride>,
     pub(super) packs: Vec<String>,
     pub(super) disabled: BTreeSet<String>,
     pub(super) overrides: BTreeMap<String, serde_json::Value>,
@@ -162,6 +163,7 @@ pub(crate) fn evaluate_sandbox(
             config_digest,
             elapsed_micros,
             repo: built.repo.clone(),
+            size_budget: built.size_budget.clone(),
             packs: built.packs.clone(),
             disabled: built.disabled.clone(),
             overrides: built.overrides.clone(),

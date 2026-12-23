@@ -13,11 +13,13 @@
 pub mod cache;
 pub mod diagnostic;
 pub mod error;
+pub mod fs_path;
 pub mod luau_api;
 pub mod pack;
 pub mod plan;
 pub mod private_io;
 pub mod trust;
+pub mod yaml;
 
 /// Crate version built into the binary.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

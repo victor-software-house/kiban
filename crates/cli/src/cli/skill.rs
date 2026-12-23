@@ -40,6 +40,7 @@ pub(super) fn skill_doc() -> SkillDoc {
             "Evaluate active rules and Luau checks as JSON" => "kiban check --format json",
             "Apply safe autofixes across changed files" => "kiban fix --changed",
             "Regenerate merged Luau type declarations and JSON Schema" => "kiban ide setup --json",
+            "Check a stripped release binary against size caps" => "kiban check-size target/release/kiban --json",
         }
 
         topic("packs") {

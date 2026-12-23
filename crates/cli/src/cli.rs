@@ -9,6 +9,7 @@ mod ide;
 mod lsp;
 mod output;
 mod plan;
+mod size_budget;
 mod skill;
 mod trust;
 
@@ -25,9 +26,9 @@ use kiban_core::private_io;
 use kiban_luau::loader::has_config;
 
 pub use self::args::{
-    CheckArgs, Cli, Command, CommitMsgArgs, FixArgs, HookArgs, HookCommand, HookCommonArgs,
-    HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs, PlanArgs,
-    TrustArgs,
+    CheckArgs, CheckSizeArgs, Cli, Command, CommitMsgArgs, FixArgs, HookArgs, HookCommand,
+    HookCommonArgs, HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs,
+    PlanArgs, TrustArgs,
 };
 use self::check::run_check_cmd;
 use self::fix::run_fix_cmd;
@@ -39,6 +40,8 @@ pub use self::output::{
     CheckOutcome, CliOutput, DiagnosticsOutcome, EmptyOutcome, FixOutcome, TrustOutcome,
 };
 use self::plan::run_plan_cmd;
+use self::size_budget::run_check_size_cmd;
+pub use self::size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMetricReport};
 use self::skill::skill_doc;
 use self::trust::run_trust_cmd;
 
@@ -121,6 +124,13 @@ pub fn build_app() -> App<Cli> {
             CommandMeta::new(["trust"])
                 .expose(Exposure::default().hide_from_mcp())
                 .hints(CommandHints::new().idempotent())
+                .error(usage.clone())
+                .error(runtime.clone()),
+        )
+        .command_meta(
+            CommandMeta::new(["check-size"])
+                .expose(Exposure::default().hide_from_mcp())
+                .hints(CommandHints::new().read_only().idempotent())
                 .error(usage)
                 .error(runtime),
         )
@@ -128,6 +138,7 @@ pub fn build_app() -> App<Cli> {
         .view(|cli| match &cli.command {
             Command::Completion(_) => shell::view(cli.output.format),
             Command::Check(_)
+            | Command::CheckSize(_)
             | Command::Fix(_)
             | Command::CommitMsg(_)
             | Command::Hook(_)
@@ -162,6 +173,7 @@ pub fn execute(cli: Cli) -> Result<CliOutput> {
         }
         Command::Plan(args) => run_plan_cmd(args),
         Command::Trust(args) => run_trust_cmd(args),
+        Command::CheckSize(args) => run_check_size_cmd(args),
         Command::Completion(args) => Ok(CliOutput::Script(args.script("kiban")?)),
     }
 }

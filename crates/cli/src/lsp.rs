@@ -1,6 +1,7 @@
 //! LSP server for `kiban lsp`.
 
 mod convert;
+mod proto;
 mod session;
 
 use std::path::PathBuf;
@@ -8,13 +9,11 @@ use std::path::PathBuf;
 use kiban_core::error::KibanError;
 use kiban_core::private_io;
 use lsp_server::Connection;
-use lsp_types::{
-    CodeActionProviderCapability, InitializeParams, OneOf, SaveOptions, ServerCapabilities,
-    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
-    TextDocumentSyncSaveOptions,
-};
 
 use self::convert::resolve_workspace_root;
+use self::proto::{
+    InitializeParams, SYNC_KIND_FULL, SaveOptions, ServerCapabilities, TextDocumentSyncOptions,
+};
 use self::session::LspSession;
 
 /// Options for one `kiban lsp` server run.
@@ -71,18 +70,12 @@ pub fn serve_connection(connection: &Connection, options: &LspOptions) -> Result
 
 fn server_capabilities() -> ServerCapabilities {
     ServerCapabilities {
-        text_document_sync: Some(TextDocumentSyncCapability::Options(
-            TextDocumentSyncOptions {
-                open_close: Some(true),
-                change: Some(TextDocumentSyncKind::FULL),
-                save: Some(TextDocumentSyncSaveOptions::SaveOptions(SaveOptions {
-                    include_text: Some(true),
-                })),
-                ..TextDocumentSyncOptions::default()
-            },
-        )),
-        code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
-        document_formatting_provider: Some(OneOf::Left(true)),
-        ..ServerCapabilities::default()
+        text_document_sync: TextDocumentSyncOptions {
+            open_close: true,
+            change: SYNC_KIND_FULL,
+            save: SaveOptions { include_text: true },
+        },
+        code_action_provider: true,
+        document_formatting_provider: true,
     }
 }

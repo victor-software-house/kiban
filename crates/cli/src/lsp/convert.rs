@@ -1,16 +1,17 @@
 //! UTF-8/UTF-16 range conversions, file URIs, and LSP type mapping.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
 
 use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, TextEdit as KibanTextEdit};
 use kiban_core::error::KibanError;
+use kiban_core::fs_path::percent_decode;
 use kiban_core::plan::Severity;
-use lsp_types::{
-    CodeAction, CodeActionKind, CodeActionOrCommand, Diagnostic as LspDiagnostic,
-    DiagnosticSeverity, InitializeParams, NumberOrString, Position, Range, TextEdit as LspTextEdit,
-    Uri, WorkspaceEdit,
+
+use super::proto::{
+    CODE_ACTION_KIND_QUICKFIX, CodeAction, InitializeParams, LspDiagnostic, LspTextEdit, Position,
+    Range, SEVERITY_ERROR, SEVERITY_WARNING, Uri, WorkspaceEdit,
 };
 
 pub(super) fn resolve_workspace_root(
@@ -26,10 +27,6 @@ pub(super) fn resolve_workspace_root(
     {
         return Ok(canonical_or_raw(&path));
     }
-    #[expect(
-        deprecated,
-        reason = "LSP clients may still send root_uri when workspaceFolders is omitted"
-    )]
     if let Some(root_uri) = &params.root_uri
         && let Some(path) = uri_to_path(root_uri)
     {
@@ -68,8 +65,8 @@ pub(super) fn rel_path_for_uri(repo_root: &Path, uri: &Uri) -> Option<String> {
 
 pub(super) fn to_lsp_diagnostic(source: &str, diag: &KibanDiagnostic) -> Option<LspDiagnostic> {
     let severity = match diag.severity {
-        Severity::Error => DiagnosticSeverity::ERROR,
-        Severity::Warn => DiagnosticSeverity::WARNING,
+        Severity::Error => SEVERITY_ERROR,
+        Severity::Warn => SEVERITY_WARNING,
         Severity::Off => return None,
     };
     let range = span_to_range(source, diag);
@@ -80,10 +77,9 @@ pub(super) fn to_lsp_diagnostic(source: &str, diag: &KibanDiagnostic) -> Option<
     Some(LspDiagnostic {
         range,
         severity: Some(severity),
-        code: Some(NumberOrString::String(diag.rule_id.clone())),
+        code: Some(diag.rule_id.clone()),
         source: Some("kiban".to_owned()),
         message,
-        ..LspDiagnostic::default()
     })
 }
 
@@ -92,7 +88,7 @@ pub(super) fn quick_fix_actions(
     source: &str,
     diagnostics: &[KibanDiagnostic],
     requested_range: Range,
-) -> Vec<CodeActionOrCommand> {
+) -> Vec<CodeAction> {
     let mut actions = Vec::new();
     for diag in diagnostics {
         let Some(fix) = &diag.fix else {
@@ -103,25 +99,19 @@ pub(super) fn quick_fix_actions(
             continue;
         }
         let lsp_edit = text_edit_to_lsp(source, fix);
-        #[expect(
-            clippy::mutable_key_type,
-            reason = "lsp_types::WorkspaceEdit::changes is typed as HashMap<Uri, Vec<TextEdit>>"
-        )]
-        let mut changes = HashMap::new();
+        let mut changes = BTreeMap::new();
         changes.insert(uri.clone(), vec![lsp_edit]);
         let lsp_diag = to_lsp_diagnostic(source, diag);
         let action = CodeAction {
             title: format!("Fix [{}]: {}", diag.rule_id, diag.message),
-            kind: Some(CodeActionKind::QUICKFIX),
+            action_category: Some(CODE_ACTION_KIND_QUICKFIX.to_owned()),
             diagnostics: lsp_diag.map(|item| vec![item]),
             edit: Some(WorkspaceEdit {
                 changes: Some(changes),
-                ..WorkspaceEdit::default()
             }),
             is_preferred: Some(true),
-            ..CodeAction::default()
         };
-        actions.push(CodeActionOrCommand::CodeAction(action));
+        actions.push(action);
     }
     actions
 }
@@ -219,32 +209,4 @@ fn canonical_or_parent(path: &Path) -> PathBuf {
         return canon_parent.join(name);
     }
     path.to_path_buf()
-}
-
-fn percent_decode(input: &str) -> Option<String> {
-    let mut rest = input.as_bytes();
-    let mut out = Vec::with_capacity(rest.len());
-    while let Some((&byte, tail)) = rest.split_first() {
-        if byte == b'%'
-            && let [hi_byte, lo_byte, after @ ..] = tail
-        {
-            let hi = hex_nibble(*hi_byte)?;
-            let lo = hex_nibble(*lo_byte)?;
-            out.push((hi << 4) | lo);
-            rest = after;
-        } else {
-            out.push(byte);
-            rest = tail;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
-const fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }

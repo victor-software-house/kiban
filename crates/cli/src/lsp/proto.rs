@@ -1,0 +1,238 @@
+//! Small typed Language Server Protocol (LSP) 3.17 structs for `kiban lsp`.
+//!
+//! Dropping `lsp-types` avoids compiling serde code for over one hundred unused
+//! types.
+//! Wire JSON matches LSP 3.17 and ignores extra client fields.
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// LSP method for document open notifications.
+pub(super) const METHOD_DID_OPEN: &str = "textDocument/didOpen";
+/// LSP method for document change notifications.
+pub(super) const METHOD_DID_CHANGE: &str = "textDocument/didChange";
+/// LSP method for document save notifications.
+pub(super) const METHOD_DID_SAVE: &str = "textDocument/didSave";
+/// LSP method for document close notifications.
+pub(super) const METHOD_DID_CLOSE: &str = "textDocument/didClose";
+/// LSP method for server diagnostic notifications.
+pub(super) const METHOD_PUBLISH_DIAGNOSTICS: &str = "textDocument/publishDiagnostics";
+/// LSP method for quick-fix code action requests.
+pub(super) const METHOD_CODE_ACTION: &str = "textDocument/codeAction";
+/// LSP method for full-document formatting requests.
+pub(super) const METHOD_FORMATTING: &str = "textDocument/formatting";
+
+/// LSP `TextDocumentSyncKind.Full` (`1`).
+pub(super) const SYNC_KIND_FULL: u8 = 1;
+/// LSP `DiagnosticSeverity.Error` (`1`).
+pub(super) const SEVERITY_ERROR: u8 = 1;
+/// LSP `DiagnosticSeverity.Warning` (`2`).
+pub(super) const SEVERITY_WARNING: u8 = 2;
+/// LSP `CodeActionKind.QuickFix` (`"quickfix"`).
+pub(super) const CODE_ACTION_KIND_QUICKFIX: &str = "quickfix";
+
+/// Document URI string (`file://...`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(super) struct Uri(String);
+
+impl Uri {
+    #[must_use]
+    pub(super) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Subset of LSP 3.17 `InitializeParams` read by `kiban lsp`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct InitializeParams {
+    #[serde(default)]
+    pub(super) workspace_folders: Option<Vec<WorkspaceFolder>>,
+    #[serde(default)]
+    pub(super) root_uri: Option<Uri>,
+}
+
+/// One workspace folder entry in `InitializeParams`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WorkspaceFolder {
+    pub(super) uri: Uri,
+}
+
+/// Subset of LSP 3.17 `ServerCapabilities` advertised by `kiban lsp`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ServerCapabilities {
+    pub(super) text_document_sync: TextDocumentSyncOptions,
+    pub(super) code_action_provider: bool,
+    pub(super) document_formatting_provider: bool,
+}
+
+/// LSP 3.17 `TextDocumentSyncOptions`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TextDocumentSyncOptions {
+    pub(super) open_close: bool,
+    pub(super) change: u8,
+    pub(super) save: SaveOptions,
+}
+
+/// LSP 3.17 `SaveOptions`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SaveOptions {
+    pub(super) include_text: bool,
+}
+
+/// Zero-based UTF-16 document position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Position {
+    pub(super) line: u32,
+    pub(super) character: u32,
+}
+
+/// Half-open UTF-16 document range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Range {
+    pub(super) start: Position,
+    pub(super) end: Position,
+}
+
+/// LSP 3.17 `Diagnostic`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct LspDiagnostic {
+    pub(super) range: Range,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) severity: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) source: Option<String>,
+    pub(super) message: String,
+}
+
+/// LSP 3.17 `TextEdit`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct LspTextEdit {
+    pub(super) range: Range,
+    pub(super) new_text: String,
+}
+
+/// LSP 3.17 `WorkspaceEdit` with deterministic URI key ordering.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WorkspaceEdit {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) changes: Option<BTreeMap<Uri, Vec<LspTextEdit>>>,
+}
+
+/// LSP 3.17 `CodeAction`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CodeAction {
+    pub(super) title: String,
+    #[serde(rename = "kind", skip_serializing_if = "Option::is_none")]
+    pub(super) action_category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) diagnostics: Option<Vec<LspDiagnostic>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) is_preferred: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) edit: Option<WorkspaceEdit>,
+}
+
+/// LSP 3.17 `TextDocumentIdentifier`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TextDocumentIdentifier {
+    pub(super) uri: Uri,
+}
+
+/// LSP 3.17 `VersionedTextDocumentIdentifier`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct VersionedTextDocumentIdentifier {
+    pub(super) uri: Uri,
+    pub(super) version: i32,
+}
+
+/// LSP 3.17 `TextDocumentItem`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OpenTextDocument {
+    pub(super) uri: Uri,
+    pub(super) version: i32,
+    pub(super) text: String,
+}
+
+/// LSP 3.17 `TextDocumentContentChangeEvent`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct TextDocumentContentChangeEvent {
+    pub(super) text: String,
+}
+
+/// LSP 3.17 `DidOpenTextDocumentParams`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DidOpenTextDocumentParams {
+    pub(super) text_document: OpenTextDocument,
+}
+
+/// LSP 3.17 `DidChangeTextDocumentParams`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DidChangeTextDocumentParams {
+    pub(super) text_document: VersionedTextDocumentIdentifier,
+    pub(super) content_changes: Vec<TextDocumentContentChangeEvent>,
+}
+
+/// LSP 3.17 `DidSaveTextDocumentParams`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DidSaveTextDocumentParams {
+    pub(super) text_document: TextDocumentIdentifier,
+    #[serde(default)]
+    pub(super) text: Option<String>,
+}
+
+/// LSP 3.17 `DidCloseTextDocumentParams`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DidCloseTextDocumentParams {
+    pub(super) text_document: TextDocumentIdentifier,
+}
+
+/// LSP 3.17 `PublishDiagnosticsParams`.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PublishDiagnosticsParams {
+    pub(super) uri: Uri,
+    pub(super) diagnostics: Vec<LspDiagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) version: Option<i32>,
+}
+
+/// LSP 3.17 `CodeActionParams`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CodeActionParams {
+    pub(super) text_document: TextDocumentIdentifier,
+    pub(super) range: Range,
+}
+
+/// LSP 3.17 `DocumentFormattingParams`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DocumentFormattingParams {
+    pub(super) text_document: TextDocumentIdentifier,
+}

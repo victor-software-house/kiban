@@ -7,12 +7,12 @@ use std::{env, fs};
 
 use kiban_core::error::KibanError;
 use kiban_core::luau_api::{PHASE2_GLOBALS, phase2};
+use kiban_core::yaml::parse_yaml_to_json_strict;
 use mlua::{Error as LuaError, Lua, Table, Value};
-use saphyr::{LoadableYamlNode, Scalar, Yaml};
-use serde_json::{Map, Number, Value as JsonValue};
+use serde_json::Value as JsonValue;
 
 use super::proc::{ChildOutput, run_argv};
-use crate::sandbox::builders::{json_to_lua, lua_value_to_json, read_string_list};
+use crate::sandbox::builders::{json_to_lua, lua_value_to_json, read_luau_string_list};
 
 pub(super) fn bind_phase2_globals(
     lua: &Lua,
@@ -149,12 +149,8 @@ fn bind_yaml(lua: &Lua) -> Result<(), KibanError> {
     tbl.set(
         phase2::yaml::PARSE,
         lua.create_function(|lua, text: String| {
-            let docs = Yaml::load_from_str(&text)
-                .map_err(|err| LuaError::RuntimeError(format!("invalid YAML: {err}")))?;
-            let Some(doc) = docs.first() else {
-                return Ok(Value::Nil);
-            };
-            let json = yaml_to_json(doc)?;
+            let json = parse_yaml_to_json_strict(&text)
+                .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
             json_to_lua(lua, &json)
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -179,7 +175,7 @@ fn bind_proc(
     tbl.set(
         phase2::proc::RUN,
         lua.create_function(move |lua, argv_tbl: Table| {
-            let argv = read_string_list(&argv_tbl)?;
+            let argv = read_luau_string_list(&argv_tbl)?;
             let output = run_timed_subprocess(&argv, &cwd, callback_deadline, &wait_nanos)?;
             child_output_to_table(lua, &output)
         })
@@ -206,7 +202,7 @@ fn bind_git(
         phase2::git::RUN,
         lua.create_function(move |lua, args_tbl: Table| {
             let mut argv = vec!["git".to_owned()];
-            argv.extend(read_string_list(&args_tbl)?);
+            argv.extend(read_luau_string_list(&args_tbl)?);
             let output = run_timed_subprocess(&argv, &cwd, callback_deadline, &wait_nanos)?;
             child_output_to_table(lua, &output)
         })
@@ -233,7 +229,7 @@ fn bind_cargo(
         phase2::cargo::RUN,
         lua.create_function(move |lua, args_tbl: Table| {
             let mut argv = vec!["cargo".to_owned()];
-            argv.extend(read_string_list(&args_tbl)?);
+            argv.extend(read_luau_string_list(&args_tbl)?);
             let output = run_timed_subprocess(&argv, &cwd, callback_deadline, &wait_nanos)?;
             child_output_to_table(lua, &output)
         })
@@ -294,57 +290,4 @@ fn resolve_confined_path(canonical_root: &Path, rel: &str) -> mlua::Result<PathB
         )));
     }
     Ok(canonical)
-}
-
-fn yaml_to_json(node: &Yaml<'_>) -> mlua::Result<JsonValue> {
-    match node {
-        Yaml::Value(scalar) => scalar_to_json(scalar),
-        Yaml::Representation(raw, _, _) => Ok(JsonValue::String(raw.as_ref().to_owned())),
-        Yaml::Sequence(items) => {
-            let mut arr = Vec::with_capacity(items.len());
-            for item in items {
-                arr.push(yaml_to_json(item)?);
-            }
-            Ok(JsonValue::Array(arr))
-        }
-        Yaml::Mapping(entries) => {
-            let mut map = Map::with_capacity(entries.len());
-            for (k, v) in entries {
-                let key = match k {
-                    Yaml::Value(Scalar::String(s)) => s.as_ref().to_owned(),
-                    Yaml::Value(Scalar::Integer(n)) => n.to_string(),
-                    Yaml::Value(Scalar::Boolean(b)) => b.to_string(),
-                    Yaml::Representation(raw, _, _) => raw.as_ref().to_owned(),
-                    Yaml::Value(Scalar::Null | Scalar::FloatingPoint(_))
-                    | Yaml::Sequence(_)
-                    | Yaml::Mapping(_)
-                    | Yaml::Tagged(_, _)
-                    | Yaml::Alias(_)
-                    | Yaml::BadValue => {
-                        return Err(LuaError::RuntimeError(
-                            "unsupported non-string YAML mapping key".to_owned(),
-                        ));
-                    }
-                };
-                map.insert(key, yaml_to_json(v)?);
-            }
-            Ok(JsonValue::Object(map))
-        }
-        Yaml::Tagged(_, inner) => yaml_to_json(inner),
-        Yaml::Alias(_) | Yaml::BadValue => Err(LuaError::RuntimeError(
-            "unsupported YAML alias or invalid node".to_owned(),
-        )),
-    }
-}
-
-fn scalar_to_json(scalar: &Scalar<'_>) -> mlua::Result<JsonValue> {
-    match scalar {
-        Scalar::Null => Ok(JsonValue::Null),
-        Scalar::Boolean(flag) => Ok(JsonValue::Bool(*flag)),
-        Scalar::Integer(n) => Ok(JsonValue::Number((*n).into())),
-        Scalar::FloatingPoint(f) => Number::from_f64(f.into_inner())
-            .map(JsonValue::Number)
-            .ok_or_else(|| LuaError::RuntimeError("non-finite float in YAML".to_owned())),
-        Scalar::String(s) => Ok(JsonValue::String(s.as_ref().to_owned())),
-    }
 }

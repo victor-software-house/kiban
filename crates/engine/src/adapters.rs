@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use globset::{Glob, GlobSet, GlobSetBuilder};
+use globset::GlobSet;
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
 use kiban_core::plan::Plan;
@@ -25,7 +25,7 @@ use self::run::{
     run_stylua_check,
 };
 use crate::checks::{Selector, is_disabled, lookup_override, normalize_id};
-use crate::files::DiscoveredFile;
+use crate::files::{DiscoveredFile, compile_glob_set_labeled};
 
 /// One resolved Tier 3 adapter ready to run over buffers or files.
 #[derive(Debug, Clone)]
@@ -123,13 +123,13 @@ pub fn resolve_active_adapters(
             },
             |spec| spec.globs.clone(),
         );
-        let matcher = compile_glob_set(&globs, "adapter glob")?;
+        let matcher = compile_glob_set_labeled(&globs, "adapter glob")?;
         let typos_excludes = if id == AdapterId::Typos {
             let excludes = typos_excludes(plan);
             if excludes.is_empty() {
                 None
             } else {
-                Some(compile_glob_set(&excludes, "typos exclude")?)
+                Some(compile_glob_set_labeled(&excludes, "typos exclude")?)
             }
         } else {
             None
@@ -373,18 +373,6 @@ fn adapter_diag_selected(
     selectors
         .iter()
         .any(|sel| sel.matches_id(rule_id) || normalize_id(sel.as_str()) == adapter_id.as_str())
-}
-
-fn compile_glob_set(patterns: &[String], label: &str) -> Result<GlobSet, KibanError> {
-    let mut builder = GlobSetBuilder::new();
-    for pattern in patterns {
-        let glob = Glob::new(pattern)
-            .map_err(|err| KibanError::Plan(format!("invalid {label} {pattern:?}: {err}")))?;
-        builder.add(glob);
-    }
-    builder
-        .build()
-        .map_err(|err| KibanError::Plan(format!("failed to compile {label}s: {err}")))
 }
 
 fn resolve_adapter_bin(id: AdapterId, configured: Option<&str>, trust_level: TrustLevel) -> String {
