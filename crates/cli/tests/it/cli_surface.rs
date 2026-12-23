@@ -144,6 +144,17 @@ fn cli_describe_skill_and_completions_work() {
     let (skill_code, skill_out, skill_err) = run_kiban_bin(&["skill"]);
     assert_eq!(skill_code, ExitCode::SUCCESS, "skill stderr={skill_err}");
     insta::assert_snapshot!("cli_skill_output", skill_out);
+
+    let app = build_app();
+    app.verify_skill().expect("kiban SkillDoc passes contract");
+    let (tier1_code, tier1_out, tier1_err) = run_kiban_bin(&["skill", "--stub"]);
+    assert_eq!(tier1_code, ExitCode::SUCCESS, "stub stderr={tier1_err}");
+    app.verify_skill_stub(&tier1_out)
+        .expect("`kiban skill --stub` matches verified stub");
+
+    let (topic_code, topic_out, topic_err) = run_kiban_bin(&["skill", "packs"]);
+    assert_eq!(topic_code, ExitCode::SUCCESS, "topic stderr={topic_err}");
+    assert!(topic_out.lines().any(|line| line == "# kiban skill: packs"));
 }
 
 #[rstest]
@@ -270,8 +281,10 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
             "ctl://kiban/catalog",
             "ctl://kiban/plan",
             "ctl://kiban/skill",
+            "ctl://kiban/skill/ide",
+            "ctl://kiban/skill/packs",
         ],
-        "MCP resources must expose catalog, plan, and skill"
+        "MCP resources must expose catalog, plan, skill, and skill topics"
     );
 }
 

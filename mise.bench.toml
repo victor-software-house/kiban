@@ -4,4 +4,4 @@
 [tools]
 "conda:valgrind" = { version = "3.27.1", os = ["linux"] }
 "github:gungraun/gungraun" = { version = "0.20.1", os = ["linux"] }
-nushell = { version = "0.117.0", os = ["linux"] }
+nushell = { version = "0.118.0", os = ["linux"] }
