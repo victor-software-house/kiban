@@ -53,13 +53,36 @@ fn variadic_list_slot_luau_predicate_and_sandbox_guards() {
         "only calls with >= 2 args pass Luau where_fn"
     );
 
-    // Stripped I/O global fails closed inside sandbox.
-    let io_err = eval_luau_predicate("io.open('/etc/passwd')", &BTreeMap::new(), 10);
-    assert!(io_err.is_err(), "io global must be stripped in sandbox");
+    // Multi-line check works.
+    let multi = find_matches_with_hooks(
+        &tpl,
+        &tree,
+        src,
+        &cfg,
+        Some("local n = #captures.ARGS; return n >= 2"),
+    )
+    .expect("run multi-line luau hook");
+    assert_eq!(multi.matches.len(), 2, "multi-line check filters");
 
-    // Infinite loop hits CPU timeout cleanly.
-    let timeout = eval_luau_predicate("while true do end return true", &BTreeMap::new(), 10);
-    assert!(timeout.is_err(), "infinite loop must hit CPU timeout");
+    // Blocked I/O fails in sandbox.
+    let io_err = eval_luau_predicate("io.open('/etc/passwd')", &BTreeMap::new(), 10);
+    assert!(io_err.is_err(), "io global must stay blocked");
+
+    // Infinite loop hits the CPU cap.
+    let timeout = eval_luau_predicate("while true do end return true", &BTreeMap::new(), 10)
+        .expect_err("loop must hit CPU cap");
+    assert!(
+        timeout.to_string().contains("CPU timeout exceeded"),
+        "expected timeout error, got: {timeout}"
+    );
+
+    // Huge string hits the RAM cap.
+    let oom = eval_luau_predicate(
+        "local s = string.rep('x', 33554432); return #s > 0",
+        &BTreeMap::new(),
+        100,
+    );
+    assert!(oom.is_err(), "huge string must hit RAM cap");
 
     // Backtrack cap sets budget_exceeded cleanly without hanging.
     let tight_cfg = StmConfig {

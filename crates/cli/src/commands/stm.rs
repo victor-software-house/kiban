@@ -109,9 +109,12 @@ pub(crate) fn run_rewrite_cmd(args: RewriteArgs) -> Result<CliOutput> {
     if args.no_auto_parens {
         stm_cfg.auto_parenthesize = false;
     }
-    let min_confidence = args
-        .min_confidence
-        .unwrap_or_else(|| stm_cfg.min_confidence.clamp(0.0, 1.0));
+    let min_confidence = args.min_confidence.unwrap_or(stm_cfg.min_confidence);
+    if !min_confidence.is_finite() || !(0.0..=1.0).contains(&min_confidence) {
+        return Err(usage_error(format!(
+            "--min-confidence must be between 0.0 and 1.0, got {min_confidence}"
+        )));
+    }
 
     let template = compile_template(lang, &args.pattern, &stm_cfg, &[])?;
     let (index, _warmth) = load_or_refresh_index(&repo_root, &plan)?;
@@ -170,7 +173,14 @@ pub(crate) fn run_rewrite_cmd(args: RewriteArgs) -> Result<CliOutput> {
     };
 
     if !args.dry_run && !edit_plan.files.is_empty() {
-        let _ = edit_plan.apply_atomic(&repo_root, min_confidence)?;
+        let outcome = edit_plan.apply_atomic(&repo_root, min_confidence)?;
+        if outcome.skipped_low_confidence {
+            return Err(anyhow!(
+                "rewrite skipped: confidence {:.2} below --min-confidence {:.2}",
+                edit_plan.confidence,
+                min_confidence
+            ));
+        }
     }
 
     Ok(CliOutput::EditPlan(Box::new(edit_plan)))

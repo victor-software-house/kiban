@@ -103,15 +103,14 @@ pub(super) fn run_check_cmd(
     let mut report = run_check(&repo_root, &plan, &options)?;
 
     let mut fix_failed = false;
-    if args.fix && args.dry_run {
-        let edit_plan = build_edit_plan_from_diagnostics(&repo_root, &report.diagnostics)?;
-        return Ok(CliOutput::EditPlan(Box::new(edit_plan)));
-    }
     if args.fix {
-        let min_confidence = args.min_confidence.unwrap_or(DEFAULT_FIX_MIN_CONFIDENCE);
-        if min_confidence <= 1.0
-            && apply_fix_pass(&repo_root, &plan, &options, &mut report)?
-                == FixPassStatus::FileErrors
+        let min_confidence = validate_min_confidence(args.min_confidence)?;
+        if args.dry_run {
+            let edit_plan = build_edit_plan_from_diagnostics(&repo_root, &report.diagnostics)?;
+            return Ok(CliOutput::EditPlan(Box::new(edit_plan)));
+        }
+        if apply_fix_pass(&repo_root, &plan, &options, min_confidence, &mut report)?
+            == FixPassStatus::FileErrors
         {
             fix_failed = true;
         }
@@ -149,12 +148,27 @@ fn load_check_plan(
     }
 }
 
+fn validate_min_confidence(raw: Option<f32>) -> Result<f32> {
+    let val = raw.unwrap_or(DEFAULT_FIX_MIN_CONFIDENCE);
+    if !val.is_finite() || !(0.0..=1.0).contains(&val) {
+        return Err(usage_error(format!(
+            "--min-confidence must be between 0.0 and 1.0, got {val}"
+        )));
+    }
+    Ok(val)
+}
+
 fn apply_fix_pass(
     repo_root: &Path,
     plan: &Plan,
     options: &CheckOptions,
+    min_confidence: f32,
     report: &mut CheckReport,
 ) -> Result<FixPassStatus> {
+    let edit_plan = build_edit_plan_from_diagnostics(repo_root, &report.diagnostics)?;
+    if edit_plan.confidence < min_confidence {
+        return Ok(FixPassStatus::Clean);
+    }
     let fixed = apply_fixes(repo_root, &report.diagnostics)?;
     if fixed.files_skipped > 0 {
         let _ = writeln!(

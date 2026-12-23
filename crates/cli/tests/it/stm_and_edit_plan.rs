@@ -124,6 +124,72 @@ fn search_and_rewrite_dry_run_and_apply_with_auto_parens() {
 }
 
 #[test]
+fn search_text_output_and_invalid_confidence_exit_two() {
+    let suite = Suite::new("s4-search-text").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+    let cache = suite.scenario("cache").expect("cache dir");
+    let cache_home = cache.path().to_str().expect("utf8 cache");
+    let root_str = repo.path().to_str().expect("utf8 root");
+
+    repo.file(
+        "src/calc.rs",
+        indoc! {r"
+            pub fn compute(a: i32, b: i32, count: i32) -> i32 {
+                let x = double(a + b);
+                let y = double(count);
+                x + y
+            }
+        "},
+    )
+    .expect("write calc.rs");
+
+    let search_text = Command::new(KIBAN_BIN)
+        .env("XDG_CACHE_HOME", cache_home)
+        .args([
+            "search",
+            "--dir",
+            root_str,
+            "--lang",
+            "rust",
+            "--pattern",
+            "double($X)",
+        ])
+        .output()
+        .expect("run text kiban search");
+    assert!(search_text.status.success(), "text search succeeds");
+    assert_eq!(
+        String::from_utf8_lossy(&search_text.stdout),
+        indoc! {"
+            src/calc.rs:2:13
+            src/calc.rs:3:13
+        "}
+    );
+
+    let bad_conf = Command::new(KIBAN_BIN)
+        .env("XDG_CACHE_HOME", cache_home)
+        .args([
+            "rewrite",
+            "--dir",
+            root_str,
+            "--lang",
+            "rust",
+            "--pattern",
+            "double($X)",
+            "--replace",
+            "$X * 2",
+            "--min-confidence",
+            "1.5",
+        ])
+        .output()
+        .expect("run bad confidence rewrite");
+    assert_eq!(
+        bad_conf.status.code(),
+        Some(2),
+        "invalid confidence exits 2"
+    );
+}
+
+#[test]
 fn check_fix_dry_run_prints_edit_plan_without_touching_disk() {
     let suite = Suite::new("s4-check-dry-run").expect("create suite");
     let repo = suite.scenario("repo").expect("create scenario");
@@ -157,6 +223,38 @@ fn check_fix_dry_run_prints_edit_plan_without_touching_disk() {
         fs::read_to_string(repo.path().join("src/lib.rs")).expect("read lib.rs"),
         original,
         "--fix --dry-run must leave file bytes untouched on disk"
+    );
+
+    // `kiban fix --dry-run` previews diagnostic fixes as unified diff too.
+    let fix_dry = Command::new(KIBAN_BIN)
+        .args(["fix", "--dir", root_str, "--dry-run"])
+        .output()
+        .expect("run kiban fix --dry-run");
+    assert!(fix_dry.status.success(), "fix --dry-run succeeds");
+    assert!(
+        String::from_utf8_lossy(&fix_dry.stdout).contains("--- a/src/lib.rs"),
+        "fix --dry-run prints unified diff"
+    );
+    let bad_fix = Command::new(KIBAN_BIN)
+        .args(["fix", "--dir", root_str, "--min-confidence", "1.5"])
+        .output()
+        .expect("run bad fix");
+    assert_eq!(bad_fix.status.code(), Some(2), "fix rejects confidence > 1");
+    let bad_check = Command::new(KIBAN_BIN)
+        .args([
+            "check",
+            "--dir",
+            root_str,
+            "--fix",
+            "--min-confidence",
+            "1.5",
+        ])
+        .output()
+        .expect("run bad check");
+    assert_eq!(
+        bad_check.status.code(),
+        Some(2),
+        "check rejects confidence > 1"
     );
 
     // Check hash-mismatch abort, low-confidence skip, and atomic writes.

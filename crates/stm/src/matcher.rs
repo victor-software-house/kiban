@@ -4,14 +4,17 @@
 #[cfg(test)]
 mod tests;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use kiban_core::error::KibanError;
 use kiban_syntax::{Node, Tree};
-use mlua::{Error as LuaError, Lua, Table, Value, VmState};
+use mlua::{Error as LuaError, Function, Lua, Table, Value, VmState};
 use serde::Serialize;
+
+const LUAU_SANDBOX_MEMORY_LIMIT_BYTES: usize = 8 * 1024 * 1024;
 
 use crate::config::{StmConfig, VariadicBounds};
 use crate::template::{CompiledTemplate, PatternNode, is_list_punctuation};
@@ -140,14 +143,19 @@ pub fn find_matches_with_hooks(
     where_luau: Option<&str>,
 ) -> Result<MatchSearchReport, KibanError> {
     let mut report = find_matches(template, tree, source, config);
-    if let Some(predicate) = where_luau {
+    if let Some(predicate) = where_luau
+        && !report.matches.is_empty()
+    {
+        let (lua, deadline) = new_pure_sandbox(config.luau_predicate_timeout_ms)?;
+        let func = compile_luau_chunk(&lua, predicate, "@stm_where")?;
         let mut kept = Vec::with_capacity(report.matches.len());
         for matched in report.matches {
-            if eval_luau_predicate(
-                predicate,
-                &matched.captures,
-                config.luau_predicate_timeout_ms,
-            )? {
+            bind_captures(&lua, &matched.captures)?;
+            deadline.set(Instant::now());
+            let val: Value = func
+                .call(())
+                .map_err(|err| KibanError::luau(None, err.to_string()))?;
+            if is_truthy(&val) {
                 kept.push(matched);
             }
         }
@@ -161,41 +169,20 @@ pub fn find_matches_with_hooks(
 /// # Errors
 ///
 /// Returns [`KibanError`] on syntax error, runtime error, blocked I/O access,
-/// or CPU timeout.
+/// memory limit exceeded, or CPU timeout.
 pub fn eval_luau_predicate(
     luau_expr: &str,
     captures: &BTreeMap<String, CaptureSpan>,
     timeout_ms: u64,
 ) -> Result<bool, KibanError> {
-    let lua = new_pure_sandbox(timeout_ms)?;
+    let (lua, deadline) = new_pure_sandbox(timeout_ms)?;
     bind_captures(&lua, captures)?;
-    let trimmed = luau_expr.trim();
-    let chunk = if trimmed.starts_with("return ") {
-        trimmed.to_owned()
-    } else {
-        format!("return ({trimmed})")
-    };
-    let val: Value = lua
-        .load(&chunk)
-        .set_name("@stm_where")
-        .eval()
+    let func = compile_luau_chunk(&lua, luau_expr, "@stm_where")?;
+    deadline.set(Instant::now());
+    let val: Value = func
+        .call(())
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
-    Ok(match val {
-        Value::Boolean(flag) => flag,
-        Value::Nil => false,
-        Value::LightUserData(_)
-        | Value::Integer(_)
-        | Value::Number(_)
-        | Value::Vector(_)
-        | Value::String(_)
-        | Value::Table(_)
-        | Value::Function(_)
-        | Value::Thread(_)
-        | Value::UserData(_)
-        | Value::Buffer(_)
-        | Value::Error(_)
-        | Value::Other(_) => true,
-    })
+    Ok(is_truthy(&val))
 }
 
 /// Evaluates a pure sandboxed Luau transform returning replacement text.
@@ -209,18 +196,12 @@ pub fn eval_luau_transform(
     captures: &BTreeMap<String, CaptureSpan>,
     timeout_ms: u64,
 ) -> Result<String, KibanError> {
-    let lua = new_pure_sandbox(timeout_ms)?;
+    let (lua, deadline) = new_pure_sandbox(timeout_ms)?;
     bind_captures(&lua, captures)?;
-    let trimmed = luau_body.trim();
-    let chunk = if trimmed.contains("return ") {
-        trimmed.to_owned()
-    } else {
-        format!("return ({trimmed})")
-    };
-    let val: Value = lua
-        .load(&chunk)
-        .set_name("@stm_transform")
-        .eval()
+    let func = compile_luau_chunk(&lua, luau_body, "@stm_transform")?;
+    deadline.set(Instant::now());
+    let val: Value = func
+        .call(())
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     match val {
         Value::String(s) => s
@@ -249,8 +230,46 @@ pub fn eval_luau_transform(
     }
 }
 
-fn new_pure_sandbox(timeout_ms: u64) -> Result<Lua, KibanError> {
+fn compile_luau_chunk(lua: &Lua, body: &str, name: &str) -> Result<Function, KibanError> {
+    let trimmed = body.trim();
+    if !trimmed.contains("return")
+        && let Ok(expr_fn) = lua
+            .load(format!("return ({trimmed})"))
+            .set_name(name)
+            .into_function()
+    {
+        return Ok(expr_fn);
+    }
+    lua.load(trimmed)
+        .set_name(name)
+        .into_function()
+        .map_err(|err| KibanError::luau(None, err.to_string()))
+}
+
+const fn is_truthy(val: &Value) -> bool {
+    match val {
+        Value::Boolean(flag) => *flag,
+        Value::Nil => false,
+        Value::LightUserData(_)
+        | Value::Integer(_)
+        | Value::Number(_)
+        | Value::Vector(_)
+        | Value::String(_)
+        | Value::Table(_)
+        | Value::Function(_)
+        | Value::Thread(_)
+        | Value::UserData(_)
+        | Value::Buffer(_)
+        | Value::Error(_)
+        | Value::Other(_) => true,
+    }
+}
+
+fn new_pure_sandbox(timeout_ms: u64) -> Result<(Lua, Rc<Cell<Instant>>), KibanError> {
     let lua = Lua::new();
+    let _ = lua
+        .set_memory_limit(LUAU_SANDBOX_MEMORY_LIMIT_BYTES)
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
     let globals = lua.globals();
     for blocked in [
         "os",
@@ -267,9 +286,10 @@ fn new_pure_sandbox(timeout_ms: u64) -> Result<Lua, KibanError> {
     lua.sandbox(true)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     let limit = Duration::from_millis(timeout_ms.max(1));
-    let start = Instant::now();
+    let start = Rc::new(Cell::new(Instant::now()));
+    let timer = Rc::clone(&start);
     lua.set_interrupt(move |_| {
-        if start.elapsed() > limit {
+        if timer.get().elapsed() > limit {
             Err(LuaError::RuntimeError(format!(
                 "stm Luau hook CPU timeout exceeded ({timeout_ms} ms)"
             )))
@@ -277,7 +297,7 @@ fn new_pure_sandbox(timeout_ms: u64) -> Result<Lua, KibanError> {
             Ok(VmState::Continue)
         }
     });
-    Ok(lua)
+    Ok((lua, start))
 }
 
 fn bind_captures(lua: &Lua, captures: &BTreeMap<String, CaptureSpan>) -> Result<(), KibanError> {
