@@ -95,4 +95,26 @@ fn check_size_enforces_defaults_luau_overrides_warn_ratio_and_cli_precedence() {
     assert_eq!(fail_json["unpacked"]["status"], Value::from("fail"));
     assert_eq!(fail_json["unpacked"]["max_bytes"], Value::from(5_000u64));
     assert_eq!(fail_json["unpacked"]["delta_bytes"], Value::from(5_000i64));
+
+    // 4. Invalid configure "size-budget" override fails instead of falling
+    //    back.
+    repo.file(
+        ".kiban/init.luau",
+        indoc! {r#"
+            configure "size-budget" {
+                compression_level = 300,
+            }
+        "#},
+    )
+    .expect("write invalid configure override");
+    let (code, _stdout, stderr) = run_kiban_bin(&["check-size", "--dir", &dir_str, &bin_path]);
+    assert_eq!(
+        code,
+        ExitCode::FAILURE,
+        "invalid configure size-budget override must fail loudly"
+    );
+    assert!(
+        stderr.contains("invalid size-budget override"),
+        "error must mention invalid size-budget override, got: {stderr}"
+    );
 }

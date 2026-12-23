@@ -109,7 +109,7 @@ pub(super) fn run_check_size_cmd(args: CheckSizeArgs) -> Result<CliOutput> {
     let mut cfg = if has_config(&root) {
         let pack_source = CompositePackSource::for_repo(&root);
         let plan = evaluate_plan(&root, &pack_source)?;
-        plan.resolve_size_budget()
+        plan.resolve_size_budget()?
     } else {
         SizeBudgetConfig::default()
     };

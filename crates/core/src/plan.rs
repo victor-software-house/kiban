@@ -106,6 +106,7 @@ impl Default for SizeBudgetConfig {
 
 /// Partial size-budget overrides declared in `.kiban/init.luau`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SizeBudgetOverride {
     /// Optional override for compressed binary cap in bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -315,21 +316,26 @@ impl Plan {
     /// Resolves the active [`SizeBudgetConfig`] from `size_budget { ... }`
     /// and `configure "size-budget" { ... }` overrides layered on top of
     /// defaults.
-    #[must_use]
-    pub fn resolve_size_budget(&self) -> SizeBudgetConfig {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError::Plan`] when a `configure "size-budget"` override
+    /// contains invalid types or unknown fields.
+    pub fn resolve_size_budget(&self) -> Result<SizeBudgetConfig, KibanError> {
         let mut merged = SizeBudgetOverride::default();
-        if let Some(cfg) = self
+        if let Some(val) = self
             .overrides
             .get("size-budget")
             .or_else(|| self.overrides.get("size_budget"))
-            .and_then(|val| serde_json::from_value::<SizeBudgetOverride>(val.clone()).ok())
         {
+            let cfg: SizeBudgetOverride = serde_json::from_value(val.clone())
+                .map_err(|err| KibanError::Plan(format!("invalid size-budget override: {err}")))?;
             merged.merge_from(&cfg);
         }
         if let Some(direct) = &self.size_budget {
             merged.merge_from(direct);
         }
-        merged.resolve()
+        Ok(merged.resolve())
     }
 
     /// Returns active callback-backed checks for `host_os` excluding disabled
