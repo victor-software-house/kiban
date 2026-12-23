@@ -84,8 +84,12 @@ pub fn summarize_rust_file(path: &str, tree: &Tree, source: &[u8]) -> FileStruct
             if node.child_by_field_name("body").is_some() {
                 if is_test_mod {
                     let mut start_row = node.start_position().row;
-                    while start_row > 0 && lines[start_row - 1].trim_start().starts_with("#[") {
-                        start_row -= 1;
+                    while let Some(prev_row) = start_row.checked_sub(1)
+                        && lines
+                            .get(prev_row)
+                            .is_some_and(|line| line.trim_start().starts_with("#["))
+                    {
+                        start_row = prev_row;
                     }
                     let end_row = node.end_position().row;
                     inline_test_lines += end_row.saturating_sub(start_row) + 1;

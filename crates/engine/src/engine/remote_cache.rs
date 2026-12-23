@@ -133,26 +133,22 @@ fn parse_file_url(endpoint: &str) -> Option<PathBuf> {
 }
 
 fn is_windows_drive_prefix(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && matches!(bytes[2], b'/' | b'\\')
+    matches!(
+        path.as_bytes(),
+        [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic()
+    )
 }
 
 fn percent_decode(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hi = hex_nibble(*bytes.get(i + 1)?)?;
-            let lo = hex_nibble(*bytes.get(i + 2)?)?;
+    let mut bytes = input.bytes();
+    let mut out = Vec::with_capacity(input.len());
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let hi = hex_nibble(bytes.next()?)?;
+            let lo = hex_nibble(bytes.next()?)?;
             out.push((hi << 4) | lo);
-            i += 3;
         } else {
-            out.push(bytes[i]);
-            i += 1;
+            out.push(byte);
         }
     }
     String::from_utf8(out).ok()

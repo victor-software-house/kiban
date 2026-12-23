@@ -118,10 +118,11 @@ fn macro_token_tree_text<'a>(node: Node<'_>, source: &'a [u8]) -> Option<&'a str
 }
 
 fn strip_std_prefix(text: &str) -> &str {
-    text.trim()
+    let trimmed = text.trim();
+    trimmed
         .strip_prefix("core::")
-        .or_else(|| text.trim().strip_prefix("std::"))
-        .unwrap_or(text.trim())
+        .or_else(|| trimmed.strip_prefix("std::"))
+        .unwrap_or(trimmed)
 }
 
 fn strip_parens(text: &str) -> Option<&str> {
@@ -213,8 +214,10 @@ fn is_safe_relative_path(path: &str) -> bool {
     if path.starts_with('/') {
         return false;
     }
-    let bytes = path.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+    if matches!(
+        path.as_bytes(),
+        [drive, b':', ..] if drive.is_ascii_alphabetic()
+    ) {
         return false;
     }
     !path.split('/').any(|seg| seg == "..")

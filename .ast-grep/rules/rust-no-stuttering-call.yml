@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rust_rule.json
+id: no-stuttering-call
+language: rust
+severity: error
+message: Import stuttering `module::module(...)` call with `use` instead of repeating the name
+note: >-
+  Add `use foo::foo;` at the top of the file and call `foo(...)` directly so the
+  dependency is listed in imports and the call site does not repeat its module name.
+ignores:
+  - "crates/cli/tests/fixtures/**"
+  - "skills/kiban/SKILL.md"
+  - "tests/fixtures/**"
+  - "crates/*/tests/fixtures/**"
+rule:
+  all:
+    - kind: scoped_identifier
+    - inside:
+        kind: call_expression
+        field: function
+    - has:
+        field: path
+        kind: identifier
+        pattern: $MOD
+        regex: '^[a-z][a-z0-9_]*$'
+    - has:
+        field: name
+        kind: identifier
+        pattern: $MOD

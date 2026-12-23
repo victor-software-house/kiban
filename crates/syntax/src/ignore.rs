@@ -110,7 +110,10 @@ pub fn apply_suppressions(
         let key = (diag.span.line, diag.rule_id.as_str());
         if let Some(indices) = lookup.get(&key) {
             for &idx in indices {
-                for rule_id in &suppressions.entries[idx].rule_ids {
+                let Some(entry) = suppressions.entries.get(idx) else {
+                    continue;
+                };
+                for rule_id in &entry.rule_ids {
                     if rule_id == &diag.rule_id {
                         used.insert((idx, rule_id.as_str()));
                     }
@@ -161,7 +164,11 @@ fn parse_directive_text(comment_text: &str) -> Option<ParsedDirective> {
     }
     let body = strip_comment_delimiter(trimmed_comment).trim_start();
     let after = body.strip_prefix(DIRECTIVE_TOKEN)?;
-    if !after.is_empty() && !after.starts_with(':') && !after.as_bytes()[0].is_ascii_whitespace() {
+    if after
+        .as_bytes()
+        .first()
+        .is_some_and(|byte| *byte != b':' && !byte.is_ascii_whitespace())
+    {
         return None;
     }
     let rest = after.trim_start();
@@ -204,12 +211,14 @@ fn is_rule_id_token(token: &str) -> bool {
 }
 
 fn line_has_code_before(source: &[u8], byte_start: usize) -> bool {
-    let prefix = &source[..byte_start.min(source.len())];
+    let prefix = source.get(..byte_start.min(source.len())).unwrap_or(source);
     let line_start = prefix
         .iter()
         .rposition(|&b| b == b'\n')
         .map_or(0, |idx| idx + 1);
-    prefix[line_start..]
+    prefix
+        .get(line_start..)
+        .unwrap_or(&[])
         .iter()
         .any(|b| !b.is_ascii_whitespace())
 }

@@ -127,14 +127,17 @@ fn extract_statement_windows(container: Node<'_>, ctx: &mut ExtractCtx<'_>) {
     }
 
     let mut window_tokens = Vec::new();
-    for start in 0..stmts.len() {
+    for (start, first_stmt) in stmts.iter().enumerate() {
         window_tokens.clear();
-        window_tokens.extend_from_slice(&stmts[start].tokens);
+        window_tokens.extend_from_slice(&first_stmt.tokens);
         let max_end = (start + MAX_WINDOW_STMTS).min(stmts.len());
-        for end in (start + 1)..max_end {
-            window_tokens.extend_from_slice(&stmts[end].tokens);
-            let first = stmts[start].span;
-            let last = stmts[end].span;
+        let Some(tail) = stmts.get(start + 1..max_end) else {
+            continue;
+        };
+        for last_stmt in tail {
+            window_tokens.extend_from_slice(&last_stmt.tokens);
+            let first = first_stmt.span;
+            let last = last_stmt.span;
             let lines = last.end_line.saturating_sub(first.line) + 1;
             if lines < ctx.config.warn_lines || window_tokens.len() < ctx.config.warn_tokens {
                 continue;
@@ -269,7 +272,7 @@ fn hash_normalized_tokens(
     }
 
     let hex = hasher.finalize().to_hex();
-    hex.as_str()[..32].to_owned()
+    hex.as_str().get(..32).unwrap_or(hex.as_str()).to_owned()
 }
 
 fn node_bytes<'a>(node: Node<'_>, source: &'a [u8]) -> &'a [u8] {

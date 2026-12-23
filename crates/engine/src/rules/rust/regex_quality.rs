@@ -177,11 +177,13 @@ fn check_bracketed_class(class: &ClassBracketed, out: &mut Vec<String>) {
     };
 
     let single = match item {
-        ClassSetItem::Union(union) if union.items.len() == 1 => Some(&union.items[0]),
-        ClassSetItem::Union(union) => {
-            check_duplicate_class_literals(&union.items, out);
-            None
-        }
+        ClassSetItem::Union(union) => match union.items.as_slice() {
+            [only] => Some(only),
+            items => {
+                check_duplicate_class_literals(items, out);
+                None
+            }
+        },
         ClassSetItem::Empty(_)
         | ClassSetItem::Literal(_)
         | ClassSetItem::Range(_)

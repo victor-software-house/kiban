@@ -202,7 +202,7 @@ pub fn run_hook_pushed(
 
         for sha in commits {
             let raw_msg = git_raw_stdout(repo_root, &["log", "-1", "--format=%B", &sha])?;
-            let short = &sha[..sha.len().min(7)];
+            let short = sha.get(..7).unwrap_or(&sha);
             out.extend(validate_commit_message_with_mode(
                 short,
                 &raw_msg,

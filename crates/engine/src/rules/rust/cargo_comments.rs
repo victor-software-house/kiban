@@ -146,15 +146,11 @@ fn check_blocks(
     if !limits.is_enabled() {
         return;
     }
-    let mut idx = 0usize;
-    while idx < comment_lines.len() {
-        let (start_row, first_span) = comment_lines[idx];
-        let mut end = idx;
-        while end + 1 < comment_lines.len() && comment_lines[end + 1].0 == comment_lines[end].0 + 1
-        {
-            end += 1;
-        }
-        let block_len = comment_lines[end].0 - start_row + 1;
+    for block in comment_lines.chunk_by(|a, b| b.0 == a.0 + 1) {
+        let Some(&(_, first_span)) = block.first() else {
+            continue;
+        };
+        let block_len = block.len();
         if let Some(fail_limit) = limits.fail
             && block_len > fail_limit.get()
         {
@@ -189,7 +185,6 @@ fn check_blocks(
                 fix: None,
             });
         }
-        idx = end + 1;
     }
 }
 
@@ -320,28 +315,25 @@ fn classify_comments(
     raw_comments.sort_by_key(|item| item.row);
 
     let mut preceding_doc_rows = BTreeSet::new();
-    let mut idx = 0usize;
-    while idx < raw_comments.len() {
-        if !raw_comments[idx].is_doc_marker {
-            idx += 1;
+    for run in
+        raw_comments.chunk_by(|a, b| a.is_doc_marker && b.is_doc_marker && b.row == a.row + 1)
+    {
+        let (Some(first), Some(last)) = (run.first(), run.last()) else {
+            continue;
+        };
+        if !first.is_doc_marker {
             continue;
         }
-        let mut end = idx;
-        while end + 1 < raw_comments.len()
-            && raw_comments[end + 1].is_doc_marker
-            && raw_comments[end + 1].row == raw_comments[end].row + 1
-        {
-            end += 1;
-        }
-        let next_row = raw_comments[end].row + 1;
+        let next_row = last.row + 1;
         if let Ok(pos) = headers.binary_search_by_key(&next_row, |(row, _)| *row)
-            && is_document_features_table(&headers[pos].1)
+            && headers
+                .get(pos)
+                .is_some_and(|(_, segs)| is_document_features_table(segs))
         {
-            for item in &raw_comments[idx..=end] {
+            for item in run {
                 preceding_doc_rows.insert(item.row);
             }
         }
-        idx = end + 1;
     }
 
     let mut comment_lines = Vec::new();
@@ -350,7 +342,8 @@ fn classify_comments(
         let header_pos = headers.partition_point(|(header_row, _)| *header_row <= item.row);
         let in_doc_table = header_pos
             .checked_sub(1)
-            .is_some_and(|pos| is_document_features_table(&headers[pos].1));
+            .and_then(|pos| headers.get(pos))
+            .is_some_and(|(_, segs)| is_document_features_table(segs));
         let exempt_doc =
             item.is_doc_marker && (in_doc_table || preceding_doc_rows.contains(&item.row));
         if exempt_doc || item.is_ignore {
@@ -420,11 +413,14 @@ fn is_document_features_table(segments: &[String]) -> bool {
 
 fn is_full_line_comment(node: Node<'_>, source: &[u8]) -> bool {
     let start = node.start_byte().min(source.len());
-    let line_start = source[..start]
+    let prefix = source.get(..start).unwrap_or_default();
+    let line_start = prefix
         .iter()
         .rposition(|&b| b == b'\n')
         .map_or(0, |pos| pos + 1);
-    source[line_start..start]
+    prefix
+        .get(line_start..)
+        .unwrap_or_default()
         .iter()
         .all(|b| matches!(b, b' ' | b'\t'))
 }

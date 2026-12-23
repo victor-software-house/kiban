@@ -368,8 +368,9 @@ pub fn split_top_level_args(input: &str) -> Vec<&str> {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth = depth.saturating_sub(1),
             b',' if depth == 0 => {
-                let piece = input[start..idx].trim();
-                if !piece.is_empty() {
+                if let Some(piece) = input.get(start..idx).map(str::trim)
+                    && !piece.is_empty()
+                {
                     parts.push(piece);
                 }
                 start = idx + 1;
@@ -377,8 +378,9 @@ pub fn split_top_level_args(input: &str) -> Vec<&str> {
             _ => {}
         }
     }
-    let tail = input[start..].trim();
-    if !tail.is_empty() {
+    if let Some(tail) = input.get(start..).map(str::trim)
+        && !tail.is_empty()
+    {
         parts.push(tail);
     }
     parts

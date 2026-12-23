@@ -176,26 +176,17 @@ fn append_unescaped_fragment(
     saw_escaped_quote: &mut bool,
     rebuilt: &mut String,
 ) -> bool {
-    let bytes = piece.as_bytes();
-    let mut idx = 0usize;
-    while idx < bytes.len() {
-        if bytes[idx] == b'\\' {
-            let Some(&next) = bytes.get(idx + 1) else {
-                return false;
-            };
-            if next == b'"' {
+    let mut chars = piece.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if chars.next() == Some('"') {
                 *saw_escaped_quote = true;
                 rebuilt.push('"');
-                idx += 2;
                 continue;
             }
             return false;
         }
-        let Some(ch) = piece[idx..].chars().next() else {
-            return false;
-        };
         rebuilt.push(ch);
-        idx += ch.len_utf8();
     }
     true
 }

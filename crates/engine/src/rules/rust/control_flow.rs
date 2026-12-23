@@ -223,7 +223,10 @@ fn split_first_top_level_comma(input: &str) -> Option<(&str, &str)> {
         match byte {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth = depth.saturating_sub(1),
-            b',' if depth == 0 => return Some((&input[..idx], &input[idx + 1..])),
+            b',' if depth == 0 => {
+                let (left, right_with_comma) = input.split_at_checked(idx)?;
+                return Some((left, right_with_comma.strip_prefix(',')?));
+            }
             _ => {}
         }
     }

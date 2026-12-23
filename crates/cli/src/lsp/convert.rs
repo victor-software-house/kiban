@@ -141,17 +141,18 @@ pub(super) fn full_document_edit(original: &str, formatted: String) -> LspTextEd
 }
 
 pub(super) fn byte_offset_to_position(source: &str, byte_offset: usize) -> Position {
-    let clamped = clamp_char_boundary(source, byte_offset);
-    let prefix = &source[..clamped];
+    let clamped = source.floor_char_boundary(byte_offset);
+    let prefix = source.get(..clamped).unwrap_or(source);
     let mut line = 0u32;
-    let mut last_line_start = 0usize;
-    for (idx, ch) in prefix.char_indices() {
+    let mut col_utf16 = 0usize;
+    for ch in prefix.chars() {
         if ch == '\n' {
             line = line.saturating_add(1);
-            last_line_start = idx + 1;
+            col_utf16 = 0;
+        } else {
+            col_utf16 += ch.len_utf16();
         }
     }
-    let col_utf16: usize = prefix[last_line_start..].chars().map(char::len_utf16).sum();
     let character = u32::try_from(col_utf16).unwrap_or(u32::MAX);
     Position { line, character }
 }
@@ -204,14 +205,6 @@ fn ranges_overlap(a: Range, b: Range) -> bool {
     !(a.end < b.start || b.end < a.start)
 }
 
-fn clamp_char_boundary(source: &str, offset: usize) -> usize {
-    let mut pos = offset.min(source.len());
-    while pos > 0 && !source.is_char_boundary(pos) {
-        pos -= 1;
-    }
-    pos
-}
-
 fn canonical_or_raw(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
@@ -229,18 +222,19 @@ fn canonical_or_parent(path: &Path) -> PathBuf {
 }
 
 fn percent_decode(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut idx = 0usize;
-    while idx < bytes.len() {
-        if bytes[idx] == b'%' && idx + 2 < bytes.len() {
-            let hi = hex_nibble(bytes[idx + 1])?;
-            let lo = hex_nibble(bytes[idx + 2])?;
+    let mut rest = input.as_bytes();
+    let mut out = Vec::with_capacity(rest.len());
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'%'
+            && let [hi_byte, lo_byte, after @ ..] = tail
+        {
+            let hi = hex_nibble(*hi_byte)?;
+            let lo = hex_nibble(*lo_byte)?;
             out.push((hi << 4) | lo);
-            idx += 3;
+            rest = after;
         } else {
-            out.push(bytes[idx]);
-            idx += 1;
+            out.push(byte);
+            rest = tail;
         }
     }
     String::from_utf8(out).ok()

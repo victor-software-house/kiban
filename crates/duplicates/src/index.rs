@@ -64,7 +64,7 @@ pub fn detect_duplicates(
         }
         let max_tokens = non_overlapping.iter().map(|o| o.tokens).max().unwrap_or(0);
         let max_lines = non_overlapping.iter().map(|o| o.lines).max().unwrap_or(0);
-        let short_hash = &digest[..digest.len().min(16)];
+        let short_hash = digest.get(..digest.len().min(16)).unwrap_or(digest);
         groups.push(CloneGroup {
             fingerprint: format!("{lang}:{short_hash}"),
             tokens: max_tokens,

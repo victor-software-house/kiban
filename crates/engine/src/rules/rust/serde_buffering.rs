@@ -152,7 +152,7 @@ fn has_unquoted_token(text: &str, target: &str, mode: TokenMatch) -> bool {
         if byte == b'"' {
             if mode == TokenMatch::Word
                 && let Some(word_start) = start.take()
-                && &text[word_start..idx] == target
+                && text.get(word_start..idx) == Some(target)
             {
                 return true;
             }
@@ -165,12 +165,16 @@ fn has_unquoted_token(text: &str, target: &str, mode: TokenMatch) -> bool {
                 start = Some(idx);
             }
         } else if let Some(word_start) = start.take()
-            && &text[word_start..idx] == target
-            && (mode == TokenMatch::Word || text[idx..].trim_start().starts_with('='))
+            && text.get(word_start..idx) == Some(target)
+            && (mode == TokenMatch::Word
+                || text
+                    .get(idx..)
+                    .is_some_and(|rest| rest.trim_start().starts_with('=')))
         {
             return true;
         }
     }
 
-    mode == TokenMatch::Word && start.is_some_and(|word_start| &text[word_start..] == target)
+    mode == TokenMatch::Word
+        && start.is_some_and(|word_start| text.get(word_start..) == Some(target))
 }

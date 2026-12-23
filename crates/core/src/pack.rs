@@ -280,12 +280,8 @@ pub fn pm_state_kiban_root(repo_root: &Path, pm_env: PmEnv<'_>) -> Option<PathBu
         })?;
     let abs = canonical_or_abs(&manifest_path)?;
     let hex = blake3::hash(abs.as_os_str().as_encoded_bytes()).to_hex();
-    Some(
-        state_root
-            .join("env")
-            .join(&hex.as_str()[..32])
-            .join("kiban"),
-    )
+    let short_hex = hex.as_str().get(..32)?;
+    Some(state_root.join("env").join(short_hex).join("kiban"))
 }
 
 fn canonical_or_abs(path: &Path) -> Option<PathBuf> {

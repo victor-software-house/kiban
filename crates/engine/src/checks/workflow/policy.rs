@@ -246,17 +246,14 @@ pub(super) fn check_scripts(
 }
 
 fn count_command_lines(run: &str) -> usize {
-    let lines: Vec<&str> = run.split('\n').collect();
     let mut total = 0usize;
-    for (idx, line) in lines.iter().enumerate() {
+    let mut prev: Option<&str> = None;
+    for line in run.split('\n') {
         let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
+        if !trimmed.is_empty() && !trimmed.starts_with('#') && !prev.is_some_and(line_continues) {
+            total += 1;
         }
-        if idx > 0 && line_continues(lines[idx - 1]) {
-            continue;
-        }
-        total += 1;
+        prev = Some(line);
     }
     total
 }

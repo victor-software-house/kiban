@@ -49,25 +49,25 @@ fn language_detection_covers_all_variants(
 
 #[rstest]
 #[case::env_bash(
-    indoc! {"
+    indoc! {b"
         #!/usr/bin/env -S bash
         echo hi
-    "}.as_bytes(),
+    "},
     Some(Language::Bash)
 )]
 #[case::bin_sh(
-    indoc! {"
+    indoc! {b"
         #!/bin/sh
         echo hi
-    "}.as_bytes(),
+    "},
     Some(Language::Bash)
 )]
 #[case::env_dash(b"#!/usr/bin/env dash\n", Some(Language::Bash))]
 #[case::python(
-    indoc! {"
+    indoc! {b"
         #!/usr/bin/env python3
         print(1)
-    "}.as_bytes(),
+    "},
     None
 )]
 #[case::plain(b"plain text", None)]
@@ -503,6 +503,10 @@ fn rust_subprocess_checks_handle_pass_fail_and_missing_configs() {
     )
     .expect("write kiban.luau");
 
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "shell parameter expansion uses braces"
+    )]
     let stub_cargo = sc
         .executable(
             "stub-bin/cargo",
@@ -516,6 +520,10 @@ fn rust_subprocess_checks_handle_pass_fail_and_missing_configs() {
             "#},
         )
         .expect("stub cargo");
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "shell parameter expansion uses braces"
+    )]
     let _ = sc
         .executable(
             "stub-bin/verctl",
