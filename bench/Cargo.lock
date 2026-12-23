@@ -387,6 +387,7 @@ dependencies = [
  "ignore",
  "kiban-core",
  "kiban-duplicates",
+ "kiban-index",
  "kiban-syntax",
  "rayon",
  "regex",
@@ -395,6 +396,17 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "kiban-index"
+version = "0.0.4"
+dependencies = [
+ "blake3",
+ "kiban-core",
+ "kiban-syntax",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

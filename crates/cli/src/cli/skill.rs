@@ -38,6 +38,7 @@ pub(super) fn skill_doc() -> SkillDoc {
         examples {
             "Inspect active configuration and required tools" => "kiban plan --profile pre-push --tools --json",
             "Evaluate active rules and Luau checks as JSON" => "kiban check --format json",
+            "Seed or prune count-ratchet suppressions" => "kiban check --suppress-all && kiban check --prune-suppressions",
             "Apply safe autofixes across changed files" => "kiban fix --changed",
             "Regenerate merged Luau type declarations and JSON Schema" => "kiban ide setup --json",
             "Check a stripped release binary against size caps" => "kiban check-size target/release/kiban --json",

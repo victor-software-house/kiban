@@ -12,12 +12,15 @@
 //! use kiban_syntax::lang::Language;
 //!
 //! let mut parser = Parser::new();
-//! parser.set_language(&Language::Rust.grammar())?;
+//! parser
+//!     .set_language(&Language::Rust.grammar())
+//!     .map_err(|err| err.to_string())?;
 //! let tree = parser.parse("pub fn ok() {}", None);
 //! assert!(tree.is_some(), "valid Rust code must produce a tree");
-//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! # Ok::<(), String>(())
 //! ```
 
+pub mod generated;
 pub mod ignore;
 pub mod lang;
 pub mod path;

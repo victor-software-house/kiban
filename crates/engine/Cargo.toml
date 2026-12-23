@@ -19,6 +19,7 @@ globset.workspace = true
 ignore.workspace = true
 kiban-core.workspace = true
 kiban-duplicates.workspace = true
+kiban-index.workspace = true
 kiban-syntax.workspace = true
 rayon.workspace = true
 regex.workspace = true

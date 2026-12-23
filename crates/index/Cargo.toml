@@ -1,0 +1,24 @@
+[package]
+name = "kiban-index"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Config-free dual-cutoff workspace index and six-layer syntax search slab for kiban"
+license.workspace = true
+repository.workspace = true
+keywords = ["lint", "kiban", "index", "search", "tree-sitter"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+blake3.workspace = true
+kiban-core.workspace = true
+kiban-syntax.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

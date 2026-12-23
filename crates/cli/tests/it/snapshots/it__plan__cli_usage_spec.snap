@@ -62,6 +62,19 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
         arg <KEY>
     }
     flag --cache-write help="Upload updated cache snapshots to the remote cache"
+    flag --generated help="Include generated and minified files instead of auto-skipping them"
+    flag --on-unused-ignore help="Override unused-ignore audit level (`ignore`, `warn`, or `error`)" {
+        arg <LEVEL>
+    }
+    flag --on-missing-reason help="Override missing-reason audit level (`ignore`, `warn`, or `error`)" {
+        arg <LEVEL>
+    }
+    flag --on-unused-disable help="Override unused-disable audit level (`ignore`, `warn`, or `error`)" {
+        arg <LEVEL>
+    }
+    flag --suppress-all help="Record current finding counts into `.kiban/suppressions.toml`" conflicts=--prune-suppressions
+    flag --prune-suppressions help="Lower saved counts in `.kiban/suppressions.toml` to match live hits" conflicts=--suppress-all
+    flag --timings help="Include per-rule timing totals in microseconds"
     arg "[SELECTOR]…" help="Optional rule, check, or group selectors (for example `rust/*`)" required=#false var=#true var_min=1
     complete path type=path
 }

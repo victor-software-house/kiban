@@ -85,6 +85,27 @@ pub struct CheckArgs {
     /// Upload updated cache snapshots to the remote cache.
     #[arg(long)]
     pub cache_write: bool,
+    /// Include generated and minified files instead of auto-skipping them.
+    #[arg(long)]
+    pub generated: bool,
+    /// Override unused-ignore audit level (`ignore`, `warn`, or `error`).
+    #[arg(long, value_name = "LEVEL")]
+    pub on_unused_ignore: Option<String>,
+    /// Override missing-reason audit level (`ignore`, `warn`, or `error`).
+    #[arg(long, value_name = "LEVEL")]
+    pub on_missing_reason: Option<String>,
+    /// Override unused-disable audit level (`ignore`, `warn`, or `error`).
+    #[arg(long, value_name = "LEVEL")]
+    pub on_unused_disable: Option<String>,
+    /// Record current finding counts into `.kiban/suppressions.toml`.
+    #[arg(long, conflicts_with = "prune_suppressions")]
+    pub suppress_all: bool,
+    /// Lower saved counts in `.kiban/suppressions.toml` to match live hits.
+    #[arg(long, conflicts_with = "suppress_all")]
+    pub prune_suppressions: bool,
+    /// Include per-rule timing totals in microseconds.
+    #[arg(long)]
+    pub timings: bool,
     /// Optional rule, check, or group selectors (for example `rust/*`).
     #[arg(value_name = "SELECTOR")]
     pub selectors: Vec<String>,

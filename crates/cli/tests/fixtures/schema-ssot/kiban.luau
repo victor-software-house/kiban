@@ -35,6 +35,8 @@ check "ssot/introspect" {
 				profile = type(profile) == "function",
 				overlay = type(overlay) == "function",
 				size_budget = type(size_budget) == "function",
+				ignore = type(ignore) == "function",
+				sanity = type(sanity) == "function",
 			},
 		}
 

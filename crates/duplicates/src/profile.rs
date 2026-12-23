@@ -74,7 +74,7 @@ const RUST_PROFILE: LanguageProfile = LanguageProfile {
         "float_literal",
         "boolean_literal",
     ],
-    statement_containers: &["block"],
+    statement_containers: Language::Rust.default_statement_containers(),
     candidate_subtrees: &[
         "function_item",
         "block",
@@ -104,7 +104,7 @@ const TYPESCRIPT_PROFILE: LanguageProfile = LanguageProfile {
         "null",
         "regex",
     ],
-    statement_containers: &["statement_block"],
+    statement_containers: Language::TypeScript.default_statement_containers(),
     candidate_subtrees: &[
         "function_declaration",
         "method_definition",
@@ -135,7 +135,7 @@ const GO_PROFILE: LanguageProfile = LanguageProfile {
         "false",
         "nil",
     ],
-    statement_containers: &["block", "statement_list"],
+    statement_containers: Language::Go.default_statement_containers(),
     candidate_subtrees: &[
         "function_declaration",
         "method_declaration",
@@ -164,7 +164,7 @@ const SWIFT_PROFILE: LanguageProfile = LanguageProfile {
         "boolean_literal",
         "nil",
     ],
-    statement_containers: &["statements", "function_body"],
+    statement_containers: Language::Swift.default_statement_containers(),
     candidate_subtrees: &[
         "function_declaration",
         "init_declaration",
@@ -184,12 +184,7 @@ const BASH_PROFILE: LanguageProfile = LanguageProfile {
     skipped_subtrees: &[],
     identifiers: &["variable_name"],
     literals: &["string", "raw_string", "number"],
-    statement_containers: &[
-        "compound_statement",
-        "do_group",
-        "elif_clause",
-        "else_clause",
-    ],
+    statement_containers: Language::Bash.default_statement_containers(),
     candidate_subtrees: &[
         "function_definition",
         "compound_statement",
@@ -212,7 +207,7 @@ const NIX_PROFILE: LanguageProfile = LanguageProfile {
         "path_expression",
         "uri_expression",
     ],
-    statement_containers: &["let_expression"],
+    statement_containers: Language::Nix.default_statement_containers(),
     candidate_subtrees: &[
         "function_expression",
         "let_expression",
@@ -228,7 +223,7 @@ const LUAU_PROFILE: LanguageProfile = LanguageProfile {
     skipped_subtrees: &[],
     identifiers: &["identifier"],
     literals: &["string", "number", "true", "false", "nil"],
-    statement_containers: &["block"],
+    statement_containers: Language::Luau.default_statement_containers(),
     candidate_subtrees: &[
         "function_declaration",
         "local_function_declaration",

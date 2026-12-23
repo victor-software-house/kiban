@@ -88,6 +88,7 @@ pub(crate) fn check_dir_with_selectors(
             cache_file: None,
             remote_cache: None,
             selectors: selectors.iter().map(|s| Selector::parse(s)).collect(),
+            ..CheckOptions::default()
         },
     )
 }

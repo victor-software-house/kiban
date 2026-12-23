@@ -10,7 +10,9 @@ pub mod checks;
 pub mod engine;
 pub mod files;
 pub mod hooks;
+pub mod ignore_eval;
 pub mod rules;
 pub mod structure;
+pub mod suppressions;
 
 pub use self::engine::{buffer, fix, ide};

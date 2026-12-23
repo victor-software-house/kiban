@@ -1,22 +1,27 @@
 //! Native rules run over parsed Tree-sitter syntax trees.
 
 mod comments;
+pub(crate) mod dispatch;
 mod luau;
 mod nix;
 mod rust;
 mod shell;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use globset::GlobSet;
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::plan::{Plan, SanityConfig, Severity};
+use kiban_syntax::Tree;
 use kiban_syntax::lang::Language;
-use kiban_syntax::{Node, Tree, node_span};
 
 pub use self::comments::COMMENTS_NO_HISTORY_RULE;
 use self::comments::CommentHistoryRules;
+use self::dispatch::{
+    DeclarativeRulePayload, RuleEnum, apply_sanity_breakers, collect_tree_node_ids,
+    evaluate_rules_bucketed,
+};
+pub use self::dispatch::{DirOverrideCache, DirOverrideRule, SANITY_BREAKER_RULE};
 use self::luau::LuauRules;
 use self::nix::NixRules;
 pub use self::rust::RUST_CARGO_COMMENTS_RULE;
@@ -24,17 +29,6 @@ use self::rust::{CargoCommentRules, RustRules};
 use self::shell::ShellRules;
 use crate::checks::Selector;
 use crate::files::compile_glob_set;
-
-#[derive(Debug)]
-struct CustomRule {
-    id: String,
-    lang: Language,
-    files: Option<GlobSet>,
-    selector: String,
-    pattern: Option<String>,
-    severity: Severity,
-    message: String,
-}
 
 /// Active native rules compiled from a [`Plan`].
 #[derive(Debug)]
@@ -45,7 +39,9 @@ pub struct CompiledRules {
     luau: LuauRules,
     shell: ShellRules,
     nix: NixRules,
-    custom: Vec<CustomRule>,
+    custom_by_lang: BTreeMap<Language, Vec<RuleEnum>>,
+    rule_allows: BTreeMap<String, Vec<String>>,
+    sanity: SanityConfig,
 }
 
 impl CompiledRules {
@@ -62,7 +58,20 @@ impl CompiledRules {
         let luau = LuauRules::from_plan(plan);
         let shell = ShellRules::from_plan(plan);
         let nix = NixRules::from_plan(plan);
-        let mut custom = Vec::new();
+        let mut custom_by_lang: BTreeMap<Language, Vec<RuleEnum>> = BTreeMap::new();
+        let mut rule_allows: BTreeMap<String, Vec<String>> = BTreeMap::new();
+
+        for (rule_id, cfg) in &plan.overrides {
+            if let Some(arr) = cfg.get("allow").and_then(serde_json::Value::as_array) {
+                let entries: Vec<String> = arr
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_owned))
+                    .collect();
+                if !entries.is_empty() {
+                    rule_allows.insert(rule_id.clone(), entries);
+                }
+            }
+        }
 
         for spec in &plan.rules {
             if spec.has_callback || plan.disabled.contains(&spec.id) {
@@ -89,15 +98,26 @@ impl CompiledRules {
                 .message
                 .clone()
                 .unwrap_or_else(|| format!("matched rule {}", spec.id));
-            custom.push(CustomRule {
-                id: spec.id.clone(),
-                lang,
-                files,
-                selector: selector.clone(),
-                pattern: spec.pattern.clone(),
-                severity: spec.severity,
-                message,
-            });
+            let mut allow = spec.allow.clone();
+            if let Some(extra) = rule_allows.get(&spec.id) {
+                allow.extend(extra.iter().cloned());
+            }
+            let grammar = lang.grammar();
+            let raw_id = grammar.id_for_node_kind(selector, true);
+            let selector_kind_id = (raw_id != 0).then_some(raw_id);
+            custom_by_lang
+                .entry(lang)
+                .or_default()
+                .push(RuleEnum::from_payload(DeclarativeRulePayload {
+                    id: spec.id.clone(),
+                    files,
+                    selector: selector.clone(),
+                    selector_kind_id,
+                    pattern: spec.pattern.clone(),
+                    allow,
+                    severity: spec.severity,
+                    message,
+                }));
         }
 
         Ok(Self {
@@ -107,7 +127,9 @@ impl CompiledRules {
             luau,
             shell,
             nix,
-            custom,
+            custom_by_lang,
+            rule_allows,
+            sanity: plan.sanity,
         })
     }
 
@@ -116,7 +138,10 @@ impl CompiledRules {
     pub fn has_rules_for(&self, lang: Language) -> bool {
         (self.comments.is_active() && is_code_language(lang))
             || self.has_builtin_for(lang)
-            || self.custom.iter().any(|rule| rule.lang == lang)
+            || self
+                .custom_by_lang
+                .get(&lang)
+                .is_some_and(|list| !list.is_empty())
     }
 
     /// Returns true when at least one active rule for `lang` can match
@@ -134,11 +159,13 @@ impl CompiledRules {
         {
             return true;
         }
-        if self
-            .custom
-            .iter()
-            .any(|rule| rule.lang == lang && selectors.iter().any(|sel| sel.matches_id(&rule.id)))
-        {
+        if self.custom_by_lang.get(&lang).is_some_and(|list| {
+            list.iter().any(|rule| {
+                selectors
+                    .iter()
+                    .any(|sel| sel.matches_id(&rule.as_declarative().id))
+            })
+        }) {
             return true;
         }
         if !self.has_builtin_for(lang) {
@@ -174,14 +201,52 @@ impl CompiledRules {
         tree: &Tree,
         source: &[u8],
     ) -> Vec<Diagnostic> {
-        let custom_for_file: Vec<&CustomRule> = self
-            .custom
-            .iter()
-            .filter(|rule| {
-                rule.lang == lang && rule.files.as_ref().is_none_or(|globs| globs.is_match(path))
-            })
-            .collect();
+        let mut out = self.evaluate_builtins(lang, path, tree, source);
+        if let Some(lang_rules) = self.custom_by_lang.get(&lang)
+            && !lang_rules.is_empty()
+        {
+            let file_node_ids = collect_tree_node_ids(tree);
+            let (custom_diags, _) =
+                evaluate_rules_bucketed::<false>(lang_rules, path, tree, source, &file_node_ids);
+            out.extend(custom_diags);
+        }
+        let filtered = self.apply_rule_allows(source, out);
+        apply_sanity_breakers(path, tree, self.sanity, filtered)
+    }
 
+    /// Evaluates every active rule for `lang` while recording per-rule timing
+    /// microseconds when requested via `--timings`.
+    #[must_use]
+    pub fn evaluate_tree_timed(
+        &self,
+        lang: Language,
+        path: &str,
+        tree: &Tree,
+        source: &[u8],
+    ) -> (Vec<Diagnostic>, BTreeMap<String, u64>) {
+        let mut out = self.evaluate_builtins(lang, path, tree, source);
+        let mut timings = BTreeMap::new();
+        if let Some(lang_rules) = self.custom_by_lang.get(&lang)
+            && !lang_rules.is_empty()
+        {
+            let file_node_ids = collect_tree_node_ids(tree);
+            let (custom_diags, custom_timings) =
+                evaluate_rules_bucketed::<true>(lang_rules, path, tree, source, &file_node_ids);
+            out.extend(custom_diags);
+            timings = custom_timings;
+        }
+        let filtered = self.apply_rule_allows(source, out);
+        let bounded = apply_sanity_breakers(path, tree, self.sanity, filtered);
+        (bounded, timings)
+    }
+
+    fn evaluate_builtins(
+        &self,
+        lang: Language,
+        path: &str,
+        tree: &Tree,
+        source: &[u8],
+    ) -> Vec<Diagnostic> {
         let mut out = Vec::new();
         if lang == Language::Toml {
             self.cargo_comments.check_tree(path, tree, source, &mut out);
@@ -204,9 +269,6 @@ impl CompiledRules {
                 | Language::TypeScript
                 | Language::Tsx => {}
             }
-            for rule in &custom_for_file {
-                check_custom_node(rule, path, node, source, &mut out);
-            }
 
             if cursor.goto_first_child() {
                 continue;
@@ -217,6 +279,30 @@ impl CompiledRules {
                 }
             }
         }
+    }
+
+    fn apply_rule_allows(&self, source: &[u8], diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+        if self.rule_allows.is_empty() {
+            return diagnostics;
+        }
+        diagnostics
+            .into_iter()
+            .filter(|diag| {
+                let Some(tokens) = self.rule_allows.get(&diag.rule_id) else {
+                    return true;
+                };
+                let snippet = source
+                    .get(diag.span.byte_start..diag.span.byte_end.min(source.len()))
+                    .and_then(|bytes| str::from_utf8(bytes).ok())
+                    .unwrap_or("");
+                !tokens.iter().any(|tok| {
+                    !tok.is_empty()
+                        && (diag.path.contains(tok.as_str())
+                            || snippet.contains(tok.as_str())
+                            || diag.message.contains(tok.as_str()))
+                })
+            })
+            .collect()
     }
 }
 
@@ -237,35 +323,6 @@ pub(super) fn pack_enabled(packs: &[String], names: &[&str]) -> bool {
 
 pub(super) fn rule_enabled(disabled: &BTreeSet<String>, id: &str) -> bool {
     !disabled.contains(id)
-}
-
-fn check_custom_node(
-    rule: &CustomRule,
-    path: &str,
-    node: Node<'_>,
-    source: &[u8],
-    out: &mut Vec<Diagnostic>,
-) {
-    if node.kind() != rule.selector {
-        return;
-    }
-    if let Some(needle) = &rule.pattern {
-        let Ok(text) = node.utf8_text(source) else {
-            return;
-        };
-        if !text.contains(needle.as_str()) {
-            return;
-        }
-    }
-    out.push(Diagnostic {
-        rule_id: rule.id.clone(),
-        path: path.to_owned(),
-        span: node_span(node),
-        severity: rule.severity,
-        message: rule.message.clone(),
-        note: None,
-        fix: None,
-    });
 }
 
 const fn is_code_language(lang: Language) -> bool {

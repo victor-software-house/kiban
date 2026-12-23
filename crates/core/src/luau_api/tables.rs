@@ -43,6 +43,10 @@ pub const LUAU_TABLES: &[LuauTable] = &[
                 annotation: "string?",
             },
             LuauField {
+                name: phase1::rule::ALLOW,
+                annotation: "StringOrList?",
+            },
+            LuauField {
                 name: phase1::rule::MATCH,
                 annotation: "((node: SyntaxNode, report: (diag: DiagnosticInput) -> ()) -> ())?",
             },
@@ -212,6 +216,40 @@ pub const LUAU_TABLES: &[LuauTable] = &[
             },
             LuauField {
                 name: phase1::size_budget::WARN_RATIO,
+                annotation: "number?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "IgnoreSpec",
+        fields: &[
+            LuauField {
+                name: phase1::ignore::PATHS,
+                annotation: "StringOrList",
+            },
+            LuauField {
+                name: phase1::ignore::REASON,
+                annotation: "string?",
+            },
+            LuauField {
+                name: phase1::ignore::TASK,
+                annotation: "string?",
+            },
+            LuauField {
+                name: phase1::ignore::ON_UNUSED,
+                annotation: "AuditLevel?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "SanitySpec",
+        fields: &[
+            LuauField {
+                name: phase1::sanity::MAX_PER_RULE_PER_FILE,
+                annotation: "number?",
+            },
+            LuauField {
+                name: phase1::sanity::MAX_TOTAL_PER_FILE,
                 annotation: "number?",
             },
         ],
