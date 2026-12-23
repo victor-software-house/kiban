@@ -25,9 +25,9 @@ pub fn is_in_rust_test_code(path: &str, node: Node<'_>, source: &[u8]) -> bool {
     false
 }
 
-/// Returns true when `node` sits directly inside an `indoc!`/`dedent!` macro,
-/// including calls nested inside an outer macro such as `assert_eq!` or
-/// `bail!`.
+/// Returns true when `node` sits inside an `indoc!`/`dedent!` macro or a
+/// `ctl-core` `code_block` inside `doc!`, `skill!`, or `topic!`. Also matches
+/// calls nested in outer macros such as `assert_eq!` or `bail!`.
 #[must_use]
 pub fn is_inside_dedent_macro(node: Node<'_>, source: &[u8]) -> bool {
     let Some(token_tree) = node.parent() else {
@@ -44,6 +44,9 @@ pub fn is_inside_dedent_macro(node: Node<'_>, source: &[u8]) -> bool {
         let leaf = name.rsplit("::").next().unwrap_or(name);
         return is_dedent_macro_leaf(leaf);
     }
+    if is_ctl_code_block_body(token_tree, source) {
+        return true;
+    }
     // Inside an outer macro's token tree, tree-sitter-rust represents a nested
     // macro call as sibling tokens: `identifier`, `!`, `token_tree`.
     let Some(bang) = token_tree.prev_sibling() else {
@@ -56,6 +59,65 @@ pub fn is_inside_dedent_macro(node: Node<'_>, source: &[u8]) -> bool {
         return false;
     };
     ident.kind() == "identifier" && ident.utf8_text(source).is_ok_and(is_dedent_macro_leaf)
+}
+
+fn is_ctl_code_block_body(body_tree: Node<'_>, source: &[u8]) -> bool {
+    if !body_tree
+        .utf8_text(source)
+        .is_ok_and(|text| text.starts_with('{'))
+    {
+        return false;
+    }
+    let Some(prev) = body_tree.prev_sibling() else {
+        return false;
+    };
+    let kw_node = if prev.kind() == "token_tree"
+        && prev
+            .utf8_text(source)
+            .is_ok_and(|text| text.starts_with('('))
+    {
+        if has_leading_verbatim_arg(prev, source) {
+            return false;
+        }
+        let Some(before_args) = prev.prev_sibling() else {
+            return false;
+        };
+        before_args
+    } else {
+        prev
+    };
+    if kw_node.kind() != "identifier" || kw_node.utf8_text(source).ok() != Some("code_block") {
+        return false;
+    }
+    is_inside_ctl_doc_macro(body_tree, source)
+}
+
+fn has_leading_verbatim_arg(arg_tree: Node<'_>, source: &[u8]) -> bool {
+    let mut cursor = arg_tree.walk();
+    for child in arg_tree.children(&mut cursor) {
+        if child.kind() == "(" {
+            continue;
+        }
+        return child.kind() == "identifier" && child.utf8_text(source).ok() == Some("verbatim");
+    }
+    false
+}
+
+fn is_inside_ctl_doc_macro(node: Node<'_>, source: &[u8]) -> bool {
+    let mut current = node.parent();
+    while let Some(cur) = current {
+        if cur.kind() == "macro_invocation"
+            && let Some(mac) = cur.child_by_field_name("macro")
+            && let Ok(name) = mac.utf8_text(source)
+        {
+            let leaf = name.rsplit("::").next().unwrap_or(name);
+            if matches!(leaf, "doc" | "skill" | "topic") {
+                return true;
+            }
+        }
+        current = cur.parent();
+    }
+    false
 }
 
 fn is_dedent_macro_leaf(leaf: &str) -> bool {

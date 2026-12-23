@@ -138,3 +138,53 @@ fn nested_indoc_inside_outer_macro_is_allowed_by_rust_multiline_rule() {
     );
     assert!(multiline[0].span.line >= 10);
 }
+
+#[test]
+fn bare_multiline_allows_ctl_core_auto_dedent_code_block_only() {
+    let suite = Suite::new("ctl-code-block").expect("must create suite");
+    let repo = suite.scenario("macros").expect("must create scenario");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+        "#},
+    )
+    .expect("must write kiban.luau");
+    repo.file(
+        "src/lib.rs",
+        indoc! {r##"
+            pub fn demo() {
+                let _a = doc! { code_block("yaml") { "
+                    key: value
+                " } code_block { "
+                    plain: block
+                " } };
+                let _b = topic! { code_block("sh") { r#"
+                    echo ok
+                "# } };
+                let _bad_verbatim = doc! { code_block(verbatim "yaml") { "
+                    not_dedented: true
+                " } };
+                let _bad_p = doc! { p { "
+                    bare paragraph
+                " } };
+            }
+        "##},
+    )
+    .expect("must write src/lib.rs");
+
+    let report = check_dir(repo.path()).expect("check must run");
+    let rendered = render_diagnostics(&report.diagnostics);
+    let multiline: Vec<_> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.rule_id == "rust/no-bare-multiline-string")
+        .collect();
+    assert_eq!(
+        multiline.len(),
+        2,
+        "only verbatim code_block and p bare multiline literals must fail: {rendered}"
+    );
+    assert!(multiline[0].span.line >= 10);
+    assert!(multiline[1].span.line >= 13);
+}
