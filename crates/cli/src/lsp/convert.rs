@@ -66,11 +66,21 @@ pub(super) fn rel_path_for_uri(repo_root: &Path, uri: &Uri) -> Option<String> {
 
 pub(super) fn path_to_uri(repo_root: &Path, rel_path: &str) -> Uri {
     let joined = repo_root.join(rel_path);
-    let raw = joined.to_string_lossy().replace('\\', "/");
-    let has_drive = raw.as_bytes().get(1) == Some(&b':')
+    let slashed = joined.to_string_lossy().replace('\\', "/");
+    let (raw, is_unc) = slashed.strip_prefix("//?/UNC/").map_or_else(
+        || {
+            slashed.strip_prefix("//?/").map_or_else(
+                || (slashed.clone(), false),
+                |stripped| (stripped.to_owned(), false),
+            )
+        },
+        |unc| (unc.to_owned(), true),
+    );
+    let has_drive = !is_unc
+        && raw.as_bytes().get(1) == Some(&b':')
         && raw.as_bytes().first().is_some_and(u8::is_ascii_alphabetic);
     let mut encoded = String::from("file://");
-    if !raw.starts_with('/') {
+    if !is_unc && !raw.starts_with('/') {
         encoded.push('/');
     }
     for (idx, &byte) in raw.as_bytes().iter().enumerate() {
@@ -282,6 +292,18 @@ mod tests {
             win.as_str(),
             "file:///C:/work/repo/src/lib.rs",
             "Windows drive colon preserved with leading slash"
+        );
+        let verbatim = path_to_uri(Path::new(r"\\?\C:\work\repo"), r"src\lib.rs");
+        assert_eq!(
+            verbatim.as_str(),
+            "file:///C:/work/repo/src/lib.rs",
+            "canonicalized Windows verbatim prefix stripped"
+        );
+        let unc = path_to_uri(Path::new(r"\\?\UNC\server\share\repo"), r"src\lib.rs");
+        assert_eq!(
+            unc.as_str(),
+            "file://server/share/repo/src/lib.rs",
+            "canonicalized Windows UNC verbatim prefix normalized"
         );
     }
 }

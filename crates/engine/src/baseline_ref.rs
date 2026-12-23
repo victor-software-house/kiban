@@ -244,7 +244,7 @@ pub fn sweep_stale_worktrees(repo_root: &Path, base_dir: &Path) {
         let Ok(pid) = pid_str.parse::<u32>() else {
             continue;
         };
-        if pid == my_pid || process_alive(pid) {
+        if pid == my_pid || process_alive(pid, &path) {
             continue;
         }
         let _ = Command::new("git")
@@ -263,16 +263,28 @@ pub fn sweep_stale_worktrees(repo_root: &Path, base_dir: &Path) {
 }
 
 #[cfg(unix)]
-fn process_alive(pid: u32) -> bool {
+fn process_alive(pid: u32, _path: &Path) -> bool {
     Command::new("kill")
         .args(["-0", &pid.to_string()])
         .output()
         .is_ok_and(|out| out.status.success())
 }
 
-#[cfg(not(unix))]
-const fn process_alive(_pid: u32) -> bool {
-    // Without a native liveness probe, assume alive so parallel runs never
-    // remove each other's active worktrees.
-    true
+#[cfg(windows)]
+fn process_alive(pid: u32, _path: &Path) -> bool {
+    let pid_text = pid.to_string();
+    Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid_text}"), "/NH"])
+        .output()
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(&pid_text))
+}
+
+#[cfg(all(not(unix), not(windows)))]
+fn process_alive(_pid: u32, path: &Path) -> bool {
+    // Without an OS process probe, retain only worktrees touched within the
+    // last hour so abandoned crash directories are swept on subsequent runs.
+    path.metadata()
+        .and_then(|meta| meta.modified())
+        .and_then(|mtime| mtime.elapsed().map_err(std::io::Error::other))
+        .is_ok_and(|age| age < std::time::Duration::from_secs(3600))
 }
