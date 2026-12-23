@@ -10,6 +10,7 @@ use kiban_core::diagnostic::{Diagnostic, OutputFormat, write_diagnostics};
 use kiban_core::plan::{Plan, Severity};
 use kiban_engine::engine::CheckReport;
 use kiban_engine::ide::IdeSetupReport;
+use kiban_map::{MapReport, PreflightReport, render_map_text, render_preflight_text};
 use serde::Serialize;
 
 use super::size_budget::SizeBudgetOutcome;
@@ -34,6 +35,10 @@ pub enum CliOutput {
     Trust(TrustOutcome),
     /// Result of `kiban check-size`.
     SizeBudget(SizeBudgetOutcome),
+    /// Result of `kiban map`.
+    Map(Box<MapReport>),
+    /// Result of `kiban preflight`.
+    Preflight(Box<PreflightReport>),
     /// Shell completion script returned by `kiban completion <shell>`.
     Script(Script),
     /// Empty result for long-lived stdio servers (`kiban lsp`, `kiban mcp`).
@@ -51,6 +56,8 @@ impl Present for CliOutput {
             Self::IdeSetup(report) => present_ide_setup(report),
             Self::Trust(outcome) => outcome.present(),
             Self::SizeBudget(outcome) => outcome.present(),
+            Self::Map(report) => verbatim_lines(&render_map_text(report)),
+            Self::Preflight(report) => verbatim_lines(&render_preflight_text(report)),
             Self::Script(script) => script.present(),
             Self::Empty(empty) => empty.present(),
         }
@@ -66,6 +73,8 @@ impl Present for CliOutput {
             | Self::PlanTools(_)
             | Self::IdeSetup(_)
             | Self::Trust(_)
+            | Self::Map(_)
+            | Self::Preflight(_)
             | Self::Script(_)
             | Self::Empty(_) => 0,
         }

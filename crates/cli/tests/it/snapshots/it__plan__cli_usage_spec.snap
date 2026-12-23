@@ -195,7 +195,62 @@ cmd check-size display_order=15 args_override_self=#false help="Check stripped r
     complete path type=dir
     complete binary type=path
 }
-cmd completion display_order=16 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
+cmd map display_order=16 args_override_self=#false help="Render a token-capped Personalized `PageRank` map and utility hotspots" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --tokens help="Maximum token budget for the rendered skeleton" {
+        arg <N>
+    }
+    flag --focus help="Focused file paths boosted in Personalized `PageRank`" var=#true {
+        arg <PATH>… var=#true
+    }
+    flag --mention help="Symbol names boosted in graph edge weighting" var=#true {
+        arg <SYMBOL>… var=#true
+    }
+    flag --file-context help="Render only cross-file declarations referenced by this file" conflicts=--module-api {
+        arg <PATH>
+    }
+    flag --module-api help="Render exported declarations for one module or directory prefix" conflicts=--file-context {
+        arg <MODULE>
+    }
+    flag --no-hotspots help="Omit the Shared Utility Hotspots and clash summary section"
+    flag --collision-min-score help="Override minimum symbol clash score in `[0.0, 1.0]`" {
+        arg <SCORE>
+    }
+    flag --include-tests help="Include test files in cross-module symbol clash detection"
+    complete path type=dir
+}
+cmd preflight display_order=17 args_override_self=#false help="Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and blast radius" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --target help="Repository-relative target file path for the proposed symbol or edit" required=#true {
+        arg <PATH>
+    }
+    flag --name help="Proposed or edited symbol name" required=#true {
+        arg <IDENT>
+    }
+    flag --signature help="Optional declaration signature for arity matching" {
+        arg <SIG>
+    }
+    flag --snippet help="Optional code snippet (or `-` to read from stdin) for clone and boundary previews" {
+        arg <CODE>
+    }
+    flag --collision-min-score help="Override minimum symbol clash score in `[0.0, 1.0]`" {
+        arg <SCORE>
+    }
+    flag --include-tests help="Include test files in clash detection"
+    flag --max-results help="Maximum results returned per section" {
+        arg <N>
+    }
+    flag --no-observed-boundaries help="Disable zero-config observed module boundary warnings"
+    flag --blast-radius-depth help="Maximum caller hops for blast-radius traversal" {
+        arg <DEPTH>
+    }
+    complete path type=dir
+}
+cmd completion display_order=18 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
     arg <SHELL> help="Shell to load completion into: bash, zsh, fish, powershell, or elvish" {
         choices {
             choice bash help=Bash

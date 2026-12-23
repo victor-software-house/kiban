@@ -87,6 +87,10 @@ pub struct IndexedSymbol {
     pub byte_end: usize,
     /// 64-bit hash of the declaration signature (excluding function body).
     pub signature_hash: u64,
+    /// Normalized single-line signature text (excluding function body).
+    pub signature: String,
+    /// Estimated parameter count extracted from the declaration signature.
+    pub param_arity: u16,
     /// True when the declaration carries a public or exported marker.
     pub is_public: bool,
 }
@@ -112,6 +116,8 @@ pub struct FileIndexEntry {
     pub imports: Vec<String>,
     /// Direct supertypes, base classes, or implemented traits.
     pub supertypes: Vec<String>,
+    /// Sorted unique identifier tokens referenced in this file.
+    pub references: Vec<String>,
     /// Bitset of Tree-sitter `kind_id`s present in the file.
     pub node_ids: NodeKindsBitset,
     /// Six-layer search slab for sub-millisecond candidate filtering.
@@ -132,6 +138,7 @@ pub fn extract_file_entry(
     let mut symbols = Vec::new();
     let mut imports = Vec::new();
     let mut supertypes = Vec::new();
+    let mut references = Vec::new();
     let mut node_ids = NodeKindsBitset::default();
     let mut containers: Vec<String> = Vec::new();
 
@@ -151,6 +158,12 @@ pub fn extract_file_entry(
                     dup_hasher.update(b"\x1f");
                     dup_hasher.update(raw);
                     dup_hasher.update(b"\x1e");
+                    if is_reference_leaf(kind)
+                        && raw.len() >= 2
+                        && let Ok(text) = str::from_utf8(raw)
+                    {
+                        references.push(text.to_owned());
+                    }
                 }
             }
             if is_import_syntax(kind)
@@ -180,6 +193,8 @@ pub fn extract_file_entry(
         }
         while !cursor.goto_next_sibling() {
             if !cursor.goto_parent() {
+                references.sort_unstable();
+                references.dedup();
                 let dup_hash = *dup_hasher.finalize().as_bytes();
                 let stub_hash = compute_stub_hash(lang, &symbols, &imports, &supertypes);
                 let slab = SearchSlab::build(
@@ -196,6 +211,7 @@ pub fn extract_file_entry(
                     symbols,
                     imports,
                     supertypes,
+                    references,
                     node_ids,
                     slab,
                 };
@@ -331,6 +347,9 @@ fn build_symbol(
     let sig_slice = source.get(sig_start..sig_end).unwrap_or(&[]);
     let normalized_sig = normalize_signature_bytes(sig_slice);
     let signature_hash = fnv1a_64(&normalized_sig);
+    let full_sig = String::from_utf8_lossy(&normalized_sig);
+    let signature = truncate_signature(&full_sig, 160);
+    let param_arity = count_signature_arity(&full_sig);
     let is_public = detect_visibility(node, sig_slice, &name);
 
     IndexedSymbol {
@@ -341,8 +360,59 @@ fn build_symbol(
         byte_start: node.start_byte(),
         byte_end: node.end_byte(),
         signature_hash,
+        signature,
+        param_arity,
         is_public,
     }
+}
+
+fn truncate_signature(sig: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for (idx, ch) in sig.chars().enumerate() {
+        if idx >= max_chars {
+            out.push_str("...");
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn count_signature_arity(sig: &str) -> u16 {
+    let Some(open_pos) = sig.find('(') else {
+        return 0;
+    };
+    let mut depth = 0usize;
+    let mut commas = 0u16;
+    let mut has_token = false;
+    for byte in sig.as_bytes().get(open_pos..).unwrap_or(&[]) {
+        match *byte {
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            b',' if depth == 1 => commas = commas.saturating_add(1),
+            b' ' | b'\t' | b'\n' | b'\r' => {}
+            _ if depth >= 1 => has_token = true,
+            _ => {}
+        }
+    }
+    if has_token { commas.saturating_add(1) } else { 0 }
+}
+
+fn is_reference_leaf(kind: &str) -> bool {
+    matches!(
+        kind,
+        "identifier"
+            | "type_identifier"
+            | "simple_identifier"
+            | "field_identifier"
+            | "property_identifier"
+            | "command_name"
+    )
 }
 
 fn normalize_signature_bytes(raw: &[u8]) -> Vec<u8> {

@@ -543,6 +543,7 @@ name = "kiban"
 version = "0.0.4"
 dependencies = [
  "anyhow",
+ "blake3",
  "clap",
  "ctl-core",
  "indoc",
@@ -552,6 +553,7 @@ dependencies = [
  "kiban-engine",
  "kiban-index",
  "kiban-luau",
+ "kiban-map",
  "kiban-syntax",
  "lsp-server",
  "rstest",
@@ -621,6 +623,18 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "kiban-map"
+version = "0.0.4"
+dependencies = [
+ "indoc",
+ "kiban-core",
+ "kiban-index",
+ "kiban-syntax",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
