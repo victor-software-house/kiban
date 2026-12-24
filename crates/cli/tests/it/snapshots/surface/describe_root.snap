@@ -503,6 +503,53 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": false
+        },
+        {
+          "id": "lsp",
+          "long": "lsp",
+          "value_names": [
+            "LSP"
+          ],
+          "help": "Enable external language server enrichment for candidate spans",
+          "env": "KIBAN_LSP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_lsp",
+          "long": "no-lsp",
+          "value_names": [
+            "NO_LSP"
+          ],
+          "help": "Disable external language server attachment",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "deep",
+          "long": "deep",
+          "value_names": [
+            "DEEP"
+          ],
+          "help": "Enable deep semantic enrichment via installed language servers",
+          "env": "KIBAN_DEEP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
         }
       ],
       "inherited_arguments": [
@@ -924,6 +971,53 @@ expression: __ctl_rendered
           "takes_values": true
         },
         {
+          "id": "lsp",
+          "long": "lsp",
+          "value_names": [
+            "LSP"
+          ],
+          "help": "Enable external language server enrichment for candidate spans",
+          "env": "KIBAN_LSP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_lsp",
+          "long": "no-lsp",
+          "value_names": [
+            "NO_LSP"
+          ],
+          "help": "Disable external language server attachment",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "deep",
+          "long": "deep",
+          "value_names": [
+            "DEEP"
+          ],
+          "help": "Enable deep semantic enrichment via installed language servers",
+          "env": "KIBAN_DEEP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
           "id": "selectors",
           "index": 1,
           "value_names": [
@@ -1105,6 +1199,12 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--changed"
           },
+          "deep": {
+            "default": false,
+            "description": "Enable deep semantic enrichment via installed language servers",
+            "type": "boolean",
+            "x-ctl-flag": "--deep"
+          },
           "dir": {
             "description": "Repo root path (defaults to current dir)",
             "type": "string",
@@ -1128,6 +1228,12 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--generated"
           },
+          "lsp": {
+            "default": false,
+            "description": "Enable external language server enrichment for candidate spans",
+            "type": "boolean",
+            "x-ctl-flag": "--lsp"
+          },
           "min-confidence": {
             "description": "Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits",
             "type": "number",
@@ -1138,6 +1244,12 @@ expression: __ctl_rendered
             "description": "Skip cached entries and write nothing to the local cache",
             "type": "boolean",
             "x-ctl-flag": "--no-cache"
+          },
+          "no-lsp": {
+            "default": false,
+            "description": "Disable external language server attachment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-lsp"
           },
           "on-missing-reason": {
             "description": "Override missing-reason audit level (`ignore`, `warn`, or `error`)",
@@ -1195,6 +1307,14 @@ expression: __ctl_rendered
         "required": [],
         "type": "object",
         "x-ctl-conflicts": [
+          [
+            "deep",
+            "no-lsp"
+          ],
+          [
+            "lsp",
+            "no-lsp"
+          ],
           [
             "prune-suppressions",
             "suppress-all"
@@ -4429,6 +4549,53 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "lsp",
+          "long": "lsp",
+          "value_names": [
+            "LSP"
+          ],
+          "help": "Enable external language server enrichment for candidate spans",
+          "env": "KIBAN_LSP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_lsp",
+          "long": "no-lsp",
+          "value_names": [
+            "NO_LSP"
+          ],
+          "help": "Disable external language server attachment",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "deep",
+          "long": "deep",
+          "value_names": [
+            "DEEP"
+          ],
+          "help": "Enable deep semantic enrichment via installed language servers",
+          "env": "KIBAN_DEEP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
         }
       ],
       "inherited_arguments": [
@@ -4579,6 +4746,12 @@ expression: __ctl_rendered
             "type": "number",
             "x-ctl-flag": "--collision-min-score"
           },
+          "deep": {
+            "default": false,
+            "description": "Enable deep semantic enrichment via installed language servers",
+            "type": "boolean",
+            "x-ctl-flag": "--deep"
+          },
           "dir": {
             "description": "Repo root path (defaults to current dir)",
             "type": "string",
@@ -4590,6 +4763,12 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--include-tests"
           },
+          "lsp": {
+            "default": false,
+            "description": "Enable external language server enrichment for candidate spans",
+            "type": "boolean",
+            "x-ctl-flag": "--lsp"
+          },
           "max-results": {
             "description": "Maximum results returned per section",
             "minimum": 0,
@@ -4600,6 +4779,12 @@ expression: __ctl_rendered
             "description": "Proposed or edited symbol name",
             "type": "string",
             "x-ctl-flag": "--name"
+          },
+          "no-lsp": {
+            "default": false,
+            "description": "Disable external language server attachment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-lsp"
           },
           "no-observed-boundaries": {
             "default": false,
@@ -4633,7 +4818,17 @@ expression: __ctl_rendered
           "name",
           "target"
         ],
-        "type": "object"
+        "type": "object",
+        "x-ctl-conflicts": [
+          [
+            "deep",
+            "no-lsp"
+          ],
+          [
+            "lsp",
+            "no-lsp"
+          ]
+        ]
       },
       "hints": {
         "read_only": true,
@@ -5438,6 +5633,53 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "lsp",
+          "long": "lsp",
+          "value_names": [
+            "LSP"
+          ],
+          "help": "Enable external language server enrichment for candidate spans",
+          "env": "KIBAN_LSP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_lsp",
+          "long": "no-lsp",
+          "value_names": [
+            "NO_LSP"
+          ],
+          "help": "Disable external language server attachment",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "deep",
+          "long": "deep",
+          "value_names": [
+            "DEEP"
+          ],
+          "help": "Enable deep semantic enrichment via installed language servers",
+          "env": "KIBAN_DEEP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
         }
       ],
       "inherited_arguments": [
@@ -5583,6 +5825,12 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--apply"
           },
+          "deep": {
+            "default": false,
+            "description": "Enable deep semantic enrichment via installed language servers",
+            "type": "boolean",
+            "x-ctl-flag": "--deep"
+          },
           "dir": {
             "description": "Repo root path (defaults to current dir)",
             "type": "string",
@@ -5604,6 +5852,12 @@ expression: __ctl_rendered
             "type": "string",
             "x-ctl-flag": "--lang"
           },
+          "lsp": {
+            "default": false,
+            "description": "Enable external language server enrichment for candidate spans",
+            "type": "boolean",
+            "x-ctl-flag": "--lsp"
+          },
           "max-divergence-params": {
             "description": "Override maximum divergence parameters allowed on an extracted helper",
             "minimum": 0,
@@ -5620,6 +5874,12 @@ expression: __ctl_rendered
             "description": "Minimum confidence in `[0.0, 1.0]` required before `--apply` writes",
             "type": "number",
             "x-ctl-flag": "--min-confidence"
+          },
+          "no-lsp": {
+            "default": false,
+            "description": "Disable external language server attachment",
+            "type": "boolean",
+            "x-ctl-flag": "--no-lsp"
           },
           "pattern": {
             "description": "Optional concrete-syntax search pattern",
@@ -5649,6 +5909,14 @@ expression: __ctl_rendered
           [
             "apply",
             "dry-run"
+          ],
+          [
+            "deep",
+            "no-lsp"
+          ],
+          [
+            "lsp",
+            "no-lsp"
           ]
         ]
       },

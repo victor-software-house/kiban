@@ -121,6 +121,12 @@ pub(super) fn skill_doc() -> SkillDoc {
                         "Start the embedded symbolic MCP server over stdio with "
                         code("kiban mcp [--tools <mask>]") "."
                     }
+                    li {
+                        "Opt into external language server enrichment with "
+                        code(["--lsp", "--deep", "--no-lsp"])
+                        " or configure warm sockets in "
+                        code(r#"configure "lsp_clients""#) "."
+                    }
                 }
             }
         }

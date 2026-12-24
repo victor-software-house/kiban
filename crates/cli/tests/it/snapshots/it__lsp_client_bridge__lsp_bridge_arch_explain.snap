@@ -1,0 +1,7 @@
+---
+source: crates/cli/tests/it/lsp_client_bridge.rs
+expression: stdout
+---
+src/helpers.rs:3:1: warning [arch/reachability/unused]: `gated_dead` is unreachable from all roots (confidence 100)
+health: score=83.69 prior_lines=2000
+explain: src/helpers.rs gated_dead confidence=100 [base:private_fn(+100) penalty:cfg_flag(-30) lsp:zero_references(+30)]

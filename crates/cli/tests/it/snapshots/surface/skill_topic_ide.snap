@@ -17,5 +17,6 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 - Run native Git hook checks with `kiban hook head`, `kiban hook pushed`, `kiban hook lockfile`, and `kiban commit-msg`.
 - Audit module boundaries, cycles, containment, and `#L` links with `kiban arch`, or render a dependency matrix with `kiban arch dsm --render ascii|json|html`.
 - Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]`.
+- Opt into external language server enrichment with `--lsp`, `--deep`, `--no-lsp` or configure warm sockets in `configure "lsp_clients"`.
 
 [kiban:skill:ide] end of topic v<VERSION>

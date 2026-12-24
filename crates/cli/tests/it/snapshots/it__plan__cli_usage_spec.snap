@@ -83,6 +83,11 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
     flag --baseline-from-ref help="Gate only findings new relative to a Git ref without a committed baseline file" {
         arg <GIT_REF>
     }
+    flag --lsp help="Enable external language server enrichment for candidate spans" conflicts=--no-lsp
+    flag --no-lsp help="Disable external language server attachment" {
+        conflicts "--lsp" "--deep"
+    }
+    flag --deep help="Enable deep semantic enrichment via installed language servers" conflicts=--no-lsp
     arg "[SELECTOR]…" help="Optional rule, check, or group selectors (for example `rust/*`)" required=#false var=#true var_min=1
     complete path type=path
 }
@@ -265,6 +270,11 @@ cmd preflight display_order=17 args_override_self=#false help="Run a sub-30 ms p
     flag --blast-radius-depth help="Maximum caller hops for blast-radius traversal" {
         arg <DEPTH>
     }
+    flag --lsp help="Enable external language server enrichment for candidate spans" conflicts=--no-lsp
+    flag --no-lsp help="Disable external language server attachment" {
+        conflicts "--lsp" "--deep"
+    }
+    flag --deep help="Enable deep semantic enrichment via installed language servers" conflicts=--no-lsp
     complete path type=dir
 }
 cmd search display_order=18 args_override_self=#false help="Search workspace files with concrete-syntax Tree-sitter templates" unknown_flags=error {
@@ -338,6 +348,11 @@ cmd refactor display_order=20 args_override_self=#false help="Extract shared hel
     flag --replace help="Optional concrete-syntax replacement template" {
         arg <TEMPLATE>
     }
+    flag --lsp help="Enable external language server enrichment for candidate spans" conflicts=--no-lsp
+    flag --no-lsp help="Disable external language server attachment" {
+        conflicts "--lsp" "--deep"
+    }
+    flag --deep help="Enable deep semantic enrichment via installed language servers" conflicts=--no-lsp
     complete path type=dir
 }
 cmd arch display_order=21 args_override_self=#false help="Check architecture boundaries, cycles, containment, and dependency matrix" unknown_flags=error {
@@ -350,6 +365,11 @@ cmd arch display_order=21 args_override_self=#false help="Check architecture bou
         arg <GIT_REF>
     }
     flag --explain help="Print step-by-step dead-code confidence math and health score details"
+    flag --lsp help="Enable external language server enrichment for candidate spans" conflicts=--no-lsp
+    flag --no-lsp help="Disable external language server attachment" {
+        conflicts "--lsp" "--deep"
+    }
+    flag --deep help="Enable deep semantic enrichment via installed language servers" conflicts=--no-lsp
     complete path type=dir
     cmd dsm display_order=0 args_override_self=#false help="Render a condensation-ordered Dependency Structure Matrix (DSM)" unknown_flags=error {
         flag --dir help="Repo root path (defaults to current dir)" {

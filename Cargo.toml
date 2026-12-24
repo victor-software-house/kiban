@@ -6,6 +6,7 @@ members = [
   "crates/duplicates",
   "crates/engine",
   "crates/index",
+  "crates/lsp-client",
   "crates/luau",
   "crates/map",
   "crates/stm",
@@ -45,6 +46,7 @@ kiban-core = { path = "crates/core", version = "=0.0.4", default-features = fals
 kiban-duplicates = { path = "crates/duplicates", version = "=0.0.4", default-features = false }
 kiban-engine = { path = "crates/engine", version = "=0.0.4", default-features = false }
 kiban-index = { path = "crates/index", version = "=0.0.4", default-features = false }
+kiban-lsp-client = { path = "crates/lsp-client", version = "=0.0.4", default-features = false }
 kiban-luau = { path = "crates/luau", version = "=0.0.4", default-features = false }
 kiban-map = { path = "crates/map", version = "=0.0.4", default-features = false }
 kiban-stm = { path = "crates/stm", version = "=0.0.4", default-features = false }

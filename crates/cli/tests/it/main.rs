@@ -14,6 +14,7 @@ mod engine_rules;
 mod hooks_and_rust;
 mod index_and_ignore;
 mod lsp_and_ide;
+mod lsp_client_bridge;
 mod luau_workers;
 mod map_and_preflight;
 mod mise_and_specs;

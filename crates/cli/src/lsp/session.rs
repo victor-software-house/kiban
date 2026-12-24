@@ -20,6 +20,7 @@ use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::Value as JsonValue;
 
+use super::bridge::pull_lsp_bridge_diagnostics;
 use super::convert::{
     full_document_edit, path_to_uri, quick_fix_actions, rel_path_for_uri, resolve_code_action,
     to_lsp_diagnostic,
@@ -585,6 +586,13 @@ impl LspSession {
                 if trust == TrustLevel::Trusted {
                     ext.extend(self.run_trusted_luau_callbacks(rel_path));
                 }
+                ext.extend(pull_lsp_bridge_diagnostics(
+                    &self.repo_root,
+                    &self.plan,
+                    trust,
+                    rel_path,
+                    text,
+                ));
                 ext
             }
             EvalMode::FastOnChange => self.documents.get(key).map_or_else(Vec::new, |doc| {

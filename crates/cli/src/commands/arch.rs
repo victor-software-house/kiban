@@ -19,12 +19,14 @@ use kiban_engine::checks::{Selector, rule_selected};
 use kiban_engine::engine::CheckReport;
 use kiban_engine::files::{FileScope, discover_files};
 use kiban_index::{IndexConfig, extract_file_entry};
+use kiban_lsp_client::ExecutionSurface;
 use kiban_syntax::Parser;
 use kiban_syntax::lang::Language;
 use serde::Serialize;
 
 use crate::cli::{ArchArgs, ArchSubcommand, CliOutput, resolve_root, usage_error};
 use crate::commands::index_cache::{load_or_refresh_index, load_plan_or_default};
+use crate::commands::lsp_bridge::{enrich_arch_report, open_cli_bridge};
 
 /// Output format for `kiban arch dsm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -125,9 +127,11 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
     } else {
         EvidencePolicy::FromConfig
     };
-    let report = run_architecture_audit(
+    let mut report = run_architecture_audit(
         &repo_root, &entries, &md_paths, &arch_cfg, &mut cache, &diff_ctx, policy,
     )?;
+    let mut bridge = open_cli_bridge(&repo_root, &plan, ExecutionSurface::CliCheck, args.lsp)?;
+    enrich_arch_report(&repo_root, &mut bridge, &mut report, &entries);
 
     Ok(CliOutput::Arch(Box::new(ArchOutcome {
         report,

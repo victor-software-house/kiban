@@ -554,6 +554,7 @@ dependencies = [
  "kiban-duplicates",
  "kiban-engine",
  "kiban-index",
+ "kiban-lsp-client",
  "kiban-luau",
  "kiban-map",
  "kiban-stm",
@@ -638,6 +639,19 @@ dependencies = [
  "kiban-syntax",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "kiban-lsp-client"
+version = "0.0.4"
+dependencies = [
+ "ctl-core",
+ "indoc",
+ "kiban-core",
+ "rstest",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

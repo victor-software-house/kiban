@@ -29,8 +29,9 @@ use kiban_luau::loader::has_config;
 pub use self::args::{
     ArchArgs, ArchDsmArgs, ArchSubcommand, AstArgs, CheckArgs, CheckSizeArgs, Cli, Command,
     CommitMsgArgs, FixArgs, HookArgs, HookCommand, HookCommonArgs, HookLockfileArgs,
-    HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs, LuauApiArgs, MapArgs, McpArgs,
-    PlanArgs, PreflightArgs, RefactorArgs, RewriteArgs, SearchArgs, TestRuleArgs, TrustArgs,
+    HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs, LspBridgeArgs, LuauApiArgs,
+    MapArgs, McpArgs, PlanArgs, PreflightArgs, RefactorArgs, RewriteArgs, SearchArgs, TestRuleArgs,
+    TrustArgs,
 };
 use self::check::run_check_cmd;
 use self::fix::run_fix_cmd;

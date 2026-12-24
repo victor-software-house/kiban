@@ -38,6 +38,14 @@ Options
 │  ┆                         ┆          ┆ pattern [env: KIBAN_PATTERN]         │
 │  ┆ --replace               ┆ TEMPLATE ┆ Optional concrete-syntax replacement │
 │  ┆                         ┆          ┆ template [env: KIBAN_REPLACE]        │
+│  ┆ --lsp                   ┆          ┆ Enable external language server      │
+│  ┆                         ┆          ┆ enrichment for candidate spans [env: │
+│  ┆                         ┆          ┆ KIBAN_LSP]                           │
+│  ┆ --no-lsp                ┆          ┆ Disable external language server     │
+│  ┆                         ┆          ┆ attachment                           │
+│  ┆ --deep                  ┆          ┆ Enable deep semantic enrichment via  │
+│  ┆                         ┆          ┆ installed language servers [env:     │
+│  ┆                         ┆          ┆ KIBAN_DEEP]                          │
 └──┴─────────────────────────┴──────────┴──────────────────────────────────────┘
 
 Output

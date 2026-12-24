@@ -54,12 +54,15 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `cache-url`          | `string`  | no       | Remote BLAKE3 cache URL (`https://`, `http://`, `file://`)                           |
 | `cache-write`        | `boolean` | no       | Upload updated cache snapshots to the remote cache; default: false                   |
 | `changed`            | `boolean` | no       | Check only files changed against the default branch; default: false                  |
+| `deep`               | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false       |
 | `dir`                | `string`  | no       | Repo root path (defaults to current dir)                                             |
 | `dry-run`            | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false |
 | `fix`                | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                  |
 | `generated`          | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false   |
+| `lsp`                | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false       |
 | `min-confidence`     | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits              |
 | `no-cache`           | `boolean` | no       | Skip cached entries and write nothing to the local cache; default: false             |
+| `no-lsp`             | `boolean` | no       | Disable external language server attachment; default: false                          |
 | `on-missing-reason`  | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                   |
 | `on-unused-disable`  | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                   |
 | `on-unused-ignore`   | `string`  | no       | Override unused-ignore audit level (`ignore`, `warn`, or `error`)                    |
@@ -191,10 +194,13 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | ------------------------ | --------- | -------- | --------------------------------------------------------------------------------- |
 | `blast-radius-depth`     | `integer` | no       | Maximum caller hops for blast-radius traversal                                    |
 | `collision-min-score`    | `number`  | no       | Override minimum symbol clash score in `[0.0, 1.0]`                               |
+| `deep`                   | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false    |
 | `dir`                    | `string`  | no       | Repo root path (defaults to current dir)                                          |
 | `include-tests`          | `boolean` | no       | Include test files in clash detection; default: false                             |
+| `lsp`                    | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false    |
 | `max-results`            | `integer` | no       | Maximum results returned per section                                              |
 | `name`                   | `string`  | yes      | Proposed or edited symbol name                                                    |
+| `no-lsp`                 | `boolean` | no       | Disable external language server attachment; default: false                       |
 | `no-observed-boundaries` | `boolean` | no       | Disable zero-config observed module boundary warnings; default: false             |
 | `quiet`                  | `boolean` | no       | Suppress successful pretty output; default: false                                 |
 | `signature`              | `string`  | no       | Optional declaration signature for arity matching                                 |
@@ -228,20 +234,23 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban refactor`
 
-| Key                     | Type      | Required | Details                                                                       |
-| ----------------------- | --------- | -------- | ----------------------------------------------------------------------------- |
-| `apply`                 | `boolean` | no       | Write generated `EditPlan` changes atomically to disk; default: false         |
-| `dir`                   | `string`  | no       | Repo root path (defaults to current dir)                                      |
-| `dry-run`               | `boolean` | no       | Preview unified diffs without writing files to disk (default); default: false |
-| `helper-name`           | `string`  | no       | Name for the extracted shared helper function                                 |
-| `lang`                  | `string`  | no       | Optional language key for `kiban-stm` pattern/replace mode                    |
-| `max-divergence-params` | `integer` | no       | Override maximum divergence parameters allowed on an extracted helper         |
-| `max-total-params`      | `integer` | no       | Override maximum total parameters allowed on an extracted helper              |
-| `min-confidence`        | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--apply` writes           |
-| `pattern`               | `string`  | no       | Optional concrete-syntax search pattern                                       |
-| `quiet`                 | `boolean` | no       | Suppress successful pretty output; default: false                             |
-| `replace`               | `string`  | no       | Optional concrete-syntax replacement template                                 |
-| `roi-multiplier`        | `number`  | no       | Override leaf-compression ratio required to extract a helper                  |
+| Key                     | Type      | Required | Details                                                                        |
+| ----------------------- | --------- | -------- | ------------------------------------------------------------------------------ |
+| `apply`                 | `boolean` | no       | Write generated `EditPlan` changes atomically to disk; default: false          |
+| `deep`                  | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false |
+| `dir`                   | `string`  | no       | Repo root path (defaults to current dir)                                       |
+| `dry-run`               | `boolean` | no       | Preview unified diffs without writing files to disk (default); default: false  |
+| `helper-name`           | `string`  | no       | Name for the extracted shared helper function                                  |
+| `lang`                  | `string`  | no       | Optional language key for `kiban-stm` pattern/replace mode                     |
+| `lsp`                   | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false |
+| `max-divergence-params` | `integer` | no       | Override maximum divergence parameters allowed on an extracted helper          |
+| `max-total-params`      | `integer` | no       | Override maximum total parameters allowed on an extracted helper               |
+| `min-confidence`        | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--apply` writes            |
+| `no-lsp`                | `boolean` | no       | Disable external language server attachment; default: false                    |
+| `pattern`               | `string`  | no       | Optional concrete-syntax search pattern                                        |
+| `quiet`                 | `boolean` | no       | Suppress successful pretty output; default: false                              |
+| `replace`               | `string`  | no       | Optional concrete-syntax replacement template                                  |
+| `roi-multiplier`        | `number`  | no       | Override leaf-compression ratio required to extract a helper                   |
 
 #### `kiban arch dsm`
 
@@ -355,5 +364,6 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 - Run native Git hook checks with `kiban hook head`, `kiban hook pushed`, `kiban hook lockfile`, and `kiban commit-msg`.
 - Audit module boundaries, cycles, containment, and `#L` links with `kiban arch`, or render a dependency matrix with `kiban arch dsm --render ascii|json|html`.
 - Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]`.
+- Opt into external language server enrichment with `--lsp`, `--deep`, `--no-lsp` or configure warm sockets in `configure "lsp_clients"`.
 
 [kiban:skill] end of guide v<VERSION>

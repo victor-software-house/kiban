@@ -1,5 +1,6 @@
 //! LSP server for `kiban lsp`.
 
+mod bridge;
 mod convert;
 mod proto;
 mod session;

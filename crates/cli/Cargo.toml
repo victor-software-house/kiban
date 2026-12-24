@@ -24,6 +24,7 @@ kiban-core.workspace = true
 kiban-duplicates.workspace = true
 kiban-engine.workspace = true
 kiban-index.workspace = true
+kiban-lsp-client.workspace = true
 kiban-luau.workspace = true
 kiban-map.workspace = true
 kiban-stm.workspace = true
