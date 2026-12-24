@@ -82,6 +82,7 @@ fn extract_enclosing_param_annotations(
         }
         cursor = node.parent();
     };
+    let has_enclosing_generics = has_generic_context(fn_node);
     let Some(params) = fn_node.child_by_field_name("parameters") else {
         return out;
     };
@@ -90,7 +91,7 @@ fn extract_enclosing_param_annotations(
     for child in params.children(&mut walk) {
         match lang {
             Language::Rust if child.kind() == "parameter" => {
-                if fn_node.child_by_field_name("type_parameters").is_none()
+                if !has_enclosing_generics
                     && let (Some(pat), Some(ty)) = (
                         child.child_by_field_name("pattern"),
                         child.child_by_field_name("type"),
@@ -98,7 +99,10 @@ fn extract_enclosing_param_annotations(
                     && let (Ok(name), Ok(ty_text)) = (pat.utf8_text(bytes), ty.utf8_text(bytes))
                 {
                     let ty_trimmed = ty_text.trim();
-                    if !ty_trimmed.contains('\'') && !ty_trimmed.contains("impl ") {
+                    if !ty_trimmed.contains('\'')
+                        && !ty_trimmed.contains("impl ")
+                        && !ty_trimmed.contains("Self")
+                    {
                         let trimmed = name.trim();
                         let clean_name = trimmed.strip_prefix("mut ").unwrap_or(trimmed);
                         out.insert(clean_name.to_owned(), ty_trimmed.to_owned());
@@ -128,6 +132,22 @@ fn extract_enclosing_param_annotations(
         }
     }
     out
+}
+
+fn has_generic_context(fn_node: Node<'_>) -> bool {
+    if fn_node.child_by_field_name("type_parameters").is_some() {
+        return true;
+    }
+    let mut cursor = fn_node.parent();
+    while let Some(node) = cursor {
+        if matches!(node.kind(), "impl_item" | "trait_item")
+            && node.child_by_field_name("type_parameters").is_some()
+        {
+            return true;
+        }
+        cursor = node.parent();
+    }
+    false
 }
 
 pub(super) fn collect_ast_declared_locals(

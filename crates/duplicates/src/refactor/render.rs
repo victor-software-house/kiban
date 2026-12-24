@@ -219,6 +219,11 @@ pub(super) fn import_insert_offset(lang: Language, source: &str) -> usize {
             }
             continue;
         }
+        let is_outer_doc = (trimmed.starts_with("///") && !trimmed.starts_with("////"))
+            || (trimmed.starts_with("/**") && !trimmed.starts_with("/**/"));
+        if is_outer_doc {
+            break;
+        }
         if trimmed.is_empty() || trimmed.starts_with("//") {
             offset += line.len();
             continue;

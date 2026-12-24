@@ -4,7 +4,7 @@ use std::process::{Command, ExitCode, Stdio};
 
 use indoc::indoc;
 use kiban::cli::{CliOutput, EmptyOutcome};
-use kiban::core::plan::EditPlan;
+use kiban::core::plan::{EditPlan, Plan};
 use kiban::lsp::edit_plan_to_workspace_edit_json;
 use kiban::{McpConfig, SymbolicMcpServer, ToolMask};
 use rstest::rstest;
@@ -687,8 +687,27 @@ fn mcp_stdio_cli_and_ai_diagnostics_truncation() {
     );
     assert_eq!(replies[1]["error"]["code"].as_i64(), Some(-32700));
 
-    // Run check --format ai when findings are present to exercise AI rendering.
+    // Run check --format ai with diagnostics so AI summary lines execute.
+    repo.file(
+        "src/bad.rs",
+        indoc! {r#"
+            pub fn bad() {
+                let msg = "line1\nline2\nline3";
+                println!("{msg}");
+            }
+        "#},
+    )
+    .expect("bad.rs");
     let (_chk_code, chk_out, _chk_err) =
         run_kiban_bin(&["check", "--dir", &dir_str, "--format", "ai"]);
     assert_ne!(chk_out, "");
+
+    // Exercise McpConfig overrides from a Plan.
+    let mut plan = Plan::default();
+    plan.overrides.insert(
+        "mcp".to_owned(),
+        json!({ "tool_mask": "*,-kiban_refactor", "max_search_results": 10 }),
+    );
+    let parsed_cfg = McpConfig::from_plan(&plan);
+    assert_eq!(parsed_cfg.max_search_results, 10);
 }
