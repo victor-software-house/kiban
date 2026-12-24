@@ -314,6 +314,8 @@ fn new_match_env(lua: &Lua, captures: &BTreeMap<String, CaptureSpan>) -> Result<
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     mt.set("__index", lua.globals())
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
+    mt.set("__metatable", false)
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
     env.set_metatable(Some(mt))
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
     let tbl = build_captures_table(lua, captures)?;
