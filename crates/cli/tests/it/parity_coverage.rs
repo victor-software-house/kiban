@@ -2,8 +2,10 @@ use std::collections::BTreeSet;
 use std::process::ExitCode;
 
 use indoc::indoc;
+use kiban::core::plan::Plan;
 use kiban::engine::engine::CheckReport;
 use rstest::rstest;
+use serde_json::json;
 
 use crate::common::{Suite, check_dir, run_kiban_bin};
 
@@ -587,4 +589,77 @@ fn no_lsp_flag_bypasses_malformed_lsp_clients_config() {
     let dir_str = repo.path().display().to_string();
     let (code, _, stderr) = run_kiban_bin(&["check", "--dir", &dir_str, "--no-lsp"]);
     assert_eq!(code, ExitCode::SUCCESS, "stderr={stderr}");
+}
+
+#[test]
+fn review_regressions_preserve_partial_plan_nix_inherit_from_prod_loops_and_ts_dir_caps() {
+    let mut plan = Plan::default();
+    plan.overrides.insert(
+        "lsp".to_owned(),
+        json!({ "debounce_ms": 500, "skip_peers_on_syntax_error": "yes" }),
+    );
+    let lsp = plan.resolve_lsp_policy();
+    assert_eq!(lsp.debounce_ms, 500);
+    assert!(lsp.skip_peers_on_syntax_error);
+
+    let suite = Suite::new("s9-kody-regressions").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust", "@std/nix" }
+            configure "code/structure" {
+                overrides = {
+                    { glob = "web/**/*.ts", max_dir_files = 1 },
+                },
+            }
+        "#},
+    )
+    .expect("kiban.luau");
+    repo.file(
+        "src/lib.rs",
+        indoc! {"
+            pub fn validate(pairs: &[(&str, u32)]) {
+                for p in pairs {
+                    debug_assert!(p.1 > 0);
+                }
+            }
+        "},
+    )
+    .expect("src/lib.rs");
+    repo.file(
+        "nix/ok.nix",
+        "args: import nixpkgs { inherit (args) config overlays; }\n",
+    )
+    .expect("ok.nix");
+    repo.file(
+        "nix/bad.nix",
+        "config: import nixpkgs { inherit (config) foo; }\n",
+    )
+    .expect("bad.nix");
+    repo.file("web/a.ts", "export const a = 1;\n")
+        .expect("a.ts");
+    repo.file("web/b.ts", "export const b = 2;\n")
+        .expect("b.ts");
+
+    let report = check_dir(repo.path()).expect("check");
+    assert!(!hit_rules(&report).contains("rust/no-test-case-loop"));
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.rule_id == "nix/no-impure-nixpkgs-import" && d.path == "nix/bad.nix")
+    );
+    assert!(
+        !report
+            .diagnostics
+            .iter()
+            .any(|d| d.rule_id == "nix/no-impure-nixpkgs-import" && d.path == "nix/ok.nix")
+    );
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.rule_id == "code/structure" && d.path == "web")
+    );
 }

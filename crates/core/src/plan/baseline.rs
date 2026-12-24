@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 use std::mem;
 
 use blake3::Hasher;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::diagnostic::{Diagnostic, Span};
 
@@ -20,7 +20,7 @@ pub const DEFAULT_LINE_WEIGHT: f64 = 0.8;
 pub const DEFAULT_CONTEXT_WEIGHT: f64 = 0.2;
 
 /// Tunable parameters for the five-signal baseline tiebreak cascade.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TiebreakConfig {
     /// Minimum Dice and LCS score required to accept a tied Tier 2 or Tier 3

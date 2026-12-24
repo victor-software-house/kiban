@@ -3,7 +3,7 @@
 use globset::GlobSet;
 use kiban_core::diagnostic::Diagnostic;
 use kiban_syntax::Node;
-use kiban_syntax::rust_scope::has_test_fn_attribute;
+use kiban_syntax::rust_scope::{has_test_fn_attribute, is_in_rust_test_code};
 
 use crate::rules::push_error_diag;
 
@@ -53,7 +53,8 @@ pub(super) fn check_no_test_case_loop_for(
                     emit_loop_diag(path, node, out);
                 }
             }
-        } else if let Some(param_name) = tuple_slice_case_param(enclosing_fn, source)
+        } else if is_in_rust_test_code(path, node, source)
+            && let Some(param_name) = tuple_slice_case_param(enclosing_fn, source)
             && iter_root_ident(val, source) == Some(param_name.as_str())
             && subtree_has_assert_macro(body, source)
         {

@@ -119,6 +119,7 @@ pub fn evaluate_polyglot_structure(
 
     let mut out = Vec::new();
     let mut dir_counts: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let mut sample_paths: BTreeMap<(String, String), String> = BTreeMap::new();
 
     for file in discovered {
         let rel = file.display_path.as_str();
@@ -133,7 +134,11 @@ pub fn evaluate_polyglot_structure(
             &compiled_overrides,
         );
         let dir = parent_dir(rel).to_owned();
-        *dir_counts.entry((lang_key.to_owned(), dir)).or_insert(0) += 1;
+        let bucket = (lang_key.to_owned(), dir);
+        sample_paths
+            .entry(bucket.clone())
+            .or_insert_with(|| rel.to_owned());
+        *dir_counts.entry(bucket).or_insert(0) += 1;
 
         if cap.warn_lines.is_none() && cap.max_lines.is_none() {
             continue;
@@ -146,14 +151,12 @@ pub fn evaluate_polyglot_structure(
     }
 
     for ((lang_key, dir), count) in dir_counts {
-        let probe = if dir.is_empty() {
-            format!("_.{lang_key}")
-        } else {
-            format!("{dir}/_.{lang_key}")
-        };
+        let probe = sample_paths
+            .get(&(lang_key.clone(), dir.clone()))
+            .map_or("", String::as_str);
         let cap = resolve_cap(
             &lang_key,
-            &probe,
+            probe,
             &global_cap,
             &opts.languages,
             &compiled_overrides,

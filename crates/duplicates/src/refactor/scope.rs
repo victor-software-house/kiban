@@ -22,7 +22,10 @@ pub(super) fn resolve_free_input_annotations(
             .collect());
     }
     let mut parser = Parser::new();
-    if parser.set_language(&lang.grammar()).is_err() {
+    let Some(grammar) = lang.try_grammar() else {
+        return Err(format!("grammar unavailable for {lang:?}"));
+    };
+    if parser.set_language(&grammar).is_err() {
         return Err(format!("grammar unavailable for {lang:?}"));
     }
     let mut site_param_maps = Vec::with_capacity(sites.len());

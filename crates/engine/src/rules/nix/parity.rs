@@ -254,7 +254,11 @@ fn attrset_defines_key(attrset: Node<'_>, source: &[u8], key: &str) -> bool {
                         return true;
                     }
                 }
-                "inherit" if inherit_contains_key(item, source, key) => {
+                "inherit" | "inherit_from"
+                    if item
+                        .child_by_field_name("attrs")
+                        .is_some_and(|attrs| inherit_contains_key(attrs, source, key)) =>
+                {
                     return true;
                 }
                 _ => {}
