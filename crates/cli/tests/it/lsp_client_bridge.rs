@@ -159,4 +159,99 @@ fn manual_cli_arch_with_lsp_runs_without_trust_and_updates_reachability() {
     let (code, stdout, stderr) = run_kiban_bin(&["arch", "--dir", &dir_str, "--lsp", "--explain"]);
     assert_eq!(code, ExitCode::SUCCESS, "arch --lsp exits 0; err={stderr}");
     insta::assert_snapshot!("lsp_bridge_arch_explain", stdout);
+
+    let (off_code, _, off_err) = run_kiban_bin(&["arch", "--dir", &dir_str, "--no-lsp"]);
+    assert_eq!(
+        off_code,
+        ExitCode::SUCCESS,
+        "arch --no-lsp exits 0; err={off_err}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn refactor_with_lsp_enriches_clone_parameter_types() {
+    let suite = Suite::new("s8-refactor-lsp").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    repo.copy_fixture_dir("lsp-bridge")
+        .expect("copy mock-lsp fixture");
+    let mock_script = repo.path().join("mock-lsp.py");
+    fs::set_permissions(&mock_script, Permissions::from_mode(0o755)).expect("chmod");
+
+    let script_path = mock_script.display().to_string();
+    repo.file(
+        "kiban.luau",
+        format!(
+            indoc! {r#"
+                use {{ "@std/rust" }}
+                repo {{ default_branch = "main" }}
+                configure "duplicates" {{ warn_tokens = 12, warn_lines = 3 }}
+                configure "lsp_clients" {{
+                    servers = {{
+                        ["rust-analyzer"] = {{
+                            binary = {{ path = "{script_path}" }},
+                        }},
+                    }},
+                }}
+            "#},
+            script_path = script_path
+        ),
+    )
+    .expect("kiban.luau");
+    repo.file(
+        "src/a.rs",
+        indoc! {r#"
+            pub fn check_one(raw: &str) {
+                setup_one();
+                start_span("one");
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    emit_err("one");
+                }
+                finish_span("one");
+            }
+        "#},
+    )
+    .expect("src/a.rs");
+    repo.file(
+        "src/b.rs",
+        indoc! {r#"
+            pub fn check_two(raw: &str) {
+                setup_two();
+                extra_two();
+                start_span("two");
+                let cleaned = raw.trim();
+                if cleaned.is_empty() {
+                    emit_err("two");
+                }
+                finish_span("two");
+            }
+        "#},
+    )
+    .expect("src/b.rs");
+
+    let dir_str = repo.path().display().to_string();
+    let (code, stdout, stderr) = run_kiban_bin(&[
+        "refactor",
+        "--dir",
+        &dir_str,
+        "--lsp",
+        "--helper-name",
+        "shared_check",
+        "--roi-multiplier",
+        "1.0",
+        "--json",
+    ]);
+    assert_eq!(
+        code,
+        ExitCode::SUCCESS,
+        "refactor --lsp exits 0; err={stderr}"
+    );
+    let parsed: Value = serde_json::from_str(&stdout).expect("refactor json");
+    assert_eq!(parsed["applied"], Value::Bool(false));
+    let has_edit_plan = !parsed["edit_plan"].is_null();
+    assert!(
+        has_edit_plan,
+        "expected refactor edit_plan with LSP enrichment: {parsed}"
+    );
 }

@@ -11,10 +11,13 @@ use kiban_core::trust::TrustLevel;
 use serde_json::{Value, json};
 
 use super::{LspConnection, read_framed_json, write_framed_json};
-use crate::LspBridge;
-use crate::config::{CliLspOverride, ExecutionSurface, LspBridgeConfig, ServerOverlay, ServerSpec};
+use crate::config::{
+    CliLspOverride, ExecutionSurface, FeatureMaskOverlay, LspBridgeConfig, ServerOverlay,
+    ServerSpec,
+};
 use crate::encoding::OffsetEncoding;
 use crate::queries::CallDirection;
+use crate::{LspBridge, has_root_marker};
 
 #[test]
 fn framing_round_trips_content_length_messages() {
@@ -244,5 +247,156 @@ fn loopback_tcp_timeout_degrades_gracefully_with_evidence_note() {
         bridge.evidence_notes()
     );
     drop(bridge);
+    let _ = server_thread.join();
+}
+
+#[test]
+fn untrusted_lsp_server_blocks_stdio_and_records_evidence() {
+    let suite = Suite::new("lsp-untrusted-block");
+    let repo = suite.scenario("repo");
+    let spec = ServerSpec::new("rust-analyzer", &["rust"], "rust-analyzer", &[], &[]);
+    assert!(has_root_marker(&spec, repo.path()));
+
+    let mut cfg = LspBridgeConfig::default();
+    cfg.servers.insert(
+        "rust-analyzer".to_owned(),
+        ServerOverlay {
+            socket: Some(format!(
+                "unix://{}",
+                repo.path().join("missing.sock").display()
+            )),
+            ..ServerOverlay::default()
+        },
+    );
+    let mut bridge = LspBridge::new(
+        repo.path().to_path_buf(),
+        cfg,
+        ExecutionSurface::LspServer,
+        CliLspOverride::Inherit,
+        TrustLevel::Untrusted,
+    );
+    assert_ne!(format!("{bridge:?}"), "");
+    assert!(!bridge.is_connected("rust"));
+    assert_eq!(
+        bridge
+            .pull_diagnostics("rust", "src/lib.rs", "fn a() {}\n")
+            .len(),
+        0
+    );
+    assert!(
+        bridge
+            .evidence_notes()
+            .iter()
+            .any(|n| n.reason.contains("untrusted")),
+        "expected untrusted spawn refusal note: {:?}",
+        bridge.evidence_notes()
+    );
+}
+
+#[cfg(unix)]
+fn assert_all_queries_empty(bridge: &mut LspBridge) {
+    let src = "fn demo() {}\n";
+    assert!(
+        bridge
+            .hover_signature("rust", "src/lib.rs", src, 3)
+            .is_none()
+    );
+    assert_eq!(bridge.inlay_hints("rust", "src/lib.rs", src, 0, 1).len(), 0);
+    assert_eq!(bridge.semantic_tokens("rust", "src/lib.rs", src).len(), 0);
+    assert_eq!(bridge.definitions("rust", "src/lib.rs", src, 3).len(), 0);
+    assert!(bridge.references("rust", "src/lib.rs", src, 3).is_none());
+    assert!(
+        bridge
+            .call_hierarchy("rust", "src/lib.rs", src, 3, CallDirection::Outgoing)
+            .is_none()
+    );
+    assert_eq!(bridge.pull_diagnostics("rust", "src/lib.rs", src).len(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn disabled_features_and_jsonrpc_errors_degrade_cleanly_across_all_queries() {
+    let suite = Suite::new("lsp-error-degrade");
+    let repo = suite.scenario("repo");
+    let sock_path = repo.path().join("err-lsp.sock");
+    let listener = UnixListener::bind(&sock_path).expect("bind unix socket");
+
+    let server_thread = thread::spawn(move || {
+        for _ in 0..2 {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut writer = stream;
+            while let Ok(Some(msg)) = read_framed_json(&mut reader) {
+                let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+                if method == "exit" {
+                    break;
+                }
+                let Some(id) = msg.get("id").and_then(Value::as_u64) else {
+                    continue;
+                };
+                let resp = if method == "initialize" {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": { "capabilities": { "positionEncoding": "utf-8" } }
+                    })
+                } else {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32601, "message": "method unsupported" }
+                    })
+                };
+                let _ = write_framed_json(&mut writer, &resp);
+            }
+        }
+    });
+
+    let mut disabled_cfg = LspBridgeConfig::default();
+    disabled_cfg.servers.insert(
+        "rust-analyzer".to_owned(),
+        ServerOverlay {
+            socket: Some(format!("unix://{}", sock_path.display())),
+            features: Some(FeatureMaskOverlay {
+                type_queries: Some(false),
+                references: Some(false),
+                call_hierarchy: Some(false),
+                semantic_tokens: Some(false),
+                diagnostics: Some(false),
+            }),
+            ..ServerOverlay::default()
+        },
+    );
+    let mut disabled = LspBridge::new(
+        repo.path().to_path_buf(),
+        disabled_cfg,
+        ExecutionSurface::CliCheck,
+        CliLspOverride::Inherit,
+        TrustLevel::Trusted,
+    );
+    assert_all_queries_empty(&mut disabled);
+    assert!(disabled.is_connected("rust"));
+    drop(disabled);
+
+    let mut err_cfg = LspBridgeConfig::default();
+    err_cfg.servers.insert(
+        "rust-analyzer".to_owned(),
+        ServerOverlay {
+            socket: Some(format!("unix://{}", sock_path.display())),
+            ..ServerOverlay::default()
+        },
+    );
+    let mut degraded = LspBridge::new(
+        repo.path().to_path_buf(),
+        err_cfg,
+        ExecutionSurface::CliCheck,
+        CliLspOverride::Inherit,
+        TrustLevel::Trusted,
+    );
+    assert_all_queries_empty(&mut degraded);
+    assert!(degraded.evidence_notes().len() >= 7);
+    drop(degraded);
     let _ = server_thread.join();
 }

@@ -261,3 +261,6 @@ pub(crate) fn enrich_check_report(
     sort_diagnostics(&mut report.diagnostics);
     Ok(())
 }
+
+#[cfg(all(test, unix))]
+mod tests;

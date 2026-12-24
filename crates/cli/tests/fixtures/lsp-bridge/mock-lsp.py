@@ -39,6 +39,17 @@ while True:
             "id": mid,
             "result": {"capabilities": {"positionEncoding": "utf-8"}},
         })
+    elif method == "textDocument/hover":
+        send({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "contents": {
+                    "kind": "markdown",
+                    "value": "```rust\n&str\n```",
+                }
+            },
+        })
     elif method == "textDocument/references":
         send({"jsonrpc": "2.0", "id": mid, "result": []})
     elif method == "textDocument/prepareCallHierarchy":
