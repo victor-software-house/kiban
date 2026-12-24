@@ -167,6 +167,12 @@ fn apply_fix_pass(
 ) -> Result<FixPassStatus> {
     let edit_plan = build_edit_plan_from_diagnostics(repo_root, &report.diagnostics)?;
     if edit_plan.confidence < min_confidence {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "kiban check: fixes skipped: confidence {:.2} below --min-confidence {:.2}",
+            edit_plan.confidence,
+            min_confidence
+        );
         return Ok(FixPassStatus::Clean);
     }
     let fixed = apply_fixes(repo_root, &report.diagnostics)?;

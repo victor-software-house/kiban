@@ -150,7 +150,9 @@ pub fn find_matches_with_hooks(
         let func = compile_luau_chunk(&lua, predicate, "@stm_where")?;
         let mut kept = Vec::with_capacity(report.matches.len());
         for matched in report.matches {
-            bind_captures(&lua, &matched.captures)?;
+            let env = new_match_env(&lua, &matched.captures)?;
+            func.set_environment(env)
+                .map_err(|err| KibanError::luau(None, err.to_string()))?;
             deadline.set(Instant::now());
             let val: Value = func
                 .call(())
@@ -176,8 +178,10 @@ pub fn eval_luau_predicate(
     timeout_ms: u64,
 ) -> Result<bool, KibanError> {
     let (lua, deadline) = new_pure_sandbox(timeout_ms)?;
-    bind_captures(&lua, captures)?;
     let func = compile_luau_chunk(&lua, luau_expr, "@stm_where")?;
+    let env = new_match_env(&lua, captures)?;
+    func.set_environment(env)
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
     deadline.set(Instant::now());
     let val: Value = func
         .call(())
@@ -197,8 +201,10 @@ pub fn eval_luau_transform(
     timeout_ms: u64,
 ) -> Result<String, KibanError> {
     let (lua, deadline) = new_pure_sandbox(timeout_ms)?;
-    bind_captures(&lua, captures)?;
     let func = compile_luau_chunk(&lua, luau_body, "@stm_transform")?;
+    let env = new_match_env(&lua, captures)?;
+    func.set_environment(env)
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
     deadline.set(Instant::now());
     let val: Value = func
         .call(())
@@ -232,11 +238,10 @@ pub fn eval_luau_transform(
 
 fn compile_luau_chunk(lua: &Lua, body: &str, name: &str) -> Result<Function, KibanError> {
     let trimmed = body.trim();
-    if !trimmed.contains("return")
-        && let Ok(expr_fn) = lua
-            .load(format!("return ({trimmed})"))
-            .set_name(name)
-            .into_function()
+    if let Ok(expr_fn) = lua
+        .load(format!("return ({trimmed})"))
+        .set_name(name)
+        .into_function()
     {
         return Ok(expr_fn);
     }
@@ -300,7 +305,27 @@ fn new_pure_sandbox(timeout_ms: u64) -> Result<(Lua, Rc<Cell<Instant>>), KibanEr
     Ok((lua, start))
 }
 
-fn bind_captures(lua: &Lua, captures: &BTreeMap<String, CaptureSpan>) -> Result<(), KibanError> {
+fn new_match_env(lua: &Lua, captures: &BTreeMap<String, CaptureSpan>) -> Result<Table, KibanError> {
+    let env = lua
+        .create_table()
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
+    let mt = lua
+        .create_table()
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
+    mt.set("__index", lua.globals())
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
+    env.set_metatable(Some(mt))
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
+    let tbl = build_captures_table(lua, captures)?;
+    env.set("captures", tbl)
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
+    Ok(env)
+}
+
+fn build_captures_table(
+    lua: &Lua,
+    captures: &BTreeMap<String, CaptureSpan>,
+) -> Result<Table, KibanError> {
     let tbl: Table = lua
         .create_table_with_capacity(0, captures.len())
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
@@ -320,9 +345,7 @@ fn bind_captures(lua: &Lua, captures: &BTreeMap<String, CaptureSpan>) -> Result<
                 .map_err(|err| KibanError::luau(None, err.to_string()))?;
         }
     }
-    lua.globals()
-        .set("captures", tbl)
-        .map_err(|err| KibanError::luau(None, err.to_string()))
+    Ok(tbl)
 }
 
 fn match_node(

@@ -64,6 +64,38 @@ fn variadic_list_slot_luau_predicate_and_sandbox_guards() {
     .expect("run multi-line luau hook");
     assert_eq!(multi.matches.len(), 2, "multi-line check filters");
 
+    // Expressions containing `"return"` in a string literal still compile as
+    // expressions.
+    let lit_expr = find_matches_with_hooks(
+        &tpl,
+        &tree,
+        src,
+        &cfg,
+        Some("captures.ARGS[1] ~= \"return\""),
+    )
+    .expect("run expression with return literal");
+    assert_eq!(
+        lit_expr.matches.len(),
+        4,
+        "expression with return literal compiles cleanly"
+    );
+
+    // Per-match environment prevents globals written by one match from leaking
+    // to the next.
+    let isolated = find_matches_with_hooks(
+        &tpl,
+        &tree,
+        src,
+        &cfg,
+        Some("seen = (seen or 0) + 1; return seen == 1"),
+    )
+    .expect("run stateful predicate");
+    assert_eq!(
+        isolated.matches.len(),
+        4,
+        "each match evaluates in an isolated environment"
+    );
+
     // Blocked I/O fails in sandbox.
     let io_err = eval_luau_predicate("io.open('/etc/passwd')", &BTreeMap::new(), 10);
     assert!(io_err.is_err(), "io global must stay blocked");
