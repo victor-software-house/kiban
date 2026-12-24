@@ -3,8 +3,8 @@
 use kiban_core::error::KibanError;
 
 use super::{
-    independence_violates, layer_edge_violates, matches_any_pattern, matches_waiver,
-    protected_violates,
+    compile_slice_regex, independence_violates, layer_edge_violates, matches_any_pattern,
+    matches_waiver, protected_violates,
 };
 use crate::config::ArchConfig;
 
@@ -59,8 +59,9 @@ pub fn validate_policy_examples(config: &ArchConfig) -> Result<(), KibanError> {
     }
 
     for rule in &config.independence {
+        let slice_re = compile_slice_regex(rule)?;
         for (src, dst) in &rule.examples.allow {
-            if independence_violates(rule, src, dst)?
+            if independence_violates(rule, slice_re.as_ref(), src, dst)
                 && matches_waiver(&rule.ignore_imports, src, dst).is_none()
             {
                 return Err(KibanError::Plan(format!(
@@ -70,7 +71,7 @@ pub fn validate_policy_examples(config: &ArchConfig) -> Result<(), KibanError> {
             }
         }
         for (src, dst) in &rule.examples.deny {
-            if !independence_violates(rule, src, dst)?
+            if !independence_violates(rule, slice_re.as_ref(), src, dst)
                 || matches_waiver(&rule.ignore_imports, src, dst).is_some()
             {
                 return Err(KibanError::Plan(format!(

@@ -1,7 +1,6 @@
 //! Target path resolution and Cargo workspace dependency discovery.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 use super::{ModuleEdge, ModuleNode, ModuleRole};
@@ -12,10 +11,11 @@ pub(super) struct CrateMeta {
     dir: String,
 }
 
-pub(super) fn discover_cargo_crates(repo_root: &Path) -> Vec<CrateMeta> {
+pub(super) fn discover_cargo_crates_with(
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Vec<CrateMeta> {
     let mut out = Vec::new();
-    let root_manifest = repo_root.join("Cargo.toml");
-    let Ok(text) = fs::read_to_string(&root_manifest) else {
+    let Some(text) = read_file("Cargo.toml") else {
         return out;
     };
     let Ok(parsed) = toml::from_str::<toml::Value>(&text) else {
@@ -40,8 +40,9 @@ pub(super) fn discover_cargo_crates(repo_root: &Path) -> Vec<CrateMeta> {
             let Some(rel_dir) = member.as_str() else {
                 continue;
             };
-            let manifest = repo_root.join(rel_dir).join("Cargo.toml");
-            let Ok(m_text) = fs::read_to_string(manifest) else {
+            let trimmed_dir = rel_dir.trim_end_matches('/');
+            let manifest_rel = format!("{trimmed_dir}/Cargo.toml");
+            let Some(m_text) = read_file(&manifest_rel) else {
                 continue;
             };
             let Ok(m_val) = toml::from_str::<toml::Value>(&m_text) else {
@@ -54,7 +55,7 @@ pub(super) fn discover_cargo_crates(repo_root: &Path) -> Vec<CrateMeta> {
             {
                 out.push(CrateMeta {
                     name: name.to_owned(),
-                    dir: rel_dir.trim_end_matches('/').to_owned(),
+                    dir: trimmed_dir.to_owned(),
                 });
             }
         }
@@ -67,6 +68,48 @@ pub(super) fn discover_cargo_crates(repo_root: &Path) -> Vec<CrateMeta> {
             .then_with(|| a.name.cmp(&b.name))
     });
     out
+}
+
+/// Maps Go dirs and Swift targets to node IDs.
+pub(super) fn build_dir_index(
+    nodes: &[ModuleNode],
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> BTreeMap<String, usize> {
+    let go_module = read_file("go.mod").and_then(|text| {
+        text.lines()
+            .find_map(|line| line.trim().strip_prefix("module ").map(str::trim))
+            .filter(|m| !m.is_empty())
+            .map(str::to_owned)
+    });
+
+    let mut index = BTreeMap::new();
+    for node in nodes {
+        if has_ext(&node.path, "go") {
+            if let Some((dir, _)) = node.path.rsplit_once('/')
+                && !dir.is_empty()
+            {
+                index.entry(dir.to_owned()).or_insert(node.id);
+                if let Some(ref module_prefix) = go_module {
+                    index
+                        .entry(format!("{module_prefix}/{dir}"))
+                        .or_insert(node.id);
+                }
+            }
+        } else if has_ext(&node.path, "swift")
+            && let Some(rest) = node.path.strip_prefix("Sources/")
+            && let Some((target, _)) = rest.split_once('/')
+            && !target.is_empty()
+        {
+            index.entry(target.to_owned()).or_insert(node.id);
+        }
+    }
+    index
+}
+
+fn has_ext(path: &str, expected: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(expected))
 }
 
 pub(super) fn owner_for_path(path: &str, crates: &[CrateMeta]) -> String {
@@ -103,10 +146,11 @@ pub(super) fn resolve_or_create_target(
     src: &ModuleNode,
     specifier: &str,
     crates: &[CrateMeta],
+    dir_index: &BTreeMap<String, usize>,
     nodes: &mut Vec<ModuleNode>,
     path_to_id: &mut BTreeMap<String, usize>,
 ) -> usize {
-    if let Some(found) = try_resolve_internal(src, specifier, crates, path_to_id) {
+    if let Some(found) = try_resolve_internal(src, specifier, crates, dir_index, path_to_id) {
         return found;
     }
     let ext_key = format!("ext:{}", normalize_external_name(specifier));
@@ -131,6 +175,7 @@ fn try_resolve_internal(
     src: &ModuleNode,
     specifier: &str,
     crates: &[CrateMeta],
+    dir_index: &BTreeMap<String, usize>,
     path_to_id: &BTreeMap<String, usize>,
 ) -> Option<usize> {
     let src_dir = src.path.rsplit_once('/').map_or("", |(dir, _)| dir);
@@ -196,19 +241,10 @@ fn try_resolve_internal(
             }
         }
     }
-    if let Some(rest) = specifier.strip_prefix("super::") {
-        let parent_dir = src_dir.rsplit_once('/').map_or("", |(p, _)| p);
-        let seg = first_rust_segment(rest);
-        for candidate in [
-            format!("{parent_dir}/{seg}.rs"),
-            format!("{parent_dir}/{seg}/mod.rs"),
-            format!("{src_dir}/{seg}.rs"),
-        ] {
-            let trimmed = candidate.trim_start_matches('/');
-            if let Some(&id) = path_to_id.get(trimmed) {
-                return Some(id);
-            }
-        }
+    if let Some(rest) = specifier.strip_prefix("super::")
+        && let Some(id) = resolve_rust_super(&src.path, src_dir, rest, path_to_id)
+    {
+        return Some(id);
     }
 
     // Cross-crate Rust import (`kiban_core::...` -> crate `kiban-core`).
@@ -227,17 +263,55 @@ fn try_resolve_internal(
         }
     }
 
-    // Direct repo-relative match (Go internal packages, Swift modules).
-    for (path, &id) in path_to_id {
-        if path == specifier
-            || path.ends_with(&format!("/{specifier}.go"))
-            || path.contains(&format!("/{specifier}/"))
-            || path.starts_with(&format!("{specifier}/"))
-        {
-            return Some(id);
-        }
+    // Qualified Rust paths that did not match a local crate are external
+    // (`std::`, `serde::`).
+    if specifier.contains("::") {
+        return None;
+    }
+
+    // Exact path match or preindexed Go/Swift internal module target.
+    if let Some(&id) = path_to_id.get(specifier) {
+        return Some(id);
+    }
+    if (has_ext(&src.path, "go") || has_ext(&src.path, "swift"))
+        && let Some(&id) = dir_index.get(specifier)
+    {
+        return Some(id);
     }
     None
+}
+
+fn resolve_rust_super(
+    src_path: &str,
+    src_dir: &str,
+    rest: &str,
+    path_to_id: &BTreeMap<String, usize>,
+) -> Option<usize> {
+    let parent_dir = src_dir.rsplit_once('/').map_or("", |(p, _)| p);
+    let seg = first_rust_segment(rest);
+    let is_mod_rs = src_path.ends_with("/mod.rs") || src_path == "mod.rs";
+    let candidates = if is_mod_rs {
+        [
+            format!("{parent_dir}/{seg}.rs"),
+            format!("{parent_dir}/{seg}/mod.rs"),
+            format!("{parent_dir}.rs"),
+            format!("{parent_dir}/mod.rs"),
+            format!("{src_dir}/{seg}.rs"),
+            format!("{src_dir}/{seg}/mod.rs"),
+        ]
+    } else {
+        [
+            format!("{src_dir}/{seg}.rs"),
+            format!("{src_dir}/{seg}/mod.rs"),
+            format!("{src_dir}.rs"),
+            format!("{src_dir}/mod.rs"),
+            format!("{parent_dir}/{seg}.rs"),
+            format!("{parent_dir}/{seg}/mod.rs"),
+        ]
+    };
+    candidates
+        .into_iter()
+        .find_map(|c| path_to_id.get(c.trim_start_matches('/')).copied())
 }
 
 fn first_rust_segment(spec: &str) -> &str {
@@ -277,20 +351,20 @@ fn join_posix_relative(base_dir: &str, rel: &str) -> String {
     parts.join("/")
 }
 
-pub(super) fn add_cargo_manifest_edges(
-    repo_root: &Path,
+pub(super) fn add_cargo_manifest_edges_with(
+    read_file: &dyn Fn(&str) -> Option<String>,
     crates: &[CrateMeta],
     nodes: &mut Vec<ModuleNode>,
     path_to_id: &mut BTreeMap<String, usize>,
     edges: &mut Vec<ModuleEdge>,
 ) {
     for meta in crates {
-        let manifest_path = if meta.dir.is_empty() {
-            repo_root.join("Cargo.toml")
+        let manifest_rel = if meta.dir.is_empty() {
+            "Cargo.toml".to_owned()
         } else {
-            repo_root.join(&meta.dir).join("Cargo.toml")
+            format!("{}/Cargo.toml", meta.dir)
         };
-        let Ok(text) = fs::read_to_string(manifest_path) else {
+        let Some(text) = read_file(&manifest_rel) else {
             continue;
         };
         let Ok(parsed) = toml::from_str::<toml::Value>(&text) else {

@@ -4,9 +4,10 @@ mod examples;
 #[cfg(test)]
 mod tests;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use globset::Glob;
+use globset::{Glob, GlobMatcher};
 use kiban_core::diagnostic::{Diagnostic, RelatedLocation};
 use kiban_core::error::KibanError;
 use kiban_core::plan::Severity;
@@ -195,6 +196,7 @@ fn evaluate_forbidden(
         if !rule.allow_indirect_imports {
             let direct_pairs: BTreeSet<(usize, usize)> =
                 graph.edges.iter().map(|e| (e.from, e.to)).collect();
+            let prod_adj = build_prod_adj(graph);
             for src in &graph.nodes {
                 if src.role == ModuleRole::External
                     || src.role == ModuleRole::Test
@@ -202,7 +204,7 @@ fn evaluate_forbidden(
                 {
                     continue;
                 }
-                for dst_id in reachable_prod_nodes(graph, src.id) {
+                for dst_id in reachable_prod_nodes(&prod_adj, src.id) {
                     if direct_pairs.contains(&(src.id, dst_id)) {
                         continue;
                     }
@@ -261,6 +263,7 @@ fn evaluate_independence(
         if rule.severity == Severity::Off {
             continue;
         }
+        let slice_re = compile_slice_regex(rule)?;
         let mut used_waivers = BTreeSet::new();
         for edge in &graph.edges {
             if edge.is_dev {
@@ -270,7 +273,7 @@ fn evaluate_independence(
             else {
                 continue;
             };
-            if !independence_violates(rule, &src.path, &dst.path)? {
+            if !independence_violates(rule, slice_re.as_ref(), &src.path, &dst.path) {
                 continue;
             }
             if let Some(w_idx) = matches_waiver(&rule.ignore_imports, &src.path, &dst.path) {
@@ -565,14 +568,23 @@ fn layer_rank(spec: &LayerSpec, path: &str) -> Option<usize> {
     None
 }
 
+pub(super) fn compile_slice_regex(rule: &IndependenceRule) -> Result<Option<Regex>, KibanError> {
+    rule.slice_pattern
+        .as_deref()
+        .map(|pat| {
+            Regex::new(pat)
+                .map_err(|err| KibanError::Plan(format!("invalid slice_pattern {pat:?}: {err}")))
+        })
+        .transpose()
+}
+
 pub(super) fn independence_violates(
     rule: &IndependenceRule,
+    slice_re: Option<&Regex>,
     src: &str,
     dst: &str,
-) -> Result<bool, KibanError> {
-    if let Some(pat) = &rule.slice_pattern {
-        let re = Regex::new(pat)
-            .map_err(|err| KibanError::Plan(format!("invalid slice_pattern {pat:?}: {err}")))?;
+) -> bool {
+    if let Some(re) = slice_re {
         let src_slice = re
             .captures(src)
             .and_then(|caps| caps.get(1))
@@ -584,7 +596,7 @@ pub(super) fn independence_violates(
         if let (Some(a), Some(b)) = (src_slice, dst_slice)
             && a != b
         {
-            return Ok(true);
+            return true;
         }
     }
     let src_idx = rule
@@ -595,33 +607,52 @@ pub(super) fn independence_violates(
         .modules
         .iter()
         .position(|pat| pattern_matches(pat, dst));
-    Ok(matches!((src_idx, dst_idx), (Some(a), Some(b)) if a != b))
+    matches!((src_idx, dst_idx), (Some(a), Some(b)) if a != b)
 }
 
 pub(super) fn protected_violates(rule: &ProtectedRule, src: &str, dst: &str) -> bool {
-    let dst_inside = pattern_matches(&rule.root, dst) || dst.starts_with(&rule.root);
+    let root_dir = format!("{}/", rule.root.trim_end_matches('/'));
+    let dst_inside =
+        pattern_matches(&rule.root, dst) || dst == rule.root || dst.starts_with(&root_dir);
     if !dst_inside {
         return false;
     }
-    let src_inside = pattern_matches(&rule.root, src) || src.starts_with(&rule.root);
+    let src_inside =
+        pattern_matches(&rule.root, src) || src == rule.root || src.starts_with(&root_dir);
     if src_inside {
         return false;
     }
     !matches_any_pattern(&rule.facade, dst)
 }
 
-fn reachable_prod_nodes(graph: &ModuleGraph, start: usize) -> BTreeSet<usize> {
+fn build_prod_adj(graph: &ModuleGraph) -> Vec<Vec<usize>> {
+    let mut adj = vec![Vec::new(); graph.nodes.len()];
+    for edge in &graph.edges {
+        if !edge.is_dev
+            && let Some(row) = adj.get_mut(edge.from)
+        {
+            row.push(edge.to);
+        }
+    }
+    adj
+}
+
+fn reachable_prod_nodes(prod_adj: &[Vec<usize>], start: usize) -> BTreeSet<usize> {
     let mut visited = BTreeSet::new();
     let mut queue = VecDeque::new();
-    for edge in &graph.edges {
-        if edge.from == start && !edge.is_dev && visited.insert(edge.to) {
-            queue.push_back(edge.to);
+    if let Some(first_hops) = prod_adj.get(start) {
+        for &nxt in first_hops {
+            if visited.insert(nxt) {
+                queue.push_back(nxt);
+            }
         }
     }
     while let Some(cur) = queue.pop_front() {
-        for &nxt in graph.neighbors(cur) {
-            if visited.insert(nxt) {
-                queue.push_back(nxt);
+        if let Some(neighbors) = prod_adj.get(cur) {
+            for &nxt in neighbors {
+                if visited.insert(nxt) {
+                    queue.push_back(nxt);
+                }
             }
         }
     }
@@ -671,13 +702,26 @@ pub(super) fn matches_any_pattern(patterns: &[String], text: &str) -> bool {
     patterns.iter().any(|pat| pattern_matches(pat, text))
 }
 
+thread_local! {
+    static GLOB_CACHE: RefCell<BTreeMap<String, Option<GlobMatcher>>> =
+        const { RefCell::new(BTreeMap::new()) };
+}
+
 pub(crate) fn pattern_matches(pattern: &str, text: &str) -> bool {
     if pattern == text {
         return true;
     }
-    if let Ok(glob) = Glob::new(pattern)
-        && glob.compile_matcher().is_match(text)
-    {
+    let glob_hit = GLOB_CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if !map.contains_key(pattern) {
+            let compiled = Glob::new(pattern).ok().map(|g| g.compile_matcher());
+            map.insert(pattern.to_owned(), compiled);
+        }
+        map.get(pattern)
+            .and_then(Option::as_ref)
+            .is_some_and(|matcher| matcher.is_match(text))
+    });
+    if glob_hit {
         return true;
     }
     let trimmed = pattern.trim_end_matches('/');

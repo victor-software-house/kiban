@@ -10,12 +10,13 @@ use std::fs;
 use std::path::Path;
 
 use kiban_index::FileIndexEntry;
+use kiban_syntax::lang::Language;
 use serde::{Deserialize, Serialize};
 
-use self::imports::extract_raw_imports;
+use self::imports::extract_raw_imports_from_source;
 use self::resolve::{
-    CrateMeta, add_cargo_manifest_edges, discover_cargo_crates, module_key_for_path,
-    owner_for_path, resolve_or_create_target,
+    CrateMeta, add_cargo_manifest_edges_with, build_dir_index, discover_cargo_crates_with,
+    module_key_for_path, owner_for_path, resolve_or_create_target,
 };
 
 /// Role of a node in the workspace module graph.
@@ -91,10 +92,18 @@ impl EvidenceSummary {
     }
 }
 
-/// Incremental per-file raw-import cache keyed by `(path, stub_hash)`.
+#[derive(Debug, Clone)]
+struct CachedStubEntry {
+    stub_hash: [u8; 32],
+    parse_healthy: bool,
+    imports: Vec<RawImport>,
+}
+
+/// Incremental per-file raw-import and parse-health cache keyed by `(path,
+/// stub_hash)`.
 #[derive(Debug, Clone, Default)]
 pub struct StubEdgeCache {
-    entries: BTreeMap<String, ([u8; 32], Vec<RawImport>)>,
+    entries: BTreeMap<String, CachedStubEntry>,
 }
 
 /// Raw import extracted from one file before cross-file target resolution.
@@ -131,17 +140,51 @@ pub struct ModuleGraph {
     path_to_id: BTreeMap<String, usize>,
 }
 
+enum SourceStore<'a> {
+    Disk(&'a Path),
+    Memory(&'a BTreeMap<String, String>),
+}
+
+impl SourceStore<'_> {
+    fn read_to_string(&self, rel: &str) -> Option<String> {
+        match self {
+            Self::Disk(root) => fs::read_to_string(root.join(rel)).ok(),
+            Self::Memory(map) => map.get(rel).cloned(),
+        }
+    }
+}
+
 impl ModuleGraph {
-    /// Builds a [`ModuleGraph`] from `entries`, reusing cached raw imports for
-    /// files whose `stub_hash` did not change.
+    /// Builds a [`ModuleGraph`] from `entries`, reusing cached raw imports and
+    /// parse-health results for files whose `stub_hash` did not change.
     #[must_use]
     pub fn build(repo_root: &Path, entries: &[FileIndexEntry], cache: &mut StubEdgeCache) -> Self {
+        Self::build_with_store(&SourceStore::Disk(repo_root), entries, cache)
+    }
+
+    /// Builds a [`ModuleGraph`] entirely from in-memory `sources` (for example,
+    /// blobs streamed from `git cat-file --batch`) without writing to disk.
+    #[must_use]
+    pub fn build_from_sources(
+        sources: &BTreeMap<String, String>,
+        entries: &[FileIndexEntry],
+        cache: &mut StubEdgeCache,
+    ) -> Self {
+        Self::build_with_store(&SourceStore::Memory(sources), entries, cache)
+    }
+
+    fn build_with_store(
+        store: &SourceStore<'_>,
+        entries: &[FileIndexEntry],
+        cache: &mut StubEdgeCache,
+    ) -> Self {
         let mut sorted: Vec<&FileIndexEntry> = entries.iter().collect();
         sorted.sort_by(|a, b| a.path.cmp(&b.path));
 
-        let crate_owners = discover_cargo_crates(repo_root);
+        let crate_owners = discover_cargo_crates_with(&|rel| store.read_to_string(rel));
         let mut nodes = Vec::with_capacity(sorted.len());
         let mut path_to_id = BTreeMap::new();
+        let mut raw_by_id: Vec<Vec<RawImport>> = Vec::with_capacity(sorted.len());
         let mut evidence = EvidenceSummary {
             parsed_files: sorted.len(),
             ..EvidenceSummary::default()
@@ -152,10 +195,36 @@ impl ModuleGraph {
             let owner = owner_for_path(&entry.path, &crate_owners);
             let module_key = module_key_for_path(&entry.path, &owner);
             let role = classify_role(&entry.path, entry);
-            let parse_healthy =
-                !entry.node_ids.is_empty() && check_file_parse_health(repo_root, entry);
+
+            let (parse_healthy, raws) = match cache.entries.get(&entry.path) {
+                Some(cached) if cached.stub_hash == entry.stub_hash => {
+                    (cached.parse_healthy, cached.imports.clone())
+                }
+                _ => {
+                    let source = store.read_to_string(&entry.path);
+                    let healthy = !entry.node_ids.is_empty()
+                        && source.as_deref().is_none_or(|src| {
+                            check_source_parse_health(src.as_bytes(), entry.lang)
+                        });
+                    let extracted =
+                        extract_raw_imports_from_source(source.as_deref().unwrap_or(""), entry);
+                    cache.entries.insert(
+                        entry.path.clone(),
+                        CachedStubEntry {
+                            stub_hash: entry.stub_hash,
+                            parse_healthy: healthy,
+                            imports: extracted.clone(),
+                        },
+                    );
+                    (healthy, extracted)
+                }
+            };
+
             if !parse_healthy {
                 evidence.parse_errors.push(entry.path.clone());
+            }
+            if raws.iter().any(|r| r.is_dynamic) {
+                evidence.unresolved_dynamic_imports.push(entry.path.clone());
             }
             path_to_id.insert(entry.path.clone(), id);
             nodes.push(ModuleNode {
@@ -167,38 +236,26 @@ impl ModuleGraph {
                 parse_healthy,
                 stub_hash: entry.stub_hash,
             });
-        }
-
-        // Extract raw imports (reusing cache when stub_hash matches).
-        let mut raw_by_id: Vec<Vec<RawImport>> = Vec::with_capacity(sorted.len());
-        for entry in &sorted {
-            let raws = if let Some((cached_hash, cached_imports)) = cache.entries.get(&entry.path)
-                && *cached_hash == entry.stub_hash
-            {
-                cached_imports.clone()
-            } else {
-                let extracted = extract_raw_imports(repo_root, entry);
-                cache
-                    .entries
-                    .insert(entry.path.clone(), (entry.stub_hash, extracted.clone()));
-                extracted
-            };
-            if raws.iter().any(|r| r.is_dynamic) {
-                evidence.unresolved_dynamic_imports.push(entry.path.clone());
-            }
             raw_by_id.push(raws);
         }
 
+        let dir_index = build_dir_index(&nodes, &|rel| store.read_to_string(rel));
+
         // Resolve direct imports and barrel `export *` edges.
-        let (mut edges, barrel_targets) =
-            resolve_direct_edges(&raw_by_id, &crate_owners, &mut nodes, &mut path_to_id);
+        let (mut edges, barrel_targets) = resolve_direct_edges(
+            &raw_by_id,
+            &crate_owners,
+            &dir_index,
+            &mut nodes,
+            &mut path_to_id,
+        );
 
         // Cycle-safe walk of `export *` barrels to record indirect edges.
         expand_barrel_reexports(&barrel_targets, &mut edges);
 
         // Add Cargo.toml crate dependency edges between workspace crates.
-        add_cargo_manifest_edges(
-            repo_root,
+        add_cargo_manifest_edges_with(
+            &|rel| store.read_to_string(rel),
             &crate_owners,
             &mut nodes,
             &mut path_to_id,
@@ -209,8 +266,8 @@ impl ModuleGraph {
             a.from
                 .cmp(&b.from)
                 .then_with(|| a.to.cmp(&b.to))
-                .then_with(|| a.line.cmp(&b.line))
                 .then_with(|| a.is_indirect.cmp(&b.is_indirect))
+                .then_with(|| a.line.cmp(&b.line))
         });
         edges.dedup_by(|a, b| a.from == b.from && a.to == b.to && a.is_indirect == b.is_indirect);
 
@@ -290,6 +347,7 @@ impl ModuleGraph {
 fn resolve_direct_edges(
     raw_by_id: &[Vec<RawImport>],
     crate_owners: &[CrateMeta],
+    dir_index: &BTreeMap<String, usize>,
     nodes: &mut Vec<ModuleNode>,
     path_to_id: &mut BTreeMap<String, usize>,
 ) -> (Vec<ModuleEdge>, BTreeMap<usize, Vec<usize>>) {
@@ -309,6 +367,7 @@ fn resolve_direct_edges(
                 &src_node,
                 &raw.specifier,
                 crate_owners,
+                dir_index,
                 nodes,
                 path_to_id,
             );
@@ -449,16 +508,12 @@ fn classify_role(path: &str, entry: &FileIndexEntry) -> ModuleRole {
     }
 }
 
-fn check_file_parse_health(repo_root: &Path, entry: &FileIndexEntry) -> bool {
-    let full = repo_root.join(&entry.path);
-    let Ok(bytes) = fs::read(full) else {
-        return true;
-    };
+fn check_source_parse_health(bytes: &[u8], lang: Language) -> bool {
     let mut parser = kiban_syntax::Parser::new();
-    if parser.set_language(&entry.lang.grammar()).is_err() {
+    if parser.set_language(&lang.grammar()).is_err() {
         return true;
     }
     parser
-        .parse(&bytes, None)
+        .parse(bytes, None)
         .is_some_and(|tree| !tree.root_node().has_error())
 }

@@ -107,22 +107,35 @@ pub fn scan_unified_diff_regressions(
     let mut diags = Vec::new();
     let mut current_file = String::new();
     let mut current_line = 0usize;
+    let mut remaining_new_lines = 0usize;
 
     for raw in unified_diff.lines() {
-        if let Some(rest) = raw.strip_prefix("+++ b/") {
-            rest.trim().clone_into(&mut current_file);
-            continue;
-        }
-        if raw.starts_with("@@ ") {
-            if let Some(new_start) = parse_hunk_new_start(raw) {
-                current_line = new_start;
+        if remaining_new_lines == 0 {
+            if let Some(rest) = raw.strip_prefix("+++ b/") {
+                rest.trim().clone_into(&mut current_file);
+                continue;
+            }
+            if raw.starts_with("@@ ") {
+                if let Some((new_start, new_count)) = parse_hunk_new_range(raw) {
+                    current_line = new_start;
+                    remaining_new_lines = new_count;
+                }
+                continue;
             }
             continue;
         }
-        if raw.starts_with('+') && !raw.starts_with("+++") {
-            let added = raw.get(1..).unwrap_or("");
+        if raw.starts_with('-') || raw.starts_with('\\') {
+            continue;
+        }
+        if raw.starts_with(' ') {
+            current_line += 1;
+            remaining_new_lines = remaining_new_lines.saturating_sub(1);
+            continue;
+        }
+        if let Some(added) = raw.strip_prefix('+') {
             let line_no = current_line.max(1);
             current_line += 1;
+            remaining_new_lines = remaining_new_lines.saturating_sub(1);
 
             if let Some(pat) = config
                 .disable_patterns
@@ -173,8 +186,9 @@ pub fn scan_unified_diff_regressions(
                     related: Vec::new(),
                 });
             }
-        } else if !raw.starts_with('-') {
+        } else {
             current_line += 1;
+            remaining_new_lines = remaining_new_lines.saturating_sub(1);
         }
     }
 
@@ -193,11 +207,14 @@ fn is_config_weakening_line(line: &str) -> bool {
         || trimmed.contains(r#"severity = "warn""#)
 }
 
-fn parse_hunk_new_start(header: &str) -> Option<usize> {
+fn parse_hunk_new_range(header: &str) -> Option<(usize, usize)> {
     let plus = header.find('+')?;
     let tail = header.get(plus + 1..)?;
-    let digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().ok()
+    let span = tail.split_whitespace().next()?;
+    match span.split_once(',') {
+        Some((start, count)) => Some((start.parse().ok()?, count.parse().ok()?)),
+        None => Some((span.parse().ok()?, 1)),
+    }
 }
 
 fn collect_dir_pairs(graph: &ModuleGraph, depth: usize) -> BTreeSet<(String, String)> {

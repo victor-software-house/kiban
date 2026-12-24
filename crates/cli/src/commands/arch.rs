@@ -1,9 +1,11 @@
 //! Handlers for `kiban arch`, `kiban arch dsm`, and shared `kiban check`
 //! architecture integration.
 
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::Command;
-use std::{env, fs, process};
+use std::process::{Command, Stdio};
+use std::thread;
 
 use anyhow::Result;
 use kiban_arch::{
@@ -11,7 +13,7 @@ use kiban_arch::{
     ModuleGraph, StubEdgeCache, build_dsm, render_dsm_ascii, render_dsm_html,
     run_architecture_audit,
 };
-use kiban_core::diagnostic::sort_diagnostics;
+use kiban_core::diagnostic::{Diagnostic, Span, sort_diagnostics};
 use kiban_core::plan::{Plan, Severity};
 use kiban_engine::checks::{Selector, rule_selected};
 use kiban_engine::engine::CheckReport;
@@ -103,8 +105,13 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
         args.changed
             .then(|| plan.repo.default_branch.as_deref().unwrap_or("main"))
     });
-    let baseline_graph = diff_ref.and_then(|git_ref| build_git_ref_graph(&repo_root, git_ref));
-    let unified_diff = diff_ref.and_then(|git_ref| read_git_diff(&repo_root, git_ref));
+    let resolved_base = diff_ref.and_then(|git_ref| resolve_merge_base(&repo_root, git_ref));
+    let baseline_graph = resolved_base
+        .as_deref()
+        .and_then(|base| build_git_ref_graph(&repo_root, base));
+    let unified_diff = resolved_base
+        .as_deref()
+        .and_then(|base| read_git_diff(&repo_root, base));
     let diff_ctx = AuditDiffContext {
         baseline_graph: baseline_graph.as_ref(),
         unified_diff: unified_diff.as_deref(),
@@ -178,8 +185,13 @@ pub(crate) fn run_arch_for_check(
     };
 
     let mut cache = StubEdgeCache::default();
-    let baseline_graph = diff_ref.and_then(|git_ref| build_git_ref_graph(repo_root, git_ref));
-    let unified_diff = diff_ref.and_then(|git_ref| read_git_diff(repo_root, git_ref));
+    let resolved_base = diff_ref.and_then(|git_ref| resolve_merge_base(repo_root, git_ref));
+    let baseline_graph = resolved_base
+        .as_deref()
+        .and_then(|base| build_git_ref_graph(repo_root, base));
+    let unified_diff = resolved_base
+        .as_deref()
+        .and_then(|base| read_git_diff(repo_root, base));
     let diff_ctx = AuditDiffContext {
         baseline_graph: baseline_graph.as_ref(),
         unified_diff: unified_diff.as_deref(),
@@ -194,6 +206,33 @@ pub(crate) fn run_arch_for_check(
         &diff_ctx,
         EvidencePolicy::FromConfig,
     )?;
+
+    if arch_report.evidence_failed && rule_selected(plan, selectors, "arch/evidence") {
+        report.diagnostics.push(Diagnostic {
+            rule_id: "arch/evidence".to_owned(),
+            severity: Severity::Error,
+            path: ".kiban/init.luau".to_owned(),
+            span: Span {
+                byte_start: 0,
+                byte_end: 0,
+                line: 1,
+                column: 1,
+                end_line: 1,
+                end_column: 1,
+            },
+            message: format!(
+                "architecture evidence incomplete ({} parse errors, {} unresolved dynamic imports)",
+                arch_report.evidence.parse_errors.len(),
+                arch_report.evidence.unresolved_dynamic_imports.len(),
+            ),
+            note: Some(
+                "fix syntax errors or dynamic imports, or disable architecture.require_evidence"
+                    .to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(),
+        });
+    }
 
     for diag in arch_report.diagnostics {
         if rule_selected(plan, selectors, &diag.rule_id) {
@@ -219,13 +258,31 @@ fn discover_markdown_files(repo_root: &Path, plan: &Plan) -> Result<Vec<String>>
     Ok(out)
 }
 
-fn read_git_diff(repo_root: &Path, git_ref: &str) -> Option<String> {
+fn resolve_merge_base(repo_root: &Path, git_ref: &str) -> Option<String> {
     if git_ref.starts_with('-') {
         return None;
     }
     let out = Command::new("git")
         .current_dir(repo_root)
-        .args(["diff", "--unified=0", git_ref, "--"])
+        .args(["merge-base", "HEAD", git_ref])
+        .output()
+        .ok();
+    match out {
+        Some(o) if o.status.success() => {
+            let sha = String::from_utf8(o.stdout).ok()?.trim().to_owned();
+            if sha.is_empty() { Some(git_ref.to_owned()) } else { Some(sha) }
+        }
+        _ => Some(git_ref.to_owned()),
+    }
+}
+
+fn read_git_diff(repo_root: &Path, base_ref: &str) -> Option<String> {
+    if base_ref.starts_with('-') {
+        return None;
+    }
+    let out = Command::new("git")
+        .current_dir(repo_root)
+        .args(["diff", "--unified=0", base_ref, "--"])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -234,60 +291,95 @@ fn read_git_diff(repo_root: &Path, git_ref: &str) -> Option<String> {
     String::from_utf8(out.stdout).ok()
 }
 
-fn build_git_ref_graph(repo_root: &Path, git_ref: &str) -> Option<ModuleGraph> {
-    if git_ref.starts_with('-') {
+fn build_git_ref_graph(repo_root: &Path, base_ref: &str) -> Option<ModuleGraph> {
+    if base_ref.starts_with('-') {
         return None;
     }
     let ls = Command::new("git")
         .current_dir(repo_root)
-        .args(["ls-tree", "-r", "--name-only", git_ref])
+        .args(["ls-tree", "-r", "--name-only", base_ref])
         .output()
         .ok()?;
     if !ls.status.success() {
         return None;
     }
     let paths_text = String::from_utf8(ls.stdout).ok()?;
+    let selected: Vec<(String, Option<Language>)> = paths_text
+        .lines()
+        .filter_map(|rel| {
+            let lang = Language::from_path(Path::new(rel));
+            let is_manifest =
+                rel == "Cargo.toml" || rel.ends_with("/Cargo.toml") || rel == "go.mod";
+            (lang.is_some() || is_manifest).then(|| (rel.to_owned(), lang))
+        })
+        .collect();
+    if selected.is_empty() {
+        return Some(ModuleGraph::default());
+    }
+
+    let mut child = Command::new("git")
+        .current_dir(repo_root)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+
+    let mut stdin = child.stdin.take()?;
+    let specs: Vec<String> = selected
+        .iter()
+        .map(|(rel, _)| format!("{base_ref}:{rel}\n"))
+        .collect();
+    let writer = thread::spawn(move || {
+        for spec in specs {
+            if stdin.write_all(spec.as_bytes()).is_err() {
+                break;
+            }
+        }
+    });
+
+    let stdout = child.stdout.take()?;
+    let mut reader = BufReader::new(stdout);
     let idx_cfg = IndexConfig::default();
+    let mut sources = BTreeMap::new();
     let mut entries = Vec::new();
+    let mut header = String::new();
 
-    // Stage ref files in a small in-memory parse pass so ModuleGraph sees exact
-    // baseline imports without spawning a worktree.
-    let tmp_base = env::temp_dir().join(format!(
-        "kiban-arch-ref-{}-{}",
-        process::id(),
-        blake3::hash(git_ref.as_bytes()).to_hex()
-    ));
-    let _ = fs::create_dir_all(&tmp_base);
-
-    for rel in paths_text.lines() {
-        let Some(lang) = Language::from_path(Path::new(rel)) else {
+    for (rel, lang_opt) in &selected {
+        header.clear();
+        if reader.read_line(&mut header).ok()? == 0 {
+            break;
+        }
+        let parts: Vec<&str> = header.split_whitespace().collect();
+        let Some(size) = parts.get(2).and_then(|s| s.parse::<usize>().ok()) else {
             continue;
         };
-        let spec = format!("{git_ref}:{rel}");
-        let show = Command::new("git")
-            .current_dir(repo_root)
-            .args(["show", &spec])
-            .output()
-            .ok()?;
-        if !show.status.success() {
-            continue;
+        let mut blob = vec![0u8; size];
+        if reader.read_exact(&mut blob).is_err() {
+            break;
         }
-        let target_path = tmp_base.join(rel);
-        if let Some(parent) = target_path.parent() {
-            let _ = fs::create_dir_all(parent);
+        let mut nl = [0u8; 1];
+        let _ = reader.read_exact(&mut nl);
+
+        if let Ok(text) = String::from_utf8(blob.clone()) {
+            sources.insert(rel.clone(), text);
         }
-        let _ = fs::write(&target_path, &show.stdout);
-        let mut parser = Parser::new();
-        if parser.set_language(&lang.grammar()).is_err() {
-            continue;
-        }
-        if let Some(tree) = parser.parse(&show.stdout, None) {
-            entries.push(extract_file_entry(rel, lang, &tree, &show.stdout, &idx_cfg));
+        if let Some(lang) = *lang_opt {
+            let mut parser = Parser::new();
+            if parser.set_language(&lang.grammar()).is_err() {
+                continue;
+            }
+            if let Some(tree) = parser.parse(&blob, None) {
+                entries.push(extract_file_entry(rel, lang, &tree, &blob, &idx_cfg));
+            }
         }
     }
 
+    let _ = writer.join();
+    let _ = child.wait();
+
     let mut cache = StubEdgeCache::default();
-    let graph = ModuleGraph::build(&tmp_base, &entries, &mut cache);
-    let _ = fs::remove_dir_all(&tmp_base);
-    Some(graph)
+    Some(ModuleGraph::build_from_sources(
+        &sources, &entries, &mut cache,
+    ))
 }

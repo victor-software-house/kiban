@@ -1,7 +1,9 @@
 //! Per-language raw import extraction for module graph construction.
 
 use std::collections::BTreeSet;
+#[cfg(test)]
 use std::fs;
+#[cfg(test)]
 use std::path::Path;
 
 use kiban_index::FileIndexEntry;
@@ -9,10 +11,18 @@ use kiban_syntax::lang::Language;
 
 use super::RawImport;
 
+#[cfg(test)]
 pub(super) fn extract_raw_imports(repo_root: &Path, entry: &FileIndexEntry) -> Vec<RawImport> {
-    let mut out = Vec::new();
     let full = repo_root.join(&entry.path);
     let source = fs::read_to_string(full).unwrap_or_default();
+    extract_raw_imports_from_source(&source, entry)
+}
+
+pub(super) fn extract_raw_imports_from_source(
+    source: &str,
+    entry: &FileIndexEntry,
+) -> Vec<RawImport> {
+    let mut out = Vec::new();
     if source.is_empty() {
         for imp in &entry.imports {
             out.push(RawImport {
@@ -26,13 +36,13 @@ pub(super) fn extract_raw_imports(repo_root: &Path, entry: &FileIndexEntry) -> V
     }
 
     match entry.lang {
-        Language::Rust => extract_rust_imports(&source, &mut out),
-        Language::TypeScript | Language::Tsx => extract_ts_imports(&source, &mut out),
-        Language::Go => extract_go_imports(&source, &mut out),
-        Language::Swift => extract_swift_imports(&source, &mut out),
-        Language::Nix => extract_nix_imports(&source, &mut out),
-        Language::Bash => extract_shell_imports(&source, &mut out),
-        Language::Luau => extract_luau_imports(&source, &mut out),
+        Language::Rust => extract_rust_imports(source, &mut out),
+        Language::TypeScript | Language::Tsx => extract_ts_imports(source, &mut out),
+        Language::Go => extract_go_imports(source, &mut out),
+        Language::Swift => extract_swift_imports(source, &mut out),
+        Language::Nix => extract_nix_imports(source, &mut out),
+        Language::Bash => extract_shell_imports(source, &mut out),
+        Language::Luau => extract_luau_imports(source, &mut out),
         Language::Toml | Language::Yaml => {}
     }
 

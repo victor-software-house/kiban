@@ -159,34 +159,28 @@ fn nominate_cycle_breakers(
     edge_counts: &BTreeMap<(usize, usize), usize>,
     config: &ArchConfig,
 ) -> Vec<(String, String)> {
-    // Score each internal directed pair `(u, v)` by edge count and whether
-    // removing `(u, v)` makes the component acyclic.
-    let mut internal_pairs: Vec<((usize, usize), usize)> = edge_counts
+    // Score each internal directed pair `(u, v)` once using the filtered
+    // component edge set (already excluding `mod::` and dev edges).
+    let internal_pairs: Vec<((usize, usize), usize)> = edge_counts
         .iter()
         .filter(|&(&(u, v), _)| comp_set.contains(&u) && comp_set.contains(&v))
         .map(|(&pair, &cnt)| (pair, cnt))
         .collect();
+    let comp_pairs: Vec<(usize, usize)> = internal_pairs.iter().map(|&(pair, _)| pair).collect();
 
-    internal_pairs.sort_by(|&(pair_a, cnt_a), &(pair_b, cnt_b)| {
-        let weight_a = breaker_cost(pair_a, cnt_a, comp, graph, config);
-        let weight_b = breaker_cost(pair_b, cnt_b, comp, graph, config);
-        weight_a
-            .total_cmp(&weight_b)
-            .then_with(|| pair_a.cmp(&pair_b))
-    });
+    let mut scored: Vec<(f64, (usize, usize))> = internal_pairs
+        .iter()
+        .map(|&(pair, cnt)| (breaker_cost(pair, cnt, comp, &comp_pairs, config), pair))
+        .collect();
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 
     // Pick a small cut of edges that breaks every cycle in the component.
     let mut removed: BTreeSet<(usize, usize)> = BTreeSet::new();
     let mut chosen = Vec::new();
-    for (pair, _) in internal_pairs {
-        if !scc_still_cyclic(
-            comp,
-            &edge_counts.keys().copied().collect::<Vec<_>>(),
-            &removed,
-        ) {
+    for (_, pair) in scored {
+        if !scc_still_cyclic(comp, &comp_pairs, &removed) {
             break;
         }
-        // Prefer edges that shrink the cycle right away.
         removed.insert(pair);
         if let (Some(src), Some(dst)) = (graph.nodes.get(pair.0), graph.nodes.get(pair.1)) {
             chosen.push((src.path.clone(), dst.path.clone()));
@@ -199,37 +193,31 @@ fn breaker_cost(
     pair: (usize, usize),
     edge_count: usize,
     comp: &[usize],
-    graph: &ModuleGraph,
+    comp_pairs: &[(usize, usize)],
     config: &ArchConfig,
 ) -> f64 {
     let base = f64::from(u32::try_from(edge_count).unwrap_or(u32::MAX));
-    // Favor cutting a single reverse edge or an upward-layer edge.
-    let out_from_src = graph
-        .neighbors(pair.0)
+    let out_from_src = comp_pairs
         .iter()
-        .filter(|target| comp.contains(target))
-        .count();
+        .filter(|&&(u, _)| u == pair.0)
+        .count()
+        .max(1);
     let out_factor = f64::from(u32::try_from(out_from_src).unwrap_or(1));
     let mut cost = base * out_factor;
-    if is_single_cut_breaker(comp, pair, graph) {
+    if is_single_cut_breaker(comp, pair, comp_pairs) {
         cost /= config.layer_breaker_weight.max(1.0);
     }
     cost
 }
 
-fn is_single_cut_breaker(comp: &[usize], candidate: (usize, usize), graph: &ModuleGraph) -> bool {
-    let comp_set: BTreeSet<usize> = comp.iter().copied().collect();
-    let mut pairs = Vec::new();
-    for &u in comp {
-        for &v in graph.neighbors(u) {
-            if comp_set.contains(&v) {
-                pairs.push((u, v));
-            }
-        }
-    }
+fn is_single_cut_breaker(
+    comp: &[usize],
+    candidate: (usize, usize),
+    comp_pairs: &[(usize, usize)],
+) -> bool {
     let mut removed = BTreeSet::new();
     removed.insert(candidate);
-    !scc_still_cyclic(comp, &pairs, &removed)
+    !scc_still_cyclic(comp, comp_pairs, &removed)
 }
 
 fn scc_still_cyclic(

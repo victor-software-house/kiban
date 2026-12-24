@@ -108,8 +108,22 @@ pub fn check_markdown_content(
             let start: usize = start_str.parse().unwrap_or(0);
             let end: usize = end_opt.and_then(|s| s.parse().ok()).unwrap_or(start);
 
-            let resolved = repo_root.join(md_dir).join(file_part);
-            let Ok(target_text) = fs::read_to_string(&resolved) else {
+            let clean_part = file_part.split_once('?').map_or(file_part, |(p, _)| p);
+            let decoded_part = clean_part.replace("%20", " ");
+            let resolved = decoded_part.strip_prefix('/').map_or_else(
+                || repo_root.join(md_dir).join(&decoded_part),
+                |abs| repo_root.join(abs),
+            );
+            let canonical_root = repo_root.canonicalize().ok();
+            let confined_target = resolved.canonicalize().ok().filter(|canon| {
+                canonical_root
+                    .as_ref()
+                    .is_some_and(|root| canon.starts_with(root))
+            });
+            let Some(target_text) = confined_target
+                .as_deref()
+                .and_then(|path| fs::read_to_string(path).ok())
+            else {
                 diags.push(Diagnostic {
                     rule_id: "docs/line-anchor".to_owned(),
                     severity,

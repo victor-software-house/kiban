@@ -109,17 +109,22 @@ fn evaluate_one_rule(
     }
 
     let dup_cfg = build_duplicate_config(rule);
+    let cand_sources: Vec<(&FileIndexEntry, String)> = candidates
+        .iter()
+        .filter_map(|cand| {
+            fs::read_to_string(repo_root.join(&cand.path))
+                .ok()
+                .map(|src| (*cand, src))
+        })
+        .collect();
 
     for slice in &slices {
-        for cand in &candidates {
+        for (cand, cand_src) in &cand_sources {
             if cand.path == slice.path || cand.lang != slice.lang {
                 continue;
             }
-            let Ok(cand_src) = fs::read_to_string(repo_root.join(&cand.path)) else {
-                continue;
-            };
             if let Some(hit_line) =
-                match_slice_against_candidate(slice, &cand.path, &cand_src, rule, &dup_cfg)
+                match_slice_against_candidate(slice, &cand.path, cand_src, rule, &dup_cfg)
             {
                 let note = rule.because.clone().unwrap_or_else(|| {
                     format!(
@@ -255,7 +260,7 @@ fn match_slice_against_candidate(
     // Stage 2: Check token overlap for short blocks when Tier 2 or 3 is on.
     let src_tokens = normalized_tokens(&slice.source);
     let cand_tokens = normalized_tokens(cand_src);
-    if src_tokens.len() < 4 || cand_tokens.len() < 4 {
+    if src_tokens.len() < 12 || cand_tokens.len() < 12 {
         return None;
     }
 

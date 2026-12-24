@@ -6,7 +6,8 @@ use kiban_syntax::Parser;
 use kiban_syntax::lang::Language;
 use rstest::rstest;
 
-use super::{ModuleGraph, ModuleRole, StubEdgeCache, extract_raw_imports};
+use super::imports::extract_raw_imports;
+use super::{ModuleGraph, ModuleRole, StubEdgeCache};
 
 fn index_entry(lang: Language, path: &str, src: &str) -> kiban_index::FileIndexEntry {
     let mut parser = Parser::new();
