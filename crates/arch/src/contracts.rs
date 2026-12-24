@@ -14,7 +14,7 @@ use kiban_core::plan::Severity;
 use regex::Regex;
 
 pub use self::examples::validate_policy_examples;
-use crate::config::{ArchConfig, IndependenceRule, LayerSpec, ProtectedRule};
+use crate::config::{ArchConfig, ForbiddenRule, IndependenceRule, LayerSpec, ProtectedRule};
 use crate::graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole};
 use crate::line_span;
 
@@ -156,6 +156,18 @@ fn evaluate_forbidden(
     evidence: EvidenceState,
     degraded: &mut Vec<String>,
 ) {
+    let has_transitive_rule = config
+        .forbidden
+        .iter()
+        .any(|rule| rule.severity != Severity::Off && !rule.allow_indirect_imports);
+    let direct_pairs: BTreeSet<(usize, usize)> = if has_transitive_rule {
+        graph.edges.iter().map(|e| (e.from, e.to)).collect()
+    } else {
+        BTreeSet::new()
+    };
+    let prod_adj = if has_transitive_rule { build_prod_adj(graph) } else { Vec::new() };
+    let mut reach_cache: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+
     for rule in &config.forbidden {
         if rule.severity == Severity::Off {
             continue;
@@ -194,50 +206,15 @@ fn evaluate_forbidden(
 
         // Check transitive paths when indirect imports are forbidden.
         if !rule.allow_indirect_imports {
-            let direct_pairs: BTreeSet<(usize, usize)> =
-                graph.edges.iter().map(|e| (e.from, e.to)).collect();
-            let prod_adj = build_prod_adj(graph);
-            for src in &graph.nodes {
-                if src.role == ModuleRole::External
-                    || src.role == ModuleRole::Test
-                    || !matches_any_pattern(&rule.from, &src.path)
-                {
-                    continue;
-                }
-                for dst_id in reachable_prod_nodes(&prod_adj, src.id) {
-                    if direct_pairs.contains(&(src.id, dst_id)) {
-                        continue;
-                    }
-                    let Some(dst) = graph.nodes.get(dst_id) else {
-                        continue;
-                    };
-                    if !matches_any_pattern(&rule.to, &dst.path) {
-                        continue;
-                    }
-                    if let Some(w_idx) = matches_waiver(&rule.ignore_imports, &src.path, &dst.path)
-                    {
-                        used_waivers.insert(w_idx);
-                        continue;
-                    }
-                    diags.push(Diagnostic {
-                        rule_id: "arch/forbidden".to_owned(),
-                        severity: rule.severity,
-                        path: src.path.clone(),
-                        span: line_span(1),
-                        message: format!(
-                            "forbidden contract {:?} blocks transitive path {} -> {}",
-                            rule.name, src.path, dst.path
-                        ),
-                        note: rule.because.clone(),
-                        fix: None,
-                        related: vec![RelatedLocation {
-                            path: dst.path.clone(),
-                            span: line_span(1),
-                            message: "forbidden transitive target".to_owned(),
-                        }],
-                    });
-                }
-            }
+            evaluate_forbidden_transitive(
+                graph,
+                rule,
+                &direct_pairs,
+                &prod_adj,
+                &mut reach_cache,
+                &mut used_waivers,
+                diags,
+            );
         }
 
         emit_stale_waivers(
@@ -249,6 +226,60 @@ fn evaluate_forbidden(
             degraded,
             diags,
         );
+    }
+}
+
+fn evaluate_forbidden_transitive(
+    graph: &ModuleGraph,
+    rule: &ForbiddenRule,
+    direct_pairs: &BTreeSet<(usize, usize)>,
+    prod_adj: &[Vec<usize>],
+    reach_cache: &mut BTreeMap<usize, BTreeSet<usize>>,
+    used_waivers: &mut BTreeSet<usize>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    for src in &graph.nodes {
+        if src.role == ModuleRole::External
+            || src.role == ModuleRole::Test
+            || !matches_any_pattern(&rule.from, &src.path)
+        {
+            continue;
+        }
+        let reachable = reach_cache
+            .entry(src.id)
+            .or_insert_with(|| reachable_prod_nodes(prod_adj, src.id));
+        for &dst_id in reachable.iter() {
+            if direct_pairs.contains(&(src.id, dst_id)) {
+                continue;
+            }
+            let Some(dst) = graph.nodes.get(dst_id) else {
+                continue;
+            };
+            if !matches_any_pattern(&rule.to, &dst.path) {
+                continue;
+            }
+            if let Some(w_idx) = matches_waiver(&rule.ignore_imports, &src.path, &dst.path) {
+                used_waivers.insert(w_idx);
+                continue;
+            }
+            diags.push(Diagnostic {
+                rule_id: "arch/forbidden".to_owned(),
+                severity: rule.severity,
+                path: src.path.clone(),
+                span: line_span(1),
+                message: format!(
+                    "forbidden contract {:?} blocks transitive path {} -> {}",
+                    rule.name, src.path, dst.path
+                ),
+                note: rule.because.clone(),
+                fix: None,
+                related: vec![RelatedLocation {
+                    path: dst.path.clone(),
+                    span: line_span(1),
+                    message: "forbidden transitive target".to_owned(),
+                }],
+            });
+        }
     }
 }
 

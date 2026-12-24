@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use self::imports::extract_raw_imports_from_source;
 use self::resolve::{
     CrateMeta, add_cargo_manifest_edges_with, build_dir_index, discover_cargo_crates_with,
-    module_key_for_path, owner_for_path, resolve_or_create_target,
+    expand_rust_group_specifiers, module_key_for_path, owner_for_path, resolve_or_create_target,
 };
 
 /// Role of a node in the workspace module graph.
@@ -182,7 +182,9 @@ impl ModuleGraph {
         let mut sorted: Vec<&FileIndexEntry> = entries.iter().collect();
         sorted.sort_by(|a, b| a.path.cmp(&b.path));
 
-        let crate_owners = discover_cargo_crates_with(&|rel| store.read_to_string(rel));
+        let entry_paths: Vec<&str> = sorted.iter().map(|e| e.path.as_str()).collect();
+        let crate_owners =
+            discover_cargo_crates_with(&entry_paths, &|rel| store.read_to_string(rel));
         let mut nodes = Vec::with_capacity(sorted.len());
         let mut path_to_id = BTreeMap::new();
         let mut raw_by_id: Vec<Vec<RawImport>> = Vec::with_capacity(sorted.len());
@@ -364,28 +366,32 @@ fn resolve_direct_edges(
             if raw.is_dynamic {
                 continue;
             }
-            let target_id = resolve_or_create_target(
-                &src_node,
-                &raw.specifier,
-                crate_owners,
-                dir_index,
-                nodes,
-                path_to_id,
-            );
-            if target_id == src_id {
-                continue;
+            for expanded in expand_rust_group_specifiers(&raw.specifier) {
+                let Some(target_id) = resolve_or_create_target(
+                    &src_node,
+                    &expanded,
+                    crate_owners,
+                    dir_index,
+                    nodes,
+                    path_to_id,
+                ) else {
+                    continue;
+                };
+                if target_id == src_id {
+                    continue;
+                }
+                if raw.is_barrel_reexport {
+                    barrel_targets.entry(src_id).or_default().push(target_id);
+                }
+                edges.push(ModuleEdge {
+                    from: src_id,
+                    to: target_id,
+                    raw_specifier: expanded,
+                    line: raw.line,
+                    is_indirect: false,
+                    is_dev,
+                });
             }
-            if raw.is_barrel_reexport {
-                barrel_targets.entry(src_id).or_default().push(target_id);
-            }
-            edges.push(ModuleEdge {
-                from: src_id,
-                to: target_id,
-                raw_specifier: raw.specifier.clone(),
-                line: raw.line,
-                is_indirect: false,
-                is_dev,
-            });
         }
     }
     (edges, barrel_targets)

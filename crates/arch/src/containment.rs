@@ -8,6 +8,7 @@ use std::fs;
 use std::path::Path;
 
 use globset::Glob;
+use kiban_core::cache::DuplicateFragment;
 use kiban_core::diagnostic::{Diagnostic, RelatedLocation};
 use kiban_core::plan::Severity;
 use kiban_duplicates::{DuplicateConfig, TestScope, detect_duplicates, extract_fragments};
@@ -27,6 +28,37 @@ struct ProtectedSlice {
     symbol_name: String,
     line: usize,
     source: String,
+}
+
+struct PreparedSlice<'a> {
+    slice: &'a ProtectedSlice,
+    virtual_path: String,
+    fragments: Vec<DuplicateFragment>,
+    raw_tokens: Vec<String>,
+    norm_tokens: Vec<String>,
+}
+
+struct PreparedCandidate<'a> {
+    entry: &'a FileIndexEntry,
+    fragments: Vec<DuplicateFragment>,
+    raw_tokens: Vec<String>,
+    norm_tokens: Vec<String>,
+}
+
+fn prepare_fragments(
+    parser: &mut Parser,
+    path: &str,
+    lang: Language,
+    src: &str,
+    dup_cfg: &DuplicateConfig,
+) -> Vec<DuplicateFragment> {
+    if parser.set_language(&lang.grammar()).is_err() {
+        return Vec::new();
+    }
+    let Some(tree) = parser.parse(src, None) else {
+        return Vec::new();
+    };
+    extract_fragments(path, lang, &tree, src.as_bytes(), dup_cfg)
 }
 
 /// Runs all Plane B containment rules on indexed workspace files.
@@ -109,22 +141,16 @@ fn evaluate_one_rule(
     }
 
     let dup_cfg = build_duplicate_config(rule);
-    let cand_sources: Vec<(&FileIndexEntry, String)> = candidates
-        .iter()
-        .filter_map(|cand| {
-            fs::read_to_string(repo_root.join(&cand.path))
-                .ok()
-                .map(|src| (*cand, src))
-        })
-        .collect();
+    let (prepared_slices, prepared_cands) =
+        prepare_containment_inputs(repo_root, &slices, &candidates, &dup_cfg);
 
-    for slice in &slices {
-        for (cand, cand_src) in &cand_sources {
-            if cand.path == slice.path || cand.lang != slice.lang {
+    for prep_slice in &prepared_slices {
+        let slice = prep_slice.slice;
+        for cand in &prepared_cands {
+            if cand.entry.path == slice.path || cand.entry.lang != slice.lang {
                 continue;
             }
-            if let Some(hit_line) =
-                match_slice_against_candidate(slice, &cand.path, cand_src, rule, &dup_cfg)
+            if let Some(hit_line) = match_slice_against_candidate(prep_slice, cand, rule, &dup_cfg)
             {
                 let note = rule.because.clone().unwrap_or_else(|| {
                     format!(
@@ -135,7 +161,7 @@ fn evaluate_one_rule(
                 diags.push(Diagnostic {
                     rule_id: "arch/containment".to_owned(),
                     severity: rule.severity,
-                    path: cand.path.clone(),
+                    path: cand.entry.path.clone(),
                     span: line_span(hit_line.max(1)),
                     message: format!(
                         "containment rule {:?}: copied protected code from {}#{}",
@@ -152,6 +178,49 @@ fn evaluate_one_rule(
             }
         }
     }
+}
+
+fn prepare_containment_inputs<'a>(
+    repo_root: &Path,
+    slices: &'a [ProtectedSlice],
+    candidates: &[&'a FileIndexEntry],
+    dup_cfg: &DuplicateConfig,
+) -> (Vec<PreparedSlice<'a>>, Vec<PreparedCandidate<'a>>) {
+    let mut parser = Parser::new();
+    let prepared_slices = slices
+        .iter()
+        .map(|slice| {
+            let virtual_path = format!("__protected__/{}", slice.path);
+            let fragments = prepare_fragments(
+                &mut parser,
+                &virtual_path,
+                slice.lang,
+                &slice.source,
+                dup_cfg,
+            );
+            PreparedSlice {
+                slice,
+                virtual_path,
+                fragments,
+                raw_tokens: raw_tokens(&slice.source),
+                norm_tokens: normalized_tokens(&slice.source),
+            }
+        })
+        .collect();
+    let prepared_cands = candidates
+        .iter()
+        .filter_map(|&cand| {
+            let src = fs::read_to_string(repo_root.join(&cand.path)).ok()?;
+            let fragments = prepare_fragments(&mut parser, &cand.path, cand.lang, &src, dup_cfg);
+            Some(PreparedCandidate {
+                entry: cand,
+                fragments,
+                raw_tokens: raw_tokens(&src),
+                norm_tokens: normalized_tokens(&src),
+            })
+        })
+        .collect();
+    (prepared_slices, prepared_cands)
 }
 
 fn resolve_protected_slices(
@@ -216,65 +285,75 @@ fn build_duplicate_config(rule: &ContainmentRule) -> DuplicateConfig {
 }
 
 fn match_slice_against_candidate(
-    slice: &ProtectedSlice,
-    cand_path: &str,
-    cand_src: &str,
+    slice: &PreparedSlice<'_>,
+    cand: &PreparedCandidate<'_>,
     rule: &ContainmentRule,
     dup_cfg: &DuplicateConfig,
 ) -> Option<usize> {
-    // Stage 1: Run kiban-duplicates across active tiers.
-    let mut parser = Parser::new();
-    if parser.set_language(&slice.lang.grammar()).is_ok()
-        && let (Some(tree_a), Some(tree_b)) = (
-            parser.parse(&slice.source, None),
-            parser.parse(cand_src, None),
-        )
-    {
-        let virtual_protected = format!("__protected__/{}", slice.path);
-        let frags_a = extract_fragments(
-            &virtual_protected,
-            slice.lang,
-            &tree_a,
-            slice.source.as_bytes(),
-            dup_cfg,
-        );
-        let frags_b =
-            extract_fragments(cand_path, slice.lang, &tree_b, cand_src.as_bytes(), dup_cfg);
-        if !frags_a.is_empty() && !frags_b.is_empty() {
-            let files = [
-                (virtual_protected.as_str(), frags_a.as_slice()),
-                (cand_path, frags_b.as_slice()),
-            ];
-            let diags = detect_duplicates(&files, dup_cfg, &BTreeMap::new());
-            for diag in diags {
-                if diag.path == cand_path {
-                    return Some(diag.span.line);
-                }
-                if let Some(rel) = diag.related.iter().find(|loc| loc.path == cand_path) {
-                    return Some(rel.span.line);
-                }
+    let cand_path = cand.entry.path.as_str();
+    // Stage 1: Run kiban-duplicates across precomputed AST fragments.
+    if !slice.fragments.is_empty() && !cand.fragments.is_empty() {
+        let files = [
+            (slice.virtual_path.as_str(), slice.fragments.as_slice()),
+            (cand_path, cand.fragments.as_slice()),
+        ];
+        let diags = detect_duplicates(&files, dup_cfg, &BTreeMap::new());
+        for diag in diags {
+            if diag.path == cand_path {
+                return Some(diag.span.line);
+            }
+            if let Some(rel) = diag.related.iter().find(|loc| loc.path == cand_path) {
+                return Some(rel.span.line);
             }
         }
     }
 
-    // Stage 2: Check token overlap for short blocks when Tier 2 or 3 is on.
-    let src_tokens = normalized_tokens(&slice.source);
-    let cand_tokens = normalized_tokens(cand_src);
-    if src_tokens.len() < 12 || cand_tokens.len() < 12 {
+    // Exact token check for Tier 1; multiset Jaccard for Tier 2 and 3.
+    if slice.raw_tokens.len() < 12 || cand.raw_tokens.len() < 12 {
         return None;
     }
 
-    if rule.tiers.contains(&1) && contains_subslice(&cand_tokens, &src_tokens) {
+    if rule.tiers.contains(&1) && contains_subslice(&cand.raw_tokens, &slice.raw_tokens) {
         return Some(1);
     }
 
     if rule.tiers.contains(&2) || rule.tiers.contains(&3) {
-        let sim = token_multiset_jaccard(&src_tokens, &cand_tokens);
+        let sim = token_multiset_jaccard(&slice.norm_tokens, &cand.norm_tokens);
         if sim >= rule.min_similarity {
             return Some(1);
         }
     }
     None
+}
+
+fn raw_tokens(src: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in src.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            current.push(ch);
+        } else {
+            if !current.is_empty() {
+                out.push(if current.chars().all(|c| c.is_ascii_digit()) {
+                    "NUM".to_owned()
+                } else {
+                    current.clone()
+                });
+                current.clear();
+            }
+            if !ch.is_whitespace() {
+                out.push(ch.to_string());
+            }
+        }
+    }
+    if !current.is_empty() {
+        out.push(if current.chars().all(|c| c.is_ascii_digit()) {
+            "NUM".to_owned()
+        } else {
+            current
+        });
+    }
+    out
 }
 
 fn normalized_tokens(src: &str) -> Vec<String> {

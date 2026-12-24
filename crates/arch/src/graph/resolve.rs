@@ -1,8 +1,9 @@
 //! Target path resolution and Cargo workspace dependency discovery.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use globset::Glob;
 use toml::Value as TomlValue;
 
 use super::{ModuleEdge, ModuleNode, ModuleRole};
@@ -14,13 +15,14 @@ pub(super) struct CrateMeta {
 }
 
 pub(super) fn discover_cargo_crates_with(
+    entry_paths: &[&str],
     read_file: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<CrateMeta> {
     let mut out = Vec::new();
     let Some(text) = read_file("Cargo.toml") else {
         return out;
     };
-    let Ok(parsed) = toml::from_str::<toml::Value>(&text) else {
+    let Ok(parsed) = toml::from_str::<TomlValue>(&text) else {
         return out;
     };
     if let Some(pkg) = parsed
@@ -33,32 +35,49 @@ pub(super) fn discover_cargo_crates_with(
             dir: String::new(),
         });
     }
+    let candidate_dirs = collect_ancestor_dirs(entry_paths);
+    let mut seen_dirs = BTreeSet::new();
     if let Some(members) = parsed
         .get("workspace")
         .and_then(|w| w.get("members"))
         .and_then(TomlValue::as_array)
     {
-        for member in members {
-            let Some(rel_dir) = member.as_str() else {
-                continue;
-            };
-            let trimmed_dir = rel_dir.trim_end_matches('/');
-            let manifest_rel = format!("{trimmed_dir}/Cargo.toml");
-            let Some(m_text) = read_file(&manifest_rel) else {
-                continue;
-            };
-            let Ok(m_val) = toml::from_str::<toml::Value>(&m_text) else {
-                continue;
-            };
-            if let Some(name) = m_val
-                .get("package")
-                .and_then(|p| p.get("name"))
-                .and_then(TomlValue::as_str)
-            {
-                out.push(CrateMeta {
-                    name: name.to_owned(),
-                    dir: trimmed_dir.to_owned(),
-                });
+        for member in members.iter().filter_map(TomlValue::as_str) {
+            let trimmed = member.trim_end_matches('/');
+            let matched_dirs: Vec<String> =
+                if trimmed.contains('*') || trimmed.contains('?') || trimmed.contains('[') {
+                    Glob::new(trimmed).ok().map_or_else(Vec::new, |glob| {
+                        let matcher = glob.compile_matcher();
+                        candidate_dirs
+                            .iter()
+                            .filter(|dir| matcher.is_match(dir.as_str()))
+                            .cloned()
+                            .collect()
+                    })
+                } else {
+                    vec![trimmed.to_owned()]
+                };
+            for dir in matched_dirs {
+                if !seen_dirs.insert(dir.clone()) {
+                    continue;
+                }
+                let manifest_rel = format!("{dir}/Cargo.toml");
+                let Some(m_text) = read_file(&manifest_rel) else {
+                    continue;
+                };
+                let Ok(m_val) = toml::from_str::<TomlValue>(&m_text) else {
+                    continue;
+                };
+                if let Some(name) = m_val
+                    .get("package")
+                    .and_then(|p| p.get("name"))
+                    .and_then(TomlValue::as_str)
+                {
+                    out.push(CrateMeta {
+                        name: name.to_owned(),
+                        dir,
+                    });
+                }
             }
         }
     }
@@ -70,6 +89,21 @@ pub(super) fn discover_cargo_crates_with(
             .then_with(|| a.name.cmp(&b.name))
     });
     out
+}
+
+fn collect_ancestor_dirs(entry_paths: &[&str]) -> BTreeSet<String> {
+    let mut dirs = BTreeSet::new();
+    for path in entry_paths {
+        let mut cur = *path;
+        while let Some((parent, _)) = cur.rsplit_once('/') {
+            if parent.is_empty() {
+                break;
+            }
+            dirs.insert(parent.to_owned());
+            cur = parent;
+        }
+    }
+    dirs
 }
 
 /// Maps Go dirs and Swift targets to node IDs.
@@ -149,13 +183,16 @@ pub(super) fn resolve_or_create_target(
     dir_index: &BTreeMap<String, usize>,
     nodes: &mut Vec<ModuleNode>,
     path_to_id: &mut BTreeMap<String, usize>,
-) -> usize {
+) -> Option<usize> {
     if let Some(found) = try_resolve_internal(src, specifier, crates, dir_index, path_to_id) {
-        return found;
+        return Some(found);
+    }
+    if is_rust_internal_specifier(specifier) {
+        return None;
     }
     let ext_key = format!("ext:{}", normalize_external_name(specifier));
     if let Some(&existing) = path_to_id.get(&ext_key) {
-        return existing;
+        return Some(existing);
     }
     let id = nodes.len();
     path_to_id.insert(ext_key.clone(), id);
@@ -168,7 +205,32 @@ pub(super) fn resolve_or_create_target(
         parse_healthy: true,
         stub_hash: [0u8; 32],
     });
-    id
+    Some(id)
+}
+
+fn is_rust_internal_specifier(specifier: &str) -> bool {
+    specifier.starts_with("self::")
+        || specifier.starts_with("crate::")
+        || specifier.starts_with("super::")
+        || specifier.starts_with("mod::")
+        || matches!(specifier, "self" | "crate" | "super")
+}
+
+pub(super) fn expand_rust_group_specifiers(specifier: &str) -> Vec<String> {
+    if let Some((prefix, rest)) = specifier.split_once("::{")
+        && let Some(inner) = rest.strip_suffix('}')
+    {
+        let items: Vec<String> = inner
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty() && *item != "self")
+            .map(|item| format!("{prefix}::{item}"))
+            .collect();
+        if !items.is_empty() {
+            return items;
+        }
+    }
+    vec![specifier.to_owned()]
 }
 
 fn try_resolve_internal(
@@ -204,15 +266,13 @@ fn try_resolve_internal(
         }
     }
 
-    // Rust `mod::child` declaration.
-    if let Some(child) = specifier.strip_prefix("mod::") {
-        let stem = src
-            .path
-            .strip_suffix("/mod.rs")
-            .or_else(|| src.path.strip_suffix("/lib.rs"))
-            .or_else(|| src.path.strip_suffix("/main.rs"))
-            .or_else(|| src.path.strip_suffix(".rs"))
-            .unwrap_or(src_dir);
+    // Rust `mod::child` and `self::child` resolve inside the current module
+    // directory.
+    if let Some(child) = specifier
+        .strip_prefix("mod::")
+        .or_else(|| specifier.strip_prefix("self::").map(first_rust_segment))
+    {
+        let stem = module_stem_dir(&src.path, src_dir);
         for candidate in [
             format!("{stem}/{child}.rs"),
             format!("{stem}/{child}/mod.rs"),
@@ -279,6 +339,15 @@ fn try_resolve_internal(
         return Some(id);
     }
     None
+}
+
+fn module_stem_dir<'a>(src_path: &'a str, src_dir: &'a str) -> &'a str {
+    src_path
+        .strip_suffix("/mod.rs")
+        .or_else(|| src_path.strip_suffix("/lib.rs"))
+        .or_else(|| src_path.strip_suffix("/main.rs"))
+        .or_else(|| src_path.strip_suffix(".rs"))
+        .unwrap_or(src_dir)
 }
 
 fn resolve_rust_super(

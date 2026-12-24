@@ -175,19 +175,33 @@ fn nominate_cycle_breakers(
         .collect();
     scored.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 
-    // Pick a small cut of edges that breaks every cycle in the component.
+    // Pick a small cut of edges that breaks every cycle in the component,
+    // then prune any earlier pick that became redundant.
     let mut removed: BTreeSet<(usize, usize)> = BTreeSet::new();
-    let mut chosen = Vec::new();
+    let mut pick_order: Vec<(usize, usize)> = Vec::new();
     for (_, pair) in scored {
         if !scc_still_cyclic(comp, &comp_pairs, &removed) {
             break;
         }
-        removed.insert(pair);
-        if let (Some(src), Some(dst)) = (graph.nodes.get(pair.0), graph.nodes.get(pair.1)) {
-            chosen.push((src.path.clone(), dst.path.clone()));
+        if removed.insert(pair) {
+            pick_order.push(pair);
         }
     }
-    chosen
+    for pair in &pick_order {
+        removed.remove(pair);
+        if scc_still_cyclic(comp, &comp_pairs, &removed) {
+            removed.insert(*pair);
+        }
+    }
+    pick_order
+        .into_iter()
+        .filter(|pair| removed.contains(pair))
+        .filter_map(|(from, to)| {
+            let src = graph.nodes.get(from)?;
+            let dst = graph.nodes.get(to)?;
+            Some((src.path.clone(), dst.path.clone()))
+        })
+        .collect()
 }
 
 fn breaker_cost(
