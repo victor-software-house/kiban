@@ -142,6 +142,32 @@ pub(crate) enum CheckDiffTarget<'a> {
     GitRef(&'a str),
 }
 
+const ARCH_CHECK_RULE_IDS: &[&str] = &[
+    "arch/layer",
+    "arch/forbidden",
+    "arch/independence",
+    "arch/protected",
+    "arch/cycle",
+    "arch/containment",
+    "arch/evidence",
+    "arch/drift/outlier-call",
+    "arch/drift/axis-coverage",
+    "arch/drift/sibling-omission",
+    "arch/drift/paired-writes",
+    "arch/drift/cache-symmetry",
+    "arch/reachability/unused",
+    "arch/reachability/used-only-by-tests",
+    "arch/reachability/orphaned-module",
+    "docs/line-anchor",
+];
+
+fn wants_arch_check(plan: &Plan, selectors: &[Selector]) -> bool {
+    selectors.is_empty()
+        || ARCH_CHECK_RULE_IDS
+            .iter()
+            .any(|id| rule_selected(plan, selectors, id))
+}
+
 /// Runs `kiban-arch` checks inside `kiban check` when configured or when diff
 /// mode / selectors request architecture or line-anchor validation.
 pub(crate) fn run_arch_for_check(
@@ -162,12 +188,7 @@ pub(crate) fn run_arch_for_check(
         CheckDiffTarget::GitRef(r) => Some(r),
     };
     let has_diff_ref = diff_ref.is_some();
-    let wants_arch = selectors.is_empty()
-        || rule_selected(plan, selectors, "arch/layer")
-        || rule_selected(plan, selectors, "arch/drift/outlier-call")
-        || rule_selected(plan, selectors, "arch/reachability/unused")
-        || rule_selected(plan, selectors, "docs/line-anchor");
-    if !wants_arch {
+    if !wants_arch_check(plan, selectors) {
         return Ok(());
     }
 
