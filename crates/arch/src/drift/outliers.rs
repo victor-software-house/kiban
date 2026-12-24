@@ -236,24 +236,35 @@ pub fn detect_call_site_outliers(
     findings
 }
 
+const MAX_CLUSTER_BUCKETS: usize = 256;
+
 fn complete_linkage_cluster(
     sites: &[CallSiteBag],
     idf: &BTreeMap<String, f64>,
     config: &DriftConfig,
 ) -> Vec<Vec<usize>> {
-    let n = sites.len();
-    let mut dists = vec![vec![None; n]; n];
-    for i in 0..n {
+    let mut by_tags: BTreeMap<&BTreeSet<String>, Vec<usize>> = BTreeMap::new();
+    for (idx, site) in sites.iter().enumerate() {
+        by_tags.entry(&site.tags).or_default().push(idx);
+    }
+    let buckets: Vec<(&BTreeSet<String>, Vec<usize>)> = by_tags.into_iter().collect();
+    if buckets.len() > MAX_CLUSTER_BUCKETS {
+        return vec![(0..sites.len()).collect()];
+    }
+
+    let m = buckets.len();
+    let mut dists = vec![vec![None; m]; m];
+    for i in 0..m {
         if let Some(row) = dists.get_mut(i)
             && let Some(cell) = row.get_mut(i)
         {
             *cell = Some(0.0);
         }
-        for j in (i + 1)..n {
-            if let (Some(a), Some(b)) = (sites.get(i), sites.get(j)) {
+        for j in (i + 1)..m {
+            if let (Some((tags_a, _)), Some((tags_b, _))) = (buckets.get(i), buckets.get(j)) {
                 let d = weighted_jaccard_distance(
-                    &a.tags,
-                    &b.tags,
+                    tags_a,
+                    tags_b,
                     idf,
                     config.distance_threshold,
                     config.cardinality_epsilon,
@@ -272,7 +283,7 @@ fn complete_linkage_cluster(
         }
     }
 
-    let mut clusters: Vec<Vec<usize>> = (0..n).map(|idx| vec![idx]).collect();
+    let mut clusters: Vec<Vec<usize>> = (0..m).map(|idx| vec![idx]).collect();
     loop {
         let mut best_pair: Option<(usize, usize, f64)> = None;
         for i in 0..clusters.len() {
@@ -294,7 +305,19 @@ fn complete_linkage_cluster(
             target.extend(merged);
         }
     }
+
     clusters
+        .into_iter()
+        .map(|bucket_ids| {
+            let mut members: Vec<usize> = bucket_ids
+                .into_iter()
+                .filter_map(|b| buckets.get(b))
+                .flat_map(|(_, idxs)| idxs.iter().copied())
+                .collect();
+            members.sort_unstable();
+            members
+        })
+        .collect()
 }
 
 fn complete_link_distance(ci: &[usize], cj: &[usize], dists: &[Vec<Option<f64>>]) -> Option<f64> {
@@ -390,6 +413,7 @@ fn build_context_tags(node: Node<'_>, bytes: &[u8]) -> BTreeSet<String> {
     // Walk enclosing ancestors up to the enclosing function boundary,
     // never crossing into file/module roots where sibling functions live.
     let mut ancestor = node.parent();
+    let mut outermost_scope: Option<Node<'_>> = None;
     let mut depth = 0usize;
     while let Some(cur) = ancestor {
         if depth >= 6 {
@@ -402,31 +426,12 @@ fn build_context_tags(node: Node<'_>, bytes: &[u8]) -> BTreeSet<String> {
         ) {
             break;
         }
+        outermost_scope = Some(cur);
         if let Some(ctx) = classify_context(kind) {
             tags.insert(format!("CONTEXT:{ctx}"));
         }
-        if let Some(text) = slice_text(cur, bytes) {
-            let lower = text.to_ascii_lowercase();
-            if lower.contains("timeout") || lower.contains("deadline") {
-                tags.insert("WRAP:timeout".to_owned());
-            }
-            if lower.contains("retry") || lower.contains("backoff") {
-                tags.insert("WRAP:retry".to_owned());
-            }
-            if lower.contains("lock") || lower.contains("mutex") || lower.contains("guard") {
-                tags.insert("WRAP:lock".to_owned());
-            }
-            if lower.contains("auth") || lower.contains("authorize") || lower.contains("check_perm")
-            {
-                tags.insert("WRAP:auth".to_owned());
-            }
-            if kind == "try_expression"
-                || kind == "try_statement"
-                || lower.contains("err != nil")
-                || lower.contains("catch")
-            {
-                tags.insert("WRAP:error_check".to_owned());
-            }
+        if matches!(kind, "try_expression" | "try_statement") {
+            tags.insert("WRAP:error_check".to_owned());
         }
         if matches!(
             kind,
@@ -441,7 +446,44 @@ fn build_context_tags(node: Node<'_>, bytes: &[u8]) -> BTreeSet<String> {
         ancestor = cur.parent();
         depth += 1;
     }
+    if let Some(scope) = outermost_scope
+        && let Some(text) = slice_text(scope, bytes)
+    {
+        collect_wrapper_tags(text, &mut tags);
+    }
     tags
+}
+
+fn collect_wrapper_tags(text: &str, tags: &mut BTreeSet<String>) {
+    if contains_ascii_ci(text, b"timeout") || contains_ascii_ci(text, b"deadline") {
+        tags.insert("WRAP:timeout".to_owned());
+    }
+    if contains_ascii_ci(text, b"retry") || contains_ascii_ci(text, b"backoff") {
+        tags.insert("WRAP:retry".to_owned());
+    }
+    if contains_ascii_ci(text, b"lock")
+        || contains_ascii_ci(text, b"mutex")
+        || contains_ascii_ci(text, b"guard")
+    {
+        tags.insert("WRAP:lock".to_owned());
+    }
+    if contains_ascii_ci(text, b"auth")
+        || contains_ascii_ci(text, b"authorize")
+        || contains_ascii_ci(text, b"check_perm")
+    {
+        tags.insert("WRAP:auth".to_owned());
+    }
+    if contains_ascii_ci(text, b"err != nil") || contains_ascii_ci(text, b"catch") {
+        tags.insert("WRAP:error_check".to_owned());
+    }
+}
+
+fn contains_ascii_ci(haystack: &str, needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack
+            .as_bytes()
+            .windows(needle.len())
+            .any(|win| win.eq_ignore_ascii_case(needle))
 }
 
 fn is_call_node(kind: &str) -> bool {

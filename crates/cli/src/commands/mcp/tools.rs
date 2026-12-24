@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
 use kiban_arch::{
-    ArchConfig, AuditDiffContext, DriftConfig, DsmOptions, EvidencePolicy, ModuleGraph,
-    StubEdgeCache, analyze_intent_drift, build_dsm, render_dsm_ascii, run_architecture_audit,
+    ArchConfig, AuditDiffContext, DsmOptions, EvidencePolicy, ModuleGraph, StubEdgeCache,
+    build_dsm, detect_call_site_outliers, extract_call_site_bags, render_dsm_ascii,
+    run_architecture_audit,
 };
 use kiban_core::cache::CacheMode;
 use kiban_core::plan::{EditPlan, Plan};
@@ -47,7 +48,7 @@ pub(super) fn dispatch_symbolic_tool(
         "kiban_map" => run_tool_map(plan, index, refreshed_files, args),
         "kiban_preflight" => run_tool_preflight(plan, index, refreshed_files, args),
         "kiban_symbols" => run_tool_symbols(plan, index, refreshed_files, args, cfg),
-        "kiban_callers" => run_tool_callers(repo_root, index, refreshed_files, args, cfg),
+        "kiban_callers" => run_tool_callers(repo_root, plan, index, refreshed_files, args, cfg),
         "kiban_architecture" => {
             run_tool_architecture(repo_root, plan, index, refreshed_files, args)
         }
@@ -312,6 +313,7 @@ struct CallerHit {
 
 fn run_tool_callers(
     repo_root: &Path,
+    plan: &Plan,
     index: &WorkspaceIndex,
     refreshed_files: usize,
     args: &Value,
@@ -383,13 +385,21 @@ fn run_tool_callers(
         page.push(hit);
     }
 
-    let entries: Vec<_> = index.entries().cloned().collect();
-    let drift = analyze_intent_drift(repo_root, &entries, &DriftConfig::default());
-    let outliers: Vec<_> = drift
-        .outliers
-        .into_iter()
-        .filter(|o| o.symbol == member_name)
-        .collect();
+    let drift_cfg = ArchConfig::from_plan(plan).map_or_default(|c| c.drift);
+    let outliers = if drift_cfg.enabled {
+        let relevant_entries: Vec<_> = index
+            .entries()
+            .filter(|entry| entry.references.iter().any(|r| r == member_name))
+            .cloned()
+            .collect();
+        let bags: Vec<_> = extract_call_site_bags(repo_root, &relevant_entries)
+            .into_iter()
+            .filter(|bag| bag.symbol == member_name)
+            .collect();
+        detect_call_site_outliers(&bags, &drift_cfg)
+    } else {
+        Vec::new()
+    };
 
     let text = format!(
         "callers for {target_path}::{raw_symbol}: {} total, {} on page, {} outlier(s){}\n",

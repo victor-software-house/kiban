@@ -22,7 +22,7 @@ use super::args::CheckArgs;
 use super::hooks::load_optional_plan;
 use super::output::{CheckOutcome, CliOutput};
 use super::{current_host_os, resolve_root, usage_error};
-use crate::commands::{CheckDiffTarget, run_arch_for_check};
+use crate::commands::{CheckDiffTarget, enrich_check_report, run_arch_for_check};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FixPassStatus {
@@ -132,6 +132,7 @@ pub(super) fn run_check_cmd(
 
     let diff_target = resolve_diff_target(&options, &plan);
     run_arch_for_check(&repo_root, &plan, &selectors, diff_target, &mut report)?;
+    enrich_check_report(&repo_root, &plan, args.lsp, &mut report)?;
 
     Ok(CliOutput::Check(CheckOutcome {
         report,

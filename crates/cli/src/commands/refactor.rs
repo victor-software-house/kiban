@@ -18,6 +18,7 @@ use kiban_duplicates::{
     ClusterSite, DUPLICATES_RULE, DuplicateConfig, detect_clone_clusters, extract_fragments,
 };
 use kiban_index::WorkspaceIndex;
+use kiban_lsp_client::ExecutionSurface;
 use kiban_syntax::Parser;
 use kiban_syntax::lang::Language;
 use serde::Serialize;
@@ -25,6 +26,7 @@ use serde_json::Value;
 
 use crate::cli::{CliOutput, RefactorArgs, RewriteArgs, resolve_root, usage_error};
 use crate::commands::index_cache::{load_or_refresh_index, load_plan_or_default};
+use crate::commands::lsp_bridge::{enrich_refactor_outcome, open_cli_bridge};
 use crate::commands::stm::run_rewrite_cmd;
 
 /// Structured output returned by `kiban refactor`.
@@ -84,7 +86,9 @@ pub(crate) fn run_refactor_cmd(args: RefactorArgs) -> Result<CliOutput> {
         .unwrap_or("extracted_shared_helper");
     let min_confidence = args.min_confidence.unwrap_or(DEFAULT_FIX_MIN_CONFIDENCE);
     let (index, _warmth) = load_or_refresh_index(&repo_root, &plan)?;
-    let outcome = run_clone_refactor(&repo_root, &plan, Some(&index), helper_name, &cfg)?;
+    let mut outcome = run_clone_refactor(&repo_root, &plan, Some(&index), helper_name, &cfg)?;
+    let mut bridge = open_cli_bridge(&repo_root, &plan, ExecutionSurface::CliRefactor, args.lsp)?;
+    enrich_refactor_outcome(&repo_root, &mut bridge, &mut outcome);
 
     let mut applied = false;
     if args.apply

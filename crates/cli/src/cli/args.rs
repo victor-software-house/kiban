@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueHint};
 use ctl_core::completion::CompletionCommand;
 use ctl_core::prelude::{EnvPrefix as _, OutputArgs};
+use kiban_lsp_client::CliLspOverride;
 
 /// Single-pass repo rule runner, LSP server, and pack runtime.
 #[derive(Debug, Parser)]
@@ -72,6 +73,30 @@ pub enum Command {
     Completion(CompletionCommand),
 }
 
+/// Shared flags controlling Layer-2 language server attachment.
+#[derive(Debug, Clone, Copy, Default, Args)]
+pub struct LspBridgeArgs {
+    /// Enable external language server enrichment for candidate spans.
+    #[arg(long, conflicts_with = "no_lsp")]
+    pub lsp: bool,
+    /// Disable external language server attachment.
+    #[arg(long, conflicts_with_all = ["lsp", "deep"])]
+    pub no_lsp: bool,
+    /// Enable deep semantic enrichment via installed language servers.
+    #[arg(long, conflicts_with = "no_lsp")]
+    pub deep: bool,
+}
+
+impl From<LspBridgeArgs> for CliLspOverride {
+    fn from(flags: LspBridgeArgs) -> Self {
+        match (flags.no_lsp, flags.lsp || flags.deep) {
+            (true, _) => Self::ForceOff,
+            (false, true) => Self::ForceAuto,
+            (false, false) => Self::Inherit,
+        }
+    }
+}
+
 /// Arguments for `kiban check`.
 #[derive(Debug, Args)]
 #[expect(
@@ -137,6 +162,9 @@ pub struct CheckArgs {
     /// baseline file.
     #[arg(long, value_name = "GIT_REF")]
     pub baseline_from_ref: Option<String>,
+    /// External language server flags.
+    #[command(flatten)]
+    pub lsp: LspBridgeArgs,
     /// Optional rule, check, or group selectors (for example `rust/*`).
     #[arg(value_name = "SELECTOR")]
     pub selectors: Vec<String>,
@@ -394,6 +422,9 @@ pub struct PreflightArgs {
     /// Maximum caller hops for blast-radius traversal.
     #[arg(long, value_name = "DEPTH")]
     pub blast_radius_depth: Option<usize>,
+    /// External language server flags.
+    #[command(flatten)]
+    pub lsp: LspBridgeArgs,
 }
 
 /// Arguments for `kiban search`.
@@ -468,6 +499,9 @@ pub struct ArchArgs {
     /// Print step-by-step dead-code confidence math and health score details.
     #[arg(long)]
     pub explain: bool,
+    /// External language server flags.
+    #[command(flatten)]
+    pub lsp: LspBridgeArgs,
 }
 
 /// Subcommands under `kiban arch`.
@@ -545,6 +579,9 @@ pub struct RefactorArgs {
     /// Optional concrete-syntax replacement template.
     #[arg(long, value_name = "TEMPLATE")]
     pub replace: Option<String>,
+    /// External language server flags.
+    #[command(flatten)]
+    pub lsp: LspBridgeArgs,
 }
 
 /// Arguments for `kiban ast`.

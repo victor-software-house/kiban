@@ -28,6 +28,14 @@ Options
 │  ┆ --explain           ┆         ┆ Print step-by-step dead-code confidence  │
 │  ┆                     ┆         ┆ math and health score details [env:      │
 │  ┆                     ┆         ┆ KIBAN_EXPLAIN]                           │
+│  ┆ --lsp               ┆         ┆ Enable external language server          │
+│  ┆                     ┆         ┆ enrichment for candidate spans [env:     │
+│  ┆                     ┆         ┆ KIBAN_LSP]                               │
+│  ┆ --no-lsp            ┆         ┆ Disable external language server         │
+│  ┆                     ┆         ┆ attachment                               │
+│  ┆ --deep              ┆         ┆ Enable deep semantic enrichment via      │
+│  ┆                     ┆         ┆ installed language servers [env:         │
+│  ┆                     ┆         ┆ KIBAN_DEEP]                              │
 └──┴─────────────────────┴─────────┴──────────────────────────────────────────┘
 
 Output

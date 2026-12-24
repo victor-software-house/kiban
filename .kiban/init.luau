@@ -26,7 +26,7 @@ configure "architecture" {
       layers = {
         "crates/cli",
         "crates/engine",
-        "crates/arch | crates/map | crates/stm | crates/duplicates | crates/luau",
+        "crates/arch | crates/map | crates/stm | crates/duplicates | crates/lsp-client | crates/luau",
         "crates/index",
         "crates/syntax",
         "crates/core",
@@ -37,11 +37,11 @@ configure "architecture" {
 }
 
 -- Static Tree-sitter parse tables take 9.95 MB of unpacked .rodata until
--- dynamic grammars land. S7 adds intent-drift outliers, resource symmetry,
--- dual-root reachability, and health scoring (measured 3,968,101 B gzip-9).
+-- dynamic grammars land. S8 adds kiban-lsp-client warm sockets and stdio
+-- candidate queries (measured 4,068,980 B gzip-9).
 size_budget {
-  compressed_max_bytes = 4050000,
-  unpacked_max_bytes = 18000000,
+  compressed_max_bytes = 4150000,
+  unpacked_max_bytes = 18500000,
   compression_level = 9,
   warn_ratio = 0.95,
 }

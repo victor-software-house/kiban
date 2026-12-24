@@ -32,6 +32,14 @@ Options
 │  ┆ --blast-radius-depth     ┆ DEPTH ┆ Maximum caller hops for blast-radius   │
 │  ┆                          ┆       ┆ traversal [env:                        │
 │  ┆                          ┆       ┆ KIBAN_BLAST_RADIUS_DEPTH]              │
+│  ┆ --lsp                    ┆       ┆ Enable external language server        │
+│  ┆                          ┆       ┆ enrichment for candidate spans [env:   │
+│  ┆                          ┆       ┆ KIBAN_LSP]                             │
+│  ┆ --no-lsp                 ┆       ┆ Disable external language server       │
+│  ┆                          ┆       ┆ attachment                             │
+│  ┆ --deep                   ┆       ┆ Enable deep semantic enrichment via    │
+│  ┆                          ┆       ┆ installed language servers [env:       │
+│  ┆                          ┆       ┆ KIBAN_DEEP]                            │
 └──┴──────────────────────────┴───────┴────────────────────────────────────────┘
 
 Output

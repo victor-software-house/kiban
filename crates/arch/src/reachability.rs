@@ -249,6 +249,7 @@ impl SymbolGraph {
             has_dynamic_imports: !mod_graph.evidence.unresolved_dynamic_imports.is_empty(),
         };
 
+        let mut file_sources: BTreeMap<String, String> = BTreeMap::new();
         for entry in entries {
             let is_test = is_test_path(&entry.path);
             let source = fs::read_to_string(repo_root.join(&entry.path)).unwrap_or_default();
@@ -299,38 +300,10 @@ impl SymbolGraph {
                     penalties,
                 });
             }
+            file_sources.insert(entry.path.clone(), source);
         }
 
-        // Build call/reference edges from every symbol/file to referenced
-        // symbols.
-        let mut adj = vec![Vec::new(); nodes.len()];
-        for entry in entries {
-            let source = fs::read_to_string(repo_root.join(&entry.path)).unwrap_or_default();
-            let callers = by_path.get(&entry.path).cloned().unwrap_or_default();
-            for ref_name in &entry.references {
-                let Some(targets) = by_name.get(ref_name) else {
-                    continue;
-                };
-                for &caller_id in &callers {
-                    let Some(caller_node) = nodes.get(caller_id) else {
-                        continue;
-                    };
-                    let body = source
-                        .get(caller_node.span.byte_start..caller_node.span.byte_end)
-                        .unwrap_or(&source);
-                    if !contains_ident(body, ref_name) {
-                        continue;
-                    }
-                    for &target_id in targets {
-                        if target_id != caller_id
-                            && let Some(edges) = adj.get_mut(caller_id)
-                        {
-                            edges.push(target_id);
-                        }
-                    }
-                }
-            }
-        }
+        let adj = build_symbol_adj(entries, &file_sources, &nodes, &by_name, &by_path);
 
         Self {
             nodes,
@@ -340,6 +313,52 @@ impl SymbolGraph {
             root_module_paths,
         }
     }
+}
+
+fn build_symbol_adj(
+    entries: &[FileIndexEntry],
+    file_sources: &BTreeMap<String, String>,
+    nodes: &[SymbolNode],
+    by_name: &BTreeMap<String, Vec<usize>>,
+    by_path: &BTreeMap<String, Vec<usize>>,
+) -> Vec<Vec<usize>> {
+    let mut adj = vec![Vec::new(); nodes.len()];
+    for entry in entries {
+        let source = file_sources.get(&entry.path).map_or("", String::as_str);
+        let callers = by_path.get(&entry.path).cloned().unwrap_or_default();
+        let caller_tokens: Vec<(usize, BTreeSet<&str>)> = callers
+            .iter()
+            .filter_map(|&caller_id| {
+                let caller_node = nodes.get(caller_id)?;
+                let body = source
+                    .get(caller_node.span.byte_start..caller_node.span.byte_end)
+                    .unwrap_or(source);
+                let idents = body
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .filter(|tok| !tok.is_empty())
+                    .collect();
+                Some((caller_id, idents))
+            })
+            .collect();
+        for ref_name in &entry.references {
+            let Some(targets) = by_name.get(ref_name) else {
+                continue;
+            };
+            for (caller_id, idents) in &caller_tokens {
+                if !idents.contains(ref_name.as_str()) {
+                    continue;
+                }
+                for &target_id in targets {
+                    if target_id != *caller_id
+                        && let Some(edges) = adj.get_mut(*caller_id)
+                    {
+                        edges.push(target_id);
+                    }
+                }
+            }
+        }
+    }
+    adj
 }
 
 fn bfs(adj: &[Vec<usize>], roots: &[usize]) -> BTreeSet<usize> {
@@ -438,7 +457,7 @@ fn detect_symbol_penalties(
     {
         signals.push(PenaltySignal::StubOrPanicBody);
     }
-    if source.contains(&format!("&{}", sym.name)) || source.contains("as fn(") {
+    if is_symbol_address_taken(source, &sym.name) {
         signals.push(PenaltySignal::AddressTaken);
     }
     if flags.has_dynamic_imports {
@@ -508,9 +527,34 @@ fn lines_above(source: &str, line: usize, count: usize) -> String {
         .join("\n")
 }
 
-fn contains_ident(text: &str, ident: &str) -> bool {
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .any(|tok| tok == ident)
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn is_symbol_address_taken(source: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let bytes = source.as_bytes();
+    source.match_indices(name).any(|(start, matched)| {
+        let end = start + matched.len();
+        let left_ok = start == 0
+            || bytes
+                .get(start.saturating_sub(1))
+                .is_none_or(|&b| !is_ident_byte(b));
+        let right_ok = bytes.get(end).is_none_or(|&b| !is_ident_byte(b));
+        if !left_ok || !right_ok {
+            return false;
+        }
+        let preceded_by_amp = source.get(..start).is_some_and(|prefix| {
+            let trimmed = prefix.trim_end().as_bytes();
+            trimmed.ends_with(b"&") && !trimmed.ends_with(b"&&")
+        });
+        let followed_by_fn_cast = source
+            .get(end..)
+            .is_some_and(|rest| rest.trim_start().starts_with("as fn("));
+        preceded_by_amp || followed_by_fn_cast
+    })
 }
 
 /// Convenience re-export type alias for dual-fix results.

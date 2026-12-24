@@ -19,12 +19,14 @@ use kiban_engine::checks::{Selector, rule_selected};
 use kiban_engine::engine::CheckReport;
 use kiban_engine::files::{FileScope, discover_files};
 use kiban_index::{IndexConfig, extract_file_entry};
+use kiban_lsp_client::ExecutionSurface;
 use kiban_syntax::Parser;
 use kiban_syntax::lang::Language;
 use serde::Serialize;
 
 use crate::cli::{ArchArgs, ArchSubcommand, CliOutput, resolve_root, usage_error};
 use crate::commands::index_cache::{load_or_refresh_index, load_plan_or_default};
+use crate::commands::lsp_bridge::{enrich_arch_report, open_cli_bridge};
 
 /// Output format for `kiban arch dsm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -125,9 +127,11 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
     } else {
         EvidencePolicy::FromConfig
     };
-    let report = run_architecture_audit(
+    let mut report = run_architecture_audit(
         &repo_root, &entries, &md_paths, &arch_cfg, &mut cache, &diff_ctx, policy,
     )?;
+    let mut bridge = open_cli_bridge(&repo_root, &plan, ExecutionSurface::CliCheck, args.lsp)?;
+    enrich_arch_report(&repo_root, &mut bridge, &mut report, &entries);
 
     Ok(CliOutput::Arch(Box::new(ArchOutcome {
         report,
@@ -140,6 +144,32 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
 pub(crate) enum CheckDiffTarget<'a> {
     None,
     GitRef(&'a str),
+}
+
+const ARCH_CHECK_RULE_IDS: &[&str] = &[
+    "arch/layer",
+    "arch/forbidden",
+    "arch/independence",
+    "arch/protected",
+    "arch/cycle",
+    "arch/containment",
+    "arch/evidence",
+    "arch/drift/outlier-call",
+    "arch/drift/axis-coverage",
+    "arch/drift/sibling-omission",
+    "arch/drift/paired-writes",
+    "arch/drift/cache-symmetry",
+    "arch/reachability/unused",
+    "arch/reachability/used-only-by-tests",
+    "arch/reachability/orphaned-module",
+    "docs/line-anchor",
+];
+
+fn wants_arch_check(plan: &Plan, selectors: &[Selector]) -> bool {
+    selectors.is_empty()
+        || ARCH_CHECK_RULE_IDS
+            .iter()
+            .any(|id| rule_selected(plan, selectors, id))
 }
 
 /// Runs `kiban-arch` checks inside `kiban check` when configured or when diff
@@ -162,12 +192,7 @@ pub(crate) fn run_arch_for_check(
         CheckDiffTarget::GitRef(r) => Some(r),
     };
     let has_diff_ref = diff_ref.is_some();
-    let wants_arch = selectors.is_empty()
-        || rule_selected(plan, selectors, "arch/layer")
-        || rule_selected(plan, selectors, "arch/drift/outlier-call")
-        || rule_selected(plan, selectors, "arch/reachability/unused")
-        || rule_selected(plan, selectors, "docs/line-anchor");
-    if !wants_arch {
+    if !wants_arch_check(plan, selectors) {
         return Ok(());
     }
 

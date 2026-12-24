@@ -1,0 +1,93 @@
+# Built-in server list and default order per language.
+# Override, disable (`!id`), or reorder (`...`) entries in `.kiban/init.luau`
+# or a custom `registry_file` TOML.
+
+[languages]
+rust = ["rust-analyzer"]
+rs = ["rust-analyzer"]
+ts = ["vtsls", "tsgo", "typescript-language-server"]
+tsx = ["vtsls", "tsgo", "typescript-language-server"]
+typescript = ["vtsls", "tsgo", "typescript-language-server"]
+js = ["vtsls", "typescript-language-server"]
+jsx = ["vtsls", "typescript-language-server"]
+go = ["gopls"]
+swift = ["sourcekit-lsp"]
+nix = ["nixd", "nil"]
+luau = ["luau-lsp"]
+bash = ["bash-language-server"]
+sh = ["bash-language-server"]
+shell = ["bash-language-server"]
+python = ["ty", "pyright"]
+py = ["ty", "pyright"]
+
+[servers.rust-analyzer]
+languages = ["rust"]
+cmd = "rust-analyzer"
+args = []
+root_markers = ["Cargo.toml"]
+
+[servers.vtsls]
+languages = ["ts", "tsx", "typescript", "js", "jsx"]
+cmd = "vtsls"
+args = ["--stdio"]
+root_markers = ["tsconfig.json", "package.json"]
+
+[servers.tsgo]
+languages = ["ts", "tsx", "typescript"]
+cmd = "tsgo"
+args = ["--lsp", "--stdio"]
+root_markers = ["tsconfig.json", "package.json"]
+
+[servers.typescript-language-server]
+languages = ["ts", "tsx", "typescript", "js", "jsx"]
+cmd = "typescript-language-server"
+args = ["--stdio"]
+root_markers = ["tsconfig.json", "package.json"]
+
+[servers.gopls]
+languages = ["go"]
+cmd = "gopls"
+args = ["serve"]
+root_markers = ["go.mod"]
+
+[servers.sourcekit-lsp]
+languages = ["swift"]
+cmd = "sourcekit-lsp"
+args = []
+root_markers = ["Package.swift"]
+
+[servers.nixd]
+languages = ["nix"]
+cmd = "nixd"
+args = []
+root_markers = ["flake.nix"]
+
+[servers.nil]
+languages = ["nix"]
+cmd = "nil"
+args = []
+root_markers = ["flake.nix"]
+
+[servers.luau-lsp]
+languages = ["luau"]
+cmd = "luau-lsp"
+args = ["lsp"]
+root_markers = [".luaurc", "kiban.luau"]
+
+[servers.bash-language-server]
+languages = ["bash", "sh"]
+cmd = "bash-language-server"
+args = ["start"]
+root_markers = [".git"]
+
+[servers.pyright]
+languages = ["python", "py"]
+cmd = "pyright-langserver"
+args = ["--stdio"]
+root_markers = ["pyproject.toml", "pyrightconfig.json"]
+
+[servers.ty]
+languages = ["python", "py"]
+cmd = "ty"
+args = ["server"]
+root_markers = ["pyproject.toml"]

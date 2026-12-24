@@ -28,7 +28,7 @@ pub use self::cycles::{
 };
 pub use self::drift::{
     CallSiteBag, CustomResourceRule, DriftConfig, DriftReport, FunctionFootprint, OutlierFinding,
-    ResourceCluster, analyze_intent_drift,
+    ResourceCluster, analyze_intent_drift, detect_call_site_outliers, extract_call_site_bags,
 };
 pub use self::dsm::{DsmMatrix, DsmOptions, build_dsm, render_dsm_ascii, render_dsm_html};
 pub use self::graph::{

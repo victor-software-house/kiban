@@ -3,7 +3,10 @@ use std::collections::BTreeSet;
 use kiban_core::diagnostic::Span;
 use rstest::rstest;
 
-use super::{CallSiteBag, compute_idf_weights, detect_call_site_outliers};
+use super::{
+    CallSiteBag, MAX_CLUSTER_BUCKETS, collect_wrapper_tags, complete_linkage_cluster,
+    compute_idf_weights, detect_call_site_outliers,
+};
 use crate::drift::DriftConfig;
 
 fn make_bag(symbol: &str, path: &str, line: usize, tags: &[&str]) -> CallSiteBag {
@@ -118,4 +121,31 @@ fn outlier_gate_skips_split_styles_and_small_samples(
     };
     let outliers = detect_call_site_outliers(&bags, &cfg);
     assert_eq!(outliers.len(), expected_count);
+}
+
+#[test]
+fn clustering_caps_ubiquitous_symbols_with_too_many_distinct_tag_buckets() {
+    let total = MAX_CLUSTER_BUCKETS + 4;
+    let bags: Vec<CallSiteBag> = (0..total)
+        .map(|idx| {
+            let tag = format!("PARENT:kind_{idx}");
+            make_bag("clone", "src/lib.rs", idx + 1, &[tag.as_str()])
+        })
+        .collect();
+    let idf = compute_idf_weights(&bags);
+    let clusters = complete_linkage_cluster(&bags, &idf, &DriftConfig::default());
+    assert_eq!(clusters.len(), 1);
+    assert_eq!(clusters.first().map(Vec::len), Some(total));
+}
+
+#[rstest]
+#[case::timeout_mixed_case("with_TIMEOUT(call())", "WRAP:timeout")]
+#[case::retry_backoff("run_Backoff(call())", "WRAP:retry")]
+#[case::mutex_lock("Mutex::lock(call())", "WRAP:lock")]
+#[case::auth_check("CHECK_PERM(call())", "WRAP:auth")]
+#[case::go_err_check("if err != nil { return }", "WRAP:error_check")]
+fn wrapper_tag_scan_is_ascii_case_insensitive(#[case] snippet: &str, #[case] expected: &str) {
+    let mut tags = BTreeSet::new();
+    collect_wrapper_tags(snippet, &mut tags);
+    assert!(tags.contains(expected), "tags={tags:?}");
 }

@@ -63,6 +63,14 @@ Options
 │  ┆ --baseline-from-ref  ┆ GIT_REF ┆ Gate only findings new relative to a Git │
 │  ┆                      ┆         ┆ ref without a committed baseline file    │
 │  ┆                      ┆         ┆ [env: KIBAN_BASELINE_FROM_REF]           │
+│  ┆ --lsp                ┆         ┆ Enable external language server          │
+│  ┆                      ┆         ┆ enrichment for candidate spans [env:     │
+│  ┆                      ┆         ┆ KIBAN_LSP]                               │
+│  ┆ --no-lsp             ┆         ┆ Disable external language server         │
+│  ┆                      ┆         ┆ attachment                               │
+│  ┆ --deep               ┆         ┆ Enable deep semantic enrichment via      │
+│  ┆                      ┆         ┆ installed language servers [env:         │
+│  ┆                      ┆         ┆ KIBAN_DEEP]                              │
 └──┴──────────────────────┴─────────┴──────────────────────────────────────────┘
 
 Output

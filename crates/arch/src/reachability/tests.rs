@@ -1,7 +1,9 @@
 use rstest::rstest;
 
 use super::fixes::{CallerArgSite, build_unused_param_fixes};
-use super::{DeadSymbolClass, PenaltySignal, ReachabilityConfig, score_dead_symbol};
+use super::{
+    DeadSymbolClass, PenaltySignal, ReachabilityConfig, is_symbol_address_taken, score_dead_symbol,
+};
 
 #[rstest]
 #[case::private_fn_clean(DeadSymbolClass::PrivateFunction, &[], 100)]
@@ -69,4 +71,20 @@ fn unused_private_param_produces_dual_edit_plans_snapshot() {
     ]
     .join("\n");
     insta::assert_snapshot!("dual_unused_param_fixes", combined);
+}
+
+#[rstest]
+#[case::direct_ref("let cb = &helper;", "helper", true)]
+#[case::spaced_ref("let cb = & helper;", "helper", true)]
+#[case::fn_pointer_cast("let cb = helper as fn(i32) -> i32;", "helper", true)]
+#[case::prefix_match_ignored("let cb = &helper_x;", "helper", false)]
+#[case::logical_and_ignored("if ready && helper() {}", "helper", false)]
+#[case::unrelated_fn_cast_ignored("let cb = other as fn(); fn helper() {}", "helper", false)]
+#[case::empty_name_ignored("let cb = &helper;", "", false)]
+fn address_taken_detection_matches_whole_symbol(
+    #[case] source: &str,
+    #[case] name: &str,
+    #[case] expected: bool,
+) {
+    assert_eq!(is_symbol_address_taken(source, name), expected);
 }
