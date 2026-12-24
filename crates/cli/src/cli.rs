@@ -27,9 +27,10 @@ use kiban_core::private_io;
 use kiban_luau::loader::has_config;
 
 pub use self::args::{
-    CheckArgs, CheckSizeArgs, Cli, Command, CommitMsgArgs, FixArgs, HookArgs, HookCommand,
-    HookCommonArgs, HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs,
-    MapArgs, PlanArgs, PreflightArgs, RewriteArgs, SearchArgs, TrustArgs,
+    ArchArgs, ArchDsmArgs, ArchSubcommand, CheckArgs, CheckSizeArgs, Cli, Command, CommitMsgArgs,
+    FixArgs, HookArgs, HookCommand, HookCommonArgs, HookLockfileArgs, HookPushedArgs, IdeArgs,
+    IdeCommand, IdeSetupArgs, LspArgs, MapArgs, PlanArgs, PreflightArgs, RewriteArgs, SearchArgs,
+    TrustArgs,
 };
 use self::check::run_check_cmd;
 use self::fix::run_fix_cmd;
@@ -45,7 +46,9 @@ use self::size_budget::run_check_size_cmd;
 pub use self::size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMetricReport};
 use self::skill::{command_meta, skill_doc};
 use self::trust::run_trust_cmd;
-use crate::commands::{run_map_cmd, run_preflight_cmd, run_rewrite_cmd, run_search_cmd};
+use crate::commands::{
+    run_arch_cmd, run_map_cmd, run_preflight_cmd, run_rewrite_cmd, run_search_cmd,
+};
 
 const USAGE_EXIT: NonZeroU8 = NonZeroU8::MIN.saturating_add(1);
 
@@ -71,6 +74,7 @@ pub fn build_app() -> App<Cli> {
             | Command::Mcp
             | Command::Plan(_)
             | Command::Preflight(_)
+            | Command::Arch(_)
             | Command::Rewrite(_)
             | Command::Search(_)
             | Command::Trust(_) => cli.output.view(),
@@ -115,6 +119,7 @@ pub fn execute(cli: Cli) -> Result<CliOutput> {
         Command::Preflight(args) => run_preflight_cmd(args),
         Command::Search(args) => run_search_cmd(args),
         Command::Rewrite(args) => run_rewrite_cmd(args),
+        Command::Arch(args) => run_arch_cmd(args),
         Command::Completion(args) => Ok(CliOutput::Script(args.script("kiban")?)),
     }
 }

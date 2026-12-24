@@ -1,0 +1,11 @@
+---
+source: crates/cli/tests/it/arch_and_containment.rs
+expression: "rule_paths.join(\"\\n\")"
+---
+arch/cargo-feature-cycle:crates/core/Cargo.toml
+arch/cargo-test-feature:crates/core/Cargo.toml
+arch/containment-idle:.kiban/init.luau
+arch/containment:crates/public/src/dup.rs
+arch/cycle:crates/api/src/lib.rs
+arch/layer:crates/core/src/lib.rs
+docs/line-anchor:docs/spec.md

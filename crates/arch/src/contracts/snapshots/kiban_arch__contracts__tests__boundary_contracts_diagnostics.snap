@@ -1,0 +1,112 @@
+---
+source: crates/arch/src/contracts/tests.rs
+expression: "serde_json::to_string_pretty(&diags).expect(\"serialize diagnostics\")"
+---
+[
+  {
+    "rule_id": "arch/layer",
+    "path": "crates/core/src/lib.rs",
+    "span": {
+      "line": 4,
+      "column": 1,
+      "end_line": 4,
+      "end_column": 1,
+      "byte_start": 0,
+      "byte_end": 0
+    },
+    "severity": "error",
+    "message": "layer contract \"workspace-layers\" forbids crates/core/src/lib.rs importing crates/cli/src/lib.rs",
+    "note": "Core never depends on CLI.",
+    "fix": null,
+    "related": [
+      {
+        "path": "crates/cli/src/lib.rs",
+        "span": {
+          "line": 1,
+          "column": 1,
+          "end_line": 1,
+          "end_column": 1,
+          "byte_start": 0,
+          "byte_end": 0
+        },
+        "message": "imported via \"import\""
+      }
+    ]
+  },
+  {
+    "rule_id": "arch/stale-waiver",
+    "path": ".kiban/init.luau",
+    "span": {
+      "line": 1,
+      "column": 1,
+      "end_line": 1,
+      "end_column": 1,
+      "byte_start": 0,
+      "byte_end": 0
+    },
+    "severity": "error",
+    "message": "stale ignore_imports waiver in \"workspace-layers\": crates/nope/** -> crates/cli/** matched zero edges",
+    "note": "remove the stale waiver or adjust on_stale_waiver",
+    "fix": null
+  },
+  {
+    "rule_id": "arch/independence",
+    "path": "src/features/billing/mod.rs",
+    "span": {
+      "line": 7,
+      "column": 1,
+      "end_line": 7,
+      "end_column": 1,
+      "byte_start": 0,
+      "byte_end": 0
+    },
+    "severity": "error",
+    "message": "independence contract \"feature-slices\" blocks cross-slice import src/features/billing/mod.rs -> src/features/auth/internal.rs",
+    "note": "Feature slices stay independent.",
+    "fix": null,
+    "related": [
+      {
+        "path": "src/features/auth/internal.rs",
+        "span": {
+          "line": 1,
+          "column": 1,
+          "end_line": 1,
+          "end_column": 1,
+          "byte_start": 0,
+          "byte_end": 0
+        },
+        "message": "imported via \"import\""
+      }
+    ]
+  },
+  {
+    "rule_id": "arch/protected",
+    "path": "src/features/billing/mod.rs",
+    "span": {
+      "line": 7,
+      "column": 1,
+      "end_line": 7,
+      "end_column": 1,
+      "byte_start": 0,
+      "byte_end": 0
+    },
+    "severity": "error",
+    "message": "protected contract \"auth-facade\" requires importing facade instead of src/features/auth/internal.rs",
+    "note": "Import auth via mod.rs.",
+    "fix": null,
+    "related": [
+      {
+        "path": "src/features/auth/internal.rs",
+        "span": {
+          "line": 1,
+          "column": 1,
+          "end_line": 1,
+          "end_column": 1,
+          "byte_start": 0,
+          "byte_end": 0
+        },
+        "message": "imported via \"import\""
+      }
+    ]
+  }
+]

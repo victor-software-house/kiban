@@ -1,0 +1,5 @@
+---
+source: crates/arch/src/dsm/tests.rs
+expression: rendered
+---
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>kiban DSM</title><style>body{font-family:monospace;padding:16px}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px 6px;text-align:center}td.diag{background:#eee}td.cycle{background:#fde2e2;font-weight:bold}td.dep{background:#e2f0fd}</style></head><body><h1>Dependency Structure Matrix</h1><table><thead><tr><th>Module</th><th title="src/a">1</th><th title="src/b">2</th><th title="src/c">3</th></tr></thead><tbody><tr><th style="text-align:left">src/a (1)</th><td class="diag">.</td><td class="cycle">1</td><td class="dep">1</td></tr><tr><th style="text-align:left">src/b (2)</th><td class="cycle">1</td><td class="diag">.</td><td></td></tr><tr><th style="text-align:left">src/c (3)</th><td></td><td></td><td class="diag">.</td></tr></tbody></table></body></html>

@@ -1,0 +1,541 @@
+//! Target path resolution and Cargo workspace dependency discovery.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use globset::GlobBuilder;
+use toml::Value as TomlValue;
+
+use super::{ModuleEdge, ModuleNode, ModuleRole};
+
+#[derive(Debug, Clone)]
+pub(super) struct CrateMeta {
+    name: String,
+    dir: String,
+}
+
+pub(super) fn discover_cargo_crates_with(
+    entry_paths: &[&str],
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> Vec<CrateMeta> {
+    let mut out = Vec::new();
+    let Some(text) = read_file("Cargo.toml") else {
+        return out;
+    };
+    let Ok(parsed) = toml::from_str::<TomlValue>(&text) else {
+        return out;
+    };
+    if let Some(pkg) = parsed
+        .get("package")
+        .and_then(|p| p.get("name"))
+        .and_then(TomlValue::as_str)
+    {
+        out.push(CrateMeta {
+            name: pkg.to_owned(),
+            dir: String::new(),
+        });
+    }
+    let candidate_dirs = collect_ancestor_dirs(entry_paths);
+    let mut seen_dirs = BTreeSet::new();
+    if let Some(members) = parsed
+        .get("workspace")
+        .and_then(|w| w.get("members"))
+        .and_then(TomlValue::as_array)
+    {
+        for member in members.iter().filter_map(TomlValue::as_str) {
+            let trimmed = member.trim_end_matches('/');
+            let matched_dirs: Vec<String> =
+                if trimmed.contains('*') || trimmed.contains('?') || trimmed.contains('[') {
+                    GlobBuilder::new(trimmed)
+                        .literal_separator(true)
+                        .build()
+                        .ok()
+                        .map_or_else(Vec::new, |glob| {
+                            let matcher = glob.compile_matcher();
+                            candidate_dirs
+                                .iter()
+                                .filter(|dir| matcher.is_match(dir.as_str()))
+                                .cloned()
+                                .collect()
+                        })
+                } else {
+                    vec![trimmed.to_owned()]
+                };
+            for dir in matched_dirs {
+                if !seen_dirs.insert(dir.clone()) {
+                    continue;
+                }
+                let manifest_rel = format!("{dir}/Cargo.toml");
+                let Some(m_text) = read_file(&manifest_rel) else {
+                    continue;
+                };
+                let Ok(m_val) = toml::from_str::<TomlValue>(&m_text) else {
+                    continue;
+                };
+                if let Some(name) = m_val
+                    .get("package")
+                    .and_then(|p| p.get("name"))
+                    .and_then(TomlValue::as_str)
+                {
+                    out.push(CrateMeta {
+                        name: name.to_owned(),
+                        dir,
+                    });
+                }
+            }
+        }
+    }
+    // Sort longest directory prefix first for accurate owner lookup.
+    out.sort_by(|a, b| {
+        b.dir
+            .len()
+            .cmp(&a.dir.len())
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    out
+}
+
+fn collect_ancestor_dirs(entry_paths: &[&str]) -> BTreeSet<String> {
+    let mut dirs = BTreeSet::new();
+    for path in entry_paths {
+        let mut cur = *path;
+        while let Some((parent, _)) = cur.rsplit_once('/') {
+            if parent.is_empty() {
+                break;
+            }
+            dirs.insert(parent.to_owned());
+            cur = parent;
+        }
+    }
+    dirs
+}
+
+/// Maps Go dirs and Swift targets to node IDs.
+pub(super) fn build_dir_index(
+    nodes: &[ModuleNode],
+    read_file: &dyn Fn(&str) -> Option<String>,
+) -> BTreeMap<String, usize> {
+    let go_module = read_file("go.mod").and_then(|text| {
+        text.lines()
+            .find_map(|line| line.trim().strip_prefix("module ").map(str::trim))
+            .filter(|m| !m.is_empty())
+            .map(str::to_owned)
+    });
+
+    let mut index = BTreeMap::new();
+    for node in nodes {
+        if has_ext(&node.path, "go") {
+            if let Some((dir, _)) = node.path.rsplit_once('/')
+                && !dir.is_empty()
+                && let Some(ref module_prefix) = go_module
+            {
+                index
+                    .entry(format!("{module_prefix}/{dir}"))
+                    .or_insert(node.id);
+            }
+        } else if has_ext(&node.path, "swift")
+            && let Some(rest) = node.path.strip_prefix("Sources/")
+            && let Some((target, _)) = rest.split_once('/')
+            && !target.is_empty()
+        {
+            index.entry(target.to_owned()).or_insert(node.id);
+        }
+    }
+    index
+}
+
+fn has_ext(path: &str, expected: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(expected))
+}
+
+pub(super) fn owner_for_path(path: &str, crates: &[CrateMeta]) -> String {
+    for meta in crates {
+        if meta.dir.is_empty() {
+            continue;
+        }
+        if path == meta.dir || path.starts_with(&format!("{}/", meta.dir)) {
+            return meta.name.clone();
+        }
+    }
+    if let Some((first, _)) = path.split_once('/') {
+        return first.to_owned();
+    }
+    "root".to_owned()
+}
+
+pub(super) fn module_key_for_path(path: &str, owner: &str) -> String {
+    let trimmed = path
+        .strip_suffix(".rs")
+        .or_else(|| path.strip_suffix(".tsx"))
+        .or_else(|| path.strip_suffix(".ts"))
+        .or_else(|| path.strip_suffix(".js"))
+        .or_else(|| path.strip_suffix(".go"))
+        .or_else(|| path.strip_suffix(".swift"))
+        .or_else(|| path.strip_suffix(".nix"))
+        .or_else(|| path.strip_suffix(".sh"))
+        .or_else(|| path.strip_suffix(".luau"))
+        .unwrap_or(path);
+    if trimmed.is_empty() { owner.to_owned() } else { trimmed.to_owned() }
+}
+
+pub(super) fn resolve_or_create_target(
+    src: &ModuleNode,
+    specifier: &str,
+    crates: &[CrateMeta],
+    dir_index: &BTreeMap<String, usize>,
+    nodes: &mut Vec<ModuleNode>,
+    path_to_id: &mut BTreeMap<String, usize>,
+) -> Option<usize> {
+    if let Some(found) = try_resolve_internal(src, specifier, crates, dir_index, path_to_id) {
+        return Some(found);
+    }
+    if is_rust_internal_specifier(specifier) {
+        return None;
+    }
+    let ext_key = format!("ext:{}", normalize_external_name(specifier));
+    if let Some(&existing) = path_to_id.get(&ext_key) {
+        return Some(existing);
+    }
+    let id = nodes.len();
+    path_to_id.insert(ext_key.clone(), id);
+    nodes.push(ModuleNode {
+        id,
+        path: ext_key.clone(),
+        module_key: ext_key.clone(),
+        owner: ext_key,
+        role: ModuleRole::External,
+        parse_healthy: true,
+        stub_hash: [0u8; 32],
+    });
+    Some(id)
+}
+
+fn is_rust_internal_specifier(specifier: &str) -> bool {
+    specifier.starts_with("self::")
+        || specifier.starts_with("crate::")
+        || specifier.starts_with("super::")
+        || specifier.starts_with("mod::")
+        || matches!(specifier, "self" | "crate" | "super")
+}
+
+pub(super) fn expand_rust_group_specifiers(specifier: &str) -> Vec<String> {
+    if let Some((prefix, rest)) = specifier.split_once("::{")
+        && let Some(inner) = rest.strip_suffix('}')
+    {
+        let parts = split_top_level_commas(inner);
+        let items: Vec<String> = parts
+            .into_iter()
+            .map(strip_rust_alias)
+            .filter(|item| !item.is_empty())
+            .flat_map(|item| {
+                if item == "self" {
+                    vec![prefix.to_owned()]
+                } else {
+                    expand_rust_group_specifiers(&format!("{prefix}::{item}"))
+                }
+            })
+            .collect();
+        if !items.is_empty() {
+            return items;
+        }
+    }
+    vec![strip_rust_alias(specifier).to_owned()]
+}
+
+fn split_top_level_commas(input: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (idx, ch) in input.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                if let Some(seg) = input.get(start..idx) {
+                    parts.push(seg);
+                }
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if let Some(tail) = input.get(start..) {
+        parts.push(tail);
+    }
+    parts
+}
+
+fn strip_rust_alias(item: &str) -> &str {
+    item.trim().split(" as ").next().unwrap_or("").trim()
+}
+
+fn try_resolve_internal(
+    src: &ModuleNode,
+    specifier: &str,
+    crates: &[CrateMeta],
+    dir_index: &BTreeMap<String, usize>,
+    path_to_id: &BTreeMap<String, usize>,
+) -> Option<usize> {
+    let src_dir = src.path.rsplit_once('/').map_or("", |(dir, _)| dir);
+
+    // Relative paths (`./foo`, `../bar`, `./foo.sh`, `./bar.nix`).
+    if specifier.starts_with("./") || specifier.starts_with("../") {
+        let base = join_posix_relative(src_dir, specifier);
+        for candidate in [
+            base.clone(),
+            format!("{base}.rs"),
+            format!("{base}/mod.rs"),
+            format!("{base}.ts"),
+            format!("{base}.tsx"),
+            format!("{base}.js"),
+            format!("{base}/index.ts"),
+            format!("{base}/index.tsx"),
+            format!("{base}/index.js"),
+            format!("{base}.luau"),
+            format!("{base}.nix"),
+            format!("{base}/default.nix"),
+            format!("{base}.sh"),
+        ] {
+            if let Some(&id) = path_to_id.get(&candidate) {
+                return Some(id);
+            }
+        }
+    }
+
+    // Rust `mod::child` and `self::child` resolve inside the current module
+    // directory.
+    if let Some(child) = specifier
+        .strip_prefix("mod::")
+        .or_else(|| specifier.strip_prefix("self::").map(first_rust_segment))
+    {
+        let stem = module_stem_dir(&src.path, src_dir);
+        for candidate in [
+            format!("{stem}/{child}.rs"),
+            format!("{stem}/{child}/mod.rs"),
+        ] {
+            if let Some(&id) = path_to_id.get(&candidate) {
+                return Some(id);
+            }
+        }
+    }
+
+    // Rust `crate::...` or `super::...` or sibling crate `<crate_name>::...`.
+    if let Some(rest) = specifier.strip_prefix("crate::") {
+        let crate_dir = crates
+            .iter()
+            .find(|c| c.name == src.owner)
+            .map_or("", |c| c.dir.as_str());
+        let src_prefix =
+            if crate_dir.is_empty() { "src".to_owned() } else { format!("{crate_dir}/src") };
+        let seg = first_rust_segment(rest);
+        for candidate in [
+            format!("{src_prefix}/{seg}.rs"),
+            format!("{src_prefix}/{seg}/mod.rs"),
+        ] {
+            if let Some(&id) = path_to_id.get(&candidate) {
+                return Some(id);
+            }
+        }
+    }
+    if let Some(rest) = specifier.strip_prefix("super::")
+        && let Some(id) = resolve_rust_super(&src.path, src_dir, rest, path_to_id)
+    {
+        return Some(id);
+    }
+
+    // Cross-crate Rust import (`kiban_core::...` -> crate `kiban-core`).
+    let first_seg = first_rust_segment(specifier);
+    let hyphenated = first_seg.replace('_', "-");
+    for meta in crates {
+        if meta.name == first_seg || meta.name == hyphenated {
+            let lib_path = if meta.dir.is_empty() {
+                "src/lib.rs".to_owned()
+            } else {
+                format!("{}/src/lib.rs", meta.dir)
+            };
+            if let Some(&id) = path_to_id.get(&lib_path) {
+                return Some(id);
+            }
+        }
+    }
+
+    // Qualified Rust paths that did not match a local crate are external
+    // (`std::`, `serde::`).
+    if specifier.contains("::") {
+        return None;
+    }
+
+    // Exact path match or preindexed Go/Swift internal module target.
+    if let Some(&id) = path_to_id.get(specifier) {
+        return Some(id);
+    }
+    if (has_ext(&src.path, "go") || has_ext(&src.path, "swift"))
+        && let Some(&id) = dir_index.get(specifier)
+    {
+        return Some(id);
+    }
+    None
+}
+
+fn module_stem_dir<'a>(src_path: &'a str, src_dir: &'a str) -> &'a str {
+    src_path
+        .strip_suffix("/mod.rs")
+        .or_else(|| src_path.strip_suffix("/lib.rs"))
+        .or_else(|| src_path.strip_suffix("/main.rs"))
+        .or_else(|| src_path.strip_suffix(".rs"))
+        .unwrap_or(src_dir)
+}
+
+fn resolve_rust_super(
+    src_path: &str,
+    src_dir: &str,
+    rest: &str,
+    path_to_id: &BTreeMap<String, usize>,
+) -> Option<usize> {
+    let parent_dir = src_dir.rsplit_once('/').map_or("", |(p, _)| p);
+    let seg = first_rust_segment(rest);
+    let is_mod_rs = src_path.ends_with("/mod.rs") || src_path == "mod.rs";
+    let candidates = if is_mod_rs {
+        [
+            format!("{parent_dir}/{seg}.rs"),
+            format!("{parent_dir}/{seg}/mod.rs"),
+            format!("{parent_dir}.rs"),
+            format!("{parent_dir}/mod.rs"),
+            format!("{src_dir}/{seg}.rs"),
+            format!("{src_dir}/{seg}/mod.rs"),
+        ]
+    } else {
+        [
+            format!("{src_dir}/{seg}.rs"),
+            format!("{src_dir}/{seg}/mod.rs"),
+            format!("{src_dir}.rs"),
+            format!("{src_dir}/mod.rs"),
+            format!("{parent_dir}/{seg}.rs"),
+            format!("{parent_dir}/{seg}/mod.rs"),
+        ]
+    };
+    candidates
+        .into_iter()
+        .find_map(|c| path_to_id.get(c.trim_start_matches('/')).copied())
+}
+
+fn first_rust_segment(spec: &str) -> &str {
+    spec.split("::")
+        .next()
+        .unwrap_or("")
+        .split('{')
+        .next()
+        .unwrap_or("")
+        .trim()
+}
+
+fn normalize_external_name(spec: &str) -> String {
+    if let Some((first, _)) = spec.split_once("::") {
+        return first.trim().to_owned();
+    }
+    if spec.starts_with('@') {
+        let mut parts = spec.split('/');
+        if let (Some(scope), Some(pkg)) = (parts.next(), parts.next()) {
+            return format!("{scope}/{pkg}");
+        }
+    }
+    spec.split('/').next().unwrap_or(spec).trim().to_owned()
+}
+
+fn join_posix_relative(base_dir: &str, rel: &str) -> String {
+    let mut parts: Vec<&str> = base_dir.split('/').filter(|s| !s.is_empty()).collect();
+    for seg in rel.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                let _ = parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}
+
+pub(super) fn add_cargo_manifest_edges_with(
+    read_file: &dyn Fn(&str) -> Option<String>,
+    crates: &[CrateMeta],
+    nodes: &mut Vec<ModuleNode>,
+    path_to_id: &mut BTreeMap<String, usize>,
+    edges: &mut Vec<ModuleEdge>,
+) {
+    for meta in crates {
+        let manifest_rel = if meta.dir.is_empty() {
+            "Cargo.toml".to_owned()
+        } else {
+            format!("{}/Cargo.toml", meta.dir)
+        };
+        let Some(text) = read_file(&manifest_rel) else {
+            continue;
+        };
+        let Ok(parsed) = toml::from_str::<toml::Value>(&text) else {
+            continue;
+        };
+        let src_lib = if meta.dir.is_empty() {
+            "src/lib.rs".to_owned()
+        } else {
+            format!("{}/src/lib.rs", meta.dir)
+        };
+        let Some(&src_id) = path_to_id.get(&src_lib) else {
+            continue;
+        };
+        for (section, is_dev) in [("dependencies", false), ("dev-dependencies", true)] {
+            let Some(table) = parsed.get(section).and_then(TomlValue::as_table) else {
+                continue;
+            };
+            for dep_name in table.keys() {
+                if let Some(target_meta) = crates.iter().find(|c| c.name == *dep_name) {
+                    let dst_lib = if target_meta.dir.is_empty() {
+                        "src/lib.rs".to_owned()
+                    } else {
+                        format!("{}/src/lib.rs", target_meta.dir)
+                    };
+                    if let Some(&dst_id) = path_to_id.get(&dst_lib)
+                        && dst_id != src_id
+                    {
+                        edges.push(ModuleEdge {
+                            from: src_id,
+                            to: dst_id,
+                            raw_specifier: format!("cargo:{dep_name}"),
+                            line: 0,
+                            is_indirect: false,
+                            is_dev,
+                        });
+                    }
+                } else if !is_dev {
+                    let ext_key = format!("ext:{dep_name}");
+                    let dst_id = if let Some(&existing) = path_to_id.get(&ext_key) {
+                        existing
+                    } else {
+                        let id = nodes.len();
+                        path_to_id.insert(ext_key.clone(), id);
+                        nodes.push(ModuleNode {
+                            id,
+                            path: ext_key.clone(),
+                            module_key: ext_key.clone(),
+                            owner: ext_key,
+                            role: ModuleRole::External,
+                            parse_healthy: true,
+                            stub_hash: [0u8; 32],
+                        });
+                        id
+                    };
+                    edges.push(ModuleEdge {
+                        from: src_id,
+                        to: dst_id,
+                        raw_specifier: format!("cargo:{dep_name}"),
+                        line: 0,
+                        is_indirect: false,
+                        is_dev: false,
+                    });
+                }
+            }
+        }
+    }
+}

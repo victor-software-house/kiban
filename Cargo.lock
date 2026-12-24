@@ -549,6 +549,7 @@ dependencies = [
  "ctl-core",
  "indoc",
  "insta",
+ "kiban-arch",
  "kiban-core",
  "kiban-duplicates",
  "kiban-engine",
@@ -561,6 +562,24 @@ dependencies = [
  "rstest",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "kiban-arch"
+version = "0.0.4"
+dependencies = [
+ "globset",
+ "indoc",
+ "insta",
+ "kiban-core",
+ "kiban-duplicates",
+ "kiban-index",
+ "kiban-syntax",
+ "regex",
+ "rstest",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

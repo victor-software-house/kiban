@@ -1,0 +1,33 @@
+[package]
+name = "kiban-arch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Architecture boundaries, cycle breakers, dependency matrix, and code containment"
+keywords = ["architecture", "boundaries", "cycles", "dsm", "kiban"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+globset = { workspace = true }
+kiban-core = { workspace = true }
+kiban-duplicates = { workspace = true }
+kiban-index = { workspace = true }
+kiban-syntax = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+
+[dev-dependencies]
+indoc = { workspace = true }
+insta = { workspace = true }
+rstest = { workspace = true }
+
+[lints]
+workspace = true

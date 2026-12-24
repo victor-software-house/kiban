@@ -1,0 +1,53 @@
+---
+source: crates/cli/tests/it/surface.rs
+expression: __ctl_rendered
+---
+Usage: kiban arch dsm [OPTIONS]
+
+Render a condensation-ordered Dependency Structure Matrix (DSM)
+
+Options
+┌──┬───────────────┬──────┬───────────────────────────────────────────────────┐
+│  ┆ --dir         ┆ PATH ┆ Repo root path (defaults to current dir) [env:    │
+│  ┆               ┆      ┆ KIBAN_DIR]                                        │
+│  ┆ --render      ┆ MODE ┆ DSM render mode (`json`, `ascii`, or `html`)      │
+│  ┆               ┆      ┆ [default: ascii] [env: KIBAN_RENDER]              │
+│  ┆ --depth       ┆ N    ┆ Directory grouping depth (`0` for individual      │
+│  ┆               ┆      ┆ files) [default: 2] [env: KIBAN_DEPTH]            │
+│  ┆ --focus       ┆ GLOB ┆ Optional glob limiting output to matching modules │
+│  ┆               ┆      ┆ and direct neighbors [env: KIBAN_FOCUS]           │
+│  ┆ --cycles-only ┆      ┆ Show only cyclic strongly connected component     │
+│  ┆               ┆      ┆ blocks [env: KIBAN_CYCLES_ONLY]                   │
+└──┴───────────────┴──────┴───────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────┬───────────────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github] ┆ Output representation [env:       │
+│    ┆            ┆                        ┆ KIBAN_FORMAT]                     │
+│ -c ┆ --color    ┆ [auto|always|never]    ┆ Pretty-output colour policy. JSON │
+│    ┆            ┆                        ┆ never contains ANSI [default:     │
+│    ┆            ┆                        ┆ auto] [env: KIBAN_COLOR]          │
+│    ┆ --no-color ┆                        ┆ Force colourless pretty output.   │
+│    ┆            ┆                        ┆ Wins over `--color`               │
+│ -q ┆ --quiet    ┆                        ┆ Suppress successful pretty output │
+│    ┆            ┆                        ┆ [env: KIBAN_QUIET]                │
+│    ┆ --stream   ┆                        ┆ Write each record when the        │
+│    ┆            ┆                        ┆ command produces it [env:         │
+│    ┆            ┆                        ┆ KIBAN_STREAM]                     │
+│    ┆ --json     ┆                        ┆ Shorthand for `--format json`     │
+│    ┆            ┆                        ┆ [env: KIBAN_JSON]                 │
+└────┴────────────┴────────────────────────┴───────────────────────────────────┘
+
+Input
+┌──┬────────────────┬────────┬────────────────────────────────────────────────┐
+│  ┆ --input        ┆ FILE   ┆ Fill this command's arguments from a document; │
+│  ┆                ┆        ┆ `-` reads stdin [env: KIBAN_INPUT]             │
+│  ┆ --input-format ┆ [json] ┆ The document's format, which stdin needs; a    │
+│  ┆                ┆        ┆ file's extension names it otherwise [env:      │
+│  ┆                ┆        ┆ KIBAN_INPUT_FORMAT]                            │
+└──┴────────────────┴────────┴────────────────────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

@@ -1,0 +1,8 @@
+---
+source: crates/arch/src/dsm/tests.rs
+expression: rendered
+---
+  mod |  1  2
+------+------
+src/a*|  .  1
+src/b*|  1  .

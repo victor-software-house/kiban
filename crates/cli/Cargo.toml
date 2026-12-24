@@ -19,6 +19,7 @@ anyhow.workspace = true
 blake3.workspace = true
 clap.workspace = true
 ctl-core.workspace = true
+kiban-arch.workspace = true
 kiban-core.workspace = true
 kiban-engine.workspace = true
 kiban-index.workspace = true

@@ -110,6 +110,11 @@ pub(super) fn skill_doc() -> SkillDoc {
                         ", and " code("kiban commit-msg") "."
                     }
                     li {
+                        "Audit module boundaries, cycles, containment, and `#L` links with "
+                        code("kiban arch") ", or render a dependency matrix with "
+                        code("kiban arch dsm --render ascii|json|html") "."
+                    }
+                    li {
                         "Start the embedded MCP server over stdio with "
                         code("kiban mcp") "."
                     }
@@ -192,6 +197,14 @@ pub(super) fn command_meta() -> Vec<CommandMeta> {
             .error(runtime.clone()),
         CommandMeta::new(["rewrite"])
             .hints(CommandHints::new().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["arch"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["arch", "dsm"])
+            .hints(CommandHints::new().read_only().idempotent())
             .error(usage)
             .error(runtime),
     ]

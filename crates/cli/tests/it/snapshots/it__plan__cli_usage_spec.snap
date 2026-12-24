@@ -299,7 +299,34 @@ cmd rewrite display_order=19 args_override_self=#false help="Rewrite matched syn
     flag --no-auto-parens help="Disable Tree-sitter re-parse auto-parenthesization"
     complete path type=dir
 }
-cmd completion display_order=20 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
+cmd arch display_order=20 args_override_self=#false help="Check architecture boundaries, cycles, containment, and dependency matrix" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --require-evidence help="Exit non-zero when parse errors or dynamic imports degrade evidence"
+    flag --changed help="Diff observed boundaries and guards against the default branch"
+    flag --baseline-from-ref help="Diff observed boundaries and guards against a Git ref" {
+        arg <GIT_REF>
+    }
+    complete path type=dir
+    cmd dsm display_order=0 args_override_self=#false help="Render a condensation-ordered Dependency Structure Matrix (DSM)" unknown_flags=error {
+        flag --dir help="Repo root path (defaults to current dir)" {
+            arg <PATH>
+        }
+        flag --render help="DSM render mode (`json`, `ascii`, or `html`)" default=ascii {
+            arg <MODE>
+        }
+        flag --depth help="Directory grouping depth (`0` for individual files)" default="2" {
+            arg <N>
+        }
+        flag --focus help="Optional glob limiting output to matching modules and direct neighbors" {
+            arg <GLOB>
+        }
+        flag --cycles-only help="Show only cyclic strongly connected component blocks"
+        complete path type=dir
+    }
+}
+cmd completion display_order=21 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
     arg <SHELL> help="Shell to load completion into: bash, zsh, fish, powershell, or elvish" {
         choices {
             choice bash help=Bash

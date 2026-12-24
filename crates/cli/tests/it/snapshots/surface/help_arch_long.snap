@@ -1,0 +1,60 @@
+---
+source: crates/cli/tests/it/surface.rs
+expression: __ctl_rendered
+---
+Usage: kiban arch [OPTIONS] [COMMAND]
+
+Check architecture boundaries, cycles, containment, and dependency matrix
+
+Commands
+┌──────┬─────────────────────────────────────────────────────────────────┐
+│ dsm  ┆ Render a condensation-ordered Dependency Structure Matrix (DSM) │
+│ help ┆ Print this message or the help of the given subcommand(s)       │
+└──────┴─────────────────────────────────────────────────────────────────┘
+
+Options
+┌──┬─────────────────────┬─────────┬──────────────────────────────────────────┐
+│  ┆ --dir               ┆ PATH    ┆ Repo root path (defaults to current dir) │
+│  ┆                     ┆         ┆ [env: KIBAN_DIR]                         │
+│  ┆ --require-evidence  ┆         ┆ Exit non-zero when parse errors or       │
+│  ┆                     ┆         ┆ dynamic imports degrade evidence [env:   │
+│  ┆                     ┆         ┆ KIBAN_REQUIRE_EVIDENCE]                  │
+│  ┆ --changed           ┆         ┆ Diff observed boundaries and guards      │
+│  ┆                     ┆         ┆ against the default branch [env:         │
+│  ┆                     ┆         ┆ KIBAN_CHANGED]                           │
+│  ┆ --baseline-from-ref ┆ GIT_REF ┆ Diff observed boundaries and guards      │
+│  ┆                     ┆         ┆ against a Git ref [env:                  │
+│  ┆                     ┆         ┆ KIBAN_BASELINE_FROM_REF]                 │
+└──┴─────────────────────┴─────────┴──────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────┬───────────────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github] ┆ Output representation [env:       │
+│    ┆            ┆                        ┆ KIBAN_FORMAT]                     │
+│ -c ┆ --color    ┆ [auto|always|never]    ┆ Pretty-output colour policy. JSON │
+│    ┆            ┆                        ┆ never contains ANSI [default:     │
+│    ┆            ┆                        ┆ auto] [env: KIBAN_COLOR]          │
+│    ┆ --no-color ┆                        ┆ Force colourless pretty output.   │
+│    ┆            ┆                        ┆ Wins over `--color`               │
+│ -q ┆ --quiet    ┆                        ┆ Suppress successful pretty output │
+│    ┆            ┆                        ┆ [env: KIBAN_QUIET]                │
+│    ┆ --stream   ┆                        ┆ Write each record when the        │
+│    ┆            ┆                        ┆ command produces it [env:         │
+│    ┆            ┆                        ┆ KIBAN_STREAM]                     │
+│    ┆ --json     ┆                        ┆ Shorthand for `--format json`     │
+│    ┆            ┆                        ┆ [env: KIBAN_JSON]                 │
+└────┴────────────┴────────────────────────┴───────────────────────────────────┘
+
+Input
+┌──┬────────────────┬────────┬────────────────────────────────────────────────┐
+│  ┆ --input        ┆ FILE   ┆ Fill this command's arguments from a document; │
+│  ┆                ┆        ┆ `-` reads stdin [env: KIBAN_INPUT]             │
+│  ┆ --input-format ┆ [json] ┆ The document's format, which stdin needs; a    │
+│  ┆                ┆        ┆ file's extension names it otherwise [env:      │
+│  ┆                ┆        ┆ KIBAN_INPUT_FORMAT]                            │
+└──┴────────────────┴────────┴────────────────────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

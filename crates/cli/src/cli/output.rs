@@ -14,7 +14,7 @@ use kiban_map::{MapReport, PreflightReport, render_map_text, render_preflight_te
 use serde::Serialize;
 
 use super::size_budget::SizeBudgetOutcome;
-use crate::commands::SearchOutcome;
+use crate::commands::{ArchOutcome, DsmOutcome, SearchOutcome};
 
 /// Unified output returned by [`super::execute`] for every subcommand.
 #[derive(Debug, Serialize)]
@@ -44,6 +44,10 @@ pub enum CliOutput {
     Search(Box<SearchOutcome>),
     /// Pure `EditPlan` returned by `--fix --dry-run` or `kiban rewrite`.
     EditPlan(Box<EditPlan>),
+    /// Output of `kiban arch`.
+    Arch(Box<ArchOutcome>),
+    /// Output of `kiban arch dsm`.
+    Dsm(Box<DsmOutcome>),
     /// Shell completion script returned by `kiban completion <shell>`.
     Script(Script),
     /// Empty result for long-lived stdio servers (`kiban lsp`, `kiban mcp`).
@@ -65,6 +69,8 @@ impl Present for CliOutput {
             Self::Preflight(report) => verbatim_lines(&render_preflight_text(report)),
             Self::Search(outcome) => present_search(outcome),
             Self::EditPlan(plan) => present_edit_plan(plan),
+            Self::Arch(outcome) => present_arch(outcome),
+            Self::Dsm(outcome) => verbatim_lines(&outcome.rendered_text),
             Self::Script(script) => script.present(),
             Self::Empty(empty) => empty.present(),
         }
@@ -76,6 +82,14 @@ impl Present for CliOutput {
             Self::Diagnostics(outcome) => outcome.exit_code(),
             Self::Fix(outcome) => outcome.exit_code(),
             Self::SizeBudget(outcome) => outcome.exit_code(),
+            Self::Arch(outcome) => u8::from(
+                outcome.report.evidence_failed
+                    || outcome
+                        .report
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.severity == Severity::Error),
+            ),
             Self::Plan(_)
             | Self::PlanTools(_)
             | Self::IdeSetup(_)
@@ -84,6 +98,7 @@ impl Present for CliOutput {
             | Self::Preflight(_)
             | Self::Search(_)
             | Self::EditPlan(_)
+            | Self::Dsm(_)
             | Self::Script(_)
             | Self::Empty(_) => 0,
         }
@@ -287,6 +302,37 @@ fn present_edit_plan(plan: &EditPlan) -> Document {
         return verbatim_lines(&format!("{} (no changes)", plan.summary));
     }
     verbatim_lines(&diff)
+}
+
+fn present_arch(outcome: &ArchOutcome) -> Document {
+    let mut text = String::new();
+    let mut buf = Vec::new();
+    let _ = write_diagnostics(
+        &outcome.report.diagnostics,
+        OutputFormat::Terminal,
+        &mut buf,
+    );
+    if !buf.is_empty() {
+        text.push_str(&String::from_utf8_lossy(&buf));
+    }
+    if outcome.report.evidence.is_degraded() {
+        let _ = writeln!(
+            text,
+            "evidence: parsed={} parse_errors={} dynamic_imports={} degraded={}",
+            outcome.report.evidence.parsed_files,
+            outcome.report.evidence.parse_errors.len(),
+            outcome.report.evidence.unresolved_dynamic_imports.len(),
+            outcome.report.evidence.degraded_checks.join(",")
+        );
+    }
+    if text.is_empty() {
+        let _ = writeln!(
+            text,
+            "architecture ok ({} files parsed, 0 violations)",
+            outcome.report.evidence.parsed_files
+        );
+    }
+    verbatim_lines(&text)
 }
 
 fn verbatim_lines(text: &str) -> Document {

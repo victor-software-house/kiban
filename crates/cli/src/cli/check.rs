@@ -22,6 +22,7 @@ use super::args::CheckArgs;
 use super::hooks::load_optional_plan;
 use super::output::{CheckOutcome, CliOutput};
 use super::{current_host_os, resolve_root, usage_error};
+use crate::commands::{CheckDiffTarget, run_arch_for_check};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FixPassStatus {
@@ -129,11 +130,29 @@ pub(super) fn run_check_cmd(
         &mut report,
     )?;
 
+    let diff_target = resolve_diff_target(&options, &plan);
+    run_arch_for_check(&repo_root, &plan, &selectors, diff_target, &mut report)?;
+
     Ok(CliOutput::Check(CheckOutcome {
         report,
         fix_failed,
         fallback_format,
     }))
+}
+
+fn resolve_diff_target<'a>(options: &'a CheckOptions, plan: &'a Plan) -> CheckDiffTarget<'a> {
+    if let Some(git_ref) = options.baseline_from_ref.as_deref() {
+        return CheckDiffTarget::GitRef(git_ref);
+    }
+    match &options.scope {
+        FileScope::Changed { base_branch } => CheckDiffTarget::GitRef(
+            base_branch
+                .as_deref()
+                .or(plan.repo.default_branch.as_deref())
+                .unwrap_or("main"),
+        ),
+        FileScope::All => CheckDiffTarget::None,
+    }
 }
 
 fn load_check_plan(
