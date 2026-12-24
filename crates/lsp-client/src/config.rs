@@ -297,4 +297,10 @@ impl LspBridgeConfig {
             ExecutionSurface::LspServer => matches!(trust_level, TrustLevel::Trusted),
         }
     }
+
+    /// Returns true if repo-local paths, env vars, and remote TCP are allowed.
+    #[must_use]
+    pub const fn can_use_repo_local_overrides(trust_level: TrustLevel) -> bool {
+        matches!(trust_level, TrustLevel::Trusted)
+    }
 }

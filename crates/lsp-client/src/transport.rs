@@ -6,7 +6,7 @@ mod tests;
 
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpStream};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -29,6 +29,7 @@ pub struct LspConnection {
     writer: Box<dyn Write + Send>,
     rx: Receiver<io::Result<Value>>,
     child: Option<Child>,
+    close_socket: Option<Box<dyn FnOnce() + Send>>,
     reader_thread: Option<JoinHandle<()>>,
     next_id: u64,
     encoding: OffsetEncoding,
@@ -36,7 +37,11 @@ pub struct LspConnection {
     request_timeout: Duration,
 }
 
-type StreamPair = (Box<dyn Read + Send>, Box<dyn Write + Send>);
+type StreamBundle = (
+    Box<dyn Read + Send>,
+    Box<dyn Write + Send>,
+    Box<dyn FnOnce() + Send>,
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TcpHostPolicy {
@@ -70,7 +75,7 @@ impl LspConnection {
         let startup_timeout = Duration::from_millis(spec.startup_timeout_ms);
         let request_timeout = Duration::from_millis(spec.request_timeout_ms);
 
-        let (reader, writer): StreamPair =
+        let (reader, writer, close_socket): StreamBundle =
             if let Some(unix_path) = socket_uri.strip_prefix("unix://") {
                 connect_unix(unix_path)?
             } else if let Some(host_port) = socket_uri.strip_prefix("tcp://") {
@@ -87,7 +92,14 @@ impl LspConnection {
                 )));
             };
 
-        let mut conn = Self::from_streams(spec.id.clone(), reader, writer, None, request_timeout);
+        let mut conn = Self::from_streams(
+            spec.id.clone(),
+            reader,
+            writer,
+            None,
+            Some(close_socket),
+            request_timeout,
+        );
         conn.initialize(spec, repo_root, startup_timeout)?;
         Ok(conn)
     }
@@ -128,6 +140,7 @@ impl LspConnection {
             Box::new(stdout),
             Box::new(stdin),
             Some(child),
+            None,
             request_timeout,
         );
         if let Err(err) = conn.initialize(spec, repo_root, startup_timeout) {
@@ -142,6 +155,7 @@ impl LspConnection {
         reader: Box<dyn Read + Send>,
         writer: Box<dyn Write + Send>,
         child: Option<Child>,
+        close_socket: Option<Box<dyn FnOnce() + Send>>,
         request_timeout: Duration,
     ) -> Self {
         let (tx, rx) = mpsc::channel();
@@ -166,6 +180,7 @@ impl LspConnection {
             writer,
             rx,
             child,
+            close_socket,
             reader_thread: Some(handle),
             next_id: 1,
             encoding: OffsetEncoding::Utf16,
@@ -300,7 +315,9 @@ impl LspConnection {
             let remaining = deadline.saturating_duration_since(now);
             match self.rx.recv_timeout(remaining) {
                 Ok(Ok(msg)) => {
-                    if msg.get("id").and_then(Value::as_u64) == Some(req_id) {
+                    if msg.get("method").is_none()
+                        && msg.get("id").and_then(Value::as_u64) == Some(req_id)
+                    {
                         if let Some(err_obj) = msg.get("error") {
                             let err_msg = err_obj
                                 .get("message")
@@ -348,7 +365,12 @@ impl LspConnection {
 
 impl Drop for LspConnection {
     fn drop(&mut self) {
-        let _ = self.notify("exit", &json!({}));
+        if self.child.is_some() {
+            let _ = self.request_with_timeout("shutdown", &Value::Null, Duration::from_millis(250));
+            let _ = self.notify("exit", &json!({}));
+        } else if let Some(close) = self.close_socket.take() {
+            close();
+        }
         self.kill_child();
         if let Some(handle) = self.reader_thread.take() {
             drop(handle);
@@ -357,17 +379,23 @@ impl Drop for LspConnection {
 }
 
 #[cfg(unix)]
-fn connect_unix(path: &str) -> Result<StreamPair, KibanError> {
+fn connect_unix(path: &str) -> Result<StreamBundle, KibanError> {
     let stream = UnixStream::connect(path)
         .map_err(|err| KibanError::Eval(format!("unix socket connect `{path}` failed: {err}")))?;
     let reader = stream
         .try_clone()
         .map_err(|err| KibanError::Eval(format!("unix socket clone `{path}` failed: {err}")))?;
-    Ok((Box::new(reader), Box::new(stream)))
+    let closer = stream
+        .try_clone()
+        .map_err(|err| KibanError::Eval(format!("unix socket clone `{path}` failed: {err}")))?;
+    let close = Box::new(move || {
+        let _ = closer.shutdown(Shutdown::Both);
+    });
+    Ok((Box::new(reader), Box::new(stream), close))
 }
 
 #[cfg(not(unix))]
-fn connect_unix(path: &str) -> Result<StreamPair, KibanError> {
+fn connect_unix(path: &str) -> Result<StreamBundle, KibanError> {
     Err(KibanError::Eval(format!(
         "unix sockets are not supported on this platform ({path})"
     )))
@@ -377,7 +405,7 @@ fn connect_tcp(
     host_port: &str,
     policy: TcpHostPolicy,
     timeout: Duration,
-) -> Result<StreamPair, KibanError> {
+) -> Result<StreamBundle, KibanError> {
     let addr: SocketAddr = host_port.parse().map_err(|err| {
         KibanError::Eval(format!("invalid tcp socket address `{host_port}`: {err}"))
     })?;
@@ -391,7 +419,13 @@ fn connect_tcp(
     let reader = stream
         .try_clone()
         .map_err(|err| KibanError::Eval(format!("tcp clone `{host_port}` failed: {err}")))?;
-    Ok((Box::new(reader), Box::new(stream)))
+    let closer = stream
+        .try_clone()
+        .map_err(|err| KibanError::Eval(format!("tcp clone `{host_port}` failed: {err}")))?;
+    let close = Box::new(move || {
+        let _ = closer.shutdown(Shutdown::Both);
+    });
+    Ok((Box::new(reader), Box::new(stream), close))
 }
 
 /// Writes one `Content-Length` framed JSON-RPC message.
