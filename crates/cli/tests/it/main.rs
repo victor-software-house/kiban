@@ -8,6 +8,7 @@ mod cli_surface;
 mod clones_and_lsp;
 mod common;
 mod consumers_gate;
+mod drift_and_reachability;
 mod duplicates_and_rules;
 mod engine_rules;
 mod hooks_and_rust;

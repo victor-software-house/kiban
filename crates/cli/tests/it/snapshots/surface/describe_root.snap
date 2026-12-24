@@ -487,6 +487,22 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "explain",
+          "long": "explain",
+          "value_names": [
+            "EXPLAIN"
+          ],
+          "help": "Print step-by-step dead-code confidence math and health score details",
+          "env": "KIBAN_EXPLAIN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
         }
       ],
       "inherited_arguments": [

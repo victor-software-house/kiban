@@ -1,0 +1,131 @@
+//! Settings for call-site outlier checks and resource symmetry rules.
+
+use kiban_core::error::KibanError;
+use kiban_core::plan::Severity;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Default minimum callers before outlier checks run on a symbol.
+pub const DEFAULT_MIN_SITES: usize = 5;
+/// Default dominant cluster share required to flag rare outliers.
+pub const DEFAULT_DOMINANT_RATIO: f64 = 0.80;
+/// Default max distance inside one cluster.
+pub const DEFAULT_DISTANCE_THRESHOLD: f64 = 0.50;
+/// Default cutoff for fast set-size pruning.
+pub const DEFAULT_CARDINALITY_EPSILON: f64 = 1e-4;
+/// Default min peer handlers for axis checks.
+pub const DEFAULT_AXIS_MIN_PEERS: usize = 3;
+/// Default min siblings for `n - 1` checks.
+pub const DEFAULT_SIBLING_MIN_PEERS: usize = 3;
+/// Default weight for peer name matches.
+pub const DEFAULT_NAME_SIMILARITY_BOOST: f64 = 0.5;
+
+/// User-defined resource extractor declared in `.kiban/init.luau`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomResourceRule {
+    /// Tag prefix such as `"queue:"`, `"table:"`, or `"cache:"`.
+    pub tag_prefix: String,
+    /// Callee or method names that touch this resource.
+    pub call_names: Vec<String>,
+    /// Optional fixed resource suffix when calls omit a string key.
+    pub default_name: Option<String>,
+}
+
+/// Configurable thresholds and rules for intent-drift checks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DriftConfig {
+    /// Master toggle for intent-drift checks.
+    pub enabled: bool,
+    /// Minimum callers before outlier checks run (`default = 5`).
+    pub min_sites: usize,
+    /// Minimum share held by the dominant cluster (`default = 0.80`).
+    pub dominant_ratio: f64,
+    /// Max distance inside one cluster (`default = 0.50`).
+    pub distance_threshold: f64,
+    /// Small epsilon for fast set-size rejection (`default = 1e-4`).
+    pub cardinality_epsilon: f64,
+    /// Diagnostic severity (`default = warn`).
+    pub severity: Severity,
+    /// Min peer handlers before axis checks run (`default = 3`).
+    pub axis_min_peers: usize,
+    /// Min siblings for `n - 1` drift checks (`default = 3`).
+    pub sibling_min_peers: usize,
+    /// Weight of peer name match in cluster score (`default = 0.5`).
+    pub name_similarity_boost: f64,
+    /// Custom resource tag rules from `.kiban/init.luau`.
+    #[serde(default)]
+    pub custom_resources: Vec<CustomResourceRule>,
+}
+
+impl Default for DriftConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_sites: DEFAULT_MIN_SITES,
+            dominant_ratio: DEFAULT_DOMINANT_RATIO,
+            distance_threshold: DEFAULT_DISTANCE_THRESHOLD,
+            cardinality_epsilon: DEFAULT_CARDINALITY_EPSILON,
+            severity: Severity::Warn,
+            axis_min_peers: DEFAULT_AXIS_MIN_PEERS,
+            sibling_min_peers: DEFAULT_SIBLING_MIN_PEERS,
+            name_similarity_boost: DEFAULT_NAME_SIMILARITY_BOOST,
+            custom_resources: Vec::new(),
+        }
+    }
+}
+
+impl DriftConfig {
+    /// Parses overrides from `configure "intent_drift" { ... }`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError::Plan`] when any override has an invalid value.
+    pub fn from_json_override(val: &Value) -> Result<Self, KibanError> {
+        if !val.is_object() {
+            return Err(KibanError::Plan(
+                "`intent_drift` override must be a table".to_owned(),
+            ));
+        }
+        let cfg: Self = serde_json::from_value(val.clone())
+            .map_err(|err| KibanError::Plan(format!("invalid `intent_drift` override: {err}")))?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    fn validate(&self) -> Result<(), KibanError> {
+        if self.min_sites < 2 {
+            return Err(KibanError::Plan(
+                "intent_drift.min_sites must be an integer >= 2".to_owned(),
+            ));
+        }
+        if !self.dominant_ratio.is_finite()
+            || self.dominant_ratio <= 0.5
+            || self.dominant_ratio > 1.0
+        {
+            return Err(KibanError::Plan(
+                "intent_drift.dominant_ratio must be in (0.5, 1.0]".to_owned(),
+            ));
+        }
+        if !self.distance_threshold.is_finite()
+            || self.distance_threshold < 0.0
+            || self.distance_threshold > 1.0
+        {
+            return Err(KibanError::Plan(
+                "intent_drift.distance_threshold must be in [0.0, 1.0]".to_owned(),
+            ));
+        }
+        if self.axis_min_peers < 2 {
+            return Err(KibanError::Plan(
+                "intent_drift.axis_min_peers must be an integer >= 2".to_owned(),
+            ));
+        }
+        if self.sibling_min_peers < 2 {
+            return Err(KibanError::Plan(
+                "intent_drift.sibling_min_peers must be an integer >= 2".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}

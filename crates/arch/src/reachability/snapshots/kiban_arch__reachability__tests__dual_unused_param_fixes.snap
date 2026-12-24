@@ -1,0 +1,22 @@
+---
+source: crates/arch/src/reachability/tests.rs
+expression: combined
+---
+=== UNDERSCORE ===
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,1 +1,1 @@
+-fn helper(used: i32, extra: i32) -> i32 { used }
++fn helper(used: i32, _extra: i32) -> i32 { used }
+
+=== REMOVE ===
+--- a/src/caller.rs
++++ b/src/caller.rs
+@@ -1,1 +1,1 @@
+-fn run() -> i32 { helper(1, 2) + helper(3, 4) }
++fn run() -> i32 { helper(1) + helper(3) }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,1 +1,1 @@
+-fn helper(used: i32, extra: i32) -> i32 { used }
++fn helper(used: i32) -> i32 { used }

@@ -25,6 +25,9 @@ Options
 │  ┆ --baseline-from-ref ┆ GIT_REF ┆ Diff observed boundaries and guards      │
 │  ┆                     ┆         ┆ against a Git ref [env:                  │
 │  ┆                     ┆         ┆ KIBAN_BASELINE_FROM_REF]                 │
+│  ┆ --explain           ┆         ┆ Print step-by-step dead-code confidence  │
+│  ┆                     ┆         ┆ math and health score details [env:      │
+│  ┆                     ┆         ┆ KIBAN_EXPLAIN]                           │
 └──┴─────────────────────┴─────────┴──────────────────────────────────────────┘
 
 Output

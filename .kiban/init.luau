@@ -37,11 +37,11 @@ configure "architecture" {
 }
 
 -- Static Tree-sitter parse tables take 9.95 MB of unpacked .rodata until
--- dynamic grammars land. S5 adds kiban-arch (boundaries, Kosaraju cycles,
--- DSM, containment, and #L anchor checks; measured 3,834,604 B gzip-9).
+-- dynamic grammars land. S7 adds intent-drift outliers, resource symmetry,
+-- dual-root reachability, and health scoring (measured 3,968,101 B gzip-9).
 size_budget {
-  compressed_max_bytes = 3950000,
-  unpacked_max_bytes = 17500000,
+  compressed_max_bytes = 4050000,
+  unpacked_max_bytes = 18000000,
   compression_level = 9,
   warn_ratio = 0.95,
 }

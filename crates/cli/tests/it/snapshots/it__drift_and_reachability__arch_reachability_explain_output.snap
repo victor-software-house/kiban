@@ -1,0 +1,11 @@
+---
+source: crates/cli/tests/it/drift_and_reachability.rs
+expression: exp_out
+---
+src/helpers.rs:2:1: warning [arch/reachability/used-only-by-tests]: `only_tested` is reached only from test roots (no production callers) (confidence 100)
+src/helpers.rs:3:1: warning [arch/reachability/unused]: `truly_dead` is unreachable from all roots (confidence 100)
+src/orphan.rs:1:1: warning [arch/reachability/orphaned-module]: `src/orphan.rs` is an orphaned module with zero incoming imports or references from any root (confidence 70)
+health: score=82.83 prior_lines=2000
+explain: src/helpers.rs only_tested confidence=100 [base:private_fn(+100)]
+explain: src/helpers.rs truly_dead confidence=100 [base:private_fn(+100)]
+explain: src/orphan.rs src/orphan.rs confidence=70 [base:orphaned_module(+70)]

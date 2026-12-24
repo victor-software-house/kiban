@@ -1,0 +1,26 @@
+---
+source: crates/core/src/plan/health/tests.rs
+expression: rendered
+---
+{
+  "overall_score": 92.58,
+  "prior_lines": 500.0,
+  "pillars": [
+    {
+      "name": "lint",
+      "raw_density": 0.001,
+      "shrunk_density": 0.0018,
+      "score": 93.95,
+      "coverage_ratio": 1.0,
+      "weight": 2.0
+    },
+    {
+      "name": "drift",
+      "raw_density": 0.01,
+      "shrunk_density": 0.009,
+      "score": 73.2,
+      "coverage_ratio": 0.25,
+      "weight": 0.5
+    }
+  ]
+}

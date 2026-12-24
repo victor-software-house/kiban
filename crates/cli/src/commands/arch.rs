@@ -43,6 +43,9 @@ pub enum DsmFormat {
 pub struct ArchOutcome {
     /// Full architecture audit report.
     pub report: ArchitectureReport,
+    /// True when `--explain` requested detailed confidence and health output.
+    #[serde(skip_serializing)]
+    pub explain: bool,
 }
 
 /// Output returned by `kiban arch dsm`.
@@ -126,7 +129,10 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
         &repo_root, &entries, &md_paths, &arch_cfg, &mut cache, &diff_ctx, policy,
     )?;
 
-    Ok(CliOutput::Arch(Box::new(ArchOutcome { report })))
+    Ok(CliOutput::Arch(Box::new(ArchOutcome {
+        report,
+        explain: args.explain,
+    })))
 }
 
 /// Optional Git ref diff target passed from `kiban check`.
@@ -147,7 +153,10 @@ pub(crate) fn run_arch_for_check(
 ) -> Result<()> {
     let has_explicit_cfg = plan.overrides.contains_key("architecture")
         || plan.overrides.contains_key("containment")
-        || plan.overrides.contains_key("docs/line-anchor");
+        || plan.overrides.contains_key("docs/line-anchor")
+        || plan.overrides.contains_key("intent_drift")
+        || plan.overrides.contains_key("reachability")
+        || plan.overrides.contains_key("health");
     let diff_ref = match diff_target {
         CheckDiffTarget::None => None,
         CheckDiffTarget::GitRef(r) => Some(r),
@@ -155,6 +164,8 @@ pub(crate) fn run_arch_for_check(
     let has_diff_ref = diff_ref.is_some();
     let wants_arch = selectors.is_empty()
         || rule_selected(plan, selectors, "arch/layer")
+        || rule_selected(plan, selectors, "arch/drift/outlier-call")
+        || rule_selected(plan, selectors, "arch/reachability/unused")
         || rule_selected(plan, selectors, "docs/line-anchor");
     if !wants_arch {
         return Ok(());

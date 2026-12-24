@@ -5,15 +5,18 @@ pub mod config;
 pub mod containment;
 pub mod contracts;
 pub mod cycles;
+pub mod drift;
 pub mod dsm;
 pub mod graph;
 pub mod line_anchor;
 pub mod observed;
+pub mod reachability;
 
 use std::path::Path;
 
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
+use kiban_core::plan::{HealthReport, PillarEvidence, compute_health_score};
 use kiban_index::FileIndexEntry;
 use serde::{Deserialize, Serialize};
 
@@ -23,20 +26,35 @@ pub use self::contracts::{evaluate_contracts, validate_policy_examples};
 pub use self::cycles::{
     CycleReport, check_cargo_features, cycle_diagnostics, detect_module_cycles, kosaraju_scc,
 };
+pub use self::drift::{
+    CallSiteBag, CustomResourceRule, DriftConfig, DriftReport, FunctionFootprint, OutlierFinding,
+    ResourceCluster, analyze_intent_drift,
+};
 pub use self::dsm::{DsmMatrix, DsmOptions, build_dsm, render_dsm_ascii, render_dsm_html};
 pub use self::graph::{
     EvidenceSummary, ModuleEdge, ModuleGraph, ModuleNode, ModuleRole, StubEdgeCache,
 };
 pub use self::line_anchor::check_line_anchors;
 pub use self::observed::{diff_observed_boundaries, scan_unified_diff_regressions};
+pub use self::reachability::{
+    BaseScores, ConfidenceStep, DeadSymbolClass, DualParamFixes, PenaltySignal, PenaltyTable,
+    ReachabilityClass, ReachabilityConfig, ReachabilityFinding, ReachabilityReport,
+    analyze_reachability,
+};
 
 /// Output returned by [`run_architecture_audit`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArchitectureReport {
-    /// All rule, cycle, containment, diff, and link findings.
+    /// All rule, cycle, containment, drift, reachability, diff, and link hits.
     pub diagnostics: Vec<Diagnostic>,
     /// Found module cycles and cut edges.
     pub cycles: Vec<CycleReport>,
+    /// Call-site outlier and resource drift report.
+    pub drift: DriftReport,
+    /// Dual-root dead-code reachability report.
+    pub reachability: ReachabilityReport,
+    /// Bayesian shrinkage health score across active pillars.
+    pub health: HealthReport,
     /// File parse and dynamic import stats.
     pub evidence: EvidenceSummary,
     /// True when strict mode failed on missing data.
@@ -101,6 +119,45 @@ pub fn run_architecture_audit(
         diagnostics.extend(scan_unified_diff_regressions(diff_text, &config.diff_guard));
     }
 
+    let arch_base_count = diagnostics.len();
+    let drift = analyze_intent_drift(repo_root, entries, &config.drift);
+    diagnostics.extend(drift.diagnostics.iter().cloned());
+
+    let reachability = analyze_reachability(repo_root, entries, &graph, &config.reachability);
+    diagnostics.extend(reachability.diagnostics.iter().cloned());
+
+    let analyzed_lines = estimate_workspace_lines(entries);
+    let coverage_ratio = if graph.evidence.parsed_files == 0 {
+        1.0
+    } else {
+        let parsed = f64::from(u32::try_from(graph.evidence.parsed_files).unwrap_or(u32::MAX));
+        let bad = f64::from(u32::try_from(graph.evidence.parse_errors.len()).unwrap_or(u32::MAX));
+        ((parsed - bad).max(0.0) / parsed).clamp(0.0, 1.0)
+    };
+    let health = compute_health_score(
+        &[
+            PillarEvidence {
+                name: "arch".to_owned(),
+                findings: arch_base_count,
+                analyzed_lines,
+                coverage_ratio,
+            },
+            PillarEvidence {
+                name: "drift".to_owned(),
+                findings: drift.diagnostics.len(),
+                analyzed_lines,
+                coverage_ratio,
+            },
+            PillarEvidence {
+                name: "reachability".to_owned(),
+                findings: reachability.diagnostics.len(),
+                analyzed_lines,
+                coverage_ratio,
+            },
+        ],
+        &config.health,
+    );
+
     let require_evidence =
         evidence_policy == EvidencePolicy::RequireStrict || config.require_evidence;
     let evidence_failed = require_evidence && graph.evidence.is_degraded();
@@ -108,9 +165,27 @@ pub fn run_architecture_audit(
     Ok(ArchitectureReport {
         diagnostics,
         cycles,
+        drift,
+        reachability,
+        health,
         evidence: graph.evidence,
         evidence_failed,
     })
+}
+
+fn estimate_workspace_lines(entries: &[FileIndexEntry]) -> usize {
+    entries
+        .iter()
+        .map(|entry| {
+            entry
+                .symbols
+                .iter()
+                .map(|s| s.line)
+                .max()
+                .unwrap_or(1)
+                .max(1)
+        })
+        .sum()
 }
 
 pub(crate) const fn line_span(line: usize) -> Span {

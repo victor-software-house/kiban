@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
 use kiban_arch::{
-    ArchConfig, AuditDiffContext, DsmOptions, EvidencePolicy, ModuleGraph, StubEdgeCache,
-    build_dsm, render_dsm_ascii, run_architecture_audit,
+    ArchConfig, AuditDiffContext, DriftConfig, DsmOptions, EvidencePolicy, ModuleGraph,
+    StubEdgeCache, analyze_intent_drift, build_dsm, render_dsm_ascii, run_architecture_audit,
 };
 use kiban_core::cache::CacheMode;
 use kiban_core::plan::{EditPlan, Plan};
@@ -358,37 +358,15 @@ fn run_tool_callers(
             })
     });
 
-    let mut all_callers = Vec::new();
-    for entry in index.entries() {
-        let mentions_member = entry
-            .references
-            .binary_search(&member_name.to_owned())
-            .is_ok();
-        if !mentions_member {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(repo_root.join(&entry.path)) else {
-            continue;
-        };
-        for (idx, line) in text.lines().enumerate() {
-            if contains_ident(line, member_name) {
-                let line_no = idx + 1;
-                if entry.path == target_path
-                    && definition
-                        .as_ref()
-                        .and_then(|d| d.get("line").and_then(Value::as_u64))
-                        == u64::try_from(line_no).ok()
-                {
-                    continue;
-                }
-                all_callers.push(CallerHit {
-                    path: entry.path.clone(),
-                    line: line_no,
-                    snippet: line.trim().to_owned(),
-                });
-            }
-        }
-    }
+    let all_callers = collect_caller_hits(
+        repo_root,
+        index,
+        target_path,
+        member_name,
+        definition
+            .as_ref()
+            .and_then(|d| d.get("line").and_then(Value::as_u64)),
+    );
 
     // Token-based paging (4 chars ~= 1 token).
     let char_budget = max_tokens.saturating_mul(4);
@@ -405,10 +383,19 @@ fn run_tool_callers(
         page.push(hit);
     }
 
+    let entries: Vec<_> = index.entries().cloned().collect();
+    let drift = analyze_intent_drift(repo_root, &entries, &DriftConfig::default());
+    let outliers: Vec<_> = drift
+        .outliers
+        .into_iter()
+        .filter(|o| o.symbol == member_name)
+        .collect();
+
     let text = format!(
-        "callers for {target_path}::{raw_symbol}: {} total, {} on page{}\n",
+        "callers for {target_path}::{raw_symbol}: {} total, {} on page, {} outlier(s){}\n",
         all_callers.len(),
         page.len(),
+        outliers.len(),
         next_cursor.map_or_else(String::new, |c| format!(" (next_cursor={c})"))
     );
     let structured = json!({
@@ -419,6 +406,7 @@ fn run_tool_callers(
         "definition": definition,
         "total_callers": all_callers.len(),
         "callers": page,
+        "outliers": outliers,
         "next_cursor": next_cursor
     });
     Ok((text, structured))
@@ -494,6 +482,42 @@ fn run_tool_architecture(
         "report": report
     });
     Ok((text, structured))
+}
+
+fn collect_caller_hits(
+    repo_root: &Path,
+    index: &WorkspaceIndex,
+    target_path: &str,
+    member_name: &str,
+    def_line: Option<u64>,
+) -> Vec<CallerHit> {
+    let mut hits = Vec::new();
+    for entry in index.entries() {
+        if entry
+            .references
+            .binary_search(&member_name.to_owned())
+            .is_err()
+        {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(repo_root.join(&entry.path)) else {
+            continue;
+        };
+        for (idx, line) in text.lines().enumerate() {
+            if contains_ident(line, member_name) {
+                let line_no = idx + 1;
+                if entry.path == target_path && def_line == u64::try_from(line_no).ok() {
+                    continue;
+                }
+                hits.push(CallerHit {
+                    path: entry.path.clone(),
+                    line: line_no,
+                    snippet: line.trim().to_owned(),
+                });
+            }
+        }
+    }
+    hits
 }
 
 fn run_tool_refactor_template(
