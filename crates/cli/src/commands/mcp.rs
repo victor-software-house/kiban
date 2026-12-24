@@ -286,10 +286,10 @@ impl SymbolicMcpServer {
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let root = args
-            .get("dir")
-            .and_then(Value::as_str)
-            .map_or_else(|| self.default_root.clone(), PathBuf::from);
+        let root = match self.resolve_scoped_root(&args) {
+            Ok(path) => path,
+            Err(msg) => return json_rpc_error(req_id, -32602, &msg),
+        };
 
         match self.refresh_workspace(&root) {
             Ok((plan, index, refreshed_files)) => {
@@ -323,6 +323,25 @@ impl SymbolicMcpServer {
             }
             Err(err) => json_rpc_error(req_id, -32000, &err.to_string()),
         }
+    }
+
+    fn resolve_scoped_root(&self, args: &Value) -> Result<PathBuf, String> {
+        let Some(raw) = args.get("dir").and_then(Value::as_str) else {
+            return Ok(self.default_root.clone());
+        };
+        let base = self
+            .default_root
+            .canonicalize()
+            .unwrap_or_else(|_| self.default_root.clone());
+        let raw_path = PathBuf::from(raw);
+        let candidate = if raw_path.is_absolute() { raw_path } else { base.join(raw_path) };
+        let canonical = candidate
+            .canonicalize()
+            .map_err(|err| format!("invalid dir {raw:?}: {err}"))?;
+        if !canonical.starts_with(&base) {
+            return Err(format!("dir {raw:?} is outside server root"));
+        }
+        Ok(canonical)
     }
 
     fn refresh_workspace(&self, repo_root: &Path) -> Result<(Plan, WorkspaceIndex, usize)> {

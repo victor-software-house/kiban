@@ -111,6 +111,40 @@ fn near_miss_sites_anti_unify_into_shared_edit_plan_snapshot() {
     RefactorConfig::default(),
     NotApplicableReason::LeakingInnerLocal
 )]
+#[case::single_leaking_inner_local(
+    indoc! {"
+        let a = compute(1);
+        run(a);
+    "},
+    indoc! {"
+        let a = compute(2);
+        run(a);
+    "},
+    "consume(a);",
+    RefactorConfig::default(),
+    NotApplicableReason::LeakingInnerLocal
+)]
+#[case::diverging_callee_rejected(
+    r#"foo("a", "b"); log_one("x");"#,
+    r#"bar("a", "b"); log_one("x");"#,
+    "",
+    RefactorConfig::default(),
+    NotApplicableReason::IncompatibleStructure
+)]
+#[case::diverging_method_field_rejected(
+    r#"item.alpha("a"); log_one("x");"#,
+    r#"item.beta("a"); log_one("x");"#,
+    "",
+    RefactorConfig::default(),
+    NotApplicableReason::IncompatibleStructure
+)]
+#[case::too_short_low_roi(
+    r#"go("a");"#,
+    r#"go("b");"#,
+    "",
+    RefactorConfig { min_body_leaves: 10, ..RefactorConfig::default() },
+    NotApplicableReason::LowRoi
+)]
 fn unsafe_or_low_roi_clones_return_structured_rejection(
     #[case] body_a: &str,
     #[case] body_b: &str,
@@ -143,5 +177,122 @@ fn unsafe_or_low_roi_clones_return_structured_rejection(
         Some(expected),
         "reason mismatch: {}",
         outcome.message
+    );
+}
+
+#[rstest]
+#[case::typescript_cross_file(
+    Language::TypeScript,
+    "src/a.ts",
+    "src/b.ts",
+    r#"const x = raw.trim(); if (x.length === 0) { report("a"); }"#,
+    r#"const y = raw.trim(); if (y.length === 0) { report("b"); }"#,
+    r#"import { shared_fn } from "./a";"#
+)]
+#[case::luau_cross_file(
+    Language::Luau,
+    "src/a.luau",
+    "src/b.luau",
+    indoc! {r#"
+        local x = trim(raw)
+        if x == "" then report("a") end
+    "#},
+    indoc! {r#"
+        local y = trim(raw)
+        if y == "" then report("b") end
+    "#},
+    r#"require("./a")"#
+)]
+#[case::go_same_package(
+    Language::Go,
+    "pkg/a.go",
+    "pkg/b.go",
+    r#"trimmed := trim(raw); if len(trimmed) == 0 { report("a") }"#,
+    r#"cleaned := trim(raw); if len(cleaned) == 0 { report("b") }"#,
+    "func shared_fn(raw any, p0 any)"
+)]
+#[case::rust_integer_param(
+    Language::Rust,
+    "src/a.rs",
+    "src/b.rs",
+    "let n = compute(raw, 10); if n > 0 { emit(n); }",
+    "let m = compute(raw, 20); if m > 0 { emit(m); }",
+    "p0: i64"
+)]
+fn polyglot_anti_unification_renders_typed_helpers_and_imports(
+    #[case] lang: Language,
+    #[case] path_a: &str,
+    #[case] path_b: &str,
+    #[case] body_a: &str,
+    #[case] body_b: &str,
+    #[case] expected_fragment: &str,
+) {
+    let sites = vec![
+        CloneSite {
+            path: path_a.to_owned(),
+            lang,
+            source: body_a.to_owned(),
+            byte_start: 0,
+            byte_end: body_a.len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: path_b.to_owned(),
+            lang,
+            source: body_b.to_owned(),
+            byte_start: 0,
+            byte_end: body_b.len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let outcome =
+        plan_extract_refactor("shared_fn", &sites, &[], &RefactorConfig::default()).expect("plan");
+    assert!(
+        outcome.applicable,
+        "expected applicable: {}",
+        outcome.message
+    );
+    let diff = outcome.edit_plan.expect("edit plan").combined_diff();
+    assert!(
+        diff.contains(expected_fragment),
+        "expected {expected_fragment:?} in diff: {diff}"
+    );
+}
+
+#[rstest]
+#[case::unsupported_bash(Language::Bash, "a.sh", "b.sh")]
+#[case::unsupported_swift(Language::Swift, "a.swift", "b.swift")]
+#[case::cross_package_go(Language::Go, "pkg/a/a.go", "pkg/b/b.go")]
+fn unsupported_languages_and_cross_pkg_go_are_rejected(
+    #[case] lang: Language,
+    #[case] path_a: &str,
+    #[case] path_b: &str,
+) {
+    let body_a = r#"trimmed := trim(raw); if len(trimmed) == 0 { report("a") }"#;
+    let body_b = r#"cleaned := trim(raw); if len(cleaned) == 0 { report("b") }"#;
+    let sites = vec![
+        CloneSite {
+            path: path_a.to_owned(),
+            lang,
+            source: body_a.to_owned(),
+            byte_start: 0,
+            byte_end: body_a.len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: path_b.to_owned(),
+            lang,
+            source: body_b.to_owned(),
+            byte_start: 0,
+            byte_end: body_b.len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let outcome =
+        plan_extract_refactor("shared_fn", &sites, &[], &RefactorConfig::default()).expect("plan");
+    assert!(!outcome.applicable);
+    assert_eq!(
+        outcome.not_applicable_reason,
+        Some(NotApplicableReason::IncompatibleStructure)
     );
 }

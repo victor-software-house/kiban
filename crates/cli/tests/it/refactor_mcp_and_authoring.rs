@@ -383,3 +383,277 @@ fn cli_output_type_is_importable_for_smoke_check() {
     let val = serde_json::to_value(&empty).expect("serialize empty");
     assert!(val.is_object());
 }
+
+#[test]
+fn mcp_protocol_all_seven_tools_and_dir_traversal_guard() {
+    let suite = Suite::new("s6-mcp-all-tools").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            repo { default_branch = "main" }
+            configure "duplicates" { warn_tokens = 12, warn_lines = 3 }
+        "#},
+    )
+    .expect("kiban.luau");
+    let dup_body = indoc! {r#"
+        pub fn validate_one(raw: &str) {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                report_error("one");
+                return;
+            }
+            record_valid(trimmed);
+        }
+    "#};
+    let dup_body_2 = indoc! {r#"
+        pub fn validate_two(raw: &str) {
+            let cleaned = raw.trim();
+            if cleaned.is_empty() {
+                report_error("two");
+                return;
+            }
+            record_valid(cleaned);
+        }
+    "#};
+    repo.file("src/a.rs", dup_body).expect("src/a.rs");
+    repo.file("src/b.rs", dup_body_2).expect("src/b.rs");
+
+    let srv = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
+
+    // Handshake: init, ping, notice, and unknown method.
+    let init = srv
+        .handle_message(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }))
+        .expect("init reply");
+    assert_eq!(init["result"]["serverInfo"]["name"].as_str(), Some("kiban"));
+
+    let ping = srv
+        .handle_message(&json!({ "jsonrpc": "2.0", "id": 2, "method": "ping", "params": {} }))
+        .expect("ping reply");
+    assert!(ping["result"].is_object());
+
+    assert!(
+        srv.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized",
+            "params": {}
+        }))
+        .is_none(),
+        "notifications emit no reply"
+    );
+
+    let unknown = srv
+        .handle_message(&json!({ "jsonrpc": "2.0", "id": 3, "method": "bogus/method" }))
+        .expect("unknown reply");
+    assert_eq!(unknown["error"]["code"].as_i64(), Some(-32601));
+
+    // Reject dirs outside the root.
+    let escaped = srv
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": { "name": "kiban_check", "arguments": { "dir": "/tmp" } }
+        }))
+        .expect("escape reply");
+    assert_eq!(escaped["error"]["code"].as_i64(), Some(-32602));
+
+    // Call map, preflight, symbols, arch, and clone refactor tools.
+    let map_resp = srv
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": { "name": "kiban_map", "arguments": { "format": "text", "max_tokens": 500 } }
+        }))
+        .expect("map reply");
+    assert_eq!(map_resp["result"]["isError"].as_bool(), Some(false));
+
+    let pre_resp = srv
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_preflight",
+                "arguments": { "target": "src/a.rs", "name": "validate_one" }
+            }
+        }))
+        .expect("preflight reply");
+    assert_eq!(pre_resp["result"]["isError"].as_bool(), Some(false));
+
+    let sym_resp = srv
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_symbols",
+                "arguments": { "query": "validate", "max_tokens": 500 }
+            }
+        }))
+        .expect("symbols reply");
+    assert_eq!(sym_resp["result"]["isError"].as_bool(), Some(false));
+
+    let arch_resp = srv
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_architecture",
+                "arguments": { "include_dsm": true, "cycles_only": false }
+            }
+        }))
+        .expect("arch reply");
+    assert_eq!(arch_resp["result"]["isError"].as_bool(), Some(false));
+
+    let ref_resp = srv
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 14,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_refactor",
+                "arguments": { "helper_name": "shared_validate", "roi_multiplier": 1.0 }
+            }
+        }))
+        .expect("refactor reply");
+    assert_eq!(ref_resp["result"]["isError"].as_bool(), Some(false));
+}
+
+#[test]
+fn refactor_clone_mode_cli_formats_confidence_gate_and_single_flag_error() {
+    let suite = Suite::new("s6-refactor-clones").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            repo { default_branch = "main" }
+            configure "duplicates" { warn_tokens = 12, warn_lines = 3 }
+        "#},
+    )
+    .expect("kiban.luau");
+    repo.file(
+        "src/a.rs",
+        indoc! {r#"
+            pub fn check_one(raw: &str) {
+                setup_one();
+                start_span("one");
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    emit_err("one");
+                }
+                finish_span("one");
+            }
+        "#},
+    )
+    .expect("a.rs");
+    repo.file(
+        "src/b.rs",
+        indoc! {r#"
+            pub fn check_two(raw: &str) {
+                setup_two();
+                extra_two();
+                start_span("two");
+                let cleaned = raw.trim();
+                if cleaned.is_empty() {
+                    emit_err("two");
+                }
+                finish_span("two");
+            }
+        "#},
+    )
+    .expect("b.rs");
+
+    let dir_str = repo.path().display().to_string();
+
+    // Reject --pattern when --replace is missing.
+    let (bad_code, _, _) = run_kiban_bin(&["refactor", "--dir", &dir_str, "--pattern", "foo($X)"]);
+    assert_ne!(bad_code, ExitCode::SUCCESS);
+
+    // Clone dry-run across terminal, ai, and json formats.
+    let (t_code, t_out, t_err) = run_kiban_bin(&[
+        "refactor",
+        "--dir",
+        &dir_str,
+        "--helper-name",
+        "shared_check",
+        "--roi-multiplier",
+        "1.0",
+        "--format",
+        "terminal",
+    ]);
+    assert_eq!(t_code, ExitCode::SUCCESS, "terminal stderr={t_err}");
+    assert_ne!(t_out, "");
+
+    let (ai_code, ai_out, ai_err) = run_kiban_bin(&[
+        "refactor",
+        "--dir",
+        &dir_str,
+        "--helper-name",
+        "shared_check",
+        "--roi-multiplier",
+        "1.0",
+        "--format",
+        "ai",
+    ]);
+    assert_eq!(ai_code, ExitCode::SUCCESS, "ai stderr={ai_err}");
+    assert_ne!(ai_out, "");
+
+    let (j_code, j_out, j_err) = run_kiban_bin(&[
+        "refactor",
+        "--dir",
+        &dir_str,
+        "--helper-name",
+        "shared_check",
+        "--roi-multiplier",
+        "1.0",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(j_code, ExitCode::SUCCESS, "json stderr={j_err}");
+    assert_ne!(j_out, "");
+
+    // A high cap skips writes and sets applied to false.
+    let (skip_code, skip_out, skip_err) = run_kiban_bin(&[
+        "refactor",
+        "--dir",
+        &dir_str,
+        "--helper-name",
+        "shared_check",
+        "--roi-multiplier",
+        "1.0",
+        "--min-confidence",
+        "0.99",
+        "--apply",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(skip_code, ExitCode::SUCCESS, "stderr={skip_err}");
+    let skip_json: Value = serde_json::from_str(&skip_out).expect("skip json");
+    assert_eq!(skip_json["applied"].as_bool(), Some(false));
+
+    // Default confidence writes edits and sets applied to true.
+    let (ok_code, ok_out, ok_err) = run_kiban_bin(&[
+        "refactor",
+        "--dir",
+        &dir_str,
+        "--helper-name",
+        "shared_check",
+        "--roi-multiplier",
+        "1.0",
+        "--apply",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(ok_code, ExitCode::SUCCESS, "stderr={ok_err}");
+    let ok_json: Value = serde_json::from_str(&ok_out).expect("ok json");
+    assert_eq!(
+        ok_json["applied"].as_bool(),
+        Some(true),
+        "ok_json={ok_json}"
+    );
+}

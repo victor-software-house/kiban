@@ -4,6 +4,7 @@
 pub mod anti_unify;
 pub mod config;
 pub mod dataflow;
+mod render;
 
 pub use self::anti_unify::{
     CloneSite, NotApplicableReason, PlacementCandidate, RefactorOutcome, plan_extract_refactor,

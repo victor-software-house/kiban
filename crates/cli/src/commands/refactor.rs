@@ -5,20 +5,19 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use kiban_arch::{ModuleGraph, StubEdgeCache};
 use kiban_core::cache::DuplicateFragment;
-use kiban_core::plan::{DEFAULT_FIX_MIN_CONFIDENCE, EditPlan, Plan};
+use kiban_core::plan::{ByteEdit, DEFAULT_FIX_MIN_CONFIDENCE, EditPlan, FileEditPlan, Plan};
 use kiban_duplicates::refactor::{
     CloneSite, PlacementCandidate, RefactorConfig, RefactorOutcome, plan_extract_refactor,
 };
 use kiban_duplicates::{
-    DUPLICATES_RULE, DuplicateConfig, detect_clone_clusters, extract_fragments,
+    ClusterSite, DUPLICATES_RULE, DuplicateConfig, detect_clone_clusters, extract_fragments,
 };
-use kiban_engine::files::{FileScope, discover_files};
-use kiban_engine::ignore_eval::filter_ignored_paths;
+use kiban_index::WorkspaceIndex;
 use kiban_syntax::Parser;
 use kiban_syntax::lang::Language;
 use serde::Serialize;
@@ -42,21 +41,29 @@ pub struct RefactorCliOutcome {
 pub(crate) fn run_refactor_cmd(args: RefactorArgs) -> Result<CliOutput> {
     let repo_root = resolve_root(args.dir)?;
 
-    if let (Some(pattern), Some(replace)) = (args.pattern, args.replace) {
-        let lang = args.lang.ok_or_else(|| {
-            usage_error("`kiban refactor --pattern ... --replace ...` requires `--lang <lang>`")
-        })?;
-        return run_rewrite_cmd(RewriteArgs {
-            dir: Some(repo_root),
-            lang,
-            pattern,
-            replace,
-            where_luau: None,
-            transform_luau: None,
-            dry_run: !args.apply,
-            min_confidence: args.min_confidence,
-            no_auto_parens: false,
-        });
+    match (args.pattern, args.replace) {
+        (Some(pattern), Some(replace)) => {
+            let lang = args.lang.ok_or_else(|| {
+                usage_error("`kiban refactor --pattern ... --replace ...` requires `--lang <lang>`")
+            })?;
+            return run_rewrite_cmd(RewriteArgs {
+                dir: Some(repo_root),
+                lang,
+                pattern,
+                replace,
+                where_luau: None,
+                transform_luau: None,
+                dry_run: !args.apply,
+                min_confidence: args.min_confidence,
+                no_auto_parens: false,
+            });
+        }
+        (Some(_), None) | (None, Some(_)) => {
+            return Err(usage_error(
+                "`kiban refactor` requires both `--pattern` and `--replace` together",
+            ));
+        }
+        (None, None) => {}
     }
 
     let plan = load_plan_or_default(&repo_root)?;
@@ -76,15 +83,16 @@ pub(crate) fn run_refactor_cmd(args: RefactorArgs) -> Result<CliOutput> {
         .as_deref()
         .unwrap_or("extracted_shared_helper");
     let min_confidence = args.min_confidence.unwrap_or(DEFAULT_FIX_MIN_CONFIDENCE);
-    let outcome = run_clone_refactor(&repo_root, &plan, helper_name, &cfg)?;
+    let (index, _warmth) = load_or_refresh_index(&repo_root, &plan)?;
+    let outcome = run_clone_refactor(&repo_root, &plan, Some(&index), helper_name, &cfg)?;
 
     let mut applied = false;
     if args.apply
         && let Some(edit_plan) = &outcome.edit_plan
         && !edit_plan.files.is_empty()
     {
-        let _ = edit_plan.apply_atomic(&repo_root, min_confidence)?;
-        applied = true;
+        let apply_res = edit_plan.apply_atomic(&repo_root, min_confidence)?;
+        applied = !apply_res.skipped_low_confidence && apply_res.files_modified > 0;
     }
 
     Ok(CliOutput::Refactor(Box::new(RefactorCliOutcome {
@@ -99,12 +107,20 @@ pub(crate) fn run_refactor_cmd(args: RefactorArgs) -> Result<CliOutput> {
 pub(crate) fn run_clone_refactor(
     repo_root: &Path,
     plan: &Plan,
+    cached_index: Option<&WorkspaceIndex>,
     helper_name: &str,
     cfg: &RefactorConfig,
 ) -> Result<RefactorCliOutcome> {
     let dup_cfg = resolve_duplicate_config(plan);
-    let (sources, fragments_by_file) = collect_workspace_fragments(repo_root, plan, &dup_cfg)?;
-    let fan_in = compute_file_fan_in(repo_root, plan)?;
+    let owned_index;
+    let index_ref = if let Some(idx) = cached_index {
+        idx
+    } else {
+        owned_index = load_or_refresh_index(repo_root, plan)?.0;
+        &owned_index
+    };
+    let (sources, fragments_by_file) = collect_workspace_fragments(repo_root, index_ref, &dup_cfg);
+    let fan_in = compute_file_fan_in(repo_root, index_ref);
 
     let file_refs: Vec<(&str, &[DuplicateFragment])> = fragments_by_file
         .iter()
@@ -113,7 +129,7 @@ pub(crate) fn run_clone_refactor(
     let clusters = detect_clone_clusters(&file_refs, &dup_cfg);
 
     let mut outcomes = Vec::new();
-    let mut combined_files = Vec::new();
+    let mut merged_edits: BTreeMap<PathBuf, Vec<ByteEdit>> = BTreeMap::new();
     let mut min_conf = 1.0f32;
 
     for (cluster_idx, cluster) in clusters.iter().enumerate() {
@@ -127,13 +143,15 @@ pub(crate) fn run_clone_refactor(
             format!("{helper_name}_{cluster_idx}")
         };
         let res = plan_extract_refactor(&name, &sites, &placements, cfg)?;
-        if let Some(ep) = &res.edit_plan {
+        if let Some(ep) = &res.edit_plan
+            && merge_cluster_edits(ep, &mut merged_edits)
+        {
             min_conf = min_conf.min(ep.confidence);
-            combined_files.extend(ep.files.clone());
         }
         outcomes.push(res);
     }
 
+    let combined_files = finalize_merged_file_plans(&sources, merged_edits)?;
     let edit_plan = (!combined_files.is_empty()).then(|| EditPlan {
         id: format!("kiban/refactor/{helper_name}"),
         summary: format!(
@@ -154,47 +172,78 @@ pub(crate) fn run_clone_refactor(
 type SourceMap = BTreeMap<String, (Language, String)>;
 type FragmentList = Vec<(String, Vec<DuplicateFragment>)>;
 
+fn merge_cluster_edits(plan: &EditPlan, merged: &mut BTreeMap<PathBuf, Vec<ByteEdit>>) -> bool {
+    for file_plan in &plan.files {
+        if let Some(existing) = merged.get(&file_plan.file_path)
+            && file_plan
+                .edits
+                .iter()
+                .any(|cand| existing.iter().any(|prev| edits_conflict(prev, cand)))
+        {
+            return false;
+        }
+    }
+    for file_plan in &plan.files {
+        merged
+            .entry(file_plan.file_path.clone())
+            .or_default()
+            .extend(file_plan.edits.iter().cloned());
+    }
+    true
+}
+
+fn edits_conflict(a: &ByteEdit, b: &ByteEdit) -> bool {
+    if a.start == a.end && b.start == b.end {
+        return false;
+    }
+    a.start < b.end && b.start < a.end
+}
+
+fn finalize_merged_file_plans(
+    sources: &SourceMap,
+    merged_edits: BTreeMap<PathBuf, Vec<ByteEdit>>,
+) -> Result<Vec<FileEditPlan>> {
+    let mut plans = Vec::with_capacity(merged_edits.len());
+    for (path, edits) in merged_edits {
+        let key = path.to_string_lossy();
+        let Some((_, original)) = sources.get(key.as_ref()) else {
+            continue;
+        };
+        plans.push(FileEditPlan::new(path, original, edits)?);
+    }
+    Ok(plans)
+}
+
 fn collect_workspace_fragments(
     repo_root: &Path,
-    plan: &Plan,
+    index: &WorkspaceIndex,
     dup_cfg: &DuplicateConfig,
-) -> Result<(SourceMap, FragmentList)> {
-    let discovered = discover_files(repo_root, &plan.repo.generated, &FileScope::All)?;
-    let rel_paths: Vec<String> = discovered.iter().map(|f| f.display_path.clone()).collect();
-    let (ignored_flags, _audit) = filter_ignored_paths(&rel_paths, &plan.ignore)?;
-
+) -> (SourceMap, FragmentList) {
     let mut parser = Parser::new();
     let mut sources = BTreeMap::new();
     let mut fragments_by_file = Vec::new();
 
-    for (file, ignored) in discovered.into_iter().zip(ignored_flags) {
-        if ignored {
-            continue;
-        }
-        let Some(lang) = Language::from_path(&file.path) else {
+    for entry in index.entries() {
+        let abs_path = repo_root.join(&entry.path);
+        let Ok(text) = fs::read_to_string(&abs_path) else {
             continue;
         };
-        let Ok(text) = fs::read_to_string(&file.path) else {
-            continue;
-        };
-        if parser.set_language(&lang.grammar()).is_err() {
+        if parser.set_language(&entry.lang.grammar()).is_err() {
             continue;
         }
         if let Some(tree) = parser.parse(&text, None) {
-            let frags =
-                extract_fragments(&file.display_path, lang, &tree, text.as_bytes(), dup_cfg);
+            let frags = extract_fragments(&entry.path, entry.lang, &tree, text.as_bytes(), dup_cfg);
             if !frags.is_empty() {
-                fragments_by_file.push((file.display_path.clone(), frags));
+                fragments_by_file.push((entry.path.clone(), frags));
             }
         }
-        sources.insert(file.display_path, (lang, text));
+        sources.insert(entry.path.clone(), (entry.lang, text));
     }
 
-    Ok((sources, fragments_by_file))
+    (sources, fragments_by_file)
 }
 
-fn compute_file_fan_in(repo_root: &Path, plan: &Plan) -> Result<BTreeMap<String, usize>> {
-    let (index, _warmth) = load_or_refresh_index(repo_root, plan)?;
+fn compute_file_fan_in(repo_root: &Path, index: &WorkspaceIndex) -> BTreeMap<String, usize> {
     let entries: Vec<_> = index.entries().cloned().collect();
     let mut edge_cache = StubEdgeCache::default();
     let graph = ModuleGraph::build(repo_root, &entries, &mut edge_cache);
@@ -205,14 +254,15 @@ fn compute_file_fan_in(repo_root: &Path, plan: &Plan) -> Result<BTreeMap<String,
             *fan_in.entry(target_node.path.clone()).or_insert(0) += 1;
         }
     }
-    Ok(fan_in)
+    fan_in
 }
 
 fn build_cluster_sites(
-    cluster_sites: &[kiban_duplicates::ClusterSite],
+    cluster_sites: &[ClusterSite],
     sources: &SourceMap,
     fan_in: &BTreeMap<String, usize>,
 ) -> (Vec<CloneSite>, Vec<PlacementCandidate>) {
+    let mut parser = Parser::new();
     let mut sites = Vec::new();
     let mut placements = Vec::new();
     for site in cluster_sites {
@@ -224,13 +274,14 @@ fn build_cluster_sites(
         if byte_start >= byte_end || byte_end > src.len() {
             continue;
         }
+        let block_end = enclosing_block_end(&mut parser, *lang, src, byte_start, byte_end);
         sites.push(CloneSite {
             path: site.path.clone(),
             lang: *lang,
             source: src.clone(),
             byte_start,
             byte_end,
-            post_region_source: src.get(byte_end..).unwrap_or("").to_owned(),
+            post_region_source: src.get(byte_end..block_end).unwrap_or("").to_owned(),
         });
         placements.push(PlacementCandidate {
             path: site.path.clone(),
@@ -239,6 +290,43 @@ fn build_cluster_sites(
         });
     }
     (sites, placements)
+}
+
+fn enclosing_block_end(
+    parser: &mut Parser,
+    lang: Language,
+    src: &str,
+    byte_start: usize,
+    byte_end: usize,
+) -> usize {
+    if parser.set_language(&lang.grammar()).is_err() {
+        return src.len();
+    }
+    let Some(tree) = parser.parse(src, None) else {
+        return src.len();
+    };
+    let mut cursor = tree
+        .root_node()
+        .descendant_for_byte_range(byte_start, byte_end);
+    while let Some(node) = cursor {
+        let is_scope = matches!(
+            node.kind(),
+            "block"
+                | "statement_block"
+                | "compound_statement"
+                | "function_item"
+                | "function_declaration"
+                | "method_declaration"
+                | "closure_expression"
+                | "function_definition"
+                | "chunk"
+        );
+        if is_scope && node.end_byte() >= byte_end {
+            return node.end_byte().min(src.len());
+        }
+        cursor = node.parent();
+    }
+    src.len()
 }
 
 pub(crate) fn resolve_refactor_config(plan: &Plan) -> Result<RefactorConfig> {
@@ -264,6 +352,7 @@ fn resolve_duplicate_config(plan: &Plan) -> DuplicateConfig {
     }
     if let Some(v) = obj
         .get("warn_lines")
+        .or_else(|| obj.get("min_lines"))
         .and_then(Value::as_u64)
         .and_then(|n| usize::try_from(n).ok())
     {

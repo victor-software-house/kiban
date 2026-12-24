@@ -13,8 +13,10 @@ use kiban_syntax::{Node, Parser};
 use serde::{Deserialize, Serialize};
 
 use super::config::RefactorConfig;
-use super::dataflow::{
-    ExitPlan, OutputPresence, RustReturnShape, prune_overridden_outputs, synthesize_exits,
+use super::dataflow::{ExitPlan, OutputPresence, prune_overridden_outputs, synthesize_exits};
+use super::render::{
+    cross_file_import_line, render_call_site, render_shared_fn, supports_helper_synthesis,
+    wrap_for_parse,
 };
 
 /// One clone site fed into [`plan_extract_refactor`].
@@ -116,6 +118,14 @@ pub fn plan_extract_refactor(
         ));
     };
     let lang = first.lang;
+    if !supports_helper_synthesis(lang) {
+        return Ok(reject(
+            NotApplicableReason::IncompatibleStructure,
+            format!("helper synthesis is not implemented for {lang:?}"),
+            0,
+            0,
+        ));
+    }
 
     let ParsedSites {
         slices,
@@ -138,7 +148,7 @@ pub fn plan_extract_refactor(
 
     let divergence_params = unified.param_tuples.len();
     let free_inputs =
-        collect_free_inputs(slices.first().copied().unwrap_or(""), &declared_per_site);
+        collect_free_inputs(&leaf_streams, &declared_per_site, &unified.param_positions);
     let total_params = divergence_params + free_inputs.len();
     let body_leaves = leaf_streams.first().map_or(0, Vec::len);
 
@@ -153,7 +163,7 @@ pub fn plan_extract_refactor(
         OutputPresence::None,
     );
     let target_module = pick_placement(sites, placements);
-    let patch_plan = build_refactor_edit_plan(
+    let patch_plan = match build_refactor_edit_plan(
         helper_name,
         lang,
         sites,
@@ -161,7 +171,17 @@ pub fn plan_extract_refactor(
         &unified,
         &exit_plan,
         &target_module,
-    )?;
+    )? {
+        Ok(plan) => plan,
+        Err(reason) => {
+            return Ok(reject(
+                NotApplicableReason::IncompatibleStructure,
+                reason,
+                total_params,
+                divergence_params,
+            ));
+        }
+    };
 
     Ok(RefactorOutcome {
         applicable: true,
@@ -291,11 +311,11 @@ fn check_leaking_locals(
         } else {
             leaked
         };
-        if surviving.len() > 1 {
+        if !surviving.is_empty() {
             return Some(reject(
                 NotApplicableReason::LeakingInnerLocal,
                 format!(
-                    "multiple inner locals ({}) leak after region in {}",
+                    "inner local(s) ({}) leak after region in {}",
                     surviving.join(", "),
                     site.path
                 ),
@@ -309,6 +329,8 @@ fn check_leaking_locals(
 
 struct AntiUnifyResult {
     param_tuples: Vec<Vec<String>>,
+    param_rust_annotations: Vec<&'static str>,
+    param_positions: BTreeSet<usize>,
     body_tokens: Vec<String>,
 }
 
@@ -325,6 +347,8 @@ fn anti_unify_leaves(
         )));
     };
     let mut param_tuples: Vec<Vec<String>> = Vec::new();
+    let mut param_rust_annotations: Vec<&'static str> = Vec::new();
+    let mut param_positions: BTreeSet<usize> = BTreeSet::new();
     let mut tuple_to_param: BTreeMap<Vec<String>, String> = BTreeMap::new();
     let mut body_tokens: Vec<String> = Vec::with_capacity(base_leaves.len());
 
@@ -340,11 +364,18 @@ fn anti_unify_leaves(
             body_tokens.push(first_tok.text.clone());
             continue;
         }
-        let kinds_compatible = leaf_streams.iter().all(|stream| {
-            stream
-                .get(pos)
-                .is_some_and(|tok| is_parameterizable_node(&tok.node_name))
+        let is_internal_local = texts.iter().enumerate().all(|(site_idx, name)| {
+            declared_per_site
+                .get(site_idx)
+                .is_some_and(|set| set.contains(name))
         });
+        if is_internal_local {
+            body_tokens.push(first_tok.text.clone());
+            continue;
+        }
+        let kinds_compatible = leaf_streams
+            .iter()
+            .all(|stream| is_parameterizable_at(stream, pos));
         if !kinds_compatible {
             return Err(Box::new(reject(
                 NotApplicableReason::IncompatibleStructure,
@@ -356,20 +387,14 @@ fn anti_unify_leaves(
                 0,
             )));
         }
-        let is_internal_local = texts.iter().enumerate().all(|(site_idx, name)| {
-            declared_per_site
-                .get(site_idx)
-                .is_some_and(|set| set.contains(name))
-        });
-        if is_internal_local {
-            body_tokens.push(first_tok.text.clone());
-            continue;
-        }
+        param_positions.insert(pos);
+        let inferred_ty = infer_rust_param_annotation(&first_tok.node_name);
         let param_name = tuple_to_param
             .entry(texts.clone())
             .or_insert_with(|| {
                 let name = format!("p{}", param_tuples.len());
                 param_tuples.push(texts);
+                param_rust_annotations.push(inferred_ty);
                 name
             })
             .clone();
@@ -378,6 +403,8 @@ fn anti_unify_leaves(
 
     Ok(AntiUnifyResult {
         param_tuples,
+        param_rust_annotations,
+        param_positions,
         body_tokens,
     })
 }
@@ -434,20 +461,24 @@ fn build_refactor_edit_plan(
     unified: &AntiUnifyResult,
     exit_plan: &ExitPlan,
     target_module: &str,
-) -> Result<EditPlan, KibanError> {
-    let mut all_param_names = free_inputs.to_vec();
-    for idx in 0..unified.param_tuples.len() {
-        all_param_names.push(format!("p{idx}"));
+) -> Result<Result<EditPlan, String>, KibanError> {
+    let mut all_params: Vec<(String, &str)> = free_inputs
+        .iter()
+        .map(|name| (name.clone(), "&str"))
+        .collect();
+    for (idx, &rust_ty) in unified.param_rust_annotations.iter().enumerate() {
+        all_params.push((format!("p{idx}"), rust_ty));
     }
     let fn_def = render_shared_fn(
         lang,
         helper_name,
-        &all_param_names,
+        &all_params,
         &unified.body_tokens,
         exit_plan,
     );
 
     let mut edits_by_file: BTreeMap<String, (String, Vec<ByteEdit>)> = BTreeMap::new();
+    let mut imported_files: BTreeSet<String> = BTreeSet::new();
     for (site_idx, site) in sites.iter().enumerate() {
         let mut call_args = free_inputs.to_vec();
         for tuple in &unified.param_tuples {
@@ -468,6 +499,19 @@ fn build_refactor_edit_plan(
         let entry = edits_by_file
             .entry(site.path.clone())
             .or_insert_with(|| (site.source.clone(), Vec::new()));
+        if imported_files.insert(site.path.clone()) {
+            match cross_file_import_line(lang, &site.path, target_module, helper_name) {
+                Ok(Some(import_stmt)) => {
+                    entry.1.push(ByteEdit {
+                        start: 0,
+                        end: 0,
+                        replacement: import_stmt,
+                    });
+                }
+                Ok(None) => {}
+                Err(reason) => return Ok(Err(reason)),
+            }
+        }
         entry.1.push(ByteEdit {
             start: site.byte_start,
             end: site.byte_end,
@@ -489,7 +533,7 @@ fn build_refactor_edit_plan(
         file_plans.push(FileEditPlan::new(PathBuf::from(path), &original, edits)?);
     }
 
-    Ok(EditPlan {
+    Ok(Ok(EditPlan {
         id: format!("refactor/extract/{helper_name}"),
         summary: format!(
             "extract shared function `{helper_name}` across {} sites into {target_module}",
@@ -497,7 +541,7 @@ fn build_refactor_edit_plan(
         ),
         confidence: 0.92,
         files: file_plans,
-    })
+    }))
 }
 
 fn reject(
@@ -530,124 +574,6 @@ fn pick_placement(sites: &[CloneSite], placements: &[PlacementCandidate]) -> Str
     sites
         .first()
         .map_or_else(|| "shared.rs".to_owned(), |s| s.path.clone())
-}
-
-fn render_shared_fn(
-    lang: Language,
-    name: &str,
-    params: &[String],
-    body_tokens: &[String],
-    exit: &ExitPlan,
-) -> String {
-    let body = body_tokens.join(" ");
-    match lang {
-        Language::Rust => {
-            let typed_params = params
-                .iter()
-                .map(|p| format!("{p}: &str"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let ret = match exit.rust_return {
-                Some(RustReturnShape::Bool) => " -> bool",
-                Some(RustReturnShape::TryOperator | RustReturnShape::Result) => {
-                    " -> Result<(), Box<dyn std::error::Error>>"
-                }
-                Some(
-                    RustReturnShape::Plain
-                    | RustReturnShape::OptionControlFlow
-                    | RustReturnShape::OptionOutput,
-                )
-                | None => "",
-            };
-            let header = format!("pub fn {name}({typed_params}){ret} {{");
-            [header, format!("    {body}"), "}".to_owned()].join("\n")
-        }
-        Language::TypeScript | Language::Tsx => {
-            let typed_params = params.join(", ");
-            let header = format!("export function {name}({typed_params}) {{");
-            [header, format!("  {body}"), "}".to_owned()].join("\n")
-        }
-        Language::Go => {
-            let typed_params = params.join(", ");
-            let header = format!("func {name}({typed_params}) {{");
-            [header, format!("\t{body}"), "}".to_owned()].join("\n")
-        }
-        Language::Swift
-        | Language::Luau
-        | Language::Nix
-        | Language::Bash
-        | Language::Toml
-        | Language::Yaml => {
-            let typed_params = params.join(", ");
-            let header = format!("function {name}({typed_params})");
-            [header, format!("  {body}"), "end".to_owned()].join("\n")
-        }
-    }
-}
-
-fn render_call_site(lang: Language, name: &str, args: &[String], exit: &ExitPlan) -> String {
-    let joined = args.join(", ");
-    match lang {
-        Language::Rust if matches!(exit.rust_return, Some(RustReturnShape::TryOperator)) => {
-            format!("{name}({joined})?;")
-        }
-        Language::Rust | Language::TypeScript | Language::Tsx => format!("{name}({joined});"),
-        Language::Go
-        | Language::Swift
-        | Language::Luau
-        | Language::Nix
-        | Language::Bash
-        | Language::Toml
-        | Language::Yaml => format!("{name}({joined})"),
-    }
-}
-
-struct WrappedSnippet {
-    code: String,
-    start: usize,
-    end: usize,
-}
-
-fn wrap_for_parse(lang: Language, slice: &str) -> WrappedSnippet {
-    match lang {
-        Language::Rust => {
-            let prefix = "fn __kiban_au__() { ";
-            let suffix = " }";
-            WrappedSnippet {
-                code: format!("{prefix}{slice}{suffix}"),
-                start: prefix.len(),
-                end: prefix.len() + slice.len(),
-            }
-        }
-        Language::TypeScript | Language::Tsx => {
-            let prefix = "function __kiban_au__() { ";
-            let suffix = " }";
-            WrappedSnippet {
-                code: format!("{prefix}{slice}{suffix}"),
-                start: prefix.len(),
-                end: prefix.len() + slice.len(),
-            }
-        }
-        Language::Go => {
-            let prefix = "package p; func __kiban_au__() { ";
-            let suffix = " }";
-            WrappedSnippet {
-                code: format!("{prefix}{slice}{suffix}"),
-                start: prefix.len(),
-                end: prefix.len() + slice.len(),
-            }
-        }
-        Language::Swift
-        | Language::Luau
-        | Language::Nix
-        | Language::Bash
-        | Language::Toml
-        | Language::Yaml => WrappedSnippet {
-            code: slice.to_owned(),
-            start: 0,
-            end: slice.len(),
-        },
-    }
 }
 
 struct TokenLeaf {
@@ -701,21 +627,52 @@ fn collect_range_leaves(
     }
 }
 
-fn is_parameterizable_node(kind: &str) -> bool {
-    matches!(
-        kind,
-        "identifier"
-            | "string_content"
+fn is_parameterizable_at(stream: &[TokenLeaf], pos: usize) -> bool {
+    let Some(tok) = stream.get(pos) else {
+        return false;
+    };
+    let is_literal = matches!(
+        tok.node_name.as_str(),
+        "string_content"
             | "string_literal"
+            | "raw_string_literal"
             | "string"
             | "string_fragment"
+            | "interpreted_string_literal"
             | "integer_literal"
             | "float_literal"
             | "number"
-            | "field_identifier"
-            | "property_identifier"
-            | "type_identifier"
-    )
+    );
+    if is_literal {
+        return true;
+    }
+    tok.node_name == "identifier" && is_value_ident_at(stream, pos)
+}
+
+fn is_value_ident_at(stream: &[TokenLeaf], pos: usize) -> bool {
+    let prev = pos
+        .checked_sub(1)
+        .and_then(|i| stream.get(i))
+        .map(|t| t.text.as_str());
+    let next = stream.get(pos + 1).map(|t| t.text.as_str());
+    if matches!(
+        prev,
+        Some("." | "::" | "let" | "mut" | "const" | "var" | "local" | "fn")
+    ) {
+        return false;
+    }
+    if matches!(next, Some("(" | "!" | "::" | ":")) {
+        return false;
+    }
+    true
+}
+
+fn infer_rust_param_annotation(node_name: &str) -> &'static str {
+    match node_name {
+        "integer_literal" => "i64",
+        "float_literal" => "f64",
+        _ => "&str",
+    }
 }
 
 fn find_declared_locals(slice: &str) -> BTreeSet<String> {
@@ -733,14 +690,65 @@ fn find_declared_locals(slice: &str) -> BTreeSet<String> {
                 }
             }
         }
+        if let Some((lhs, _)) = line.split_once(":=") {
+            for part in lhs.split(',') {
+                let name = part.trim();
+                if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    out.insert(name.to_owned());
+                }
+            }
+        }
     }
     out
 }
 
-fn collect_free_inputs(_slice: &str, _declared: &[BTreeSet<String>]) -> Vec<String> {
-    // Divergence parameter tuples already capture every site-varying operand;
-    // free-input discovery keeps the generated call site minimal and clean.
-    Vec::new()
+fn collect_free_inputs(
+    leaf_streams: &[Vec<TokenLeaf>],
+    declared_per_site: &[BTreeSet<String>],
+    param_positions: &BTreeSet<usize>,
+) -> Vec<String> {
+    let Some(base) = leaf_streams.first() else {
+        return Vec::new();
+    };
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for (pos, tok) in base.iter().enumerate() {
+        if param_positions.contains(&pos)
+            || tok.node_name != "identifier"
+            || !is_value_ident_at(base, pos)
+            || is_builtin_ident(&tok.text)
+        {
+            continue;
+        }
+        let shared_free = leaf_streams.iter().enumerate().all(|(idx, stream)| {
+            let undeclared = declared_per_site
+                .get(idx)
+                .is_none_or(|set| !set.contains(&tok.text));
+            undeclared && stream.get(pos).is_some_and(|other| other.text == tok.text)
+        });
+        if shared_free && seen.insert(tok.text.clone()) {
+            out.push(tok.text.clone());
+        }
+    }
+    out
+}
+
+fn is_builtin_ident(name: &str) -> bool {
+    matches!(
+        name,
+        "true"
+            | "false"
+            | "self"
+            | "Self"
+            | "None"
+            | "Some"
+            | "Ok"
+            | "Err"
+            | "nil"
+            | "null"
+            | "undefined"
+            | "this"
+    )
 }
 
 fn mentions_ident(text: &str, ident: &str) -> bool {
