@@ -3,6 +3,8 @@
 mod baseline;
 mod edit_plan;
 mod policy;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 

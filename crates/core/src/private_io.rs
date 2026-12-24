@@ -256,3 +256,6 @@ fn lock_error_to_kiban(path: &Path, err: LockError) -> KibanError {
         other => KibanError::io(path, Error::other(other.to_string())),
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests;
