@@ -268,7 +268,12 @@ fn split_top_level_commas(input: &str) -> Vec<&str> {
 }
 
 fn strip_rust_alias(item: &str) -> &str {
-    item.trim().split(" as ").next().unwrap_or("").trim()
+    let trimmed = item.trim();
+    let mut parts = trimmed.split_whitespace();
+    match (parts.next(), parts.next()) {
+        (Some(path), Some("as")) => path,
+        _ => trimmed,
+    }
 }
 
 fn try_resolve_internal(
