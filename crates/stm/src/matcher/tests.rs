@@ -71,7 +71,7 @@ fn variadic_list_slot_luau_predicate_and_sandbox_guards() {
         &tree,
         src,
         &cfg,
-        Some("captures.ARGS[1] ~= \"return\""),
+        Some(r#"captures.ARGS[1] ~= "return""#),
     )
     .expect("run expression with return literal");
     assert_eq!(
