@@ -1,0 +1,29 @@
+[package]
+name = "kiban-stm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Concrete-syntax Tree-sitter template matcher with index pre-filtering, sandboxed Luau hooks, and safe re-parse auto-parenthesization"
+keywords = ["lint", "tree-sitter", "template", "rewrite", "kiban"]
+categories = ["development-tools"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
+
+[dependencies]
+kiban-core = { workspace = true }
+kiban-index = { workspace = true }
+kiban-syntax = { workspace = true }
+mlua = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+indoc = { workspace = true }
+rstest = { workspace = true }
+
+[lints]
+workspace = true

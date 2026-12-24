@@ -42,6 +42,7 @@ pub(super) fn skill_doc() -> SkillDoc {
             "Gate new findings against a git ref" => "kiban check --baseline-from-ref origin/main",
             "Render a token-capped workspace map with utility hotspots" => "kiban map --tokens 1024 --json",
             "Run a pre-write clash, clone, boundary, and blast-radius gate" => "kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json",
+            "Search or preview syntax template rewrites with safe auto-parens" => "kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run",
             "Apply safe autofixes across changed files" => "kiban fix --changed",
             "Regenerate merged Luau type declarations and JSON Schema" => "kiban ide setup --json",
             "Check a stripped release binary against size caps" => "kiban check-size target/release/kiban --json",

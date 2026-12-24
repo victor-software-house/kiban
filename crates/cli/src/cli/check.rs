@@ -9,11 +9,11 @@ use kiban_core::cache::{CacheMode, RemoteCacheConfig, RemoteCacheWrite};
 use kiban_core::diagnostic::{OutputFormat, sort_diagnostics};
 use kiban_core::error::KibanError;
 use kiban_core::pack::{CompositePackSource, PackSource};
-use kiban_core::plan::{AuditLevel, Plan, TargetOs};
+use kiban_core::plan::{AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, Plan, TargetOs};
 use kiban_engine::checks::{Selector, rule_selected};
 use kiban_engine::engine::{CheckOptions, CheckReport, run_check};
 use kiban_engine::files::{FileScope, discover_files};
-use kiban_engine::fix::apply_fixes;
+use kiban_engine::fix::{apply_fixes, build_edit_plan_from_diagnostics};
 use kiban_engine::suppressions::RatchetMode;
 use kiban_luau::sandbox::evaluate_plan;
 use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
@@ -103,10 +103,17 @@ pub(super) fn run_check_cmd(
     let mut report = run_check(&repo_root, &plan, &options)?;
 
     let mut fix_failed = false;
-    if args.fix
-        && apply_fix_pass(&repo_root, &plan, &options, &mut report)? == FixPassStatus::FileErrors
-    {
-        fix_failed = true;
+    if args.fix {
+        let min_confidence = validate_min_confidence(args.min_confidence)?;
+        if args.dry_run {
+            let edit_plan = build_edit_plan_from_diagnostics(&repo_root, &report.diagnostics)?;
+            return Ok(CliOutput::EditPlan(Box::new(edit_plan)));
+        }
+        if apply_fix_pass(&repo_root, &plan, &options, min_confidence, &mut report)?
+            == FixPassStatus::FileErrors
+        {
+            fix_failed = true;
+        }
     }
 
     let luau_selection = LuauCheckSelection {
@@ -141,12 +148,33 @@ fn load_check_plan(
     }
 }
 
+fn validate_min_confidence(raw: Option<f32>) -> Result<f32> {
+    let val = raw.unwrap_or(DEFAULT_FIX_MIN_CONFIDENCE);
+    if !val.is_finite() || !(0.0..=1.0).contains(&val) {
+        return Err(usage_error(format!(
+            "--min-confidence must be between 0.0 and 1.0, got {val}"
+        )));
+    }
+    Ok(val)
+}
+
 fn apply_fix_pass(
     repo_root: &Path,
     plan: &Plan,
     options: &CheckOptions,
+    min_confidence: f32,
     report: &mut CheckReport,
 ) -> Result<FixPassStatus> {
+    let edit_plan = build_edit_plan_from_diagnostics(repo_root, &report.diagnostics)?;
+    if edit_plan.confidence < min_confidence {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "kiban check: fixes skipped: confidence {:.2} below --min-confidence {:.2}",
+            edit_plan.confidence,
+            min_confidence
+        );
+        return Ok(FixPassStatus::Clean);
+    }
     let fixed = apply_fixes(repo_root, &report.diagnostics)?;
     if fixed.files_skipped > 0 {
         let _ = writeln!(

@@ -7,13 +7,14 @@ use ctl_core::document::Document;
 use ctl_core::shell::Script;
 use ctl_core::view::Present;
 use kiban_core::diagnostic::{Diagnostic, OutputFormat, write_diagnostics};
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::plan::{EditPlan, Plan, Severity};
 use kiban_engine::engine::CheckReport;
 use kiban_engine::ide::IdeSetupReport;
 use kiban_map::{MapReport, PreflightReport, render_map_text, render_preflight_text};
 use serde::Serialize;
 
 use super::size_budget::SizeBudgetOutcome;
+use crate::commands::SearchOutcome;
 
 /// Unified output returned by [`super::execute`] for every subcommand.
 #[derive(Debug, Serialize)]
@@ -39,6 +40,10 @@ pub enum CliOutput {
     Map(Box<MapReport>),
     /// Result of `kiban preflight`.
     Preflight(Box<PreflightReport>),
+    /// Result of `kiban search`.
+    Search(Box<SearchOutcome>),
+    /// Pure `EditPlan` returned by `--fix --dry-run` or `kiban rewrite`.
+    EditPlan(Box<EditPlan>),
     /// Shell completion script returned by `kiban completion <shell>`.
     Script(Script),
     /// Empty result for long-lived stdio servers (`kiban lsp`, `kiban mcp`).
@@ -58,6 +63,8 @@ impl Present for CliOutput {
             Self::SizeBudget(outcome) => outcome.present(),
             Self::Map(report) => verbatim_lines(&render_map_text(report)),
             Self::Preflight(report) => verbatim_lines(&render_preflight_text(report)),
+            Self::Search(outcome) => present_search(outcome),
+            Self::EditPlan(plan) => present_edit_plan(plan),
             Self::Script(script) => script.present(),
             Self::Empty(empty) => empty.present(),
         }
@@ -75,6 +82,8 @@ impl Present for CliOutput {
             | Self::Trust(_)
             | Self::Map(_)
             | Self::Preflight(_)
+            | Self::Search(_)
+            | Self::EditPlan(_)
             | Self::Script(_)
             | Self::Empty(_) => 0,
         }
@@ -260,6 +269,24 @@ fn present_lines(lines: &[String]) -> Document {
         return Document::new();
     }
     verbatim_lines(&lines.join("\n"))
+}
+
+fn present_search(outcome: &SearchOutcome) -> Document {
+    let mut text = String::new();
+    for file in &outcome.hits {
+        for matched in &file.matches {
+            let _ = writeln!(text, "{}:{}:{}", file.path, matched.line, matched.column);
+        }
+    }
+    verbatim_lines(&text)
+}
+
+fn present_edit_plan(plan: &EditPlan) -> Document {
+    let diff = plan.combined_diff();
+    if diff.is_empty() {
+        return verbatim_lines(&format!("{} (no changes)", plan.summary));
+    }
+    verbatim_lines(&diff)
 }
 
 fn verbatim_lines(text: &str) -> Document {

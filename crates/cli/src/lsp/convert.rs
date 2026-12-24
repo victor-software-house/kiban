@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, Span, TextEdit as KibanTextEdit};
 use kiban_core::error::KibanError;
 use kiban_core::fs_path::percent_decode;
-use kiban_core::plan::Severity;
+use kiban_core::plan::{ByteEdit, FileEditPlan, Severity};
 
 use super::proto::{
-    CODE_ACTION_KIND_QUICKFIX, CodeAction, DiagnosticRelatedInformation, InitializeParams,
-    Location, LspDiagnostic, LspTextEdit, Position, Range, SEVERITY_ERROR, SEVERITY_WARNING, Uri,
-    WorkspaceEdit,
+    CODE_ACTION_KIND_QUICKFIX, CodeAction, CodeActionResolveToken, DiagnosticRelatedInformation,
+    InitializeParams, Location, LspDiagnostic, LspTextEdit, Position, Range, SEVERITY_ERROR,
+    SEVERITY_WARNING, Uri, WorkspaceEdit,
 };
 
 pub(super) fn resolve_workspace_root(
@@ -147,31 +147,80 @@ pub(super) fn quick_fix_actions(
     diagnostics: &[KibanDiagnostic],
     requested_range: Range,
 ) -> Vec<CodeAction> {
-    let mut actions = Vec::new();
-    for diag in diagnostics {
-        let Some(fix) = &diag.fix else {
+    let content_hash = blake3::hash(source.as_bytes()).to_hex().to_string();
+    let mut ranked: Vec<(usize, usize, usize, &KibanDiagnostic)> = Vec::new();
+    for (idx, diag) in diagnostics.iter().enumerate() {
+        if diag.fix.is_none() {
             continue;
-        };
+        }
         let diag_range = span_to_range(source, diag);
         if !ranges_overlap(diag_range, requested_range) {
             continue;
         }
-        let lsp_edit = text_edit_to_lsp(source, fix);
-        let mut changes = BTreeMap::new();
-        changes.insert(uri.clone(), vec![lsp_edit]);
+        let span_len = diag.span.byte_end.saturating_sub(diag.span.byte_start);
+        ranked.push((span_len, diag.span.byte_start, idx, diag));
+    }
+    // Sort by tightest span first so innermost actions appear at the top.
+    ranked.sort_by_key(|&(len, start, idx, _)| (len, start, idx));
+
+    let mut actions = Vec::with_capacity(ranked.len());
+    for (_, _, idx, diag) in ranked {
         let lsp_diag = to_lsp_diagnostic(repo_root, source, diag);
-        let action = CodeAction {
+        actions.push(CodeAction {
             title: format!("Fix [{}]: {}", diag.rule_id, diag.message),
             action_category: Some(CODE_ACTION_KIND_QUICKFIX.to_owned()),
             diagnostics: lsp_diag.map(|item| vec![item]),
-            edit: Some(WorkspaceEdit {
-                changes: Some(changes),
-            }),
+            edit: None,
             is_preferred: Some(true),
-        };
-        actions.push(action);
+            resolve_token: Some(CodeActionResolveToken {
+                uri: uri.clone(),
+                diagnostic_index: idx,
+                expected_content_hash: content_hash.clone(),
+            }),
+        });
     }
     actions
+}
+
+pub(super) fn resolve_code_action(
+    rel_path: &str,
+    uri: &Uri,
+    source: &str,
+    diagnostics: &[KibanDiagnostic],
+    mut action: CodeAction,
+) -> CodeAction {
+    let Some(token) = action.resolve_token.as_ref() else {
+        return action;
+    };
+    let current_hash = blake3::hash(source.as_bytes()).to_hex().to_string();
+    if current_hash != token.expected_content_hash {
+        action.edit = None;
+        return action;
+    }
+    let Some(diag) = diagnostics.get(token.diagnostic_index) else {
+        action.edit = None;
+        return action;
+    };
+    let Some(fix) = &diag.fix else {
+        action.edit = None;
+        return action;
+    };
+    let byte_edit = ByteEdit {
+        start: fix.byte_start,
+        end: fix.byte_end,
+        replacement: fix.replacement.clone(),
+    };
+    if FileEditPlan::new(PathBuf::from(rel_path), source, vec![byte_edit]).is_err() {
+        action.edit = None;
+        return action;
+    }
+    let lsp_edit = text_edit_to_lsp(source, fix);
+    let mut changes = BTreeMap::new();
+    changes.insert(uri.clone(), vec![lsp_edit]);
+    action.edit = Some(WorkspaceEdit {
+        changes: Some(changes),
+    });
+    action
 }
 
 pub(super) fn full_document_edit(original: &str, formatted: String) -> LspTextEdit {

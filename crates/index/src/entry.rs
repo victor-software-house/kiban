@@ -198,7 +198,10 @@ pub fn extract_file_entry(
                 let dup_hash = *dup_hasher.finalize().as_bytes();
                 let stub_hash = compute_stub_hash(lang, &symbols, &imports, &supertypes);
                 let slab = SearchSlab::build(
-                    symbols.iter().map(|sym| sym.name.as_str()),
+                    symbols
+                        .iter()
+                        .map(|sym| sym.name.as_str())
+                        .chain(references.iter().map(String::as_str)),
                     containers.iter().map(String::as_str),
                     config.slab_config(),
                 );

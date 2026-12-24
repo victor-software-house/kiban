@@ -23,6 +23,8 @@ pub(super) const METHOD_DID_CLOSE: &str = "textDocument/didClose";
 pub(super) const METHOD_PUBLISH_DIAGNOSTICS: &str = "textDocument/publishDiagnostics";
 /// LSP method for quick-fix code action requests.
 pub(super) const METHOD_CODE_ACTION: &str = "textDocument/codeAction";
+/// LSP method for lazy two-phase code action resolution.
+pub(super) const METHOD_CODE_ACTION_RESOLVE: &str = "codeAction/resolve";
 /// LSP method for full-document formatting requests.
 pub(super) const METHOD_FORMATTING: &str = "textDocument/formatting";
 
@@ -69,12 +71,19 @@ pub(super) struct WorkspaceFolder {
     pub(super) uri: Uri,
 }
 
+/// LSP 3.17 `CodeActionOptions` advertising lazy `codeAction/resolve`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CodeActionOptions {
+    pub(super) resolve_provider: bool,
+}
+
 /// Subset of LSP 3.17 `ServerCapabilities` advertised by `kiban lsp`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ServerCapabilities {
     pub(super) text_document_sync: TextDocumentSyncOptions,
-    pub(super) code_action_provider: bool,
+    pub(super) code_action_provider: CodeActionOptions,
     pub(super) document_formatting_provider: bool,
 }
 
@@ -158,6 +167,15 @@ pub(super) struct WorkspaceEdit {
     pub(super) changes: Option<BTreeMap<Uri, Vec<LspTextEdit>>>,
 }
 
+/// Opaque token stored on lazy [`CodeAction`] stubs for `codeAction/resolve`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CodeActionResolveToken {
+    pub(super) uri: Uri,
+    pub(super) diagnostic_index: usize,
+    pub(super) expected_content_hash: String,
+}
+
 /// LSP 3.17 `CodeAction`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,6 +189,8 @@ pub(super) struct CodeAction {
     pub(super) is_preferred: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) edit: Option<WorkspaceEdit>,
+    #[serde(rename = "data", skip_serializing_if = "Option::is_none")]
+    pub(super) resolve_token: Option<CodeActionResolveToken>,
 }
 
 /// LSP 3.17 `TextDocumentIdentifier`.

@@ -1,6 +1,7 @@
 //! Immutable Phase 1 execution plan types and profile filtering.
 
 mod baseline;
+mod edit_plan;
 mod policy;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,9 @@ use serde::{Deserialize, Serialize};
 pub use self::baseline::{
     BaselineMatchTier, BaselineRow, DEFAULT_CONTEXT_WEIGHT, DEFAULT_DICE_LCS_FLOOR,
     DEFAULT_LINE_WEIGHT, ShapeTraits, StructuralBaseline, TiebreakConfig, weighted_dice_lcs,
+};
+pub use self::edit_plan::{
+    ByteEdit, DEFAULT_FIX_MIN_CONFIDENCE, EditApplyOutcome, EditPlan, FileEditPlan,
 };
 pub use self::policy::{
     AuditLevel, DEFAULT_DISABLE_PREFIX, DEFAULT_LSP_DEBOUNCE_MS,

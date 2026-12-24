@@ -37,7 +37,7 @@ deny = [
     { crate = "rustls", reason = "kiban embeds no TLS stack" },
     { crate = "regorus", reason = "policies run natively in Rust and Luau" },
     { crate = "wasmtime", reason = "static C Tree-sitter grammars avoid Cranelift/Wasmtime bloat" },
-    { crate = "mlua", wrappers = ["kiban-luau"], reason = "only kiban-luau embeds the Luau VM" },
+    { crate = "mlua", wrappers = ["kiban-luau", "kiban-stm"], reason = "only kiban-luau and kiban-stm embed the sandboxed Luau VM" },
     { crate = "saphyr", wrappers = ["kiban-core"], reason = "YAML parsing stays isolated in kiban-core" },
     { crate = "toml", wrappers = ["kiban-luau", "kiban-engine"], reason = "TOML parsing stays isolated in kiban-luau and kiban-engine" },
     { crate = "tree-sitter", wrappers = ["kiban-syntax"], reason = "only kiban-syntax links Tree-sitter directly" },
