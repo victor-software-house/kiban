@@ -64,7 +64,7 @@ pub(super) fn supports_helper_synthesis(lang: Language) -> bool {
 pub(super) fn render_shared_fn(
     lang: Language,
     name: &str,
-    params: &[(String, &str)],
+    params: &[(String, String)],
     body_tokens: &[String],
     exit: &ExitPlan,
 ) -> String {
@@ -103,7 +103,7 @@ pub(super) fn render_shared_fn(
         Language::Go => {
             let typed_params = params
                 .iter()
-                .map(|(p, _)| format!("{p} any"))
+                .map(|(p, ty)| format!("{p} {ty}"))
                 .collect::<Vec<_>>()
                 .join(", ");
             let header = format!("func {name}({typed_params}) {{");
@@ -169,12 +169,9 @@ pub(super) fn cross_file_import_line(
                 "import {{ {helper_name} }} from \"{rel}\";\n"
             )))
         }
-        Language::Luau => {
-            let rel = relative_module_spec(site_path, target_module);
-            Ok(Some(format!(
-                "local {helper_name} = require(\"{rel}\").{helper_name}\n"
-            )))
-        }
+        Language::Luau => Err(format!(
+            "cross-file Luau extraction from {site_path} to {target_module} requires an explicit export table"
+        )),
         Language::Go => {
             let site_dir = Path::new(site_path)
                 .parent()
@@ -194,6 +191,40 @@ pub(super) fn cross_file_import_line(
             Err(format!("cross-file import unsupported for {lang:?}"))
         }
     }
+}
+
+/// Computes the byte offset where an import statement should be inserted.
+/// In Rust, skips leading `//!` inner doc comments, `#![...]` inner
+/// attributes, and blank lines so `use` never triggers E0753.
+pub(super) fn import_insert_offset(lang: Language, source: &str) -> usize {
+    if lang != Language::Rust {
+        return 0;
+    }
+    let mut offset = 0usize;
+    let mut in_inner_attr = false;
+    for line in source.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if in_inner_attr {
+            offset += line.len();
+            if trimmed.contains(']') {
+                in_inner_attr = false;
+            }
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with("//!") {
+            offset += line.len();
+            continue;
+        }
+        if trimmed.starts_with("#![") {
+            offset += line.len();
+            if !trimmed.contains(']') {
+                in_inner_attr = true;
+            }
+            continue;
+        }
+        break;
+    }
+    offset
 }
 
 fn rust_import_line(site_path: &str, target_module: &str, helper_name: &str) -> String {

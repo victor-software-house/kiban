@@ -1,5 +1,6 @@
 use kiban_core::plan::Plan;
-use serde_json::json;
+use rstest::rstest;
+use serde_json::{Value, json};
 
 use super::RefactorConfig;
 
@@ -32,4 +33,16 @@ fn refactor_config_parses_luau_overrides_and_rejects_bad_keys() {
         RefactorConfig::from_plan(&plan).is_err(),
         "unknown key rejected"
     );
+}
+
+#[rstest]
+#[case::non_table(json!(42))]
+#[case::bad_roi_type(json!({ "roi_multiplier": "fast" }))]
+#[case::non_positive_roi(json!({ "roi_multiplier": 0.0 }))]
+#[case::bad_max_total(json!({ "max_total_params": -1 }))]
+#[case::bad_best_effort(json!({ "best_effort": "yes" }))]
+#[case::bad_prune_dead(json!({ "prune_dead_writes": 1 }))]
+fn refactor_config_rejects_invalid_overrides(#[case] raw: Value) {
+    let mut cfg = RefactorConfig::default();
+    assert!(cfg.apply_json_override(&raw).is_err());
 }

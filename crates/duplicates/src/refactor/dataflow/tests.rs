@@ -111,6 +111,21 @@ fn dead_write_pruning_drops_unconditionally_overwritten_outputs() {
     OutputPresence::Produced,
     Some(RustReturnShape::Plain)
 )]
+#[case::option_output_early_exit(
+    Language::Rust,
+    indoc! {"
+        if raw.is_empty() { return 0; }
+        let sum = a + b;
+    "},
+    OutputPresence::Produced,
+    Some(RustReturnShape::OptionOutput)
+)]
+#[case::non_rust_returns_none(
+    Language::TypeScript,
+    "if (!raw) { return; }\n",
+    OutputPresence::None,
+    None
+)]
 fn exit_synthesis_selects_six_way_rust_return_shape(
     #[case] lang: Language,
     #[case] body: &str,
@@ -119,4 +134,15 @@ fn exit_synthesis_selects_six_way_rust_return_shape(
 ) {
     let plan = synthesize_exits(lang, body, output_presence);
     assert_eq!(plan.rust_return, expected, "exit plan: {plan:?}");
+}
+
+#[test]
+fn dataflow_classifies_all_256_masks_without_panicking() {
+    for raw in 0u8..=u8::MAX {
+        let strict = classify_var_dataflow(VarFlowBits(raw), RecoveryMode::Strict);
+        let best = classify_var_dataflow(VarFlowBits(raw), RecoveryMode::BestEffort);
+        if strict != VarBindingPlan::Reject {
+            assert_eq!(strict, best);
+        }
+    }
 }

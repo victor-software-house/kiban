@@ -189,10 +189,10 @@ fn unsafe_or_low_roi_clones_return_structured_rejection(
     r#"const y = raw.trim(); if (y.length === 0) { report("b"); }"#,
     r#"import { shared_fn } from "./a";"#
 )]
-#[case::luau_cross_file(
+#[case::luau_same_file(
     Language::Luau,
     "src/a.luau",
-    "src/b.luau",
+    "src/a.luau",
     indoc! {r#"
         local x = trim(raw)
         if x == "" then report("a") end
@@ -201,23 +201,27 @@ fn unsafe_or_low_roi_clones_return_structured_rejection(
         local y = trim(raw)
         if y == "" then report("b") end
     "#},
-    r#"require("./a")"#
+    "local function shared_fn(raw, p0)"
 )]
-#[case::go_same_package(
+#[case::go_same_package_typed(
     Language::Go,
     "pkg/a.go",
     "pkg/b.go",
-    r#"trimmed := trim(raw); if len(trimmed) == 0 { report("a") }"#,
-    r#"cleaned := trim(raw); if len(cleaned) == 0 { report("b") }"#,
-    "func shared_fn(raw any, p0 any)"
-)]
-#[case::rust_integer_param(
-    Language::Rust,
-    "src/a.rs",
-    "src/b.rs",
-    "let n = compute(raw, 10); if n > 0 { emit(n); }",
-    "let m = compute(raw, 20); if m > 0 { emit(m); }",
-    "p0: i64"
+    indoc! {r#"
+        package p
+        func runA(raw string) {
+            trimmed := trim(raw)
+            if len(trimmed) == 0 { report("a") }
+        }
+    "#},
+    indoc! {r#"
+        package p
+        func runB(raw string) {
+            cleaned := trim(raw)
+            if len(cleaned) == 0 { report("b") }
+        }
+    "#},
+    "func shared_fn(raw string, p0 string)"
 )]
 fn polyglot_anti_unification_renders_typed_helpers_and_imports(
     #[case] lang: Language,
@@ -227,26 +231,82 @@ fn polyglot_anti_unification_renders_typed_helpers_and_imports(
     #[case] body_b: &str,
     #[case] expected_fragment: &str,
 ) {
-    let sites = vec![
-        CloneSite {
-            path: path_a.to_owned(),
-            lang,
-            source: body_a.to_owned(),
-            byte_start: 0,
-            byte_end: body_a.len(),
-            post_region_source: String::new(),
-        },
-        CloneSite {
-            path: path_b.to_owned(),
-            lang,
-            source: body_b.to_owned(),
-            byte_start: 0,
-            byte_end: body_b.len(),
-            post_region_source: String::new(),
-        },
-    ];
+    let (sites, placements) = if lang == Language::Go {
+        let start_a = body_a.find("trimmed").expect("go start a");
+        let end_a = body_a.rfind('}').expect("go end a");
+        let start_b = body_b.find("cleaned").expect("go start b");
+        let end_b = body_b.rfind('}').expect("go end b");
+        (
+            vec![
+                CloneSite {
+                    path: path_a.to_owned(),
+                    lang,
+                    source: body_a.to_owned(),
+                    byte_start: start_a,
+                    byte_end: end_a,
+                    post_region_source: String::new(),
+                },
+                CloneSite {
+                    path: path_b.to_owned(),
+                    lang,
+                    source: body_b.to_owned(),
+                    byte_start: start_b,
+                    byte_end: end_b,
+                    post_region_source: String::new(),
+                },
+            ],
+            Vec::new(),
+        )
+    } else if path_a == path_b {
+        let combined = [body_a, "-- gap", body_b].join("\n");
+        let start_b = combined.find(body_b).expect("luau start b");
+        (
+            vec![
+                CloneSite {
+                    path: path_a.to_owned(),
+                    lang,
+                    source: combined.clone(),
+                    byte_start: 0,
+                    byte_end: body_a.len(),
+                    post_region_source: String::new(),
+                },
+                CloneSite {
+                    path: path_b.to_owned(),
+                    lang,
+                    source: combined,
+                    byte_start: start_b,
+                    byte_end: start_b + body_b.len(),
+                    post_region_source: String::new(),
+                },
+            ],
+            Vec::new(),
+        )
+    } else {
+        (
+            vec![
+                CloneSite {
+                    path: path_a.to_owned(),
+                    lang,
+                    source: body_a.to_owned(),
+                    byte_start: 0,
+                    byte_end: body_a.len(),
+                    post_region_source: String::new(),
+                },
+                CloneSite {
+                    path: path_b.to_owned(),
+                    lang,
+                    source: body_b.to_owned(),
+                    byte_start: 0,
+                    byte_end: body_b.len(),
+                    post_region_source: String::new(),
+                },
+            ],
+            Vec::new(),
+        )
+    };
     let outcome =
-        plan_extract_refactor("shared_fn", &sites, &[], &RefactorConfig::default()).expect("plan");
+        plan_extract_refactor("shared_fn", &sites, &placements, &RefactorConfig::default())
+            .expect("plan");
     assert!(
         outcome.applicable,
         "expected applicable: {}",
@@ -263,13 +323,34 @@ fn polyglot_anti_unification_renders_typed_helpers_and_imports(
 #[case::unsupported_bash(Language::Bash, "a.sh", "b.sh")]
 #[case::unsupported_swift(Language::Swift, "a.swift", "b.swift")]
 #[case::cross_package_go(Language::Go, "pkg/a/a.go", "pkg/b/b.go")]
-fn unsupported_languages_and_cross_pkg_go_are_rejected(
+#[case::cross_file_luau(Language::Luau, "src/a.luau", "src/b.luau")]
+#[case::rust_unproven_free_input(Language::Rust, "src/a.rs", "src/b.rs")]
+fn unsupported_languages_and_unproven_types_are_rejected(
     #[case] lang: Language,
     #[case] path_a: &str,
     #[case] path_b: &str,
 ) {
-    let body_a = r#"trimmed := trim(raw); if len(trimmed) == 0 { report("a") }"#;
-    let body_b = r#"cleaned := trim(raw); if len(cleaned) == 0 { report("b") }"#;
+    let (body_a, body_b) = match lang {
+        Language::Luau => (
+            r#"local x = trim(raw); if x == "" then report("a") end"#,
+            r#"local y = trim(raw); if y == "" then report("b") end"#,
+        ),
+        Language::Rust => (
+            r#"let x = unknown_var.trim(); if x.is_empty() { report("a"); }"#,
+            r#"let y = unknown_var.trim(); if y.is_empty() { report("b"); }"#,
+        ),
+        Language::Bash
+        | Language::Nix
+        | Language::Toml
+        | Language::Yaml
+        | Language::Swift
+        | Language::Go
+        | Language::TypeScript
+        | Language::Tsx => (
+            r#"trimmed := trim(raw); if len(trimmed) == 0 { report("a") }"#,
+            r#"cleaned := trim(raw); if len(cleaned) == 0 { report("b") }"#,
+        ),
+    };
     let sites = vec![
         CloneSite {
             path: path_a.to_owned(),
@@ -295,4 +376,72 @@ fn unsupported_languages_and_cross_pkg_go_are_rejected(
         outcome.not_applicable_reason,
         Some(NotApplicableReason::IncompatibleStructure)
     );
+}
+
+#[test]
+fn rust_cross_file_import_places_use_after_inner_docs_and_attrs() {
+    let src_a = indoc! {r#"
+        //! Module doc comment.
+        #![allow(dead_code)]
+
+        pub fn check_billing(raw: &str) {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                log_error("billing");
+            }
+        }
+    "#};
+    let src_b = indoc! {r#"
+        pub fn check_auth(raw: &str) {
+            let cleaned = raw.trim();
+            if cleaned.is_empty() {
+                log_error("auth");
+            }
+        }
+    "#};
+    let start_a = src_a.find("let trimmed").expect("start a");
+    let end_a = src_a.rfind('}').expect("end a");
+    let start_b = src_b.find("let cleaned").expect("start b");
+    let end_b = src_b.rfind('}').expect("end b");
+    let sites = vec![
+        CloneSite {
+            path: "crates/billing/src/lib.rs".to_owned(),
+            lang: Language::Rust,
+            source: src_a.to_owned(),
+            byte_start: start_a,
+            byte_end: end_a,
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "crates/auth/src/lib.rs".to_owned(),
+            lang: Language::Rust,
+            source: src_b.to_owned(),
+            byte_start: start_b,
+            byte_end: end_b,
+            post_region_source: String::new(),
+        },
+    ];
+    let placements = vec![PlacementCandidate {
+        path: "crates/auth/src/lib.rs".to_owned(),
+        fan_in: 5,
+        introduces_cycle: false,
+    }];
+    let outcome = plan_extract_refactor(
+        "check_non_empty",
+        &sites,
+        &placements,
+        &RefactorConfig::default(),
+    )
+    .expect("plan");
+    assert!(outcome.applicable, "{}", outcome.message);
+    let plan = outcome.edit_plan.expect("edit plan");
+    let billing = plan
+        .files
+        .iter()
+        .find(|f| f.file_path.to_string_lossy().contains("billing"))
+        .expect("billing file");
+    let updated = billing.apply_to_str(src_a).expect("apply");
+    let attr_pos = updated.find("#![allow(dead_code)]").expect("attr");
+    let use_pos = updated.find("use auth::check_non_empty;").expect("use");
+    assert!(use_pos > attr_pos, "use must follow #![...]: {updated}");
 }

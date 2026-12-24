@@ -15,9 +15,10 @@ use serde::{Deserialize, Serialize};
 use super::config::RefactorConfig;
 use super::dataflow::{ExitPlan, OutputPresence, prune_overridden_outputs, synthesize_exits};
 use super::render::{
-    cross_file_import_line, render_call_site, render_shared_fn, supports_helper_synthesis,
-    wrap_for_parse,
+    cross_file_import_line, import_insert_offset, render_call_site, render_shared_fn,
+    supports_helper_synthesis, wrap_for_parse,
 };
+use super::scope::{collect_ast_declared_locals, resolve_free_input_annotations};
 
 /// One clone site fed into [`plan_extract_refactor`].
 #[derive(Debug, Clone)]
@@ -130,18 +131,17 @@ pub fn plan_extract_refactor(
     let ParsedSites {
         slices,
         leaf_streams,
+        declared_per_site,
     } = match extract_and_parse_sites(lang, sites, config) {
         Ok(parsed) => parsed,
         Err(rejected) => return Ok(*rejected),
     };
 
-    let declared_per_site: Vec<BTreeSet<String>> =
-        slices.iter().map(|s| find_declared_locals(s)).collect();
     if let Some(rejected) = check_leaking_locals(sites, &declared_per_site, config) {
         return Ok(rejected);
     }
 
-    let unified = match anti_unify_leaves(&leaf_streams, &declared_per_site) {
+    let unified = match anti_unify_leaves(lang, &leaf_streams, &declared_per_site) {
         Ok(res) => res,
         Err(rejected) => return Ok(*rejected),
     };
@@ -149,6 +149,17 @@ pub fn plan_extract_refactor(
     let divergence_params = unified.param_tuples.len();
     let free_inputs =
         collect_free_inputs(&leaf_streams, &declared_per_site, &unified.param_positions);
+    let typed_free_inputs = match resolve_free_input_annotations(lang, sites, &free_inputs) {
+        Ok(typed) => typed,
+        Err(reason) => {
+            return Ok(reject(
+                NotApplicableReason::IncompatibleStructure,
+                reason,
+                divergence_params + free_inputs.len(),
+                divergence_params,
+            ));
+        }
+    };
     let total_params = divergence_params + free_inputs.len();
     let body_leaves = leaf_streams.first().map_or(0, Vec::len);
 
@@ -167,7 +178,7 @@ pub fn plan_extract_refactor(
         helper_name,
         lang,
         sites,
-        &free_inputs,
+        &typed_free_inputs,
         &unified,
         &exit_plan,
         &target_module,
@@ -198,6 +209,7 @@ pub fn plan_extract_refactor(
 struct ParsedSites<'a> {
     slices: Vec<&'a str>,
     leaf_streams: Vec<Vec<TokenLeaf>>,
+    declared_per_site: Vec<BTreeSet<String>>,
 }
 
 fn extract_and_parse_sites<'a>(
@@ -229,6 +241,7 @@ fn extract_and_parse_sites<'a>(
     }
 
     let mut leaf_streams: Vec<Vec<TokenLeaf>> = Vec::with_capacity(slices.len());
+    let mut declared_per_site: Vec<BTreeSet<String>> = Vec::with_capacity(slices.len());
     for (idx, slice) in slices.iter().enumerate() {
         let wrapped = wrap_for_parse(lang, slice);
         let Some(tree) = parser.parse(&wrapped.code, None) else {
@@ -248,6 +261,12 @@ fn extract_and_parse_sites<'a>(
             )));
         }
         leaf_streams.push(collect_range_leaves(
+            tree.root_node(),
+            wrapped.code.as_bytes(),
+            wrapped.start,
+            wrapped.end,
+        ));
+        declared_per_site.push(collect_ast_declared_locals(
             tree.root_node(),
             wrapped.code.as_bytes(),
             wrapped.start,
@@ -289,6 +308,7 @@ fn extract_and_parse_sites<'a>(
     Ok(ParsedSites {
         slices,
         leaf_streams,
+        declared_per_site,
     })
 }
 
@@ -329,12 +349,13 @@ fn check_leaking_locals(
 
 struct AntiUnifyResult {
     param_tuples: Vec<Vec<String>>,
-    param_rust_annotations: Vec<&'static str>,
+    param_annotations: Vec<String>,
     param_positions: BTreeSet<usize>,
     body_tokens: Vec<String>,
 }
 
 fn anti_unify_leaves(
+    lang: Language,
     leaf_streams: &[Vec<TokenLeaf>],
     declared_per_site: &[BTreeSet<String>],
 ) -> Result<AntiUnifyResult, Box<RefactorOutcome>> {
@@ -347,7 +368,7 @@ fn anti_unify_leaves(
         )));
     };
     let mut param_tuples: Vec<Vec<String>> = Vec::new();
-    let mut param_rust_annotations: Vec<&'static str> = Vec::new();
+    let mut param_annotations: Vec<String> = Vec::new();
     let mut param_positions: BTreeSet<usize> = BTreeSet::new();
     let mut tuple_to_param: BTreeMap<Vec<String>, String> = BTreeMap::new();
     let mut body_tokens: Vec<String> = Vec::with_capacity(base_leaves.len());
@@ -387,14 +408,24 @@ fn anti_unify_leaves(
                 0,
             )));
         }
+        let Some(inferred_ty) = infer_divergence_annotation(lang, leaf_streams, pos) else {
+            return Err(Box::new(reject(
+                NotApplicableReason::IncompatibleStructure,
+                format!(
+                    "cannot prove concrete parameter annotation for {:?} in {lang:?}",
+                    first_tok.text
+                ),
+                0,
+                0,
+            )));
+        };
         param_positions.insert(pos);
-        let inferred_ty = infer_rust_param_annotation(&first_tok.node_name);
         let param_name = tuple_to_param
             .entry(texts.clone())
             .or_insert_with(|| {
                 let name = format!("p{}", param_tuples.len());
                 param_tuples.push(texts);
-                param_rust_annotations.push(inferred_ty);
+                param_annotations.push(inferred_ty);
                 name
             })
             .clone();
@@ -403,7 +434,7 @@ fn anti_unify_leaves(
 
     Ok(AntiUnifyResult {
         param_tuples,
-        param_rust_annotations,
+        param_annotations,
         param_positions,
         body_tokens,
     })
@@ -457,17 +488,14 @@ fn build_refactor_edit_plan(
     helper_name: &str,
     lang: Language,
     sites: &[CloneSite],
-    free_inputs: &[String],
+    typed_free_inputs: &[(String, String)],
     unified: &AntiUnifyResult,
     exit_plan: &ExitPlan,
     target_module: &str,
 ) -> Result<Result<EditPlan, String>, KibanError> {
-    let mut all_params: Vec<(String, &str)> = free_inputs
-        .iter()
-        .map(|name| (name.clone(), "&str"))
-        .collect();
-    for (idx, &rust_ty) in unified.param_rust_annotations.iter().enumerate() {
-        all_params.push((format!("p{idx}"), rust_ty));
+    let mut all_params: Vec<(String, String)> = typed_free_inputs.to_vec();
+    for (idx, ann) in unified.param_annotations.iter().enumerate() {
+        all_params.push((format!("p{idx}"), ann.clone()));
     }
     let fn_def = render_shared_fn(
         lang,
@@ -480,7 +508,10 @@ fn build_refactor_edit_plan(
     let mut edits_by_file: BTreeMap<String, (String, Vec<ByteEdit>)> = BTreeMap::new();
     let mut imported_files: BTreeSet<String> = BTreeSet::new();
     for (site_idx, site) in sites.iter().enumerate() {
-        let mut call_args = free_inputs.to_vec();
+        let mut call_args: Vec<String> = typed_free_inputs
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
         for tuple in &unified.param_tuples {
             if let Some(arg) = tuple.get(site_idx) {
                 call_args.push(arg.clone());
@@ -502,9 +533,10 @@ fn build_refactor_edit_plan(
         if imported_files.insert(site.path.clone()) {
             match cross_file_import_line(lang, &site.path, target_module, helper_name) {
                 Ok(Some(import_stmt)) => {
+                    let insert_at = import_insert_offset(lang, &site.source).min(site.byte_start);
                     entry.1.push(ByteEdit {
-                        start: 0,
-                        end: 0,
+                        start: insert_at,
+                        end: insert_at,
                         replacement: import_stmt,
                     });
                 }
@@ -667,39 +699,32 @@ fn is_value_ident_at(stream: &[TokenLeaf], pos: usize) -> bool {
     true
 }
 
-fn infer_rust_param_annotation(node_name: &str) -> &'static str {
-    match node_name {
-        "integer_literal" => "i64",
-        "float_literal" => "f64",
-        _ => "&str",
+fn infer_divergence_annotation(
+    lang: Language,
+    leaf_streams: &[Vec<TokenLeaf>],
+    pos: usize,
+) -> Option<String> {
+    let first_kind = leaf_streams.first()?.get(pos)?.node_name.as_str();
+    let all_same_kind = leaf_streams
+        .iter()
+        .all(|s| s.get(pos).is_some_and(|t| t.node_name == first_kind));
+    if !all_same_kind {
+        return None;
     }
-}
-
-fn find_declared_locals(slice: &str) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for raw in slice.lines() {
-        let line = raw.trim();
-        for prefix in ["let mut ", "let ", "const ", "var ", "local "] {
-            if let Some(rest) = line.strip_prefix(prefix) {
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect();
-                if !name.is_empty() {
-                    out.insert(name);
-                }
-            }
-        }
-        if let Some((lhs, _)) = line.split_once(":=") {
-            for part in lhs.split(',') {
-                let name = part.trim();
-                if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                    out.insert(name.to_owned());
-                }
-            }
-        }
+    match lang {
+        Language::Rust => match first_kind {
+            "string_literal" | "raw_string_literal" => Some("&str".to_owned()),
+            _ => None,
+        },
+        Language::Go => match first_kind {
+            "interpreted_string_literal" | "raw_string_literal" => Some("string".to_owned()),
+            "int_literal" => Some("int".to_owned()),
+            "float_literal" => Some("float64".to_owned()),
+            _ => None,
+        },
+        Language::TypeScript | Language::Tsx | Language::Luau => Some(String::new()),
+        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => None,
     }
-    out
 }
 
 fn collect_free_inputs(
