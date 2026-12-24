@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use globset::Glob;
+use globset::GlobBuilder;
 use toml::Value as TomlValue;
 
 use super::{ModuleEdge, ModuleNode, ModuleRole};
@@ -46,14 +46,18 @@ pub(super) fn discover_cargo_crates_with(
             let trimmed = member.trim_end_matches('/');
             let matched_dirs: Vec<String> =
                 if trimmed.contains('*') || trimmed.contains('?') || trimmed.contains('[') {
-                    Glob::new(trimmed).ok().map_or_else(Vec::new, |glob| {
-                        let matcher = glob.compile_matcher();
-                        candidate_dirs
-                            .iter()
-                            .filter(|dir| matcher.is_match(dir.as_str()))
-                            .cloned()
-                            .collect()
-                    })
+                    GlobBuilder::new(trimmed)
+                        .literal_separator(true)
+                        .build()
+                        .ok()
+                        .map_or_else(Vec::new, |glob| {
+                            let matcher = glob.compile_matcher();
+                            candidate_dirs
+                                .iter()
+                                .filter(|dir| matcher.is_match(dir.as_str()))
+                                .cloned()
+                                .collect()
+                        })
                 } else {
                     vec![trimmed.to_owned()]
                 };
@@ -220,17 +224,51 @@ pub(super) fn expand_rust_group_specifiers(specifier: &str) -> Vec<String> {
     if let Some((prefix, rest)) = specifier.split_once("::{")
         && let Some(inner) = rest.strip_suffix('}')
     {
-        let items: Vec<String> = inner
-            .split(',')
-            .map(str::trim)
-            .filter(|item| !item.is_empty() && *item != "self")
-            .map(|item| format!("{prefix}::{item}"))
+        let parts = split_top_level_commas(inner);
+        let items: Vec<String> = parts
+            .into_iter()
+            .map(strip_rust_alias)
+            .filter(|item| !item.is_empty())
+            .flat_map(|item| {
+                if item == "self" {
+                    vec![prefix.to_owned()]
+                } else {
+                    expand_rust_group_specifiers(&format!("{prefix}::{item}"))
+                }
+            })
             .collect();
         if !items.is_empty() {
             return items;
         }
     }
-    vec![specifier.to_owned()]
+    vec![strip_rust_alias(specifier).to_owned()]
+}
+
+fn split_top_level_commas(input: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (idx, ch) in input.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                if let Some(seg) = input.get(start..idx) {
+                    parts.push(seg);
+                }
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if let Some(tail) = input.get(start..) {
+        parts.push(tail);
+    }
+    parts
+}
+
+fn strip_rust_alias(item: &str) -> &str {
+    item.trim().split(" as ").next().unwrap_or("").trim()
 }
 
 fn try_resolve_internal(
