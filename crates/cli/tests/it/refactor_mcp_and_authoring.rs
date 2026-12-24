@@ -711,3 +711,35 @@ fn mcp_stdio_cli_and_ai_diagnostics_truncation() {
     let parsed_cfg = McpConfig::from_plan(&plan);
     assert_eq!(parsed_cfg.max_search_results, 10);
 }
+
+#[test]
+fn ai_format_truncation_and_empty_refactor_presentation() {
+    let (ai_api_code, ai_api_out, _) = run_kiban_bin(&["luau-api", "--examples", "--format", "ai"]);
+    assert_eq!(ai_api_code, ExitCode::SUCCESS);
+    assert_eq!(
+        ai_api_out.lines().last(),
+        Some("... (truncated to token budget)")
+    );
+
+    let suite = Suite::new("s6-ai-trunc").expect("suite");
+    let empty_repo = suite.scenario("empty").expect("empty scenario");
+    empty_repo
+        .file("kiban.luau", r#"use { "@std/rust" }"#)
+        .expect("empty kiban.luau");
+    let empty_dir = empty_repo.path().display().to_string();
+    let (ref_code, ref_out, _) = run_kiban_bin(&["refactor", "--dir", &empty_dir]);
+    assert_eq!(ref_code, ExitCode::SUCCESS);
+    assert_eq!(ref_out.trim(), "no extractable clones found");
+
+    let many_bad = (0..50)
+        .map(|i| format!(r#"pub fn bad_{i}() {{ let s = "a\nb\nc"; println!("{{s}}"); }}"#))
+        .collect::<Vec<_>>()
+        .join("\n");
+    empty_repo.file("src/many.rs", &many_bad).expect("many.rs");
+    let (_many_code, many_out, _) =
+        run_kiban_bin(&["check", "--dir", &empty_dir, "--format", "ai"]);
+    assert!(
+        many_out.lines().any(|line| line.starts_with("... (+")),
+        "expected truncated AI diagnostics footer: {many_out}"
+    );
+}
