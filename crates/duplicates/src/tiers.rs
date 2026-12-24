@@ -8,6 +8,7 @@ mod tests;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+use blake3::Hasher;
 use kiban_core::cache::DuplicateFragment;
 use kiban_core::diagnostic::Span;
 
@@ -531,7 +532,7 @@ fn cluster_mst_edges<'a>(
         }
         let mut occs = Vec::with_capacity(members.len());
         let mut lang = "";
-        let mut hasher = blake3::Hasher::new();
+        let mut hasher = Hasher::new();
         hasher.update(&[tier]);
         for &(_, idx) in members {
             let Some(&(path, frag)) = units.get(idx) else {

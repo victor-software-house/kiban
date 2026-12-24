@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::plan::Plan;
+use toml::Value;
 
 use super::super::{Selector, rule_selected};
 use super::{MisePatterns, basename, is_conf_d, is_task_toml, mise_diag};
@@ -18,7 +19,7 @@ pub(super) fn evaluate_toml_file(
     source: &str,
     out: &mut Vec<Diagnostic>,
 ) {
-    let Ok(doc) = toml::from_str::<toml::Value>(source) else {
+    let Ok(doc) = toml::from_str::<Value>(source) else {
         return;
     };
 
@@ -57,7 +58,7 @@ fn check_conf_d_file(
     selectors: &[Selector],
     path: &str,
     source: &str,
-    doc: &toml::Value,
+    doc: &Value,
     out: &mut Vec<Diagnostic>,
 ) {
     let name = basename(path);
@@ -200,12 +201,12 @@ fn check_toml_command(
     }
 }
 
-fn collect_toml_tasks<'a>(path: &str, doc: &'a toml::Value) -> Vec<(String, &'a toml::Value)> {
+fn collect_toml_tasks<'a>(path: &str, doc: &'a Value) -> Vec<(String, &'a Value)> {
     let mut out = Vec::new();
     let table = if is_task_toml(path) {
         doc.as_table()
     } else {
-        doc.get("tasks").and_then(toml::Value::as_table)
+        doc.get("tasks").and_then(Value::as_table)
     };
     if let Some(tbl) = table {
         for (name, decl) in tbl {
@@ -215,12 +216,12 @@ fn collect_toml_tasks<'a>(path: &str, doc: &'a toml::Value) -> Vec<(String, &'a 
     out
 }
 
-fn extract_task_runs(decl: &toml::Value) -> Vec<&str> {
+fn extract_task_runs(decl: &Value) -> Vec<&str> {
     if let Some(s) = decl.as_str() {
         return vec![s];
     }
     if let Some(arr) = decl.as_array() {
-        return arr.iter().filter_map(toml::Value::as_str).collect();
+        return arr.iter().filter_map(Value::as_str).collect();
     }
     if let Some(tbl) = decl.as_table()
         && let Some(run) = tbl.get("run")
@@ -229,18 +230,18 @@ fn extract_task_runs(decl: &toml::Value) -> Vec<&str> {
             return vec![s];
         }
         if let Some(arr) = run.as_array() {
-            return arr.iter().filter_map(toml::Value::as_str).collect();
+            return arr.iter().filter_map(Value::as_str).collect();
         }
     }
     Vec::new()
 }
 
-fn env_conf_d_has_tools(doc: &toml::Value) -> bool {
+fn env_conf_d_has_tools(doc: &Value) -> bool {
     if doc.get("tools").is_some() {
         return true;
     }
     doc.get("tasks")
-        .and_then(toml::Value::as_table)
+        .and_then(Value::as_table)
         .is_some_and(|tasks| {
             tasks
                 .values()

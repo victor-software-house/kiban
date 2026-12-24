@@ -9,7 +9,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use ctl_core::document::Document;
 use ctl_core::view::Present;
 use kiban_core::pack::CompositePackSource;
@@ -131,7 +131,7 @@ pub(super) fn run_check_size_cmd(args: CheckSizeArgs) -> Result<CliOutput> {
 
     let binary_path = resolve_binary_path(&root, args.binary);
     let meta = fs::metadata(&binary_path).map_err(|err| {
-        anyhow::anyhow!(
+        anyhow!(
             "cannot read binary metadata at {}: {err}",
             binary_path.display()
         )
@@ -190,7 +190,7 @@ fn measure_gzip_bytes(binary_path: &Path, level: u8) -> Result<u64> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|err| anyhow::anyhow!("failed to run gzip: {err}"))?;
+        .map_err(|err| anyhow!("failed to run gzip: {err}"))?;
 
     let mut total: u64 = 0;
     if let Some(mut stdout) = child.stdout.take() {
@@ -207,7 +207,7 @@ fn measure_gzip_bytes(binary_path: &Path, level: u8) -> Result<u64> {
     let output = child.wait_with_output()?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(anyhow::anyhow!(
+        return Err(anyhow!(
             "gzip {level_flag} failed with status {}: {}",
             output.status,
             stderr.trim()

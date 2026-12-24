@@ -219,10 +219,11 @@ impl CurlRemoteCache {
         let mut file = NamedTempFile::new().ok()?;
         #[cfg(unix)]
         {
+            use std::fs::Permissions;
             use std::os::unix::fs::PermissionsExt;
             let _ = file
                 .as_file()
-                .set_permissions(fs::Permissions::from_mode(0o600));
+                .set_permissions(Permissions::from_mode(0o600));
         }
         let escaped = token.replace('\\', r"\\").replace('"', r#"\""#);
         writeln!(file, r#"header = "Authorization: Bearer {escaped}""#).ok()?;

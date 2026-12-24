@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use kiban_core::error::KibanError;
-use kiban_core::luau_api::phase1;
+use kiban_core::luau_api::phase1::{self, ignore, rule, sanity};
 use kiban_core::plan::{AuditLevel, IgnoreEntry};
 use mlua::{Error as LuaError, Lua, Table, Value};
 
@@ -44,16 +44,16 @@ fn bind_ignore(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
                             });
                         }
                         Value::Table(item) => {
-                            let paths = read_string_or_list(&item, phase1::ignore::PATHS)?;
+                            let paths = read_string_or_list(&item, ignore::PATHS)?;
                             if paths.is_empty() {
                                 return Err(LuaError::RuntimeError(
                                     "ignore table entry must set non-empty `paths`".to_owned(),
                                 ));
                             }
-                            let reason = item.get::<Option<String>>(phase1::ignore::REASON)?;
-                            let task = item.get::<Option<String>>(phase1::ignore::TASK)?;
+                            let reason = item.get::<Option<String>>(ignore::REASON)?;
+                            let task = item.get::<Option<String>>(ignore::TASK)?;
                             let on_unused = item
-                                .get::<Option<String>>(phase1::ignore::ON_UNUSED)?
+                                .get::<Option<String>>(ignore::ON_UNUSED)?
                                 .map(|raw| {
                                     AuditLevel::parse(&raw)
                                         .map_err(|err| LuaError::RuntimeError(err.to_string()))
@@ -113,7 +113,7 @@ fn bind_sanity(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
             phase1::SANITY,
             lua.create_function(move |_, tbl: Table| {
                 let mut builder = st.borrow_mut();
-                if let Some(val) = tbl.get::<Option<i64>>(phase1::sanity::MAX_PER_RULE_PER_FILE)? {
+                if let Some(val) = tbl.get::<Option<i64>>(sanity::MAX_PER_RULE_PER_FILE)? {
                     builder.sanity.max_per_rule_per_file = usize::try_from(val)
                         .ok()
                         .filter(|&n| n > 0)
@@ -124,7 +124,7 @@ fn bind_sanity(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
                             )
                         })?;
                 }
-                if let Some(val) = tbl.get::<Option<i64>>(phase1::sanity::MAX_TOTAL_PER_FILE)? {
+                if let Some(val) = tbl.get::<Option<i64>>(sanity::MAX_TOTAL_PER_FILE)? {
                     builder.sanity.max_total_per_file = usize::try_from(val)
                         .ok()
                         .filter(|&n| n > 0)
@@ -146,7 +146,7 @@ pub(super) fn read_rule_allow_list(tbl: &Table) -> mlua::Result<Vec<String>> {
         clippy::wildcard_enum_match_arm,
         reason = "mlua::Value has many non-string/table variants rejected uniformly"
     )]
-    match tbl.get::<Value>(phase1::rule::ALLOW)? {
+    match tbl.get::<Value>(rule::ALLOW)? {
         Value::Nil => Ok(Vec::new()),
         Value::String(raw) => Ok(vec![raw.to_str()?.to_owned()]),
         Value::Table(list) => read_luau_string_list(&list),

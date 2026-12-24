@@ -19,8 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
-use anyhow::Result;
-use ctl_core::catalog::{CommandHints, CommandMeta, ErrorKindDoc, Exposure};
+use anyhow::{Result, anyhow};
 use ctl_core::prelude::*;
 use ctl_core::shell;
 use kiban_core::plan::TargetOs;
@@ -44,7 +43,7 @@ pub use self::output::{
 use self::plan::run_plan_cmd;
 use self::size_budget::run_check_size_cmd;
 pub use self::size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMetricReport};
-use self::skill::skill_doc;
+use self::skill::{command_meta, skill_doc};
 use self::trust::run_trust_cmd;
 use crate::commands::{run_map_cmd, run_preflight_cmd, run_rewrite_cmd, run_search_cmd};
 
@@ -53,71 +52,11 @@ const USAGE_EXIT: NonZeroU8 = NonZeroU8::MIN.saturating_add(1);
 /// Builds the configured [`App`] for `kiban`.
 #[must_use]
 pub fn build_app() -> App<Cli> {
-    let usage = ErrorKindDoc::new("usage", 2, "Invalid CLI arguments, profile, or selector");
-    let runtime = ErrorKindDoc::new(
-        "runtime",
-        1,
-        "Config, rule evaluation, hook, or I/O failure",
-    );
-
-    let app = App::<Cli>::new("kiban")
+    App::<Cli>::new("kiban")
         .mounted_as("kiban")
         .formats(kiban_formats())
         .completion()
-        .command_meta(
-            CommandMeta::new(["check"])
-                .hints(CommandHints::new().idempotent())
-                .error(usage.clone())
-                .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["fix"])
-                .hints(CommandHints::new().idempotent())
-                .error(usage.clone())
-                .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["commit-msg"])
-                .expose(Exposure::default().hide_from_mcp())
-                .hints(CommandHints::new().read_only().idempotent())
-                .error(usage.clone())
-                .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["hook", "head"])
-                .expose(Exposure::default().hide_from_mcp())
-                .hints(CommandHints::new().read_only().idempotent())
-                .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["hook", "pushed"])
-                .expose(Exposure::default().hide_from_mcp())
-                .hints(CommandHints::new().read_only().idempotent())
-                .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["hook", "lockfile"])
-                .expose(Exposure::default().hide_from_mcp())
-                .hints(CommandHints::new().read_only().idempotent())
-                .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["ide", "setup"])
-                .hints(CommandHints::new().idempotent())
-                .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["lsp"])
-                .expose(Exposure::default().hide_from_mcp())
-                .error(runtime.clone()),
-        )
-        .command_meta(
-            CommandMeta::new(["mcp"])
-                .expose(Exposure::default().hide_from_mcp())
-                .error(runtime.clone()),
-        );
-
-    register_workspace_command_meta(app, &usage, &runtime)
+        .command_metas(command_meta())
         .skill(skill_doc())
         .view(|cli| match &cli.command {
             Command::Completion(_) => shell::view(cli.output.format),
@@ -136,58 +75,6 @@ pub fn build_app() -> App<Cli> {
             | Command::Search(_)
             | Command::Trust(_) => cli.output.view(),
         })
-}
-
-fn register_workspace_command_meta(
-    app: App<Cli>,
-    usage: &ErrorKindDoc,
-    runtime: &ErrorKindDoc,
-) -> App<Cli> {
-    app.command_meta(
-        CommandMeta::new(["plan"])
-            .hints(CommandHints::new().read_only().idempotent())
-            .error(usage.clone())
-            .error(runtime.clone())
-            .as_resource(),
-    )
-    .command_meta(
-        CommandMeta::new(["trust"])
-            .expose(Exposure::default().hide_from_mcp())
-            .hints(CommandHints::new().idempotent())
-            .error(usage.clone())
-            .error(runtime.clone()),
-    )
-    .command_meta(
-        CommandMeta::new(["check-size"])
-            .expose(Exposure::default().hide_from_mcp())
-            .hints(CommandHints::new().read_only().idempotent())
-            .error(usage.clone())
-            .error(runtime.clone()),
-    )
-    .command_meta(
-        CommandMeta::new(["map"])
-            .hints(CommandHints::new().read_only().idempotent())
-            .error(usage.clone())
-            .error(runtime.clone()),
-    )
-    .command_meta(
-        CommandMeta::new(["preflight"])
-            .hints(CommandHints::new().read_only().idempotent())
-            .error(usage.clone())
-            .error(runtime.clone()),
-    )
-    .command_meta(
-        CommandMeta::new(["search"])
-            .hints(CommandHints::new().read_only().idempotent())
-            .error(usage.clone())
-            .error(runtime.clone()),
-    )
-    .command_meta(
-        CommandMeta::new(["rewrite"])
-            .hints(CommandHints::new().idempotent())
-            .error(usage.clone())
-            .error(runtime.clone()),
-    )
 }
 
 static MCP_SERVER_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -236,8 +123,7 @@ pub(crate) fn resolve_root(root: Option<PathBuf>) -> Result<PathBuf> {
     if let Some(path) = root {
         return Ok(path);
     }
-    let cwd = env::current_dir()
-        .map_err(|err| anyhow::anyhow!("cannot read current directory: {err}"))?;
+    let cwd = env::current_dir().map_err(|err| anyhow!("cannot read current directory: {err}"))?;
     Ok(discover_repo_root(&cwd))
 }
 

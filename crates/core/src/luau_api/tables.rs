@@ -1,4 +1,10 @@
-use super::{LuauField, LuauTable, phase1, phase2};
+use super::phase1::{
+    check, component, ignore, overlay, profile, repo, rule, sanity, size_budget, tool,
+};
+use super::phase2::{
+    cargo, check_ctx, diag_input, env, fs, git, json, proc, proc_result, syntax_node, toml, yaml,
+};
+use super::{LuauField, LuauTable};
 
 /// Luau tables written to `std.d.luau`.
 pub const LUAU_TABLES: &[LuauTable] = &[
@@ -6,11 +12,11 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "RepoSpec",
         fields: &[
             LuauField {
-                name: phase1::repo::DEFAULT_BRANCH,
+                name: repo::DEFAULT_BRANCH,
                 annotation: "string?",
             },
             LuauField {
-                name: phase1::repo::GENERATED,
+                name: repo::GENERATED,
                 annotation: "{ string }?",
             },
         ],
@@ -19,35 +25,35 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "RuleSpec",
         fields: &[
             LuauField {
-                name: phase1::rule::LANG,
+                name: rule::LANG,
                 annotation: "string?",
             },
             LuauField {
-                name: phase1::rule::FILES,
+                name: rule::FILES,
                 annotation: "StringOrList?",
             },
             LuauField {
-                name: phase1::rule::ON,
+                name: rule::ON,
                 annotation: "string?",
             },
             LuauField {
-                name: phase1::rule::PATTERN,
+                name: rule::PATTERN,
                 annotation: "string?",
             },
             LuauField {
-                name: phase1::rule::SEVERITY,
+                name: rule::SEVERITY,
                 annotation: "Severity?",
             },
             LuauField {
-                name: phase1::rule::MESSAGE,
+                name: rule::MESSAGE,
                 annotation: "string?",
             },
             LuauField {
-                name: phase1::rule::ALLOW,
+                name: rule::ALLOW,
                 annotation: "StringOrList?",
             },
             LuauField {
-                name: phase1::rule::MATCH,
+                name: rule::MATCH,
                 annotation: "((node: SyntaxNode, report: (diag: DiagnosticInput) -> ()) -> ())?",
             },
         ],
@@ -56,39 +62,39 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "DiagnosticInput",
         fields: &[
             LuauField {
-                name: phase2::diag_input::PATH,
+                name: diag_input::PATH,
                 annotation: "string",
             },
             LuauField {
-                name: phase2::diag_input::MESSAGE,
+                name: diag_input::MESSAGE,
                 annotation: "string",
             },
             LuauField {
-                name: phase2::diag_input::LINE,
+                name: diag_input::LINE,
                 annotation: "number?",
             },
             LuauField {
-                name: phase2::diag_input::COL,
+                name: diag_input::COL,
                 annotation: "number?",
             },
             LuauField {
-                name: phase2::diag_input::END_LINE,
+                name: diag_input::END_LINE,
                 annotation: "number?",
             },
             LuauField {
-                name: phase2::diag_input::END_COL,
+                name: diag_input::END_COL,
                 annotation: "number?",
             },
             LuauField {
-                name: phase2::diag_input::SEVERITY,
+                name: diag_input::SEVERITY,
                 annotation: "Severity?",
             },
             LuauField {
-                name: phase2::diag_input::RULE_ID,
+                name: diag_input::RULE_ID,
                 annotation: "string?",
             },
             LuauField {
-                name: phase2::diag_input::NOTE,
+                name: diag_input::NOTE,
                 annotation: "string?",
             },
         ],
@@ -97,19 +103,19 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "CheckContext",
         fields: &[
             LuauField {
-                name: phase2::check_ctx::ROOT,
+                name: check_ctx::ROOT,
                 annotation: "string",
             },
             LuauField {
-                name: phase2::check_ctx::CHECK_ID,
+                name: check_ctx::CHECK_ID,
                 annotation: "string",
             },
             LuauField {
-                name: phase2::check_ctx::FILES,
+                name: check_ctx::FILES,
                 annotation: "{ string }",
             },
             LuauField {
-                name: phase2::check_ctx::REPORT,
+                name: check_ctx::REPORT,
                 annotation: "(diag: DiagnosticInput) -> ()",
             },
         ],
@@ -118,27 +124,27 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "CheckSpec",
         fields: &[
             LuauField {
-                name: phase1::check::OS,
+                name: check::OS,
                 annotation: "TargetOs?",
             },
             LuauField {
-                name: phase1::check::GLOBS,
+                name: check::GLOBS,
                 annotation: "StringOrList?",
             },
             LuauField {
-                name: phase1::check::TOOLS,
+                name: check::TOOLS,
                 annotation: "StringOrList?",
             },
             LuauField {
-                name: phase1::check::CMD,
+                name: check::CMD,
                 annotation: "StringOrList?",
             },
             LuauField {
-                name: phase1::check::RUN,
+                name: check::RUN,
                 annotation: "((ctx: CheckContext) -> ())?",
             },
             LuauField {
-                name: phase1::check::FIX,
+                name: check::FIX,
                 annotation: "((ctx: CheckContext) -> ())?",
             },
         ],
@@ -147,11 +153,11 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "ToolAdapterSpec",
         fields: &[
             LuauField {
-                name: phase1::tool::BIN,
+                name: tool::BIN,
                 annotation: "string?",
             },
             LuauField {
-                name: phase1::tool::GLOBS,
+                name: tool::GLOBS,
                 annotation: "StringOrList?",
             },
         ],
@@ -160,11 +166,11 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "ComponentSpec",
         fields: &[
             LuauField {
-                name: phase1::component::PATH,
+                name: component::PATH,
                 annotation: "string",
             },
             LuauField {
-                name: phase1::component::USE,
+                name: component::USE,
                 annotation: "StringOrList?",
             },
         ],
@@ -173,15 +179,15 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "ProfileSpec",
         fields: &[
             LuauField {
-                name: phase1::profile::OS,
+                name: profile::OS,
                 annotation: "TargetOs?",
             },
             LuauField {
-                name: phase1::profile::FORMAT,
+                name: profile::FORMAT,
                 annotation: "OutputFormat?",
             },
             LuauField {
-                name: phase1::profile::RUN,
+                name: profile::RUN,
                 annotation: "StringOrList?",
             },
         ],
@@ -190,11 +196,11 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "OverlaySpec",
         fields: &[
             LuauField {
-                name: phase1::overlay::DISABLE,
+                name: overlay::DISABLE,
                 annotation: "StringOrList?",
             },
             LuauField {
-                name: phase1::overlay::RUN,
+                name: overlay::RUN,
                 annotation: "StringOrList?",
             },
         ],
@@ -203,19 +209,19 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "SizeBudgetSpec",
         fields: &[
             LuauField {
-                name: phase1::size_budget::COMPRESSED_MAX_BYTES,
+                name: size_budget::COMPRESSED_MAX_BYTES,
                 annotation: "number?",
             },
             LuauField {
-                name: phase1::size_budget::UNPACKED_MAX_BYTES,
+                name: size_budget::UNPACKED_MAX_BYTES,
                 annotation: "number?",
             },
             LuauField {
-                name: phase1::size_budget::COMPRESSION_LEVEL,
+                name: size_budget::COMPRESSION_LEVEL,
                 annotation: "number?",
             },
             LuauField {
-                name: phase1::size_budget::WARN_RATIO,
+                name: size_budget::WARN_RATIO,
                 annotation: "number?",
             },
         ],
@@ -224,19 +230,19 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "IgnoreSpec",
         fields: &[
             LuauField {
-                name: phase1::ignore::PATHS,
+                name: ignore::PATHS,
                 annotation: "StringOrList",
             },
             LuauField {
-                name: phase1::ignore::REASON,
+                name: ignore::REASON,
                 annotation: "string?",
             },
             LuauField {
-                name: phase1::ignore::TASK,
+                name: ignore::TASK,
                 annotation: "string?",
             },
             LuauField {
-                name: phase1::ignore::ON_UNUSED,
+                name: ignore::ON_UNUSED,
                 annotation: "AuditLevel?",
             },
         ],
@@ -245,11 +251,11 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "SanitySpec",
         fields: &[
             LuauField {
-                name: phase1::sanity::MAX_PER_RULE_PER_FILE,
+                name: sanity::MAX_PER_RULE_PER_FILE,
                 annotation: "number?",
             },
             LuauField {
-                name: phase1::sanity::MAX_TOTAL_PER_FILE,
+                name: sanity::MAX_TOTAL_PER_FILE,
                 annotation: "number?",
             },
         ],
@@ -258,23 +264,23 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "SyntaxNode",
         fields: &[
             LuauField {
-                name: phase2::syntax_node::TEXT,
+                name: syntax_node::TEXT,
                 annotation: "(self: SyntaxNode) -> string",
             },
             LuauField {
-                name: phase2::syntax_node::LINE_COUNT,
+                name: syntax_node::LINE_COUNT,
                 annotation: "(self: SyntaxNode) -> number",
             },
             LuauField {
-                name: phase2::syntax_node::IN_TEST_CODE,
+                name: syntax_node::IN_TEST_CODE,
                 annotation: "(self: SyntaxNode) -> boolean",
             },
             LuauField {
-                name: phase2::syntax_node::AS_RUST_STRING,
+                name: syntax_node::AS_RUST_STRING,
                 annotation: "(self: SyntaxNode) -> string?",
             },
             LuauField {
-                name: phase2::syntax_node::TO_RAW_STRING,
+                name: syntax_node::TO_RAW_STRING,
                 annotation: "(self: SyntaxNode) -> string?",
             },
         ],
@@ -283,19 +289,19 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "ProcResult",
         fields: &[
             LuauField {
-                name: phase2::proc_result::CODE,
+                name: proc_result::CODE,
                 annotation: "number",
             },
             LuauField {
-                name: phase2::proc_result::OK,
+                name: proc_result::OK,
                 annotation: "boolean",
             },
             LuauField {
-                name: phase2::proc_result::STDOUT,
+                name: proc_result::STDOUT,
                 annotation: "string",
             },
             LuauField {
-                name: phase2::proc_result::STDERR,
+                name: proc_result::STDERR,
                 annotation: "string",
             },
         ],
@@ -303,7 +309,7 @@ pub const LUAU_TABLES: &[LuauTable] = &[
     LuauTable {
         name: "GitApi",
         fields: &[LuauField {
-            name: phase2::git::RUN,
+            name: git::RUN,
             annotation: "(args: { string }) -> ProcResult",
         }],
     },
@@ -311,11 +317,11 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "FsApi",
         fields: &[
             LuauField {
-                name: phase2::fs::READ,
+                name: fs::READ,
                 annotation: "(path: string) -> string",
             },
             LuauField {
-                name: phase2::fs::EXISTS,
+                name: fs::EXISTS,
                 annotation: "(path: string) -> boolean",
             },
         ],
@@ -323,28 +329,28 @@ pub const LUAU_TABLES: &[LuauTable] = &[
     LuauTable {
         name: "ProcApi",
         fields: &[LuauField {
-            name: phase2::proc::RUN,
+            name: proc::RUN,
             annotation: "(argv: { string }) -> ProcResult",
         }],
     },
     LuauTable {
         name: "CargoApi",
         fields: &[LuauField {
-            name: phase2::cargo::RUN,
+            name: cargo::RUN,
             annotation: "(args: { string }) -> ProcResult",
         }],
     },
     LuauTable {
         name: "TomlApi",
         fields: &[LuauField {
-            name: phase2::toml::PARSE,
+            name: toml::PARSE,
             annotation: "(input: string) -> any",
         }],
     },
     LuauTable {
         name: "YamlApi",
         fields: &[LuauField {
-            name: phase2::yaml::PARSE,
+            name: yaml::PARSE,
             annotation: "(input: string) -> any",
         }],
     },
@@ -352,11 +358,11 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         name: "JsonApi",
         fields: &[
             LuauField {
-                name: phase2::json::PARSE,
+                name: json::PARSE,
                 annotation: "(input: string) -> any",
             },
             LuauField {
-                name: phase2::json::STRINGIFY,
+                name: json::STRINGIFY,
                 annotation: "(input: any) -> string",
             },
         ],
@@ -364,7 +370,7 @@ pub const LUAU_TABLES: &[LuauTable] = &[
     LuauTable {
         name: "EnvApi",
         fields: &[LuauField {
-            name: phase2::env::GET,
+            name: env::GET,
             annotation: "(name: string) -> string?",
         }],
     },

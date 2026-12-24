@@ -1,5 +1,7 @@
 use std::fs;
 #[cfg(unix)]
+use std::fs::Permissions;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
@@ -91,7 +93,7 @@ fn walk_boundaries_enforce_stop_conditions() {
 
     #[cfg(unix)]
     {
-        fs::set_permissions(&canon_child, fs::Permissions::from_mode(0o777)).expect("chmod 0777");
+        fs::set_permissions(&canon_child, Permissions::from_mode(0o777)).expect("chmod 0777");
         assert!(!bounds.should_probe(
             &canon_child,
             &marker,

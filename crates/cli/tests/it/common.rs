@@ -1,7 +1,8 @@
 use std::fmt::Write as _;
+use std::fs;
+use std::io::{self, Error, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::{fs, io};
 
 use ctl_core::fixture::Suite as FixtureSuite;
 use kiban::core::cache::CacheMode;
@@ -182,6 +183,7 @@ impl Scenario {
         rel: impl AsRef<Path>,
         body: impl AsRef<[u8]>,
     ) -> io::Result<PathBuf> {
+        use std::fs::Permissions;
         use std::os::unix::fs::PermissionsExt;
 
         let target = self.confined(rel.as_ref())?;
@@ -192,7 +194,7 @@ impl Scenario {
         tmp_name.push(".tmp-exec");
         let tmp = target.with_file_name(tmp_name);
         fs::write(&tmp, body)?;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
+        fs::set_permissions(&tmp, Permissions::from_mode(0o755))?;
         fs::rename(&tmp, &target)?;
         Ok(target)
     }
@@ -217,8 +219,8 @@ impl Scenario {
             .components()
             .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
         {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
                 format!("{} must stay inside the scenario root", rel.display()),
             ));
         }

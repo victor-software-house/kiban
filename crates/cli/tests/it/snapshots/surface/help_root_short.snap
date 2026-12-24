@@ -1,0 +1,70 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 7
+expression: __ctl_rendered
+---
+Usage: kiban [OPTIONS] <COMMAND>
+
+Single-pass repo rule runner, LSP server, and pack runtime
+
+Commands
+┌────────────┬─────────────────────────────────────────────────────────────────┐
+│ check      ┆ Run native rules and checks over repo files                     │
+│ fix        ┆ Apply fixes and formatters matching `kiban lsp`                 │
+│ commit-msg ┆ Check a commit message or Git range                             │
+│ hook       ┆ Run native Git pre-push hooks (`head`, `pushed`, `lockfile`)    │
+│ ide        ┆ Write merged Luau types and user tombi schema                   │
+│ lsp        ┆ Start the LSP server over stdio                                 │
+│ mcp        ┆ Start the MCP server over stdio                                 │
+│ plan       ┆ Read Phase 1 config and print the plan or needed tools          │
+│ trust      ┆ Manage trust for repo LSP callbacks                             │
+│ check-size ┆ Check stripped release binary size against configurable byte    │
+│            ┆ caps                                                            │
+│ map        ┆ Render a token-capped Personalized `PageRank` map and utility   │
+│            ┆ hotspots                                                        │
+│ preflight  ┆ Run a sub-30 ms pre-write gate for clashes, clones, boundaries, │
+│            ┆ and blast radius                                                │
+│ search     ┆ Search workspace files with concrete-syntax Tree-sitter         │
+│            ┆ templates                                                       │
+│ rewrite    ┆ Rewrite matched syntax templates with safe auto-parens and      │
+│            ┆ `EditPlan`                                                      │
+│ completion ┆ Print the script that loads shell completion for this command   │
+│ help       ┆ Print this message or the help of the given subcommand(s)       │
+└────────────┴─────────────────────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────┬───────────────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github] ┆ Output representation [env:       │
+│    ┆            ┆                        ┆ KIBAN_FORMAT]                     │
+│ -c ┆ --color    ┆ [auto|always|never]    ┆ Pretty-output colour policy. JSON │
+│    ┆            ┆                        ┆ never contains ANSI [default:     │
+│    ┆            ┆                        ┆ auto] [env: KIBAN_COLOR]          │
+│    ┆ --no-color ┆                        ┆ Force colourless pretty output.   │
+│    ┆            ┆                        ┆ Wins over `--color`               │
+│ -q ┆ --quiet    ┆                        ┆ Suppress successful pretty output │
+│    ┆            ┆                        ┆ [env: KIBAN_QUIET]                │
+│    ┆ --stream   ┆                        ┆ Write each record when the        │
+│    ┆            ┆                        ┆ command produces it [env:         │
+│    ┆            ┆                        ┆ KIBAN_STREAM]                     │
+│    ┆ --json     ┆                        ┆ Shorthand for `--format json`     │
+│    ┆            ┆                        ┆ [env: KIBAN_JSON]                 │
+└────┴────────────┴────────────────────────┴───────────────────────────────────┘
+
+Input
+┌──┬────────────────┬────────┬────────────────────────────────────────────────┐
+│  ┆ --input        ┆ FILE   ┆ Fill this command's arguments from a document; │
+│  ┆                ┆        ┆ `-` reads stdin [env: KIBAN_INPUT]             │
+│  ┆ --input-format ┆ [json] ┆ The document's format, which stdin needs; a    │
+│  ┆                ┆        ┆ file's extension names it otherwise [env:      │
+│  ┆                ┆        ┆ KIBAN_INPUT_FORMAT]                            │
+└──┴────────────────┴────────┴────────────────────────────────────────────────┘
+
+Options
+┌────┬───────────┬──┬───────────────┐
+│ -V ┆ --version ┆  ┆ Print version │
+└────┴───────────┴──┴───────────────┘
+
+Help
+┌────┬────────┬──┬─────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see more with '--help') │
+└────┴────────┴──┴─────────────────────────────────────┘

@@ -1,0 +1,21 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 7
+expression: __ctl_rendered
+---
+# kiban skill: ide
+
+IDE setup, LSP server, callback trust, Git hooks, and MCP
+
+## IDE setup and LSP server
+
+- Run `kiban ide setup --json` to regenerate merged Luau type declarations and the baseline JSON Schema.
+- Start the language server over stdio with `kiban lsp [--dir <path>]`.
+- Manage trust for repository-local Phase 2 callbacks with `kiban trust`, `kiban trust --status`, `kiban trust --list`, and `kiban trust --revoke`.
+
+## Git hooks and MCP
+
+- Run native Git hook checks with `kiban hook head`, `kiban hook pushed`, `kiban hook lockfile`, and `kiban commit-msg`.
+- Start the embedded MCP server over stdio with `kiban mcp`.
+
+[kiban:skill:ide] end of topic v<VERSION>

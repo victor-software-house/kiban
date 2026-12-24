@@ -27,7 +27,7 @@ clap = { version = "4.6.6", default-features = false, features = [
   "std",
   "derive",
 ] }
-ctl-core = { version = "=0.9.0-rc.11", default-features = false, features = [
+ctl-core = { version = "=0.9.0-rc.13", default-features = false, features = [
   "app",
   "completion",
   "describe",

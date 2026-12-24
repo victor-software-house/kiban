@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use globset::GlobMatcher;
+use globset::{Glob, GlobMatcher};
 use kiban_core::diagnostic::{Diagnostic, Span};
 use kiban_core::error::KibanError;
 use kiban_core::plan::{AuditLevel, IgnoreConfig, Severity};
@@ -47,7 +47,7 @@ pub fn filter_ignored_paths(
             let (negated, body) = raw
                 .strip_prefix('!')
                 .map_or((false, raw.as_str()), |rest| (true, rest));
-            let matcher = globset::Glob::new(body)
+            let matcher = Glob::new(body)
                 .map_err(|err| KibanError::Plan(format!("invalid ignore glob {raw:?}: {err}")))?
                 .compile_matcher();
             patterns.push(CompiledPattern { negated, matcher });
