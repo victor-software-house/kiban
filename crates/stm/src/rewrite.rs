@@ -264,7 +264,10 @@ fn scan_upper_name(bytes: &[u8], start: usize) -> usize {
 
 fn parses_cleanly(lang: Language, snippet: &str) -> bool {
     let mut parser = Parser::new();
-    if parser.set_language(&lang.grammar()).is_err() {
+    let Some(grammar) = lang.try_grammar() else {
+        return false;
+    };
+    if parser.set_language(&grammar).is_err() {
         return false;
     }
     for (wrapped, _, _) in wrap_snippet_for_lang(lang, snippet) {
@@ -283,7 +286,10 @@ fn capture_stays_intact(lang: Language, rendered: &str, cap_start: usize, cap_en
         return true;
     }
     let mut parser = Parser::new();
-    if parser.set_language(&lang.grammar()).is_err() {
+    let Some(grammar) = lang.try_grammar() else {
+        return true;
+    };
+    if parser.set_language(&grammar).is_err() {
         return true;
     }
     for (wrapped, base_offset, _) in wrap_snippet_for_lang(lang, rendered) {

@@ -85,6 +85,8 @@ pub mod phase1 {
         pub const DEFAULT_BRANCH: &str = "default_branch";
         /// Globs for generated files.
         pub const GENERATED: &str = "generated";
+        /// Opt-in strict error-promotion profile for heuristic and audit gates.
+        pub const STRICT: &str = "strict";
     }
 
     /// Keys accepted by `RuleSpec`.

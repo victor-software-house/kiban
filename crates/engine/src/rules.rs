@@ -2,10 +2,16 @@
 
 mod comments;
 pub(crate) mod dispatch;
+#[cfg(feature = "luau")]
 mod luau;
+#[cfg(feature = "nix")]
 mod nix;
+#[cfg(feature = "rust")]
 mod rust;
+#[cfg(feature = "shell")]
 mod shell;
+#[cfg(feature = "swift")]
+mod swift;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,6 +20,8 @@ use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, SanityConfig, Severity};
 use kiban_syntax::Tree;
 use kiban_syntax::lang::Language;
+#[cfg(any(feature = "rust", feature = "nix", feature = "swift"))]
+use kiban_syntax::{Node, node_span};
 use serde_json::Value;
 
 pub use self::comments::COMMENTS_NO_HISTORY_RULE;
@@ -23,23 +31,38 @@ use self::dispatch::{
     evaluate_rules_bucketed,
 };
 pub use self::dispatch::{DirOverrideCache, DirOverrideRule, SANITY_BREAKER_RULE};
+#[cfg(feature = "luau")]
 use self::luau::LuauRules;
+#[cfg(feature = "nix")]
 use self::nix::NixRules;
+#[cfg(feature = "rust")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rust")))]
 pub use self::rust::RUST_CARGO_COMMENTS_RULE;
+#[cfg(feature = "rust")]
 use self::rust::{CargoCommentRules, RustRules};
+#[cfg(feature = "shell")]
 use self::shell::ShellRules;
+#[cfg(feature = "swift")]
+use self::swift::SwiftRules;
 use crate::checks::Selector;
 use crate::files::compile_glob_set;
 
 /// Active native rules compiled from a [`Plan`].
 #[derive(Debug)]
 pub struct CompiledRules {
+    #[cfg(feature = "rust")]
     rust: RustRules,
+    #[cfg(feature = "rust")]
     cargo_comments: CargoCommentRules,
     comments: CommentHistoryRules,
+    #[cfg(feature = "luau")]
     luau: LuauRules,
+    #[cfg(feature = "shell")]
     shell: ShellRules,
+    #[cfg(feature = "nix")]
     nix: NixRules,
+    #[cfg(feature = "swift")]
+    swift: SwiftRules,
     custom_by_lang: BTreeMap<Language, Vec<RuleEnum>>,
     rule_allows: BTreeMap<String, Vec<String>>,
     sanity: SanityConfig,
@@ -53,26 +76,33 @@ impl CompiledRules {
     /// Fails with [`KibanError::Eval`] when a custom rule names an unknown
     /// language or invalid file glob.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
+        #[cfg(feature = "rust")]
         let rust = RustRules::from_plan(plan)?;
+        #[cfg(feature = "rust")]
         let cargo_comments = CargoCommentRules::from_plan(plan)?;
         let comments = CommentHistoryRules::from_plan(plan)?;
+        #[cfg(feature = "luau")]
         let luau = LuauRules::from_plan(plan);
+        #[cfg(feature = "shell")]
         let shell = ShellRules::from_plan(plan);
+        #[cfg(feature = "nix")]
         let nix = NixRules::from_plan(plan);
+        #[cfg(feature = "swift")]
+        let swift = SwiftRules::from_plan(plan)?;
         let mut custom_by_lang: BTreeMap<Language, Vec<RuleEnum>> = BTreeMap::new();
-        let mut rule_allows: BTreeMap<String, Vec<String>> = BTreeMap::new();
-
-        for (rule_id, cfg) in &plan.overrides {
-            if let Some(arr) = cfg.get("allow").and_then(Value::as_array) {
-                let entries: Vec<String> = arr
+        let rule_allows: BTreeMap<String, Vec<String>> = plan
+            .overrides
+            .iter()
+            .filter_map(|(rule_id, cfg)| {
+                let entries: Vec<String> = cfg
+                    .get("allow")
+                    .and_then(Value::as_array)?
                     .iter()
                     .filter_map(|item| item.as_str().map(str::to_owned))
                     .collect();
-                if !entries.is_empty() {
-                    rule_allows.insert(rule_id.clone(), entries);
-                }
-            }
-        }
+                (!entries.is_empty()).then(|| (rule_id.clone(), entries))
+            })
+            .collect();
 
         for spec in &plan.rules {
             if spec.has_callback || plan.disabled.contains(&spec.id) {
@@ -103,9 +133,10 @@ impl CompiledRules {
             if let Some(extra) = rule_allows.get(&spec.id) {
                 allow.extend(extra.iter().cloned());
             }
-            let grammar = lang.grammar();
-            let raw_id = grammar.id_for_node_kind(selector, true);
-            let selector_kind_id = (raw_id != 0).then_some(raw_id);
+            let selector_kind_id = lang.try_grammar().and_then(|grammar| {
+                let raw_id = grammar.id_for_node_kind(selector, true);
+                (raw_id != 0).then_some(raw_id)
+            });
             custom_by_lang
                 .entry(lang)
                 .or_default()
@@ -122,12 +153,19 @@ impl CompiledRules {
         }
 
         Ok(Self {
+            #[cfg(feature = "rust")]
             rust,
+            #[cfg(feature = "rust")]
             cargo_comments,
             comments,
+            #[cfg(feature = "luau")]
             luau,
+            #[cfg(feature = "shell")]
             shell,
+            #[cfg(feature = "nix")]
             nix,
+            #[cfg(feature = "swift")]
+            swift,
             custom_by_lang,
             rule_allows,
             sanity: plan.sanity,
@@ -178,18 +216,46 @@ impl CompiledRules {
         selectors.iter().any(|sel| sel.matches_namespace(namespace))
     }
 
+    #[cfg_attr(
+        not(any(
+            feature = "rust",
+            feature = "shell",
+            feature = "nix",
+            feature = "swift",
+            feature = "luau"
+        )),
+        expect(
+            clippy::unused_self,
+            reason = "inspects compiled language rule fields when language features are enabled"
+        )
+    )]
     fn has_builtin_for(&self, lang: Language) -> bool {
         match lang {
+            #[cfg(feature = "rust")]
             Language::Rust => self.rust.is_active(),
+            #[cfg(not(feature = "rust"))]
+            Language::Rust => false,
+            #[cfg(feature = "rust")]
             Language::Toml => self.cargo_comments.is_active(),
+            #[cfg(not(feature = "rust"))]
+            Language::Toml => false,
+            #[cfg(feature = "luau")]
             Language::Luau => self.luau.is_active(),
+            #[cfg(not(feature = "luau"))]
+            Language::Luau => false,
+            #[cfg(feature = "shell")]
             Language::Bash => self.shell.is_active(),
+            #[cfg(not(feature = "shell"))]
+            Language::Bash => false,
+            #[cfg(feature = "nix")]
             Language::Nix => self.nix.is_active(),
-            Language::Yaml
-            | Language::Swift
-            | Language::Go
-            | Language::TypeScript
-            | Language::Tsx => false,
+            #[cfg(not(feature = "nix"))]
+            Language::Nix => false,
+            #[cfg(feature = "swift")]
+            Language::Swift => self.swift.is_active(),
+            #[cfg(not(feature = "swift"))]
+            Language::Swift => false,
+            Language::Yaml | Language::Go | Language::TypeScript | Language::Tsx => false,
         }
     }
 
@@ -249,6 +315,7 @@ impl CompiledRules {
         source: &[u8],
     ) -> Vec<Diagnostic> {
         let mut out = Vec::new();
+        #[cfg(feature = "rust")]
         if lang == Language::Toml {
             self.cargo_comments.check_tree(path, tree, source, &mut out);
         }
@@ -259,13 +326,28 @@ impl CompiledRules {
                 self.comments.check_node(path, node, source, &mut out);
             }
             match lang {
+                #[cfg(feature = "rust")]
                 Language::Rust => self.rust.check_node(path, node, source, &mut out),
+                #[cfg(not(feature = "rust"))]
+                Language::Rust => {}
+                #[cfg(feature = "luau")]
                 Language::Luau => self.luau.check_node(path, node, source, &mut out),
+                #[cfg(not(feature = "luau"))]
+                Language::Luau => {}
+                #[cfg(feature = "shell")]
                 Language::Bash => self.shell.check_node(path, node, source, &mut out),
+                #[cfg(not(feature = "shell"))]
+                Language::Bash => {}
+                #[cfg(feature = "nix")]
                 Language::Nix => self.nix.check_node(path, node, source, &mut out),
+                #[cfg(not(feature = "nix"))]
+                Language::Nix => {}
+                #[cfg(feature = "swift")]
+                Language::Swift => self.swift.check_node(path, node, source, &mut out),
+                #[cfg(not(feature = "swift"))]
+                Language::Swift => {}
                 Language::Toml
                 | Language::Yaml
-                | Language::Swift
                 | Language::Go
                 | Language::TypeScript
                 | Language::Tsx => {}
@@ -308,12 +390,45 @@ impl CompiledRules {
 }
 
 /// On/off toggle shared across built-in Tree-sitter rule groups.
+#[cfg(any(
+    feature = "rust",
+    feature = "shell",
+    feature = "nix",
+    feature = "swift"
+))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RuleSwitch {
     Off,
     On,
 }
 
+#[cfg(any(feature = "rust", feature = "nix", feature = "swift"))]
+pub(super) fn push_error_diag(
+    path: &str,
+    node: Node<'_>,
+    rule_id: &str,
+    message: &str,
+    hint: &str,
+    out: &mut Vec<Diagnostic>,
+) {
+    out.push(
+        Diagnostic::builder()
+            .rule_id(rule_id)
+            .path(path)
+            .span(node_span(node))
+            .severity(Severity::Error)
+            .message(message)
+            .note(hint)
+            .build(),
+    );
+}
+
+#[cfg(any(
+    feature = "rust",
+    feature = "shell",
+    feature = "nix",
+    feature = "swift"
+))]
 pub(super) fn switch_for(plan: &Plan, id: &str) -> RuleSwitch {
     if rule_enabled(&plan.disabled, id) { RuleSwitch::On } else { RuleSwitch::Off }
 }
@@ -336,8 +451,7 @@ const fn builtin_namespace(lang: Language) -> Option<&'static str> {
         Language::Luau => Some("luau"),
         Language::Bash => Some("shell"),
         Language::Nix => Some("nix"),
-        Language::Yaml | Language::Swift | Language::Go | Language::TypeScript | Language::Tsx => {
-            None
-        }
+        Language::Swift => Some("swift"),
+        Language::Yaml | Language::Go | Language::TypeScript | Language::Tsx => None,
     }
 }

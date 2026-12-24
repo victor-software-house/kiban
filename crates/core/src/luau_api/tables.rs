@@ -19,6 +19,10 @@ pub const LUAU_TABLES: &[LuauTable] = &[
                 name: repo::GENERATED,
                 annotation: "{ string }?",
             },
+            LuauField {
+                name: repo::STRICT,
+                annotation: "boolean?",
+            },
         ],
     },
     LuauTable {

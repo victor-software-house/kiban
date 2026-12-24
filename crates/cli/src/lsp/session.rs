@@ -20,7 +20,7 @@ use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::Value as JsonValue;
 
-use super::bridge::pull_lsp_bridge_diagnostics;
+use super::bridge::SessionLspBridge;
 use super::convert::{
     full_document_edit, path_to_uri, quick_fix_actions, rel_path_for_uri, resolve_code_action,
     to_lsp_diagnostic,
@@ -100,6 +100,7 @@ pub(super) struct LspSession {
     warmup_rx: Option<Receiver<WarmupSnapshot>>,
     pending_peer_deadline: Option<Instant>,
     published_closed_peers: BTreeMap<String, Vec<LspDiagnostic>>,
+    lsp_bridge: SessionLspBridge,
 }
 
 impl LspSession {
@@ -134,6 +135,7 @@ impl LspSession {
             warmup_rx,
             pending_peer_deadline: None,
             published_closed_peers: BTreeMap::new(),
+            lsp_bridge: SessionLspBridge::default(),
         })
     }
 
@@ -251,6 +253,7 @@ impl LspSession {
             );
             self.pack_source = pack_source;
             self.plan = plan.clone();
+            self.lsp_bridge.reset();
             self.rules = rules;
             self.pool = WorkspacePool::new();
             for doc in self.documents.values() {
@@ -586,7 +589,7 @@ impl LspSession {
                 if trust == TrustLevel::Trusted {
                     ext.extend(self.run_trusted_luau_callbacks(rel_path));
                 }
-                ext.extend(pull_lsp_bridge_diagnostics(
+                ext.extend(self.lsp_bridge.pull_diagnostics(
                     &self.repo_root,
                     &self.plan,
                     trust,

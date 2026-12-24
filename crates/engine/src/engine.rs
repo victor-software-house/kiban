@@ -4,6 +4,7 @@ pub mod buffer;
 pub mod duplicates;
 pub mod fix;
 pub mod ide;
+mod options;
 mod remote_cache;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,12 +14,11 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use kiban_core::cache::{
-    CacheMode, CacheSource, DuplicateFragment, EvalCache, FileStructureSummary, RemoteCacheConfig,
-    default_cache_file,
+    CacheMode, DuplicateFragment, EvalCache, FileStructureSummary, default_cache_file,
 };
 use kiban_core::diagnostic::{Diagnostic, sort_diagnostics};
 use kiban_core::error::KibanError;
-use kiban_core::plan::{AuditLevel, DisableConfig, IgnoreConfig, Plan, Severity};
+use kiban_core::plan::{AuditLevel, DisableConfig, IgnoreConfig, Plan};
 use kiban_core::private_io::ParentDirPolicy;
 use kiban_core::trust::TrustLevel;
 use kiban_syntax::Parser;
@@ -26,12 +26,13 @@ use kiban_syntax::generated::{GeneratedFilterConfig, classify_generated};
 use kiban_syntax::ignore::{apply_suppressions_with_config, collect_suppressions_with_config};
 use kiban_syntax::lang::Language;
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
-use serde::Serialize;
 use serde_json::Value;
 
 use self::duplicates::{
     BaselineErrors, DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions,
 };
+use self::options::{CacheState, DuplicateMode, StructureMode};
+pub use self::options::{CheckOptions, CheckOptionsBuilder, CheckReport};
 use self::remote_cache::{load_eval_cache, open_remote_cache, save_cache_if_needed};
 use crate::adapters::run_adapters_on_files;
 use crate::baseline_ref::filter_diagnostics_against_ref;
@@ -40,89 +41,12 @@ use crate::files::{DiscoveredFile, FileScope, discover_files};
 use crate::ignore_eval::filter_ignored_paths;
 use crate::rules::CompiledRules;
 use crate::structure::{
-    RUST_STRUCTURE_RULE, evaluate_rust_structure, is_structure_active, summarize_rust_file,
+    CODE_STRUCTURE_RULE, RUST_STRUCTURE_RULE, evaluate_polyglot_structure, evaluate_rust_structure,
+    is_structure_active, summarize_rust_file,
 };
-use crate::suppressions::{RatchetMode, apply_count_ratchet};
+use crate::suppressions::apply_count_ratchet;
 
 const SHEBANG_PEEK_BYTES: usize = 256;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StructureMode {
-    Disabled,
-    Enabled,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DuplicateMode {
-    Disabled,
-    Enabled,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CacheState {
-    Clean,
-    Dirty,
-}
-
-/// Options controlling one `kiban check` evaluation pass.
-#[derive(Debug, Clone, Default)]
-pub struct CheckOptions {
-    /// Files to include (`All` or `Changed`).
-    pub scope: FileScope,
-    /// Whether to read and update the incremental BLAKE3 cache.
-    pub cache_mode: CacheMode,
-    /// Optional cache file path overriding the default.
-    pub cache_file: Option<PathBuf>,
-    /// Optional remote BLAKE3 cache consulted when the local cache is cold.
-    pub remote_cache: Option<RemoteCacheConfig>,
-    /// Optional rule/check selectors (for example `rust:structure`,
-    /// `workflow/*`). When empty, every rule and native check enabled by the
-    /// plan runs.
-    pub selectors: Vec<Selector>,
-    /// Check generated and minified files too.
-    pub include_generated: bool,
-    /// CLI override for unused `ignore` entries.
-    pub on_unused_ignore: Option<AuditLevel>,
-    /// CLI override for missing `reason` fields.
-    pub on_missing_reason: Option<AuditLevel>,
-    /// CLI override for unused inline mutes.
-    pub on_unused_disable: Option<AuditLevel>,
-    /// Count-ratchet mode (`Check`, `SuppressAll`, or `Prune`).
-    pub ratchet_mode: RatchetMode,
-    /// Save rule timings in microseconds.
-    pub timings: bool,
-    /// Optional Git ref used for zero-file PR baseline gating.
-    pub baseline_from_ref: Option<String>,
-}
-
-/// Summary and findings produced by [`run_check`].
-#[derive(Debug, Clone, Serialize)]
-pub struct CheckReport {
-    /// Total regular files checked or served from cache.
-    pub files_scanned: usize,
-    /// Files served from cache without parsing.
-    pub cache_hits: usize,
-    /// Where the evaluation cache came from (`cold`, `local`, or `remote`).
-    pub cache_source: CacheSource,
-    /// Elapsed wall time in microseconds.
-    pub elapsed_micros: u64,
-    /// Sorted findings across all scanned files.
-    pub diagnostics: Vec<Diagnostic>,
-    /// Optional per-rule timing totals in microseconds (populated with
-    /// `--timings`).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub rule_timings_micros: BTreeMap<String, u64>,
-}
-
-impl CheckReport {
-    /// Returns true when at least one diagnostic has [`Severity::Error`].
-    #[must_use]
-    pub fn has_errors(&self) -> bool {
-        self.diagnostics
-            .iter()
-            .any(|diag| diag.severity == Severity::Error)
-    }
-}
 
 struct FileOutcome {
     display_path: String,
@@ -356,6 +280,12 @@ fn run_workspace_checks(
             &pass.rust_summaries,
         )?);
     }
+    if matches!(options.scope, FileScope::All)
+        && rule_selected(plan, &options.selectors, CODE_STRUCTURE_RULE)
+    {
+        pass.diagnostics
+            .extend(evaluate_polyglot_structure(repo_root, plan, discovered)?);
+    }
 
     if let Some(runner) = duplicate_runner {
         let baseline_errors = if structure_mode == StructureMode::Enabled {
@@ -464,7 +394,10 @@ fn populate_unchanged_fragments(
             }
             continue;
         }
-        if parser.set_language(&lang.grammar()).is_err() {
+        let Some(grammar) = lang.try_grammar() else {
+            continue;
+        };
+        if parser.set_language(&grammar).is_err() {
             continue;
         }
         let Some(tree) = parser.parse(&source, None) else {
@@ -702,7 +635,10 @@ fn evaluate_one_file(
         }
     }
 
-    parser.set_language(&lang.grammar()).map_err(|err| {
+    let Some(grammar) = lang.try_grammar() else {
+        return Ok(None);
+    };
+    parser.set_language(&grammar).map_err(|err| {
         KibanError::Eval(format!("failed to load {} grammar: {err}", lang.as_key()))
     })?;
     let Some(tree) = parser.parse(&source, None) else {

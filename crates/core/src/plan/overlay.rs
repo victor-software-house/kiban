@@ -56,7 +56,7 @@ macro_rules! define_overlay_struct {
         }
     ) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
         #[serde(default, deny_unknown_fields)]
         pub struct $name {
             $(
@@ -74,11 +74,12 @@ macro_rules! define_overlay_struct {
         }
 
         /// Strict partial overlay with optional override fields.
-        #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
         #[serde(default, deny_unknown_fields)]
         pub struct $overlay {
             $(
                 $(#[$fmeta])*
+                #[serde(skip_serializing_if = "Option::is_none")]
                 pub $field: Option<$overlay_ty>,
             )*
         }

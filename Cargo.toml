@@ -25,6 +25,7 @@ repository = "https://github.com/victor-software-house/kiban"
 [workspace.dependencies]
 anyhow = { version = "1.0.104", default-features = false, features = ["std"] }
 blake3 = { version = "1.8.9", default-features = false, features = ["std"] }
+bon = { version = "3.11.0", default-features = false }
 clap = { version = "4.6.6", default-features = false, features = [
   "std",
   "derive",

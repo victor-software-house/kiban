@@ -342,6 +342,7 @@ External pack search paths, @std precedence, and plan inspection
 
 Built-in `@std/*` packs always take precedence over external packs with the same name. External packs resolve from:
 
+- `@std/swift` and `@std/strict-gates` add native Swift rules and strict error-promotion defaults.
 - `.config/kiban/packs/` and `.kiban/packs/` inside the repository
 - `.pm/kiban/` and `$PM_STATE_DIR/env/<hash>/kiban/` (managed by `pm`)
 - `$KIBAN_PACKS_DIR`

@@ -29,12 +29,20 @@ pub(crate) fn open_cli_bridge(
     surface: ExecutionSurface,
     flags: LspBridgeArgs,
 ) -> Result<LspBridge> {
-    let cfg = LspBridgeConfig::from_plan(plan)?;
+    let cli_override = CliLspOverride::from(flags);
+    let cfg = if cli_override == CliLspOverride::ForceOff {
+        LspBridgeConfig {
+            enabled: false,
+            ..LspBridgeConfig::default()
+        }
+    } else {
+        LspBridgeConfig::from_plan(plan)?
+    };
     Ok(LspBridge::new(
         repo_root.to_path_buf(),
         cfg,
         surface,
-        CliLspOverride::from(flags),
+        cli_override,
         TrustLevel::Trusted,
     ))
 }
@@ -183,7 +191,7 @@ pub(crate) fn enrich_arch_report(
             !(diag.rule_id.starts_with("arch/reachability/")
                 && removed_symbols
                     .iter()
-                    .any(|(p, sym)| &diag.path == p && diag.message.contains(sym)))
+                    .any(|(p, sym)| &diag.path == p && diag.message.contains(&format!("`{sym}`"))))
         });
     }
     for (path, sym, old, delta) in boosted_symbols {
@@ -202,17 +210,54 @@ pub(crate) fn enrich_arch_report(
         }
     }
 
-    // Pull server diagnostics on indexed files when a server is connected or
-    // configured with a warm socket / explicit opt-in.
-    for entry in entries {
+    pull_candidate_arch_diagnostics(repo_root, bridge, report, entries);
+    sort_diagnostics(&mut report.diagnostics);
+}
+
+const MAX_CANDIDATE_DIAG_FILES: usize = 16;
+
+fn pull_candidate_arch_diagnostics(
+    repo_root: &Path,
+    bridge: &mut LspBridge,
+    report: &mut ArchitectureReport,
+    entries: &[FileIndexEntry],
+) {
+    let mut candidate_paths: BTreeSet<&str> = report
+        .diagnostics
+        .iter()
+        .map(|d| d.path.as_str())
+        .chain(report.reachability.findings.iter().map(|f| f.path.as_str()))
+        .collect();
+    if candidate_paths.is_empty() {
+        candidate_paths.extend(
+            entries
+                .iter()
+                .take(MAX_CANDIDATE_DIAG_FILES)
+                .map(|e| e.path.as_str()),
+        );
+    }
+
+    let mut degraded_langs: BTreeSet<&str> = BTreeSet::new();
+    let mut pulled = Vec::new();
+    for entry in entries
+        .iter()
+        .filter(|e| candidate_paths.contains(e.path.as_str()))
+        .take(MAX_CANDIDATE_DIAG_FILES)
+    {
+        let lang_key = entry.lang.as_key();
+        if degraded_langs.contains(lang_key) {
+            continue;
+        }
         let Ok(source) = fs::read_to_string(repo_root.join(&entry.path)) else {
             continue;
         };
-        let diags = bridge.pull_diagnostics(entry.lang.as_key(), &entry.path, &source);
-        report.diagnostics.extend(diags);
+        let notes_before = bridge.evidence_notes().len();
+        pulled.extend(bridge.pull_diagnostics(lang_key, &entry.path, &source));
+        if bridge.evidence_notes().len() > notes_before {
+            degraded_langs.insert(lang_key);
+        }
     }
-
-    sort_diagnostics(&mut report.diagnostics);
+    report.diagnostics.extend(pulled);
 }
 
 /// Runs Layer-2 checks inside `kiban check` when sockets or `--lsp` are active.

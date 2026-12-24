@@ -267,7 +267,12 @@ fn emit_diagnostics(
             continue;
         }
 
-        let severity = if is_error { Severity::Error } else { Severity::Warn };
+        let severity = match (group.tier, config.tier3_severity) {
+            (3, Some(Severity::Off)) => continue,
+            (3, Some(explicit)) => explicit,
+            _ if is_error => Severity::Error,
+            _ => Severity::Warn,
+        };
         let tier_label = match group.tier {
             2 => "gapped duplicate code block",
             3 => "near-miss duplicate code block",

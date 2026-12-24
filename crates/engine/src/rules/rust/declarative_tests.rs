@@ -88,7 +88,7 @@ pub(super) fn compile_contains_chain_assert(
     }))
 }
 
-fn compile_fixture_support_globs(configured: &[String]) -> Result<GlobSet, KibanError> {
+pub(super) fn compile_fixture_support_globs(configured: &[String]) -> Result<GlobSet, KibanError> {
     if configured.is_empty() {
         let defaults: Vec<String> = DEFAULT_FIXTURE_SUPPORT_GLOBS
             .iter()

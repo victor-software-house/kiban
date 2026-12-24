@@ -36,11 +36,12 @@ configure "architecture" {
   },
 }
 
--- Static Tree-sitter parse tables take 9.95 MB of unpacked .rodata until
--- dynamic grammars land. S8 adds kiban-lsp-client warm sockets and stdio
--- candidate queries (measured 4,068,980 B gzip-9).
+-- Static Tree-sitter parse tables take 9.99 MB of unpacked .rodata until
+-- dynamic grammars land. S9 adds full template parity rules across Rust,
+-- Shell, Nix, and Swift plus polyglot structure checks (measured
+-- 4,133,186 B gzip-9).
 size_budget {
-  compressed_max_bytes = 4150000,
+  compressed_max_bytes = 4250000,
   unpacked_max_bytes = 18500000,
   compression_level = 9,
   warn_ratio = 0.95,

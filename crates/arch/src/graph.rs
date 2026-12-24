@@ -517,7 +517,10 @@ fn classify_role(path: &str, entry: &FileIndexEntry) -> ModuleRole {
 
 fn check_source_parse_health(bytes: &[u8], lang: Language) -> bool {
     let mut parser = Parser::new();
-    if parser.set_language(&lang.grammar()).is_err() {
+    let Some(grammar) = lang.try_grammar() else {
+        return true;
+    };
+    if parser.set_language(&grammar).is_err() {
         return true;
     }
     parser

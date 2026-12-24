@@ -43,6 +43,7 @@ struct WorkspaceSection {
 struct TestTargetSection {
     name: Option<String>,
     path: Option<String>,
+    harness: Option<bool>,
 }
 
 pub(super) fn manifest_crate_roots(
@@ -144,8 +145,13 @@ fn check_crate_manifest(
         ));
     }
 
+    let libtest_targets: Vec<&TestTargetSection> = parsed
+        .test
+        .iter()
+        .filter(|entry| entry.harness != Some(false))
+        .collect();
     let single_it = matches!(
-        parsed.test.as_slice(),
+        libtest_targets.as_slice(),
         [only]
             if only.name.as_deref() == Some("it")
                 && only.path.as_deref() == Some("tests/it/main.rs")
@@ -172,7 +178,7 @@ fn check_crate_manifest(
     }
 }
 
-fn workspace_manifests(
+pub(super) fn workspace_manifests(
     repo_root: &Path,
     discovered: &[DiscoveredFile],
 ) -> Result<Vec<String>, KibanError> {
@@ -243,6 +249,7 @@ fn read_manifest(path: &Path) -> Option<CargoManifest> {
                         .get("path")
                         .and_then(TomlValue::as_str)
                         .map(str::to_owned),
+                    harness: sec.get("harness").and_then(TomlValue::as_bool),
                 })
                 .collect()
         });

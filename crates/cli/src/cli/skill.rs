@@ -65,6 +65,10 @@ pub(super) fn skill_doc() -> SkillDoc {
                 }
                 ul {
                     li {
+                        code("@std/swift") " and " code("@std/strict-gates")
+                        " add native Swift rules and strict error-promotion defaults."
+                    }
+                    li {
                         code(".config/kiban/packs/") " and " code(".kiban/packs/")
                         " inside the repository"
                     }

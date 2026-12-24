@@ -2,8 +2,10 @@ mod cargo_comments;
 mod control_flow;
 mod declarative_tests;
 mod includes;
+mod parity;
 mod regex_quality;
 mod serde_buffering;
+mod test_loops;
 
 use globset::GlobSet;
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
@@ -27,8 +29,17 @@ use self::declarative_tests::{
 use self::includes::{
     check_concat_manifest_dir, check_include_parent_path, check_include_placement,
 };
+use self::parity::{
+    check_no_chained_unwrap, check_no_discarded_test_error, check_no_literal_line_join_binary,
+    check_no_literal_line_join_call, check_no_raw_manifest_dir_in_it,
+    check_no_raw_manifest_dir_in_tests, check_no_stuttering_call, check_no_tuple_clone_fanout,
+    compile_fixture_support_rule,
+};
 use self::regex_quality::check_regex_quality;
 use self::serde_buffering::check_serde_buffered_input;
+use self::test_loops::{
+    check_no_test_case_loop_for, check_no_test_case_loop_let, check_no_test_case_loop_macro,
+};
 use super::{RuleSwitch, pack_enabled, rule_enabled, switch_for};
 use crate::checks::parse_rule_config;
 use crate::files::compile_glob_set;
@@ -73,6 +84,14 @@ pub(super) struct RustRules {
     regex_quality: RuleSwitch,
     no_imperative_test_fs: Option<ImperativeTestFsConfig>,
     no_contains_chain_assert: Option<ContainsChainConfig>,
+    no_chained_unwrap: RuleSwitch,
+    no_discarded_test_error: Option<GlobSet>,
+    no_literal_line_join: RuleSwitch,
+    no_raw_manifest_dir_in_it: Option<GlobSet>,
+    no_raw_manifest_dir_in_tests: Option<GlobSet>,
+    no_stuttering_call: RuleSwitch,
+    no_test_case_loop: Option<GlobSet>,
+    no_tuple_clone_fanout: RuleSwitch,
 }
 
 impl RustRules {
@@ -105,6 +124,13 @@ impl RustRules {
 
         let no_imperative_test_fs = compile_imperative_test_fs(plan)?;
         let no_contains_chain_assert = compile_contains_chain_assert(plan)?;
+        let no_discarded_test_error =
+            compile_fixture_support_rule(plan, "rust/no-discarded-test-error")?;
+        let no_raw_manifest_dir_in_it =
+            compile_fixture_support_rule(plan, "rust/no-raw-manifest-dir-in-it")?;
+        let no_raw_manifest_dir_in_tests =
+            compile_fixture_support_rule(plan, "rust/no-raw-manifest-dir-in-tests")?;
+        let no_test_case_loop = compile_fixture_support_rule(plan, "rust/no-test-case-loop")?;
 
         Ok(Self {
             no_escaped_quote: switch_for(plan, "rust/no-escaped-quote"),
@@ -127,6 +153,14 @@ impl RustRules {
             regex_quality: switch_for(plan, "rust/regex-quality"),
             no_imperative_test_fs,
             no_contains_chain_assert,
+            no_chained_unwrap: switch_for(plan, "rust/no-chained-unwrap"),
+            no_discarded_test_error,
+            no_literal_line_join: switch_for(plan, "rust/no-literal-line-join"),
+            no_raw_manifest_dir_in_it,
+            no_raw_manifest_dir_in_tests,
+            no_stuttering_call: switch_for(plan, "rust/no-stuttering-call"),
+            no_test_case_loop,
+            no_tuple_clone_fanout: switch_for(plan, "rust/no-tuple-clone-fanout"),
         })
     }
 
@@ -148,6 +182,14 @@ impl RustRules {
             || matches!(self.regex_quality, RuleSwitch::On)
             || self.no_imperative_test_fs.is_some()
             || self.no_contains_chain_assert.is_some()
+            || matches!(self.no_chained_unwrap, RuleSwitch::On)
+            || self.no_discarded_test_error.is_some()
+            || matches!(self.no_literal_line_join, RuleSwitch::On)
+            || self.no_raw_manifest_dir_in_it.is_some()
+            || self.no_raw_manifest_dir_in_tests.is_some()
+            || matches!(self.no_stuttering_call, RuleSwitch::On)
+            || self.no_test_case_loop.is_some()
+            || matches!(self.no_tuple_clone_fanout, RuleSwitch::On)
     }
 
     pub(super) fn check_node(
@@ -179,20 +221,7 @@ impl RustRules {
                     check_inline_test_module(path, node, source, limit, out);
                 }
             }
-            "macro_invocation" => {
-                if matches!(self.concat_macro, RuleSwitch::On) {
-                    check_concat_macro(path, node, source, out);
-                }
-                if let Some(asset_modules) = &self.include_placement {
-                    check_include_placement(path, node, source, asset_modules, out);
-                }
-                if matches!(self.include_parent_path, RuleSwitch::On) {
-                    check_include_parent_path(path, node, source, out);
-                }
-                if matches!(self.concat_manifest_dir, RuleSwitch::On) {
-                    check_concat_manifest_dir(path, node, source, out);
-                }
-            }
+            "macro_invocation" => self.check_macro_node(path, node, source, out),
             "if_expression" => {
                 if matches!(self.if_else_enum_chain, RuleSwitch::On) {
                     check_if_else_enum_chain(path, node, source, out);
@@ -203,12 +232,33 @@ impl RustRules {
                     check_match_arm_if_else(path, node, out);
                 }
             }
-            "call_expression" => {
-                if matches!(self.regex_quality, RuleSwitch::On) {
-                    check_regex_quality(path, node, source, out);
+            "call_expression" => self.check_call_node(path, node, source, out),
+            "binary_expression" => {
+                if matches!(self.no_literal_line_join, RuleSwitch::On) {
+                    check_no_literal_line_join_binary(path, node, source, out);
                 }
-                if let Some(config) = &self.no_imperative_test_fs {
-                    check_no_imperative_test_fs(config, path, node, source, out);
+            }
+            "tuple_expression" => {
+                if matches!(self.no_tuple_clone_fanout, RuleSwitch::On) {
+                    check_no_tuple_clone_fanout(path, node, source, out);
+                }
+            }
+            "let_declaration" => {
+                if let Some(excluded) = &self.no_discarded_test_error {
+                    check_no_discarded_test_error(excluded, path, node, source, out);
+                }
+                if let Some(excluded) = &self.no_test_case_loop {
+                    check_no_test_case_loop_let(excluded, path, node, source, out);
+                }
+            }
+            "expression_statement" => {
+                if let Some(excluded) = &self.no_discarded_test_error {
+                    check_no_discarded_test_error(excluded, path, node, source, out);
+                }
+            }
+            "for_expression" => {
+                if let Some(excluded) = &self.no_test_case_loop {
+                    check_no_test_case_loop_for(excluded, path, node, source, out);
                 }
             }
             "function_item" => {
@@ -217,6 +267,60 @@ impl RustRules {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn check_macro_node(
+        &self,
+        path: &str,
+        node: Node<'_>,
+        source: &[u8],
+        out: &mut Vec<Diagnostic>,
+    ) {
+        if matches!(self.concat_macro, RuleSwitch::On) {
+            check_concat_macro(path, node, source, out);
+        }
+        if let Some(asset_modules) = &self.include_placement {
+            check_include_placement(path, node, source, asset_modules, out);
+        }
+        if matches!(self.include_parent_path, RuleSwitch::On) {
+            check_include_parent_path(path, node, source, out);
+        }
+        if matches!(self.concat_manifest_dir, RuleSwitch::On) {
+            check_concat_manifest_dir(path, node, source, out);
+        }
+        if let Some(excluded) = &self.no_raw_manifest_dir_in_it {
+            check_no_raw_manifest_dir_in_it(excluded, path, node, source, out);
+        }
+        if let Some(excluded) = &self.no_raw_manifest_dir_in_tests {
+            check_no_raw_manifest_dir_in_tests(excluded, path, node, source, out);
+        }
+        if let Some(excluded) = &self.no_test_case_loop {
+            check_no_test_case_loop_macro(excluded, path, node, source, out);
+        }
+    }
+
+    fn check_call_node(
+        &self,
+        path: &str,
+        node: Node<'_>,
+        source: &[u8],
+        out: &mut Vec<Diagnostic>,
+    ) {
+        if matches!(self.regex_quality, RuleSwitch::On) {
+            check_regex_quality(path, node, source, out);
+        }
+        if let Some(config) = &self.no_imperative_test_fs {
+            check_no_imperative_test_fs(config, path, node, source, out);
+        }
+        if matches!(self.no_chained_unwrap, RuleSwitch::On) {
+            check_no_chained_unwrap(path, node, source, out);
+        }
+        if matches!(self.no_literal_line_join, RuleSwitch::On) {
+            check_no_literal_line_join_call(path, node, source, out);
+        }
+        if matches!(self.no_stuttering_call, RuleSwitch::On) {
+            check_no_stuttering_call(path, node, source, out);
         }
     }
 
@@ -239,6 +343,14 @@ impl RustRules {
             regex_quality: RuleSwitch::Off,
             no_imperative_test_fs: None,
             no_contains_chain_assert: None,
+            no_chained_unwrap: RuleSwitch::Off,
+            no_discarded_test_error: None,
+            no_literal_line_join: RuleSwitch::Off,
+            no_raw_manifest_dir_in_it: None,
+            no_raw_manifest_dir_in_tests: None,
+            no_stuttering_call: RuleSwitch::Off,
+            no_test_case_loop: None,
+            no_tuple_clone_fanout: RuleSwitch::Off,
         }
     }
 

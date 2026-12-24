@@ -15,7 +15,7 @@ The [roadmap][roadmap-adr] ends the ten-slice plan in slice S9 by finishing pari
 - Expose every cap, suffix list, allocator rule, pack level, and ignore gate in [.kiban/init.luau][kiban-init] and flags.
 - Add strict pack profiles for templates that raise Tier-3 clones, outliers, resource groups, `AxisCoverage`, and dual Breadth-First Search (BFS) reachability from `warn` to `error`.
   Also raise `on_unused_ignore`, `on_missing_reason`, and `on_unused_disable` to `error`.
-- Drop [.ast-grep/rules][ast-grep-rules], [sgconfig.yml][sgconfig], and [structure-baseline.toml][structure-baseline] in this repo after parity tests pass.
+- Drop [.ast-grep/rules][ast-grep-rules], [sgconfig.yml][sgconfig], and `structure-baseline.toml` in this repo after parity tests pass.
   Add a staged rollout guide for shared templates.
 
 ## Capabilities
@@ -41,5 +41,4 @@ None.
 [manifest-rs]: ../../../crates/engine/src/structure/manifest.rs
 [roadmap-adr]: ../../decisions/2026-12-23-whole-codebase-validation-roadmap.md
 [sgconfig]: ../../../sgconfig.yml
-[structure-baseline]: ../../../structure-baseline.toml
 [structure-rs]: ../../../crates/engine/src/structure.rs

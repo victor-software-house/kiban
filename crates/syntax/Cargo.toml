@@ -17,15 +17,28 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 kiban-core.workspace = true
 serde.workspace = true
 tree-sitter.workspace = true
-tree-sitter-bash.workspace = true
-tree-sitter-go.workspace = true
-tree-sitter-luau.workspace = true
-tree-sitter-nix.workspace = true
-tree-sitter-rust.workspace = true
-tree-sitter-swift.workspace = true
-tree-sitter-toml-ng.workspace = true
-tree-sitter-typescript.workspace = true
-tree-sitter-yaml.workspace = true
+tree-sitter-bash = { workspace = true, optional = true }
+tree-sitter-go = { workspace = true, optional = true }
+tree-sitter-luau = { workspace = true, optional = true }
+tree-sitter-nix = { workspace = true, optional = true }
+tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-swift = { workspace = true, optional = true }
+tree-sitter-toml-ng = { workspace = true, optional = true }
+tree-sitter-typescript = { workspace = true, optional = true }
+tree-sitter-yaml = { workspace = true, optional = true }
+
+[features]
+default = []
+rust = ["dep:tree-sitter-rust"]
+bash = ["dep:tree-sitter-bash"]
+nix = ["dep:tree-sitter-nix"]
+toml = ["dep:tree-sitter-toml-ng"]
+yaml = ["dep:tree-sitter-yaml"]
+luau = ["dep:tree-sitter-luau"]
+swift = ["dep:tree-sitter-swift"]
+go = ["dep:tree-sitter-go"]
+typescript = ["dep:tree-sitter-typescript"]
+full = ["rust", "bash", "nix", "toml", "yaml", "luau", "swift", "go", "typescript"]
 
 [dev-dependencies]
 indoc.workspace = true

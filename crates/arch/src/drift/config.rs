@@ -1,5 +1,6 @@
 //! Settings for call-site outlier checks and resource symmetry rules.
 
+use kiban_core::define_overlay_struct;
 use kiban_core::error::KibanError;
 use kiban_core::plan::Severity;
 use serde::{Deserialize, Serialize};
@@ -32,64 +33,56 @@ pub struct CustomResourceRule {
     pub default_name: Option<String>,
 }
 
-/// Configurable thresholds and rules for intent-drift checks.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct DriftConfig {
-    /// Master toggle for intent-drift checks.
-    pub enabled: bool,
-    /// Minimum callers before outlier checks run (`default = 5`).
-    pub min_sites: usize,
-    /// Minimum share held by the dominant cluster (`default = 0.80`).
-    pub dominant_ratio: f64,
-    /// Max distance inside one cluster (`default = 0.50`).
-    pub distance_threshold: f64,
-    /// Small epsilon for fast set-size rejection (`default = 1e-4`).
-    pub cardinality_epsilon: f64,
-    /// Diagnostic severity (`default = warn`).
-    pub severity: Severity,
-    /// Min peer handlers before axis checks run (`default = 3`).
-    pub axis_min_peers: usize,
-    /// Min siblings for `n - 1` drift checks (`default = 3`).
-    pub sibling_min_peers: usize,
-    /// Weight of peer name match in cluster score (`default = 0.5`).
-    pub name_similarity_boost: f64,
-    /// Custom resource tag rules from `.kiban/init.luau`.
-    #[serde(default)]
-    pub custom_resources: Vec<CustomResourceRule>,
-}
-
-impl Default for DriftConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            min_sites: DEFAULT_MIN_SITES,
-            dominant_ratio: DEFAULT_DOMINANT_RATIO,
-            distance_threshold: DEFAULT_DISTANCE_THRESHOLD,
-            cardinality_epsilon: DEFAULT_CARDINALITY_EPSILON,
-            severity: Severity::Warn,
-            axis_min_peers: DEFAULT_AXIS_MIN_PEERS,
-            sibling_min_peers: DEFAULT_SIBLING_MIN_PEERS,
-            name_similarity_boost: DEFAULT_NAME_SIMILARITY_BOOST,
-            custom_resources: Vec::new(),
-        }
+define_overlay_struct! {
+    /// Configurable thresholds and rules for intent-drift checks.
+    pub struct DriftConfig / DriftOverlay {
+        /// Master toggle for intent-drift checks.
+        pub enabled: bool => bool = true,
+        /// Minimum callers before outlier checks run (`default = 5`).
+        pub min_sites: usize => usize = DEFAULT_MIN_SITES,
+        /// Minimum share held by the dominant cluster (`default = 0.80`).
+        pub dominant_ratio: f64 => f64 = DEFAULT_DOMINANT_RATIO,
+        /// Max distance inside one cluster (`default = 0.50`).
+        pub distance_threshold: f64 => f64 = DEFAULT_DISTANCE_THRESHOLD,
+        /// Small epsilon for fast set-size rejection (`default = 1e-4`).
+        pub cardinality_epsilon: f64 => f64 = DEFAULT_CARDINALITY_EPSILON,
+        /// Diagnostic severity (`default = warn`).
+        pub severity: Severity => Severity = Severity::Warn,
+        /// Min peer handlers before axis checks run (`default = 3`).
+        pub axis_min_peers: usize => usize = DEFAULT_AXIS_MIN_PEERS,
+        /// Min siblings for `n - 1` drift checks (`default = 3`).
+        pub sibling_min_peers: usize => usize = DEFAULT_SIBLING_MIN_PEERS,
+        /// Weight of peer name match in cluster score (`default = 0.5`).
+        pub name_similarity_boost: f64 => f64 = DEFAULT_NAME_SIMILARITY_BOOST,
+        /// Custom resource tag rules from `.kiban/init.luau`.
+        pub custom_resources: Vec<CustomResourceRule> => Vec<CustomResourceRule> = Vec::new(),
     }
 }
 
 impl DriftConfig {
-    /// Parses overrides from `configure "intent_drift" { ... }`.
+    /// Parses overrides from `configure "intent_drift" { ... }` over defaults.
     ///
     /// # Errors
     ///
     /// Returns [`KibanError::Plan`] when any override has an invalid value.
     pub fn from_json_override(val: &Value) -> Result<Self, KibanError> {
+        Self::default().apply_json_override(val)
+    }
+
+    /// Layers a JSON override table over `self` and validates bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError::Plan`] when any override has an invalid value.
+    pub fn apply_json_override(self, val: &Value) -> Result<Self, KibanError> {
         if !val.is_object() {
             return Err(KibanError::Plan(
                 "`intent_drift` override must be a table".to_owned(),
             ));
         }
-        let cfg: Self = serde_json::from_value(val.clone())
+        let overlay: DriftOverlay = serde_json::from_value(val.clone())
             .map_err(|err| KibanError::Plan(format!("invalid `intent_drift` override: {err}")))?;
+        let cfg = self.with_overlay(overlay);
         cfg.validate()?;
         Ok(cfg)
     }

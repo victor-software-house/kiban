@@ -1,6 +1,6 @@
 //! Policy settings for ignores, inline mutes, breakers, and count ratchets.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::KibanError;
 
@@ -8,7 +8,8 @@ use crate::error::KibanError;
 pub const DEFAULT_LSP_DEBOUNCE_MS: u64 = 250;
 
 /// Tunable LSP debounce and peer-check settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LspPolicyConfig {
     /// Delay in milliseconds before debounced cross-file peer refresh runs.
     pub debounce_ms: u64,

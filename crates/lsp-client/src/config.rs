@@ -83,6 +83,9 @@ define_overlay_struct! {
     }
 }
 
+impl Eq for FeatureMask {}
+impl Eq for FeatureMaskOverlay {}
+
 /// Nested `binary = { path = "..." }` override table.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -128,6 +131,9 @@ define_overlay_struct! {
         pub probe_timeout_ms: u64 => u64 = DEFAULT_PROBE_TIMEOUT_MS,
     }
 }
+
+impl Eq for ServerSpec {}
+impl Eq for ServerOverlay {}
 
 impl ServerSpec {
     /// Creates a minimal specification with default timeouts and all features
@@ -296,5 +302,11 @@ impl LspBridgeConfig {
             | ExecutionSurface::McpSession => true,
             ExecutionSurface::LspServer => matches!(trust_level, TrustLevel::Trusted),
         }
+    }
+
+    /// Returns true if repo-local paths, env vars, and remote TCP are allowed.
+    #[must_use]
+    pub const fn can_use_repo_local_overrides(trust_level: TrustLevel) -> bool {
+        matches!(trust_level, TrustLevel::Trusted)
     }
 }

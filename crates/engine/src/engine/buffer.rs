@@ -229,7 +229,10 @@ fn evaluate_tree_sitter_buffer(
         return Ok(Vec::new());
     };
     let mut parser = Parser::new();
-    parser.set_language(&lang.grammar()).map_err(|err| {
+    let Some(grammar) = lang.try_grammar() else {
+        return Ok(Vec::new());
+    };
+    parser.set_language(&grammar).map_err(|err| {
         KibanError::Eval(format!("failed to load {} grammar: {err}", lang.as_key()))
     })?;
     let Some(tree) = parser.parse(bytes, None) else {

@@ -30,8 +30,8 @@ pub use self::queries::{
 };
 pub use self::registry::{
     BinaryOrigin, ResolvedBinary, builtin_servers, default_server_ids_for_language,
-    discover_server_binary, probe_binary, resolve_language_server_ids,
-    resolve_servers_for_language,
+    discover_server_binary, discover_server_binary_with_trust, probe_binary,
+    resolve_language_server_ids, resolve_servers_for_language,
 };
 use self::transport::{LspConnection, path_to_file_uri};
 
@@ -359,8 +359,23 @@ impl LspBridge {
     }
 
     fn connect_first_available(&mut self, lang: &str, mode: SurfaceMode) -> Option<LiveClient> {
+        if !LspBridgeConfig::can_spawn_stdio(self.surface, self.trust_level) {
+            self.evidence.push(BridgeEvidenceNote {
+                language: lang.to_owned(),
+                server_id: None,
+                reason: "untrusted kiban lsp workspace blocked external server connection"
+                    .to_owned(),
+            });
+            return None;
+        }
+
+        let allow_repo_local = LspBridgeConfig::can_use_repo_local_overrides(self.trust_level);
         let candidates = resolve_servers_for_language(lang, &self.config, &self.repo_root);
-        for spec in candidates {
+        for mut spec in candidates {
+            if !allow_repo_local {
+                spec.allow_remote_tcp = false;
+                spec.env.0.clear();
+            }
             // Warm socket takes precedence and works in both `SocketOnly` and
             // `Auto`.
             if let Some(socket_uri) = &spec.socket {
@@ -386,17 +401,9 @@ impl LspBridge {
                 continue;
             }
 
-            if !LspBridgeConfig::can_spawn_stdio(self.surface, self.trust_level) {
-                self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
-                    server_id: Some(spec.id),
-                    reason: "untrusted kiban lsp workspace blocked external server spawn"
-                        .to_owned(),
-                });
-                return None;
-            }
-
-            let Some(resolved) = discover_server_binary(&spec, &self.repo_root) else {
+            let Some(resolved) =
+                discover_server_binary_with_trust(&spec, &self.repo_root, self.trust_level)
+            else {
                 continue;
             };
             match LspConnection::spawn_stdio(&spec, &resolved.path, &self.repo_root) {

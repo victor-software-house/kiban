@@ -15,10 +15,11 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
 blake3.workspace = true
+bon.workspace = true
 globset.workspace = true
 ignore.workspace = true
-kiban-core.workspace = true
-kiban-duplicates.workspace = true
+kiban-core = { workspace = true, features = ["yaml"] }
+kiban-duplicates = { workspace = true, optional = true }
 kiban-index.workspace = true
 kiban-syntax.workspace = true
 rayon.workspace = true
@@ -28,6 +29,24 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 toml.workspace = true
+
+[features]
+default = []
+rust = ["kiban-syntax/rust", "kiban-syntax/toml"]
+shell = ["kiban-syntax/bash"]
+nix = ["kiban-syntax/nix"]
+swift = ["kiban-syntax/swift"]
+luau = ["kiban-syntax/luau"]
+duplicates = ["dep:kiban-duplicates"]
+full = [
+  "rust",
+  "shell",
+  "nix",
+  "swift",
+  "luau",
+  "duplicates",
+  "kiban-syntax/full",
+]
 
 [lints]
 workspace = true

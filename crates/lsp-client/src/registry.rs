@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
+use kiban_core::trust::TrustLevel;
 use serde::Deserialize;
 
 use crate::assets::BUILTIN_SERVERS_TOML;
@@ -210,14 +211,27 @@ pub fn resolve_servers_for_language(
 }
 
 /// Finds a binary for `spec` in strict order and never downloads tools:
-/// 1. Explicit `binary.path`.
-/// 2. Toolchain (`rustup which`) or `node_modules/.bin`.
+/// 1. Explicit `binary.path` (trusted workspaces only).
+/// 2. Toolchain (`rustup which`) or `node_modules/.bin` (trusted only for
+///    local).
 /// 3. System `PATH` verified with a quick `--help`/`--version` probe.
 #[must_use]
 pub fn discover_server_binary(spec: &ServerSpec, repo_root: &Path) -> Option<ResolvedBinary> {
-    let timeout = Duration::from_millis(spec.probe_timeout_ms);
+    discover_server_binary_with_trust(spec, repo_root, TrustLevel::Trusted)
+}
 
-    if let Some(explicit) = spec.explicit_binary_path() {
+/// Like [`discover_server_binary`], skipping repo-local paths (`binary.path`
+/// and `node_modules/.bin`) when `trust_level` is not [`TrustLevel::Trusted`].
+#[must_use]
+pub fn discover_server_binary_with_trust(
+    spec: &ServerSpec,
+    repo_root: &Path,
+    trust_level: TrustLevel,
+) -> Option<ResolvedBinary> {
+    let timeout = Duration::from_millis(spec.probe_timeout_ms);
+    let allow_repo_local = LspBridgeConfig::can_use_repo_local_overrides(trust_level);
+
+    if allow_repo_local && let Some(explicit) = spec.explicit_binary_path() {
         let candidate = resolve_explicit_path(explicit, repo_root);
         return (is_executable_file(&candidate) && probe_binary(&candidate, timeout)).then_some(
             ResolvedBinary {
@@ -227,7 +241,7 @@ pub fn discover_server_binary(spec: &ServerSpec, repo_root: &Path) -> Option<Res
         );
     }
 
-    if let Some(local) = lookup_toolchain_or_local(spec, repo_root)
+    if let Some(local) = lookup_toolchain_or_local(spec, repo_root, trust_level)
         && is_executable_file(&local)
         && probe_binary(&local, timeout)
     {
@@ -252,7 +266,11 @@ fn resolve_explicit_path(raw: &str, repo_root: &Path) -> PathBuf {
     if path.is_absolute() { path } else { repo_root.join(path) }
 }
 
-fn lookup_toolchain_or_local(spec: &ServerSpec, repo_root: &Path) -> Option<PathBuf> {
+fn lookup_toolchain_or_local(
+    spec: &ServerSpec,
+    repo_root: &Path,
+    trust_level: TrustLevel,
+) -> Option<PathBuf> {
     if spec.id == "rust-analyzer"
         && let Ok(out) = Command::new("rustup")
             .args(["which", "rust-analyzer"])
@@ -267,6 +285,9 @@ fn lookup_toolchain_or_local(spec: &ServerSpec, repo_root: &Path) -> Option<Path
         }
     }
 
+    if !LspBridgeConfig::can_use_repo_local_overrides(trust_level) {
+        return None;
+    }
     let local_bin = repo_root.join("node_modules").join(".bin").join(&spec.cmd);
     local_bin.is_file().then_some(local_bin)
 }

@@ -1,6 +1,7 @@
 //! Settings and defaults for the three-tier `duplicates` clone engine.
 
 use kiban_core::error::KibanError;
+use kiban_core::plan::Severity;
 use serde_json::Value as JsonValue;
 
 /// Rule ID emitted for duplicate code clones.
@@ -229,6 +230,8 @@ pub struct DuplicateConfig {
     pub min_gap_similarity: f64,
     /// Enable Tier-3 near-miss and reordered unit checks.
     pub tier3_enabled: bool,
+    /// Optional explicit severity override for Tier-3 near-miss clones.
+    pub tier3_severity: Option<Severity>,
     /// Minimum multiset similarity for Tier-3 near-miss clones.
     pub tier3_min_sim: f64,
     /// Lower and upper similarity bounds for Tier-3 tri-state triage.
@@ -267,6 +270,7 @@ impl Default for DuplicateConfig {
             max_gap_lines: DEFAULT_MAX_GAP_LINES,
             min_gap_similarity: DEFAULT_MIN_GAP_SIMILARITY,
             tier3_enabled: true,
+            tier3_severity: None,
             tier3_min_sim: DEFAULT_TIER3_MIN_SIM,
             uncertain_band: (DEFAULT_UNCERTAIN_LOW, DEFAULT_UNCERTAIN_HIGH),
             rnr_min: DEFAULT_RNR_MIN,
@@ -388,6 +392,14 @@ impl DuplicateConfig {
                 "max_gap_lines" => cfg.max_gap_lines = read_usize(key, item)?,
                 "min_gap_similarity" => cfg.min_gap_similarity = read_unit_f64(key, item)?,
                 "tier3_enabled" => cfg.tier3_enabled = read_bool(key, item)?,
+                "tier3_severity" => {
+                    let raw = item.as_str().ok_or_else(|| {
+                        KibanError::Plan(format!(
+                            r#"{DUPLICATES_RULE}: "tier3_severity" must be a string"#
+                        ))
+                    })?;
+                    cfg.tier3_severity = Some(Severity::parse(raw)?);
+                }
                 "tier3_min_sim" => cfg.tier3_min_sim = read_unit_f64(key, item)?,
                 "uncertain_band" => cfg.uncertain_band = read_band(key, item)?,
                 "rnr_min" => cfg.rnr_min = read_unit_f64(key, item)?,

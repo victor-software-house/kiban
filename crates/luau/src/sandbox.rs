@@ -12,10 +12,11 @@ use std::{fs, mem};
 
 use blake3::Hasher;
 use kiban_core::error::KibanError;
-use kiban_core::pack::{ExternalPack, PackSource};
+use kiban_core::pack::{ExternalPack, PackSource, STRICT_PACKS};
 use kiban_core::plan::{
-    CheckSpec, ComponentSpec, DisableConfig, IgnoreConfig, OverlaySpec, Plan, ProfileSpec,
-    RepoSettings, RuleSpec, SanityConfig, SizeBudgetOverride, SuppressionsConfig, ToolAdapterSpec,
+    AuditLevel, CheckSpec, ComponentSpec, DisableConfig, IgnoreConfig, IgnoreEntry, OverlaySpec,
+    Plan, ProfileSpec, RepoSettings, RuleSpec, SanityConfig, SizeBudgetOverride,
+    SuppressionsConfig, ToolAdapterSpec,
 };
 use mlua::{Error as LuaError, Lua, RegistryKey, Value, VmState};
 
@@ -45,12 +46,70 @@ pub(crate) struct EvaluatedSandbox {
     pub(crate) check_callbacks: BTreeMap<String, CheckCallbacks>,
 }
 
+/// Optional explicit audit-level overrides collected during Phase 1.
+#[derive(Default)]
+pub(super) struct AuditLevelOverrides {
+    pub(super) unused_ignore: Option<AuditLevel>,
+    pub(super) missing_ignore_reason: Option<AuditLevel>,
+    pub(super) unused_disable: Option<AuditLevel>,
+    pub(super) missing_disable_reason: Option<AuditLevel>,
+}
+
+impl PlanBuilder {
+    fn build_plan(
+        &mut self,
+        sources: Vec<ConfigSource>,
+        config_digest: String,
+        elapsed_micros: u64,
+    ) -> (Plan, BTreeMap<String, CheckCallbacks>) {
+        let is_strict = self.repo.strict
+            || self
+                .packs
+                .iter()
+                .any(|pack| STRICT_PACKS.contains(&pack.as_str()));
+        let default_audit = if is_strict { AuditLevel::Error } else { AuditLevel::Warn };
+        let ignore = IgnoreConfig {
+            entries: self.ignore_entries.clone(),
+            on_unused_ignore: self.audit.unused_ignore.unwrap_or(default_audit),
+            on_missing_reason: self.audit.missing_ignore_reason.unwrap_or(default_audit),
+        };
+        let disable_config = DisableConfig {
+            on_unused_disable: self.audit.unused_disable.unwrap_or(default_audit),
+            on_missing_reason: self.audit.missing_disable_reason.unwrap_or(default_audit),
+            ..self.disable_config.clone()
+        };
+        let plan = Plan {
+            sources: sources.into_iter().map(|s| s.display_path).collect(),
+            config_digest,
+            elapsed_micros,
+            repo: self.repo.clone(),
+            size_budget: self.size_budget.clone(),
+            ignore,
+            disable_config,
+            sanity: self.sanity,
+            suppressions: self.suppressions.clone(),
+            packs: self.packs.clone(),
+            disabled: self.disabled.clone(),
+            overrides: self.overrides.clone(),
+            rules: self.rules.clone(),
+            checks: self.checks.clone(),
+            tools: self.tools.clone(),
+            components: self.components.clone(),
+            profiles: self.profiles.clone(),
+            overlays: self.overlays.clone(),
+        };
+        let callbacks = mem::take(&mut self.check_callbacks);
+        (plan, callbacks)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct PlanBuilder {
     pub(super) repo: RepoSettings,
     pub(super) size_budget: Option<SizeBudgetOverride>,
-    pub(super) ignore: IgnoreConfig,
+    pub(super) ignore_entries: Vec<IgnoreEntry>,
     pub(super) disable_config: DisableConfig,
+    pub(super) audit: AuditLevelOverrides,
     pub(super) sanity: SanityConfig,
     pub(super) suppressions: SuppressionsConfig,
     pub(super) packs: Vec<String>,
@@ -204,32 +263,11 @@ pub(crate) fn evaluate_sandbox(
         &pack_digests,
     );
 
-    let (plan, check_callbacks) = {
-        let mut built = state.borrow_mut();
-        let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
-        let plan = Plan {
-            sources: sources.into_iter().map(|s| s.display_path).collect(),
-            config_digest,
-            elapsed_micros,
-            repo: built.repo.clone(),
-            size_budget: built.size_budget.clone(),
-            ignore: built.ignore.clone(),
-            disable_config: built.disable_config.clone(),
-            sanity: built.sanity,
-            suppressions: built.suppressions.clone(),
-            packs: built.packs.clone(),
-            disabled: built.disabled.clone(),
-            overrides: built.overrides.clone(),
-            rules: built.rules.clone(),
-            checks: built.checks.clone(),
-            tools: built.tools.clone(),
-            components: built.components.clone(),
-            profiles: built.profiles.clone(),
-            overlays: built.overlays.clone(),
-        };
-        let callbacks = mem::take(&mut built.check_callbacks);
-        (plan, callbacks)
-    };
+    let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
+    let (plan, check_callbacks) =
+        state
+            .borrow_mut()
+            .build_plan(sources, config_digest, elapsed_micros);
 
     req_state.borrow_mut().cached.clear();
     drop(req_state);

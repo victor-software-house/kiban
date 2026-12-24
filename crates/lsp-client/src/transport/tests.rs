@@ -147,6 +147,18 @@ fn warm_unix_socket_handles_all_candidate_queries_and_timeouts() {
             let Some(id) = msg.get("id").and_then(Value::as_u64) else {
                 continue;
             };
+            // Send a server request with the same `id` so the client skips it.
+            if method == "textDocument/hover" {
+                let _ = write_framed_json(
+                    &mut writer,
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "method": "workspace/configuration",
+                        "params": { "items": [] }
+                    }),
+                );
+            }
             let _ = write_framed_json(&mut writer, &mock_lsp_response(method, id));
         }
     });

@@ -15,6 +15,8 @@
    Phase 2 workers re-run compiled chunks under Phase 1, stop on check-ID drift, and bind runtime helpers only inside callbacks.
 6. **Strict checks:** `kiban check` never edits or deletes tracked files.
    Stale entries, loose caps, entries at or below limit, and empty `.kiban/baseline.toml` files hard-fail unchanged.
+   Opt in to strict error promotion with `repo { strict = true }` or `@std/strict-gates`.
+   See [template-cutover.md](docs/template-cutover.md) for the staged template rollout.
 
 ## Releases
 

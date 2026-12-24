@@ -1,7 +1,9 @@
 //! Checks for Rust file sizes, folder counts, and test layout.
 
+mod cargo_guards;
 mod limits;
 mod manifest;
+mod polyglot;
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -17,10 +19,17 @@ use kiban_syntax::rust_scope::is_cfg_test_only_attribute;
 use kiban_syntax::{Node, Tree};
 use serde::Deserialize;
 
+use self::cargo_guards::{
+    CargoParentPathOptions, FixtureSuffixOptions, MuslAllocatorOptions,
+    evaluate_cargo_parent_paths, evaluate_fixture_suffixes, evaluate_musl_allocator,
+};
 pub use self::limits::BaselineFile;
 pub(crate) use self::limits::load_baseline;
-use self::limits::{classify_test_only_files, evaluate_dir_limits, evaluate_file_limits};
+use self::limits::{
+    LineLimitScope, classify_test_only_files, evaluate_dir_limits, evaluate_line_limits,
+};
 use self::manifest::{evaluate_integration_binaries, manifest_crate_roots};
+pub use self::polyglot::{CODE_STRUCTURE_RULE, evaluate_polyglot_structure};
 use crate::checks::{ThresholdPair, ThresholdSpec, parse_rule_config};
 use crate::files::DiscoveredFile;
 
@@ -32,6 +41,8 @@ pub(super) const BASELINE_REL_PATH: &str = ".kiban/baseline.toml";
 const RUST_STRUCTURE_ALIAS: &str = "rust:structure";
 const DEFAULT_WARN_LINES: usize = 500;
 const DEFAULT_FAIL_LINES: usize = 800;
+const DEFAULT_TEST_WARN_LINES: usize = 500;
+const DEFAULT_TEST_FAIL_LINES: usize = 800;
 const DEFAULT_WARN_DIR_FILES: usize = 8;
 const DEFAULT_MAX_DIR_FILES: usize = 12;
 
@@ -43,14 +54,19 @@ pub(super) struct AllowEntry {
 }
 
 #[derive(Debug)]
-pub(super) struct StructureConfig {
-    pub(super) warn_lines: usize,
-    pub(super) fail_lines: usize,
-    pub(super) warn_dir_files: usize,
-    pub(super) max_dir_files: usize,
-    pub(super) single_integration_binary: bool,
-    pub(super) allow: BTreeMap<String, AllowEntry>,
-    pub(super) missing_reason_paths: Vec<String>,
+pub(in crate::structure) struct StructureConfig {
+    pub(in crate::structure) warn_lines: usize,
+    pub(in crate::structure) fail_lines: usize,
+    pub(in crate::structure) test_warn_lines: usize,
+    pub(in crate::structure) test_fail_lines: usize,
+    pub(in crate::structure) warn_dir_files: usize,
+    pub(in crate::structure) max_dir_files: usize,
+    pub(in crate::structure) single_integration_binary: bool,
+    pub(in crate::structure) cargo_parent_paths: CargoParentPathOptions,
+    pub(in crate::structure) fixture_suffixes: FixtureSuffixOptions,
+    pub(in crate::structure) musl_allocator: MuslAllocatorOptions,
+    pub(in crate::structure) allow: BTreeMap<String, AllowEntry>,
+    pub(in crate::structure) missing_reason_paths: Vec<String>,
 }
 
 /// Returns true when the Rust structure rule is active for `plan`.
@@ -166,14 +182,20 @@ pub fn evaluate_rust_structure(
     let test_only_files = classify_test_only_files(summaries, &manifest_roots);
 
     let mut measured: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut measured_tests: BTreeMap<&str, usize> = BTreeMap::new();
     for (path, summary) in summaries {
-        if !has_src_component(path) || test_only_files.contains(path.as_str()) {
-            continue;
+        if has_src_component(path) {
+            if test_only_files.contains(path.as_str()) {
+                measured_tests.insert(path.as_str(), summary.total_lines);
+            } else {
+                let non_test = summary
+                    .total_lines
+                    .saturating_sub(summary.inline_test_lines);
+                measured.insert(path.as_str(), non_test);
+            }
+        } else if has_tests_component(path) {
+            measured_tests.insert(path.as_str(), summary.total_lines);
         }
-        let non_test = summary
-            .total_lines
-            .saturating_sub(summary.inline_test_lines);
-        measured.insert(path.as_str(), non_test);
     }
 
     let mut dir_counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -183,12 +205,34 @@ pub fn evaluate_rust_structure(
     }
 
     let baseline = load_baseline(repo_root, &mut out);
-    evaluate_file_limits(&measured, &config, &baseline.files, &mut out);
+    evaluate_line_limits(
+        LineLimitScope::Source,
+        &measured,
+        &config,
+        &baseline.files,
+        &mut out,
+    );
+    evaluate_line_limits(
+        LineLimitScope::Test,
+        &measured_tests,
+        &config,
+        &baseline.test_files,
+        &mut out,
+    );
     evaluate_dir_limits(&dir_counts, &config, &baseline.directories, &mut out);
 
     if config.single_integration_binary {
         out.extend(evaluate_integration_binaries(repo_root, discovered)?);
     }
+    evaluate_cargo_parent_paths(
+        repo_root,
+        discovered,
+        &config.cargo_parent_paths,
+        &config.fixture_suffixes.fixture_globs,
+        &mut out,
+    )?;
+    evaluate_fixture_suffixes(discovered, &config.fixture_suffixes, &mut out)?;
+    evaluate_musl_allocator(repo_root, discovered, &config.musl_allocator, &mut out)?;
 
     Ok(out)
 }
@@ -199,23 +243,21 @@ pub(super) fn structure_diag(
     message: String,
     note: Option<String>,
 ) -> Diagnostic {
-    Diagnostic {
-        rule_id: RUST_STRUCTURE_RULE.to_owned(),
-        path: path.to_owned(),
-        span: Span {
+    Diagnostic::builder()
+        .rule_id(RUST_STRUCTURE_RULE)
+        .path(path)
+        .span(Span {
             byte_start: 0,
             byte_end: 0,
             line: 1,
             column: 1,
             end_line: 1,
             end_column: 1,
-        },
-        severity,
-        message,
-        note,
-        fix: None,
-        related: Vec::new(),
-    }
+        })
+        .severity(severity)
+        .message(message)
+        .maybe_note(note)
+        .build()
 }
 
 const fn default_true() -> bool {
@@ -234,19 +276,21 @@ struct AllowEntryOptions {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 struct StructureOptions {
-    #[serde(default, alias = "warn")]
+    #[serde(alias = "warn")]
     warn_lines: Option<usize>,
-    #[serde(default, alias = "fail")]
+    #[serde(alias = "fail")]
     max_lines: Option<usize>,
-    #[serde(default)]
+    test_warn_lines: Option<usize>,
+    test_max_lines: Option<usize>,
     warn_dir_files: Option<usize>,
-    #[serde(default)]
     max_dir_files: Option<usize>,
     #[serde(default = "default_true")]
     single_integration_binary: bool,
-    #[serde(default)]
+    cargo_parent_paths: CargoParentPathOptions,
+    fixture_suffixes: FixtureSuffixOptions,
+    musl_allocator: MuslAllocatorOptions,
     allow: BTreeMap<String, AllowEntryOptions>,
 }
 
@@ -255,9 +299,14 @@ impl Default for StructureOptions {
         Self {
             warn_lines: None,
             max_lines: None,
+            test_warn_lines: None,
+            test_max_lines: None,
             warn_dir_files: None,
             max_dir_files: None,
             single_integration_binary: true,
+            cargo_parent_paths: CargoParentPathOptions::default(),
+            fixture_suffixes: FixtureSuffixOptions::default(),
+            musl_allocator: MuslAllocatorOptions::default(),
             allow: BTreeMap::new(),
         }
     }
@@ -273,6 +322,16 @@ fn parse_structure_config(plan: &Plan) -> Result<StructureConfig, KibanError> {
         fail: opts.max_lines,
         default_warn: DEFAULT_WARN_LINES,
         default_fail: DEFAULT_FAIL_LINES,
+        upper_bound: None,
+    })?;
+    let test_lines = ThresholdPair::resolve(ThresholdSpec {
+        rule: RUST_STRUCTURE_RULE,
+        warn_key: "test_warn_lines",
+        fail_key: "test_max_lines",
+        warn: opts.test_warn_lines,
+        fail: opts.test_max_lines,
+        default_warn: DEFAULT_TEST_WARN_LINES,
+        default_fail: DEFAULT_TEST_FAIL_LINES,
         upper_bound: None,
     })?;
     let dirs = ThresholdPair::resolve(ThresholdSpec {
@@ -307,9 +366,14 @@ fn parse_structure_config(plan: &Plan) -> Result<StructureConfig, KibanError> {
     Ok(StructureConfig {
         warn_lines: lines.warn.map_or(0, NonZeroUsize::get),
         fail_lines: lines.fail.map_or(0, NonZeroUsize::get),
+        test_warn_lines: test_lines.warn.map_or(0, NonZeroUsize::get),
+        test_fail_lines: test_lines.fail.map_or(0, NonZeroUsize::get),
         warn_dir_files: dirs.warn.map_or(0, NonZeroUsize::get),
         max_dir_files: dirs.fail.map_or(0, NonZeroUsize::get),
         single_integration_binary: opts.single_integration_binary,
+        cargo_parent_paths: opts.cargo_parent_paths,
+        fixture_suffixes: opts.fixture_suffixes,
+        musl_allocator: opts.musl_allocator,
         allow,
         missing_reason_paths,
     })
@@ -462,4 +526,8 @@ fn join_posix(dir: &str, leaf: &str) -> String {
 
 fn has_src_component(rel_path: &str) -> bool {
     rel_path.split('/').any(|part| part == "src")
+}
+
+fn has_tests_component(rel_path: &str) -> bool {
+    rel_path.split('/').any(|part| part == "tests")
 }

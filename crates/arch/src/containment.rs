@@ -52,7 +52,10 @@ fn prepare_fragments(
     src: &str,
     dup_cfg: &DuplicateConfig,
 ) -> Vec<DuplicateFragment> {
-    if parser.set_language(&lang.grammar()).is_err() {
+    let Some(grammar) = lang.try_grammar() else {
+        return Vec::new();
+    };
+    if parser.set_language(&grammar).is_err() {
         return Vec::new();
     }
     let Some(tree) = parser.parse(src, None) else {

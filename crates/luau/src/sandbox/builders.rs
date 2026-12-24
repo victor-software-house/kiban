@@ -53,9 +53,13 @@ fn bind_repo(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
                     Some(gen_tbl) => read_luau_string_list(&gen_tbl)?,
                     None => Vec::new(),
                 };
+                let strict = tbl.get::<Option<bool>>(repo::STRICT)?;
                 let mut builder = st.borrow_mut();
                 if let Some(name) = branch {
                     builder.repo.default_branch = Some(name);
+                }
+                if let Some(flag) = strict {
+                    builder.repo.strict = flag;
                 }
                 builder.repo.generated.extend(generated);
                 Ok(())
