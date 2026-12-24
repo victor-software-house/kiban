@@ -9,7 +9,7 @@ use kiban_core::luau_api::phase1::{self, ignore, rule, sanity};
 use kiban_core::plan::{AuditLevel, IgnoreEntry};
 use mlua::{Error as LuaError, Lua, Table, Value};
 
-use super::builders::read_string_or_list;
+use super::builders::{read_luau_string_list, read_string_or_list};
 use crate::sandbox::PlanBuilder;
 
 pub(super) fn bind_policy_builders(

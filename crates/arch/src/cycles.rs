@@ -11,6 +11,7 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 use kiban_core::diagnostic::{Diagnostic, RelatedLocation};
 use kiban_core::plan::Severity;
 use serde::{Deserialize, Serialize};
+use toml::Value as TomlValue;
 
 use crate::config::{ArchConfig, CargoFeatureConfig};
 use crate::graph::ModuleGraph;
@@ -333,16 +334,16 @@ fn collect_prod_test_feature_diags(
     let Some(pkg_name) = parsed
         .get("package")
         .and_then(|p| p.get("name"))
-        .and_then(toml::Value::as_str)
+        .and_then(TomlValue::as_str)
     else {
         return;
     };
     for section in ["dependencies", "build-dependencies"] {
-        let Some(deps) = parsed.get(section).and_then(toml::Value::as_table) else {
+        let Some(deps) = parsed.get(section).and_then(TomlValue::as_table) else {
             continue;
         };
         for (dep_name, spec) in deps {
-            let Some(feats) = spec.get("features").and_then(toml::Value::as_array) else {
+            let Some(feats) = spec.get("features").and_then(TomlValue::as_array) else {
                 continue;
             };
             for f in feats {
@@ -399,11 +400,11 @@ fn collect_feature_cycle_diags(
         let Some(pkg_name) = parsed
             .get("package")
             .and_then(|p| p.get("name"))
-            .and_then(toml::Value::as_str)
+            .and_then(TomlValue::as_str)
         else {
             continue;
         };
-        let Some(features) = parsed.get("features").and_then(toml::Value::as_table) else {
+        let Some(features) = parsed.get("features").and_then(TomlValue::as_table) else {
             continue;
         };
         for (feat_name, raw_list) in features {
@@ -484,7 +485,7 @@ fn collect_workspace_manifests(repo_root: &Path) -> Vec<(String, toml::Value)> {
     if let Some(members) = root_val
         .get("workspace")
         .and_then(|w| w.get("members"))
-        .and_then(toml::Value::as_array)
+        .and_then(TomlValue::as_array)
     {
         for member in members {
             let Some(rel) = member.as_str() else {

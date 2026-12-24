@@ -1,6 +1,5 @@
 ---
 source: crates/cli/tests/it/surface.rs
-assertion_line: 7
 expression: __ctl_rendered
 ---
 # kiban
@@ -34,6 +33,7 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 | `kiban preflight`     | Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and blast radius | read-only, idempotent |
 | `kiban search`        | Search workspace files with concrete-syntax Tree-sitter templates                | read-only, idempotent |
 | `kiban rewrite`       | Rewrite matched syntax templates with safe auto-parens and `EditPlan`            | idempotent            |
+| `kiban arch dsm`      | Render a condensation-ordered Dependency Structure Matrix (DSM)                  | read-only, idempotent |
 | `kiban completion`    | Print the script that loads shell completion for this command                    | none                  |
 
 Run `kiban describe <command> --json` or `kiban <command> --help` for exact flags, defaults, and input schemas.
@@ -220,6 +220,17 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `transform`      | `string`  | no       | Optional pure sandboxed Luau transform body returning replacement text   |
 | `where`          | `string`  | no       | Optional pure sandboxed Luau boolean filter receiving `captures`         |
 
+#### `kiban arch dsm`
+
+| Key           | Type      | Required | Details                                                                |
+| ------------- | --------- | -------- | ---------------------------------------------------------------------- |
+| `cycles-only` | `boolean` | no       | Show only cyclic strongly connected component blocks; default: false   |
+| `depth`       | `integer` | no       | Directory grouping depth (`0` for individual files); default: 2        |
+| `dir`         | `string`  | no       | Repo root path (defaults to current dir)                               |
+| `focus`       | `string`  | no       | Optional glob limiting output to matching modules and direct neighbors |
+| `quiet`       | `boolean` | no       | Suppress successful pretty output; default: false                      |
+| `render`      | `string`  | no       | DSM render mode (`json`, `ascii`, or `html`); default: "ascii"         |
+
 #### `kiban completion`
 
 | Key     | Type      | Required | Details                                                                                                            |
@@ -290,6 +301,7 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 ### Git hooks and MCP
 
 - Run native Git hook checks with `kiban hook head`, `kiban hook pushed`, `kiban hook lockfile`, and `kiban commit-msg`.
+- Audit module boundaries, cycles, containment, and `#L` links with `kiban arch`, or render a dependency matrix with `kiban arch dsm --render ascii|json|html`.
 - Start the embedded MCP server over stdio with `kiban mcp`.
 
 [kiban:skill] end of guide v<VERSION>

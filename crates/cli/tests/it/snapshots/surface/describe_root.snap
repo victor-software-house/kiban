@@ -1,6 +1,5 @@
 ---
 source: crates/cli/tests/it/surface.rs
-assertion_line: 7
 expression: __ctl_rendered
 ---
 {
@@ -287,6 +286,206 @@ expression: __ctl_rendered
       ],
       "about": "Write merged Luau types and user tombi schema",
       "hidden": false,
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "KIBAN_FORMAT",
+          "possible_values": [
+            "json",
+            "terminal",
+            "github"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "color",
+          "short": "c",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "KIBAN_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "KIBAN_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "KIBAN_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "KIBAN_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "KIBAN_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "KIBAN_INPUT_FORMAT",
+          "possible_values": [
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ]
+    },
+    {
+      "path": [
+        "arch"
+      ],
+      "about": "Check architecture boundaries, cycles, containment, and dependency matrix",
+      "hidden": false,
+      "arguments": [
+        {
+          "id": "dir",
+          "long": "dir",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Repo root path (defaults to current dir)",
+          "env": "KIBAN_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "require_evidence",
+          "long": "require-evidence",
+          "value_names": [
+            "REQUIRE_EVIDENCE"
+          ],
+          "help": "Exit non-zero when parse errors or dynamic imports degrade evidence",
+          "env": "KIBAN_REQUIRE_EVIDENCE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "changed",
+          "long": "changed",
+          "value_names": [
+            "CHANGED"
+          ],
+          "help": "Diff observed boundaries and guards against the default branch",
+          "env": "KIBAN_CHANGED",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "baseline_from_ref",
+          "long": "baseline-from-ref",
+          "value_names": [
+            "GIT_REF"
+          ],
+          "help": "Diff observed boundaries and guards against a Git ref",
+          "env": "KIBAN_BASELINE_FROM_REF",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
       "inherited_arguments": [
         {
           "id": "format",
@@ -5007,6 +5206,294 @@ expression: __ctl_rendered
         "mcp": true
       },
       "mcp_name": "rewrite",
+      "as_resource": false
+    },
+    {
+      "path": [
+        "arch",
+        "dsm"
+      ],
+      "about": "Render a condensation-ordered Dependency Structure Matrix (DSM)",
+      "hidden": false,
+      "aliases": [],
+      "arguments": [
+        {
+          "id": "dir",
+          "long": "dir",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Repo root path (defaults to current dir)",
+          "env": "KIBAN_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "render",
+          "long": "render",
+          "value_names": [
+            "MODE"
+          ],
+          "help": "DSM render mode (`json`, `ascii`, or `html`)",
+          "env": "KIBAN_RENDER",
+          "default_values": [
+            "ascii"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "depth",
+          "long": "depth",
+          "value_names": [
+            "N"
+          ],
+          "help": "Directory grouping depth (`0` for individual files)",
+          "env": "KIBAN_DEPTH",
+          "default_values": [
+            "2"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "focus",
+          "long": "focus",
+          "value_names": [
+            "GLOB"
+          ],
+          "help": "Optional glob limiting output to matching modules and direct neighbors",
+          "env": "KIBAN_FOCUS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "cycles_only",
+          "long": "cycles-only",
+          "value_names": [
+            "CYCLES_ONLY"
+          ],
+          "help": "Show only cyclic strongly connected component blocks",
+          "env": "KIBAN_CYCLES_ONLY",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "KIBAN_FORMAT",
+          "possible_values": [
+            "json",
+            "terminal",
+            "github"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "color",
+          "short": "c",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "KIBAN_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "KIBAN_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "KIBAN_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "KIBAN_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "KIBAN_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "KIBAN_INPUT_FORMAT",
+          "possible_values": [
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ],
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "cycles-only": {
+            "default": false,
+            "description": "Show only cyclic strongly connected component blocks",
+            "type": "boolean",
+            "x-ctl-flag": "--cycles-only"
+          },
+          "depth": {
+            "default": 2,
+            "description": "Directory grouping depth (`0` for individual files)",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--depth"
+          },
+          "dir": {
+            "description": "Repo root path (defaults to current dir)",
+            "type": "string",
+            "x-ctl-flag": "--dir"
+          },
+          "focus": {
+            "description": "Optional glob limiting output to matching modules and direct neighbors",
+            "type": "string",
+            "x-ctl-flag": "--focus"
+          },
+          "quiet": {
+            "default": false,
+            "description": "Suppress successful pretty output",
+            "type": "boolean",
+            "x-ctl-flag": "--quiet"
+          },
+          "render": {
+            "default": "ascii",
+            "description": "DSM render mode (`json`, `ascii`, or `html`)",
+            "type": "string",
+            "x-ctl-flag": "--render"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false
+      },
+      "errors": [
+        {
+          "kind": "usage",
+          "exit_code": 2,
+          "description": "Invalid CLI arguments, profile, or selector"
+        },
+        {
+          "kind": "runtime",
+          "exit_code": 1,
+          "description": "Config, rule evaluation, hook, or I/O failure"
+        }
+      ],
+      "examples": [],
+      "expose": {
+        "cli": true,
+        "usage_spec": true,
+        "describe": true,
+        "skill": true,
+        "mcp": true
+      },
+      "mcp_name": "arch_dsm",
       "as_resource": false
     },
     {

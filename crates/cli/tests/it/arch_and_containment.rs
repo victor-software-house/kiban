@@ -1,6 +1,6 @@
 //! Tests for `kiban arch`, matrix output, containment, and `#L` links.
 
-use std::io;
+use std::io::{self, Error as IoError};
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
@@ -20,7 +20,7 @@ fn run_git(repo: &Path, args: &[&str]) -> io::Result<()> {
         .args(args)
         .output()?;
     if !out.status.success() {
-        return Err(io::Error::other(format!(
+        return Err(IoError::other(format!(
             "git {args:?} failed: {}",
             String::from_utf8_lossy(&out.stderr)
         )));

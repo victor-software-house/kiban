@@ -10,6 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use kiban_index::FileIndexEntry;
+use kiban_syntax::Parser;
 use kiban_syntax::lang::Language;
 use serde::{Deserialize, Serialize};
 
@@ -509,7 +510,7 @@ fn classify_role(path: &str, entry: &FileIndexEntry) -> ModuleRole {
 }
 
 fn check_source_parse_health(bytes: &[u8], lang: Language) -> bool {
-    let mut parser = kiban_syntax::Parser::new();
+    let mut parser = Parser::new();
     if parser.set_language(&lang.grammar()).is_err() {
         return true;
     }

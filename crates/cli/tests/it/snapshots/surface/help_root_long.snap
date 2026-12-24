@@ -1,6 +1,5 @@
 ---
 source: crates/cli/tests/it/surface.rs
-assertion_line: 7
 expression: __ctl_rendered
 ---
 Usage: kiban [OPTIONS] <COMMAND>
@@ -28,6 +27,8 @@ Commands
 │            ┆ templates                                                       │
 │ rewrite    ┆ Rewrite matched syntax templates with safe auto-parens and      │
 │            ┆ `EditPlan`                                                      │
+│ arch       ┆ Check architecture boundaries, cycles, containment, and         │
+│            ┆ dependency matrix                                               │
 │ completion ┆ Print the script that loads shell completion for this command   │
 │ help       ┆ Print this message or the help of the given subcommand(s)       │
 └────────────┴─────────────────────────────────────────────────────────────────┘

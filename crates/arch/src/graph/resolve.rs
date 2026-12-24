@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use toml::Value as TomlValue;
+
 use super::{ModuleEdge, ModuleNode, ModuleRole};
 
 #[derive(Debug, Clone)]
@@ -24,7 +26,7 @@ pub(super) fn discover_cargo_crates_with(
     if let Some(pkg) = parsed
         .get("package")
         .and_then(|p| p.get("name"))
-        .and_then(toml::Value::as_str)
+        .and_then(TomlValue::as_str)
     {
         out.push(CrateMeta {
             name: pkg.to_owned(),
@@ -34,7 +36,7 @@ pub(super) fn discover_cargo_crates_with(
     if let Some(members) = parsed
         .get("workspace")
         .and_then(|w| w.get("members"))
-        .and_then(toml::Value::as_array)
+        .and_then(TomlValue::as_array)
     {
         for member in members {
             let Some(rel_dir) = member.as_str() else {
@@ -51,7 +53,7 @@ pub(super) fn discover_cargo_crates_with(
             if let Some(name) = m_val
                 .get("package")
                 .and_then(|p| p.get("name"))
-                .and_then(toml::Value::as_str)
+                .and_then(TomlValue::as_str)
             {
                 out.push(CrateMeta {
                     name: name.to_owned(),
@@ -377,7 +379,7 @@ pub(super) fn add_cargo_manifest_edges_with(
             continue;
         };
         for (section, is_dev) in [("dependencies", false), ("dev-dependencies", true)] {
-            let Some(table) = parsed.get(section).and_then(toml::Value::as_table) else {
+            let Some(table) = parsed.get(section).and_then(TomlValue::as_table) else {
                 continue;
             };
             for dep_name in table.keys() {

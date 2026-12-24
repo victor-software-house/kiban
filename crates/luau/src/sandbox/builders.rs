@@ -13,6 +13,7 @@ use kiban_core::plan::{
 use mlua::{Error as LuaError, Function, Integer, Lua, Table, Value};
 use serde_json::{Map, Number, Value as JsonValue};
 
+use super::policy_builders::read_rule_allow_list;
 use crate::sandbox::{CaptureMode, CheckCallbacks, PlanBuilder};
 
 const MAX_CONFIG_DEPTH: usize = 64;
@@ -543,20 +544,4 @@ fn convert_table_entries(
         map.insert(k, lua_value_to_json(v, depth, visited)?);
     }
     Ok(JsonValue::Object(map))
-}
-
-fn read_rule_allow_list(tbl: &Table) -> mlua::Result<Vec<String>> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "mlua::Value has many non-string/table variants rejected uniformly"
-    )]
-    match tbl.get::<Value>(phase1::rule::ALLOW)? {
-        Value::Nil => Ok(Vec::new()),
-        Value::String(raw) => Ok(vec![raw.to_str()?.to_owned()]),
-        Value::Table(list) => read_luau_string_list(&list),
-        other => Err(LuaError::RuntimeError(format!(
-            "rule `allow` must be a string or list of strings, got {}",
-            other.type_name()
-        ))),
-    }
 }

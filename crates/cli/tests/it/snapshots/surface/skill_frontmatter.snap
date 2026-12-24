@@ -1,6 +1,5 @@
 ---
 source: crates/cli/tests/it/surface.rs
-assertion_line: 7
 expression: __ctl_rendered
 ---
 ---
@@ -42,6 +41,7 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 | `kiban preflight`     | Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and blast radius | read-only, idempotent |
 | `kiban search`        | Search workspace files with concrete-syntax Tree-sitter templates                | read-only, idempotent |
 | `kiban rewrite`       | Rewrite matched syntax templates with safe auto-parens and `EditPlan`            | idempotent            |
+| `kiban arch dsm`      | Render a condensation-ordered Dependency Structure Matrix (DSM)                  | read-only, idempotent |
 | `kiban completion`    | Print the script that loads shell completion for this command                    | none                  |
 
 Run `kiban describe <command> --json` or `kiban <command> --help` for exact flags, defaults, and input schemas.
