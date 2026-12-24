@@ -10,6 +10,7 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -328,8 +329,7 @@ impl Plan {
     pub fn resolve_lsp_policy(&self) -> LspPolicyConfig {
         self.overrides
             .get("lsp")
-            .and_then(|val| serde_json::from_value::<LspPolicyConfig>(val.clone()).ok())
-            .unwrap_or_default()
+            .map_or_else(LspPolicyConfig::default, deserialize_fields_best_effort)
     }
 
     /// Resolves tunable 5-signal baseline tiebreak settings from
@@ -338,8 +338,7 @@ impl Plan {
     pub fn resolve_tiebreak_config(&self) -> TiebreakConfig {
         self.overrides
             .get("baseline")
-            .and_then(|val| serde_json::from_value::<TiebreakConfig>(val.clone()).ok())
-            .unwrap_or_default()
+            .map_or_else(TiebreakConfig::default, deserialize_fields_best_effort)
     }
 
     /// Resolves the active [`SizeBudgetConfig`] from `size_budget { ... }`
@@ -513,4 +512,29 @@ fn path_under_prefix(path: &str, prefix: &str) -> bool {
         || path
             .strip_prefix(prefix)
             .is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn deserialize_fields_best_effort<T>(val: &Value) -> T
+where
+    T: Default + Serialize + DeserializeOwned,
+{
+    if let Ok(parsed) = serde_json::from_value::<T>(val.clone()) {
+        return parsed;
+    }
+    let Some(map) = val.as_object() else {
+        return T::default();
+    };
+    let Ok(mut base) = serde_json::to_value(T::default()) else {
+        return T::default();
+    };
+    for (key, field_val) in map {
+        let mut candidate = base.clone();
+        if let Some(obj) = candidate.as_object_mut() {
+            obj.insert(key.clone(), field_val.clone());
+        }
+        if serde_json::from_value::<T>(candidate.clone()).is_ok() {
+            base = candidate;
+        }
+    }
+    serde_json::from_value(base).unwrap_or_default()
 }
