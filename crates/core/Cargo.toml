@@ -15,10 +15,15 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
 blake3.workspace = true
-saphyr.workspace = true
+bon.workspace = true
+saphyr = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 unixd-os.workspace = true
+
+[features]
+default = []
+yaml = ["dep:saphyr"]
 
 [dev-dependencies]
 insta.workspace = true

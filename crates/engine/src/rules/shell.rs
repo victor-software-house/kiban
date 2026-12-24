@@ -16,6 +16,7 @@ pub(super) struct ShellRules {
     mise_task_usage_spec: RuleSwitch,
     no_code_heredoc: RuleSwitch,
     no_embedded_language: RuleSwitch,
+    no_adhoc_codesign: RuleSwitch,
 }
 
 impl ShellRules {
@@ -28,6 +29,7 @@ impl ShellRules {
             mise_task_usage_spec: switch_for(plan, "shell/mise-task-usage-spec"),
             no_code_heredoc: switch_for(plan, "shell/no-code-heredoc"),
             no_embedded_language: switch_for(plan, "shell/no-embedded-language"),
+            no_adhoc_codesign: switch_for(plan, "shell/no-adhoc-codesign"),
         }
     }
 
@@ -36,6 +38,7 @@ impl ShellRules {
             || matches!(self.mise_task_usage_spec, RuleSwitch::On)
             || matches!(self.no_code_heredoc, RuleSwitch::On)
             || matches!(self.no_embedded_language, RuleSwitch::On)
+            || matches!(self.no_adhoc_codesign, RuleSwitch::On)
     }
 
     pub(super) fn check_node(
@@ -69,6 +72,9 @@ impl ShellRules {
                 if !ignored_script && matches!(self.no_embedded_language, RuleSwitch::On) {
                     check_embedded_language(path, node, source, out);
                 }
+                if matches!(self.no_adhoc_codesign, RuleSwitch::On) {
+                    check_adhoc_codesign(path, node, source, out);
+                }
             }
             "redirected_statement"
                 if !ignored_script && matches!(self.no_code_heredoc, RuleSwitch::On) =>
@@ -85,8 +91,81 @@ impl ShellRules {
             mise_task_usage_spec: RuleSwitch::Off,
             no_code_heredoc: RuleSwitch::Off,
             no_embedded_language: RuleSwitch::Off,
+            no_adhoc_codesign: RuleSwitch::Off,
         }
     }
+}
+
+fn check_adhoc_codesign(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
+    let Some(name_node) = node.child_by_field_name("name") else {
+        return;
+    };
+    if name_node.kind() != "command_name" {
+        return;
+    }
+    let Ok(cmd) = name_node.utf8_text(source) else {
+        return;
+    };
+    if cmd != "codesign" && !cmd.ends_with("/codesign") {
+        return;
+    }
+
+    let mut cursor = node.walk();
+    let args: Vec<&str> = node
+        .children_by_field_name("argument", &mut cursor)
+        .filter_map(|arg| arg.utf8_text(source).ok())
+        .collect();
+
+    let mut prev_sign_flag = false;
+    let mut found_adhoc = false;
+    for arg in args {
+        if is_inline_adhoc_sign_arg(arg) || (prev_sign_flag && is_dash_identity(arg)) {
+            found_adhoc = true;
+            break;
+        }
+        prev_sign_flag = is_sign_flag(arg);
+    }
+
+    if found_adhoc {
+        out.push(Diagnostic {
+            rule_id: "shell/no-adhoc-codesign".to_owned(),
+            path: path.to_owned(),
+            span: node_span(name_node),
+            severity: Severity::Error,
+            message: "Ad-hoc codesign identity '-' is forbidden; use Developer ID signing"
+                .to_owned(),
+            note: Some(
+                "Sign macOS binaries with a Developer ID Application identity and --options runtime."
+                    .to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(),
+        });
+    }
+}
+
+fn is_dash_identity(arg: &str) -> bool {
+    matches!(arg, "-" | r#""-""# | "'-'")
+}
+
+fn is_sign_flag(arg: &str) -> bool {
+    arg == "--sign"
+        || arg.strip_prefix('-').is_some_and(|flags| {
+            flags.ends_with('s') && flags.bytes().all(|b| b.is_ascii_alphabetic())
+        })
+}
+
+fn is_inline_adhoc_sign_arg(arg: &str) -> bool {
+    if let Some(rest) = arg.strip_prefix("--sign=") {
+        return is_dash_identity(rest);
+    }
+    let Some(rest) = arg.strip_prefix('-') else {
+        return false;
+    };
+    if let Some((before, after)) = rest.split_once('s') {
+        return before.bytes().all(|b| b.is_ascii_alphabetic()) && is_dash_identity(after);
+    }
+    false
 }
 
 fn check_inline_mise_env(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {

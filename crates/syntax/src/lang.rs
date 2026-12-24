@@ -105,7 +105,104 @@ impl Language {
         matches!(effective, "sh" | "bash" | "dash" | "ash").then_some(Self::Bash)
     }
 
-    /// Returns the static Tree-sitter grammar for this language.
+    /// Returns `true` when this language's Tree-sitter grammar was compiled in
+    /// via Cargo features.
+    #[must_use]
+    pub const fn is_grammar_enabled(self) -> bool {
+        match self {
+            Self::Rust => cfg!(feature = "rust"),
+            Self::Bash => cfg!(feature = "bash"),
+            Self::Nix => cfg!(feature = "nix"),
+            Self::Toml => cfg!(feature = "toml"),
+            Self::Yaml => cfg!(feature = "yaml"),
+            Self::Luau => cfg!(feature = "luau"),
+            Self::Swift => cfg!(feature = "swift"),
+            Self::Go => cfg!(feature = "go"),
+            Self::TypeScript | Self::Tsx => cfg!(feature = "typescript"),
+        }
+    }
+
+    /// Returns the static Tree-sitter grammar for this language when its
+    /// Cargo feature is enabled, or `None` when omitted from a minimal build.
+    #[cfg_attr(
+        all(
+            feature = "rust",
+            feature = "bash",
+            feature = "nix",
+            feature = "toml",
+            feature = "yaml",
+            feature = "luau",
+            feature = "swift",
+            feature = "go",
+            feature = "typescript",
+        ),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "returns None for languages whose Cargo grammar feature is disabled"
+        )
+    )]
+    #[must_use]
+    pub fn try_grammar(self) -> Option<TsLanguage> {
+        match self {
+            #[cfg(feature = "rust")]
+            Self::Rust => Some(TsLanguage::from(tree_sitter_rust::LANGUAGE)),
+            #[cfg(not(feature = "rust"))]
+            Self::Rust => None,
+            #[cfg(feature = "bash")]
+            Self::Bash => Some(TsLanguage::from(tree_sitter_bash::LANGUAGE)),
+            #[cfg(not(feature = "bash"))]
+            Self::Bash => None,
+            #[cfg(feature = "nix")]
+            Self::Nix => Some(TsLanguage::from(tree_sitter_nix::LANGUAGE)),
+            #[cfg(not(feature = "nix"))]
+            Self::Nix => None,
+            #[cfg(feature = "toml")]
+            Self::Toml => Some(TsLanguage::from(tree_sitter_toml_ng::LANGUAGE)),
+            #[cfg(not(feature = "toml"))]
+            Self::Toml => None,
+            #[cfg(feature = "yaml")]
+            Self::Yaml => Some(TsLanguage::from(tree_sitter_yaml::LANGUAGE)),
+            #[cfg(not(feature = "yaml"))]
+            Self::Yaml => None,
+            #[cfg(feature = "luau")]
+            Self::Luau => Some(TsLanguage::from(tree_sitter_luau::LANGUAGE)),
+            #[cfg(not(feature = "luau"))]
+            Self::Luau => None,
+            #[cfg(feature = "swift")]
+            Self::Swift => Some(TsLanguage::from(tree_sitter_swift::LANGUAGE)),
+            #[cfg(not(feature = "swift"))]
+            Self::Swift => None,
+            #[cfg(feature = "go")]
+            Self::Go => Some(TsLanguage::from(tree_sitter_go::LANGUAGE)),
+            #[cfg(not(feature = "go"))]
+            Self::Go => None,
+            #[cfg(feature = "typescript")]
+            Self::TypeScript => Some(TsLanguage::from(
+                tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
+            )),
+            #[cfg(not(feature = "typescript"))]
+            Self::TypeScript => None,
+            #[cfg(feature = "typescript")]
+            Self::Tsx => Some(TsLanguage::from(tree_sitter_typescript::LANGUAGE_TSX)),
+            #[cfg(not(feature = "typescript"))]
+            Self::Tsx => None,
+        }
+    }
+
+    /// Returns the static Tree-sitter grammar for this language when all
+    /// grammars are compiled in (`full` feature).
+    #[cfg(all(
+        feature = "rust",
+        feature = "bash",
+        feature = "nix",
+        feature = "toml",
+        feature = "yaml",
+        feature = "luau",
+        feature = "swift",
+        feature = "go",
+        feature = "typescript",
+    ))]
+    #[cfg_attr(docsrs, doc(cfg(feature = "full")))]
     #[must_use]
     pub fn grammar(self) -> TsLanguage {
         match self {

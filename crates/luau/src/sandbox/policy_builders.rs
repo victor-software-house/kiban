@@ -76,14 +76,16 @@ fn bind_ignore(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
                 }
                 let mut builder = st.borrow_mut();
                 if let Some(raw_unused) = tbl.get::<Option<String>>("on_unused_ignore")? {
-                    builder.ignore.on_unused_ignore = AuditLevel::parse(&raw_unused)
+                    let level = AuditLevel::parse(&raw_unused)
                         .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+                    builder.audit.unused_ignore = Some(level);
                 }
                 if let Some(raw_missing) = tbl.get::<Option<String>>("on_missing_reason")? {
-                    builder.ignore.on_missing_reason = AuditLevel::parse(&raw_missing)
+                    let level = AuditLevel::parse(&raw_missing)
                         .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+                    builder.audit.missing_ignore_reason = Some(level);
                 }
-                builder.ignore.entries.extend(entries);
+                builder.ignore_entries.extend(entries);
                 Ok(())
             })
             .map_err(|err| KibanError::luau(None, err.to_string()))?,

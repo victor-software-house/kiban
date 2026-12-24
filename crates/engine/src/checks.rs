@@ -336,6 +336,7 @@ impl ThresholdPair {
     }
 
     /// Returns true when at least one threshold is active.
+    #[cfg(feature = "rust")]
     pub(crate) const fn is_enabled(self) -> bool {
         self.warn.is_some() || self.fail.is_some()
     }

@@ -15,10 +15,10 @@ bench = false
 
 [dependencies]
 indoc = "2.0.8"
-kiban-core = { path = "../crates/core" }
+kiban-core = { path = "../crates/core", features = ["yaml"] }
 kiban-duplicates = { path = "../crates/duplicates" }
-kiban-engine = { path = "../crates/engine" }
-kiban-syntax = { path = "../crates/syntax" }
+kiban-engine = { path = "../crates/engine", features = ["full"] }
+kiban-syntax = { path = "../crates/syntax", features = ["full"] }
 tempfile = "3.27.0"
 
 [dev-dependencies]

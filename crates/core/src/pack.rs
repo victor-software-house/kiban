@@ -12,7 +12,7 @@ use std::{env, fs};
 
 pub use self::generated::{
     BUILTIN_PACKS, CODE_PACKS, LUAU_PACKS, MISE_PACKS, NIX_PACKS, OPENSPEC_PACKS, RUST_PACKS,
-    SHELL_PACKS, WORKFLOW_PACKS,
+    SHELL_PACKS, STRICT_PACKS, SWIFT_PACKS, WORKFLOW_PACKS,
 };
 
 /// Env var naming colon-separated external pack roots (set by `pm env`).

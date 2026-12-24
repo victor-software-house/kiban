@@ -95,7 +95,10 @@ pub fn extract_call_site_bags(repo_root: &Path, entries: &[FileIndexEntry]) -> V
         let Ok(source) = fs::read_to_string(repo_root.join(&entry.path)) else {
             continue;
         };
-        if parser.set_language(&entry.lang.grammar()).is_err() {
+        let Some(grammar) = entry.lang.try_grammar() else {
+            continue;
+        };
+        if parser.set_language(&grammar).is_err() {
             continue;
         }
         let Some(tree) = parser.parse(&source, None) else {

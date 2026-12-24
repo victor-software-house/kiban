@@ -2,6 +2,7 @@
 
 use std::io::{self, Error, Write};
 
+use bon::Builder;
 use serde::{Deserialize, Serialize};
 
 use crate::error::KibanError;
@@ -48,24 +49,30 @@ pub struct RelatedLocation {
 }
 
 /// One finding emitted by a rule or suppression check.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Builder)]
+#[builder(derive(Debug))]
 pub struct Diagnostic {
     /// Unique rule identifier (for example `rust/no-escaped-quote`).
+    #[builder(into)]
     pub rule_id: String,
     /// Repository-relative POSIX file path.
+    #[builder(into)]
     pub path: String,
     /// Source span of the finding.
     pub span: Span,
     /// Diagnostic severity (`error` or `warn`).
     pub severity: Severity,
     /// Short finding message.
+    #[builder(into)]
     pub message: String,
     /// Optional fix guidance.
+    #[builder(into)]
     pub note: Option<String>,
     /// Optional automated replacement edit.
     pub fix: Option<TextEdit>,
     /// Optional peer or canonical locations surfaced in editors via LSP
     /// `DiagnosticRelatedInformation`.
+    #[builder(default)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<RelatedLocation>,
 }

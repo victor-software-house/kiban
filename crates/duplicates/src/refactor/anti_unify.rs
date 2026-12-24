@@ -231,7 +231,15 @@ fn extract_and_parse_sites<'a>(
     }
 
     let mut parser = Parser::new();
-    if parser.set_language(&lang.grammar()).is_err() {
+    let Some(grammar) = lang.try_grammar() else {
+        return Err(Box::new(reject(
+            NotApplicableReason::SyntaxError,
+            format!("grammar unavailable for {lang:?}"),
+            0,
+            0,
+        )));
+    };
+    if parser.set_language(&grammar).is_err() {
         return Err(Box::new(reject(
             NotApplicableReason::SyntaxError,
             format!("grammar unavailable for {lang:?}"),

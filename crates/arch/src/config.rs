@@ -375,7 +375,19 @@ impl ArchConfig {
     ///
     /// Fails with [`KibanError::Plan`] on unknown keys or bad field types.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
-        let mut cfg = Self::default();
+        let heuristic_severity = if plan.is_strict() { Severity::Error } else { Severity::Warn };
+        let mut cfg = Self {
+            require_evidence: plan.is_strict(),
+            drift: DriftConfig {
+                severity: heuristic_severity,
+                ..DriftConfig::default()
+            },
+            reachability: ReachabilityConfig {
+                severity: heuristic_severity,
+                ..ReachabilityConfig::default()
+            },
+            ..Self::default()
+        };
         if let Some(raw) = plan.overrides.get("architecture") {
             cfg.apply_architecture_json(raw)?;
         }
@@ -386,10 +398,10 @@ impl ArchConfig {
             cfg.apply_line_anchor_json(raw)?;
         }
         if let Some(raw) = plan.overrides.get("intent_drift") {
-            cfg.drift = DriftConfig::from_json_override(raw)?;
+            cfg.drift = cfg.drift.apply_json_override(raw)?;
         }
         if let Some(raw) = plan.overrides.get("reachability") {
-            cfg.reachability = ReachabilityConfig::from_json_override(raw)?;
+            cfg.reachability = cfg.reachability.apply_json_override(raw)?;
         }
         cfg.health = HealthConfig::from_plan(plan)?;
         Ok(cfg)

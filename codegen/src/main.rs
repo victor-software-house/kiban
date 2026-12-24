@@ -13,10 +13,12 @@ const GROUP_ORDER: &[(&str, &str)] = &[
     ("rust", "RUST_PACKS"),
     ("shell", "SHELL_PACKS"),
     ("nix", "NIX_PACKS"),
+    ("swift", "SWIFT_PACKS"),
     ("luau", "LUAU_PACKS"),
     ("workflows", "WORKFLOW_PACKS"),
     ("mise", "MISE_PACKS"),
     ("openspec", "OPENSPEC_PACKS"),
+    ("strict", "STRICT_PACKS"),
 ];
 
 #[derive(Debug, Deserialize)]

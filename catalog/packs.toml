@@ -51,8 +51,12 @@ groups = ["code"]
 
 [[pack]]
 name = "swift"
-groups = ["code"]
+groups = ["code", "swift"]
 
 [[pack]]
 name = "go"
 groups = ["code"]
+
+[[pack]]
+name = "strict-gates"
+groups = ["strict"]

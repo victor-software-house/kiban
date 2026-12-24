@@ -53,7 +53,7 @@ S9 adds opt-in strict profiles (`strict = true` or `@std/strict-gates`) for shar
 Retiring old scripts follows three steps:
 
 1. **Equivalence suite:** Compare `kiban check` against `.ast-grep` and `check-structure.py` on Rust, Nix, Swift, and Shell fixtures to prove zero missed hits.
-2. **Self-cutover in `kiban`:** Replace [.ast-grep/rules][ast-grep-rules], [sgconfig.yml][sgconfig], and [structure-baseline.toml][structure-baseline] with native rules in [.kiban/init.luau][kiban-init] and `.kiban/baseline.toml`.
+2. **Self-cutover in `kiban`:** Replace [.ast-grep/rules][ast-grep-rules], [sgconfig.yml][sgconfig], and `structure-baseline.toml` with native rules in [.kiban/init.luau][kiban-init] and `.kiban/baseline.toml`.
    Confirm `mise run verify` passes.
 3. **Shared-template rollout:** Write a three-step guide in `docs/`:
    - Stage 1: Turn on new packs at `warn` beside old tasks and check diffs.
@@ -65,5 +65,4 @@ Retiring old scripts follows three steps:
 [manifest-rs]: ../../../crates/engine/src/structure/manifest.rs
 [roadmap-adr]: ../../decisions/2026-12-23-whole-codebase-validation-roadmap.md
 [sgconfig]: ../../../sgconfig.yml
-[structure-baseline]: ../../../structure-baseline.toml
 [structure-rs]: ../../../crates/engine/src/structure.rs

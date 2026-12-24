@@ -15,7 +15,7 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
 blake3.workspace = true
-kiban-core.workspace = true
+kiban-core = { workspace = true, features = ["yaml"] }
 mlua.workspace = true
 serde.workspace = true
 serde_json.workspace = true

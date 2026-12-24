@@ -20,6 +20,8 @@ pub mod pack;
 pub mod plan;
 pub mod private_io;
 pub mod trust;
+#[cfg(feature = "yaml")]
+#[cfg_attr(docsrs, doc(cfg(feature = "yaml")))]
 pub mod yaml;
 
 /// Crate version built into the binary.

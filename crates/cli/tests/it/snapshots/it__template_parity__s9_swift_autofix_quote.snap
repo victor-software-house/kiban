@@ -1,0 +1,5 @@
+---
+source: crates/cli/tests/it/template_parity.rs
+expression: "repo.read(\"Sources/App/Msg.swift\").expect(\"read fixed file\")"
+---
+let msg = #"say "hello""#

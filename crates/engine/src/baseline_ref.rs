@@ -14,9 +14,12 @@ use kiban_core::cache::{CacheMode, default_cache_file};
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::error::KibanError;
 use kiban_core::plan::{BaselineRow, Plan, StructuralBaseline};
+#[cfg(feature = "duplicates")]
 use kiban_duplicates::spst::{compute_ast_shape, enclosing_decl_name};
+#[cfg(feature = "duplicates")]
+use kiban_syntax::Point;
 use kiban_syntax::lang::Language;
-use kiban_syntax::{Parser, Point, Tree};
+use kiban_syntax::{Parser, Tree};
 
 use crate::engine::{CheckOptions, run_check};
 use crate::files::FileScope;
@@ -188,7 +191,8 @@ fn build_baseline_rows(root: &Path, diagnostics: &[Diagnostic]) -> Vec<BaselineR
         let (src, tree) = parsed_cache.entry(diag.path.as_str()).or_insert_with(|| {
             let source = fs::read_to_string(root.join(&diag.path)).unwrap_or_default();
             let parsed = Language::from_path(Path::new(&diag.path))
-                .filter(|lang| parser.set_language(&lang.grammar()).is_ok())
+                .and_then(Language::try_grammar)
+                .filter(|grammar| parser.set_language(grammar).is_ok())
                 .and_then(|_| parser.parse(&source, None));
             (source, parsed)
         });
@@ -198,6 +202,7 @@ fn build_baseline_rows(root: &Path, diagnostics: &[Diagnostic]) -> Vec<BaselineR
     rows
 }
 
+#[cfg(feature = "duplicates")]
 fn extract_scope_and_shape(
     tree: Option<&Tree>,
     source: &str,
@@ -215,6 +220,15 @@ fn extract_scope_and_shape(
         .and_then(|bytes| str::from_utf8(bytes).ok().map(str::to_owned));
     let shape = compute_ast_shape(target);
     (scope, shape)
+}
+
+#[cfg(not(feature = "duplicates"))]
+const fn extract_scope_and_shape(
+    _tree: Option<&Tree>,
+    _source: &str,
+    _line: usize,
+) -> (Option<String>, u64) {
+    (None, 0)
 }
 
 fn worktree_cache_root(repo_root: &Path) -> PathBuf {

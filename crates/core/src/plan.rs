@@ -31,7 +31,9 @@ pub use self::policy::{
     DEFAULT_SUPPRESSIONS_PATH, DisableConfig, IgnoreConfig, IgnoreEntry, LspPolicyConfig,
     SanityConfig, SuppressionsConfig,
 };
+use crate::define_overlay_struct;
 use crate::error::KibanError;
+use crate::pack::STRICT_PACKS;
 
 /// Diagnostic severity for a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,81 +108,32 @@ pub const DEFAULT_COMPRESSION_LEVEL: u8 = 9;
 /// Default headroom warning ratio (`0.95` of either cap).
 pub const DEFAULT_SIZE_WARN_RATIO: f64 = 0.95;
 
-/// Configurable release binary-size budget declared via `size_budget { ... }`
-/// or `configure "size-budget" { ... }`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SizeBudgetConfig {
-    /// Maximum allowed compressed binary size in bytes.
-    pub compressed_max_bytes: u64,
-    /// Maximum allowed unpacked stripped binary size in bytes.
-    pub unpacked_max_bytes: u64,
-    /// Gzip compression level (`1` through `9`).
-    pub compression_level: u8,
-    /// Ratio (`0.0 < warn_ratio <= 1.0`) above which a headroom warning fires.
-    pub warn_ratio: f64,
-}
-
-impl Default for SizeBudgetConfig {
-    fn default() -> Self {
-        Self {
-            compressed_max_bytes: DEFAULT_COMPRESSED_MAX_BYTES,
-            unpacked_max_bytes: DEFAULT_UNPACKED_MAX_BYTES,
-            compression_level: DEFAULT_COMPRESSION_LEVEL,
-            warn_ratio: DEFAULT_SIZE_WARN_RATIO,
-        }
+define_overlay_struct! {
+    /// Configurable release binary-size budget declared via `size_budget { ... }`
+    /// or `configure "size-budget" { ... }`.
+    pub struct SizeBudgetConfig / SizeBudgetOverride {
+        /// Maximum allowed compressed binary size in bytes.
+        pub compressed_max_bytes: u64 => u64 = DEFAULT_COMPRESSED_MAX_BYTES,
+        /// Maximum allowed unpacked stripped binary size in bytes.
+        pub unpacked_max_bytes: u64 => u64 = DEFAULT_UNPACKED_MAX_BYTES,
+        /// Gzip compression level (`1` through `9`).
+        pub compression_level: u8 => u8 = DEFAULT_COMPRESSION_LEVEL,
+        /// Ratio (`0.0 < warn_ratio <= 1.0`) above which a headroom warning fires.
+        pub warn_ratio: f64 => f64 = DEFAULT_SIZE_WARN_RATIO,
     }
-}
-
-/// Partial size-budget overrides declared in `.kiban/init.luau`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SizeBudgetOverride {
-    /// Optional override for compressed binary cap in bytes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compressed_max_bytes: Option<u64>,
-    /// Optional override for unpacked binary cap in bytes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unpacked_max_bytes: Option<u64>,
-    /// Optional override for gzip compression level (`1..=9`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compression_level: Option<u8>,
-    /// Optional override for headroom warning ratio (`0.0 < ratio <= 1.0`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub warn_ratio: Option<f64>,
 }
 
 impl SizeBudgetOverride {
     /// Merges non-empty fields from `other` onto `self`.
-    pub const fn merge_from(&mut self, other: &Self) {
-        if let Some(val) = other.compressed_max_bytes {
-            self.compressed_max_bytes = Some(val);
-        }
-        if let Some(val) = other.unpacked_max_bytes {
-            self.unpacked_max_bytes = Some(val);
-        }
-        if let Some(val) = other.compression_level {
-            self.compression_level = Some(val);
-        }
-        if let Some(val) = other.warn_ratio {
-            self.warn_ratio = Some(val);
-        }
+    pub fn merge_from(&mut self, other: &Self) {
+        *self = self.clone().compose(other.clone());
     }
 
     /// Resolves a complete [`SizeBudgetConfig`] by layering `self` over
     /// defaults.
     #[must_use]
     pub fn resolve(&self) -> SizeBudgetConfig {
-        let defaults = SizeBudgetConfig::default();
-        SizeBudgetConfig {
-            compressed_max_bytes: self
-                .compressed_max_bytes
-                .unwrap_or(defaults.compressed_max_bytes),
-            unpacked_max_bytes: self
-                .unpacked_max_bytes
-                .unwrap_or(defaults.unpacked_max_bytes),
-            compression_level: self.compression_level.unwrap_or(defaults.compression_level),
-            warn_ratio: self.warn_ratio.unwrap_or(defaults.warn_ratio),
-        }
+        SizeBudgetConfig::default().with_overlay(self.clone())
     }
 }
 
@@ -191,6 +144,9 @@ pub struct RepoSettings {
     pub default_branch: Option<String>,
     /// Generated file globs skipped by linters.
     pub generated: Vec<String>,
+    /// Opt-in strict error-promotion mode (`repo { strict = true }`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict: bool,
 }
 
 /// One structural or document rule declared via `rule "<id>" { ... }`.
@@ -355,42 +311,35 @@ pub struct PlanFilter {
 }
 
 impl Plan {
+    /// Returns `true` when opt-in strict error promotion is active via
+    /// `repo { strict = true }` or `@std/strict-gates`.
+    #[must_use]
+    pub fn is_strict(&self) -> bool {
+        self.repo.strict
+            || self
+                .packs
+                .iter()
+                .any(|pack| STRICT_PACKS.contains(&pack.as_str()))
+    }
+
     /// Resolves tunable LSP debounce and peer-guard settings from
     /// `configure "lsp" { ... }`.
     #[must_use]
     pub fn resolve_lsp_policy(&self) -> LspPolicyConfig {
-        let mut cfg = LspPolicyConfig::default();
-        if let Some(val) = self.overrides.get("lsp") {
-            if let Some(ms) = val.get("debounce_ms").and_then(Value::as_u64) {
-                cfg.debounce_ms = ms;
-            }
-            if let Some(skip) = val
-                .get("skip_peers_on_syntax_error")
-                .and_then(Value::as_bool)
-            {
-                cfg.skip_peers_on_syntax_error = skip;
-            }
-        }
-        cfg
+        self.overrides
+            .get("lsp")
+            .and_then(|val| serde_json::from_value::<LspPolicyConfig>(val.clone()).ok())
+            .unwrap_or_default()
     }
 
     /// Resolves tunable 5-signal baseline tiebreak settings from
     /// `configure "baseline" { ... }`.
     #[must_use]
     pub fn resolve_tiebreak_config(&self) -> TiebreakConfig {
-        let mut cfg = TiebreakConfig::default();
-        if let Some(val) = self.overrides.get("baseline") {
-            if let Some(floor) = val.get("dice_lcs_floor").and_then(Value::as_f64) {
-                cfg.dice_lcs_floor = floor;
-            }
-            if let Some(lw) = val.get("line_weight").and_then(Value::as_f64) {
-                cfg.line_weight = lw;
-            }
-            if let Some(cw) = val.get("context_weight").and_then(Value::as_f64) {
-                cfg.context_weight = cw;
-            }
-        }
-        cfg
+        self.overrides
+            .get("baseline")
+            .and_then(|val| serde_json::from_value::<TiebreakConfig>(val.clone()).ok())
+            .unwrap_or_default()
     }
 
     /// Resolves the active [`SizeBudgetConfig`] from `size_budget { ... }`

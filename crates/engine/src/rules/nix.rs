@@ -1,9 +1,15 @@
+mod parity;
+
 use kiban_core::diagnostic::{Diagnostic, TextEdit};
 use kiban_core::pack::NIX_PACKS;
 use kiban_core::plan::{Plan, Severity};
 use kiban_syntax::{Node, node_span};
 
-use super::{RuleSwitch, pack_enabled, switch_for};
+use self::parity::{
+    check_no_bare_dot_src, check_no_impure_nixpkgs_import, check_no_inline_derivation_in_list,
+    check_no_nested_shallow_update, check_no_substitute_all, check_use_import_toml_json,
+};
+use super::{RuleSwitch, pack_enabled, push_error_diag, switch_for};
 
 const SHELL_PHASE_ATTRS: &[&str] = &[
     "preUnpack",
@@ -39,6 +45,16 @@ pub(super) struct NixRules {
     escaped_quote: RuleSwitch,
     inline_shell: RuleSwitch,
     parent_path: RuleSwitch,
+    bare_dot_src: RuleSwitch,
+    impure_nixpkgs_import: RuleSwitch,
+    inline_derivation_in_list: RuleSwitch,
+    lookup_path: RuleSwitch,
+    nested_shallow_update: RuleSwitch,
+    no_rec: RuleSwitch,
+    substitute_all: RuleSwitch,
+    unquoted_url: RuleSwitch,
+    no_with: RuleSwitch,
+    use_import_toml_json: RuleSwitch,
 }
 
 impl NixRules {
@@ -50,6 +66,16 @@ impl NixRules {
             escaped_quote: switch_for(plan, "nix/no-escaped-quote"),
             inline_shell: switch_for(plan, "nix/no-inline-shell"),
             parent_path: switch_for(plan, "nix/no-parent-path"),
+            bare_dot_src: switch_for(plan, "nix/no-bare-dot-src"),
+            impure_nixpkgs_import: switch_for(plan, "nix/no-impure-nixpkgs-import"),
+            inline_derivation_in_list: switch_for(plan, "nix/no-inline-derivation-in-list"),
+            lookup_path: switch_for(plan, "nix/no-lookup-path"),
+            nested_shallow_update: switch_for(plan, "nix/no-nested-shallow-update"),
+            no_rec: switch_for(plan, "nix/no-rec"),
+            substitute_all: switch_for(plan, "nix/no-substitute-all"),
+            unquoted_url: switch_for(plan, "nix/no-unquoted-url"),
+            no_with: switch_for(plan, "nix/no-with"),
+            use_import_toml_json: switch_for(plan, "nix/use-import-toml-json"),
         }
     }
 
@@ -57,6 +83,16 @@ impl NixRules {
         matches!(self.escaped_quote, RuleSwitch::On)
             || matches!(self.inline_shell, RuleSwitch::On)
             || matches!(self.parent_path, RuleSwitch::On)
+            || matches!(self.bare_dot_src, RuleSwitch::On)
+            || matches!(self.impure_nixpkgs_import, RuleSwitch::On)
+            || matches!(self.inline_derivation_in_list, RuleSwitch::On)
+            || matches!(self.lookup_path, RuleSwitch::On)
+            || matches!(self.nested_shallow_update, RuleSwitch::On)
+            || matches!(self.no_rec, RuleSwitch::On)
+            || matches!(self.substitute_all, RuleSwitch::On)
+            || matches!(self.unquoted_url, RuleSwitch::On)
+            || matches!(self.no_with, RuleSwitch::On)
+            || matches!(self.use_import_toml_json, RuleSwitch::On)
     }
 
     pub(super) fn check_node(
@@ -70,14 +106,78 @@ impl NixRules {
             "string_expression" if matches!(self.escaped_quote, RuleSwitch::On) => {
                 check_no_escaped_quote(path, node, source, out);
             }
-            "apply_expression" if matches!(self.inline_shell, RuleSwitch::On) => {
-                check_inline_shell_apply(path, node, source, out);
+            "apply_expression" => {
+                if matches!(self.inline_shell, RuleSwitch::On) {
+                    check_inline_shell_apply(path, node, source, out);
+                }
+                if matches!(self.impure_nixpkgs_import, RuleSwitch::On) {
+                    check_no_impure_nixpkgs_import(path, node, source, out);
+                }
+                if matches!(self.substitute_all, RuleSwitch::On) {
+                    check_no_substitute_all(path, node, source, out);
+                }
+                if matches!(self.use_import_toml_json, RuleSwitch::On) {
+                    check_use_import_toml_json(path, node, source, out);
+                }
             }
-            "binding" if matches!(self.inline_shell, RuleSwitch::On) => {
-                check_inline_shell_binding(path, node, source, out);
+            "binding" => {
+                if matches!(self.inline_shell, RuleSwitch::On) {
+                    check_inline_shell_binding(path, node, source, out);
+                }
+                if matches!(self.bare_dot_src, RuleSwitch::On) {
+                    check_no_bare_dot_src(path, node, source, out);
+                }
             }
             "path_expression" if matches!(self.parent_path, RuleSwitch::On) => {
                 check_no_parent_path(path, node, source, out);
+            }
+            "parenthesized_expression"
+                if matches!(self.inline_derivation_in_list, RuleSwitch::On) =>
+            {
+                check_no_inline_derivation_in_list(path, node, source, out);
+            }
+            "spath_expression" if matches!(self.lookup_path, RuleSwitch::On) => {
+                push_error_diag(
+                    path,
+                    node,
+                    "nix/no-lookup-path",
+                    "Avoid `<...>` lookup paths in Nix expressions",
+                    "Use pinned flake inputs instead of `$NIX_PATH` lookup paths.",
+                    out,
+                );
+            }
+            "binary_expression" if matches!(self.nested_shallow_update, RuleSwitch::On) => {
+                check_no_nested_shallow_update(path, node, source, out);
+            }
+            "rec_attrset_expression" if matches!(self.no_rec, RuleSwitch::On) => {
+                push_error_diag(
+                    path,
+                    node,
+                    "nix/no-rec",
+                    "Avoid recursive attribute sets (`rec { ... }`) in Nix",
+                    "Use `let ... in { ... }` or a `finalAttrs:` function instead of `rec`.",
+                    out,
+                );
+            }
+            "uri_expression" if matches!(self.unquoted_url, RuleSwitch::On) => {
+                push_error_diag(
+                    path,
+                    node,
+                    "nix/no-unquoted-url",
+                    "Quote URLs in Nix expressions instead of using bare URIs",
+                    r#"Wrap URLs in double quotes, for example `"https://example.com"`."#,
+                    out,
+                );
+            }
+            "with_expression" if matches!(self.no_with, RuleSwitch::On) => {
+                push_error_diag(
+                    path,
+                    node,
+                    "nix/no-with",
+                    "Avoid `with` scopes in Nix expressions",
+                    "Reference `pkgs.<attr>` directly or use `builtins.attrValues { inherit (pkgs) ...; }`.",
+                    out,
+                );
             }
             _ => {}
         }
@@ -88,6 +188,16 @@ impl NixRules {
             escaped_quote: RuleSwitch::Off,
             inline_shell: RuleSwitch::Off,
             parent_path: RuleSwitch::Off,
+            bare_dot_src: RuleSwitch::Off,
+            impure_nixpkgs_import: RuleSwitch::Off,
+            inline_derivation_in_list: RuleSwitch::Off,
+            lookup_path: RuleSwitch::Off,
+            nested_shallow_update: RuleSwitch::Off,
+            no_rec: RuleSwitch::Off,
+            substitute_all: RuleSwitch::Off,
+            unquoted_url: RuleSwitch::Off,
+            no_with: RuleSwitch::Off,
+            use_import_toml_json: RuleSwitch::Off,
         }
     }
 }
@@ -313,7 +423,7 @@ fn is_multiline_nix_string(node: Node<'_>, source: &[u8]) -> bool {
     ) && node.utf8_text(source).is_ok_and(|text| text.contains('\n'))
 }
 
-fn ends_with_word(text: &str, suffix: &str) -> bool {
+pub(super) fn ends_with_word(text: &str, suffix: &str) -> bool {
     let Some(prefix) = text.strip_suffix(suffix) else {
         return false;
     };

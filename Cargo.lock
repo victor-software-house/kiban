@@ -588,6 +588,7 @@ name = "kiban-core"
 version = "0.0.4"
 dependencies = [
  "blake3",
+ "bon",
  "insta",
  "rstest",
  "saphyr",
@@ -615,6 +616,7 @@ name = "kiban-engine"
 version = "0.0.4"
 dependencies = [
  "blake3",
+ "bon",
  "globset",
  "ignore",
  "kiban-core",

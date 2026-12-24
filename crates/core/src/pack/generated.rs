@@ -17,6 +17,7 @@ pub const BUILTIN_PACKS: &[&str] = &[
     "@std/bun",
     "@std/swift",
     "@std/go",
+    "@std/strict-gates",
     "core",
     "rust",
     "rust-workspace",
@@ -31,6 +32,7 @@ pub const BUILTIN_PACKS: &[&str] = &[
     "bun",
     "swift",
     "go",
+    "strict-gates",
 ];
 
 /// Pack names that enable the `code` group.
@@ -79,6 +81,12 @@ pub const NIX_PACKS: &[&str] = &[
     "nix",
 ];
 
+/// Pack names that enable the `swift` group.
+pub const SWIFT_PACKS: &[&str] = &[
+    "@std/swift",
+    "swift",
+];
+
 /// Pack names that enable the `luau` group.
 pub const LUAU_PACKS: &[&str] = &[
     "@std/luau",
@@ -101,4 +109,10 @@ pub const MISE_PACKS: &[&str] = &[
 pub const OPENSPEC_PACKS: &[&str] = &[
     "@std/openspec",
     "openspec",
+];
+
+/// Pack names that enable the `strict` group.
+pub const STRICT_PACKS: &[&str] = &[
+    "@std/strict-gates",
+    "strict-gates",
 ];

@@ -103,8 +103,11 @@ pub fn compile_template(
     let rewritten = rewrite_sigils_to_placeholders(pattern, single_sigil, variadic_sigil);
 
     let mut parser = Parser::new();
+    let grammar = lang
+        .try_grammar()
+        .ok_or_else(|| KibanError::Plan(format!("grammar not enabled for {lang:?}")))?;
     parser
-        .set_language(&lang.grammar())
+        .set_language(&grammar)
         .map_err(|err| KibanError::Plan(format!("failed to load grammar for {lang:?}: {err}")))?;
 
     let (wrapped_src, tree, root_node_range) =

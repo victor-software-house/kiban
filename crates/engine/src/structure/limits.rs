@@ -20,6 +20,9 @@ pub struct BaselineFile {
     /// File caps per folder, keyed by relative POSIX path.
     #[serde(default)]
     pub directories: BTreeMap<String, usize>,
+    /// Line caps per test file, keyed by relative POSIX path.
+    #[serde(default)]
+    pub test_files: BTreeMap<String, usize>,
     /// Copy caps per clone group, keyed by `<lang>:<hash>`.
     #[serde(default)]
     pub duplicates: BTreeMap<String, usize>,
@@ -33,6 +36,7 @@ impl BaselineFile {
         let Self {
             files: _,
             directories: _,
+            test_files: _,
             duplicates: _,
         } = Self::default();
 
@@ -55,6 +59,14 @@ impl BaselineFile {
                 "directories": {
                     "type": "object",
                     "description": "Per-directory Rust source file count caps keyed by repository-relative POSIX path.",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                },
+                "test_files": {
+                    "type": "object",
+                    "description": "Per-file test line count caps keyed by repository-relative POSIX path.",
                     "additionalProperties": {
                         "type": "integer",
                         "minimum": 1
@@ -102,7 +114,11 @@ pub(crate) fn load_baseline(repo_root: &Path, out: &mut Vec<Diagnostic>) -> Base
             return BaselineFile::default();
         }
     };
-    if parsed.files.is_empty() && parsed.directories.is_empty() && parsed.duplicates.is_empty() {
+    if parsed.files.is_empty()
+        && parsed.directories.is_empty()
+        && parsed.test_files.is_empty()
+        && parsed.duplicates.is_empty()
+    {
         out.push(structure_diag(
             BASELINE_REL_PATH,
             Severity::Error,
@@ -123,6 +139,7 @@ fn parse_baseline_toml(raw: &str) -> Result<BaselineFile, String> {
         let target = match key.as_str() {
             "files" => &mut parsed.files,
             "directories" => &mut parsed.directories,
+            "test_files" => &mut parsed.test_files,
             "duplicates" => &mut parsed.duplicates,
             other => return Err(format!("unknown field `{other}`")),
         };
@@ -144,12 +161,106 @@ fn parse_baseline_toml(raw: &str) -> Result<BaselineFile, String> {
     Ok(parsed)
 }
 
-pub(super) fn evaluate_file_limits(
+/// Scope of line-limit evaluation (production source files vs test files).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LineLimitScope {
+    Source,
+    Test,
+}
+
+impl LineLimitScope {
+    const fn thresholds(self, config: &StructureConfig) -> (usize, usize) {
+        match self {
+            Self::Source => (config.warn_lines, config.fail_lines),
+            Self::Test => (config.test_warn_lines, config.test_fail_lines),
+        }
+    }
+
+    const fn unit(self) -> &'static str {
+        match self {
+            Self::Source => "lines",
+            Self::Test => "test lines",
+        }
+    }
+
+    const fn entry_label(self) -> &'static str {
+        match self {
+            Self::Source => "entry",
+            Self::Test => "test file entry",
+        }
+    }
+
+    const fn split_hint(self) -> &'static str {
+        match self {
+            Self::Source => "Split the file into smaller submodules.",
+            Self::Test => "Split tests by domain into focused test modules.",
+        }
+    }
+
+    const fn shrink_hint(self) -> &'static str {
+        match self {
+            Self::Source => "Shrink the file back within its baseline cap.",
+            Self::Test => "Shrink the test file back within its baseline cap.",
+        }
+    }
+
+    const fn tighten_hint(self) -> &'static str {
+        match self {
+            Self::Source => "Update the entry in .kiban/baseline.toml to match actual lines.",
+            Self::Test => {
+                "Update the [test_files] entry in .kiban/baseline.toml to match actual lines."
+            }
+        }
+    }
+
+    const fn loose_label(self) -> &'static str {
+        match self {
+            Self::Source => "loose baseline cap",
+            Self::Test => "loose test file baseline cap",
+        }
+    }
+}
+
+pub(super) fn evaluate_line_limits(
+    scope: LineLimitScope,
     measured: &BTreeMap<&str, usize>,
     config: &StructureConfig,
     baseline: &BTreeMap<String, usize>,
     out: &mut Vec<Diagnostic>,
 ) {
+    let (warn_lines, fail_lines) = scope.thresholds(config);
+    let unit = scope.unit();
+    let entry_label = scope.entry_label();
+
+    if fail_lines == 0 {
+        if warn_lines > 0 {
+            out.extend(
+                measured
+                    .iter()
+                    .filter(|&(&path, &actual)| {
+                        !config.allow.contains_key(path) && actual > warn_lines
+                    })
+                    .map(|(&path, &actual)| {
+                        structure_diag(
+                            path,
+                            Severity::Warn,
+                            format!("{path}: {actual} {unit} (warns over {warn_lines})"),
+                            None,
+                        )
+                    }),
+            );
+        }
+        out.extend(baseline.keys().map(|path| {
+            structure_diag(
+                BASELINE_REL_PATH,
+                Severity::Error,
+                format!("stale {entry_label} {path} (limits disabled); remove it"),
+                None,
+            )
+        }));
+        return;
+    }
+
     for (&path, &actual) in measured {
         if let Some(allowed) = config.allow.get(path) {
             if let Some(limit) = allowed.max_lines
@@ -159,7 +270,7 @@ pub(super) fn evaluate_file_limits(
                     path,
                     Severity::Error,
                     format!(
-                        "{path}: {actual} lines exceeds allowed limit {limit} ({})",
+                        "{path}: {actual} {unit} exceeds allowed limit {limit} ({})",
                         allowed.reason
                     ),
                     None,
@@ -168,75 +279,85 @@ pub(super) fn evaluate_file_limits(
             continue;
         }
 
-        if actual > config.fail_lines {
-            match baseline.get(path) {
-                None => out.push(structure_diag(
+        if actual > fail_lines {
+            let diag = match baseline.get(path) {
+                None => Some(structure_diag(
                     path,
                     Severity::Error,
-                    format!("{path}: {actual} lines exceeds limit {}", config.fail_lines),
-                    Some("Split the file into smaller submodules.".to_owned()),
+                    format!("{path}: {actual} {unit} exceeds limit {fail_lines}"),
+                    Some(scope.split_hint().to_owned()),
                 )),
-                Some(&cap) if actual > cap => out.push(structure_diag(
+                Some(&cap) if actual > cap => Some(structure_diag(
                     path,
                     Severity::Error,
-                    format!("{path}: {actual} lines grew past baseline {cap}"),
-                    Some("Shrink the file back within its baseline cap.".to_owned()),
+                    format!("{path}: {actual} {unit} grew past baseline {cap}"),
+                    Some(scope.shrink_hint().to_owned()),
                 )),
-                Some(&cap) if cap > actual => out.push(structure_diag(
+                Some(&cap) if cap > actual => Some(structure_diag(
                     BASELINE_REL_PATH,
                     Severity::Error,
                     format!(
-                        "loose baseline cap for {path} (baseline {cap}, actual {actual}); tighten to {actual}"
+                        "{} for {path} (baseline {cap}, actual {actual}); tighten to {actual}",
+                        scope.loose_label()
                     ),
-                    Some(
-                        "Update the entry in .kiban/baseline.toml to match actual lines."
-                            .to_owned(),
-                    ),
+                    Some(scope.tighten_hint().to_owned()),
                 )),
-                Some(_) => {}
+                Some(_) => None,
+            };
+            if let Some(diag) = diag {
+                out.push(diag);
             }
-        } else if actual > config.warn_lines {
+        } else if warn_lines > 0 && actual > warn_lines {
             out.push(structure_diag(
                 path,
                 Severity::Warn,
                 format!(
-                    "{path}: {actual} lines (warns over {}, fails over {})",
-                    config.warn_lines, config.fail_lines
+                    "{path}: {actual} {unit} (warns over {warn_lines}, fails over {fail_lines})"
                 ),
                 None,
             ));
         }
     }
 
-    for (path, &cap) in baseline {
+    check_stale_line_baselines(scope, measured, config, baseline, out);
+}
+
+fn check_stale_line_baselines(
+    scope: LineLimitScope,
+    measured: &BTreeMap<&str, usize>,
+    config: &StructureConfig,
+    baseline: &BTreeMap<String, usize>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let (_, fail_lines) = scope.thresholds(config);
+    let entry_label = scope.entry_label();
+    out.extend(baseline.iter().filter_map(|(path, &cap)| {
         if config.allow.contains_key(path) {
-            out.push(structure_diag(
+            return Some(structure_diag(
                 BASELINE_REL_PATH,
                 Severity::Error,
-                format!("stale entry {path} (already in permanent allow); remove it"),
+                format!("stale {entry_label} {path} (already in permanent allow); remove it"),
                 None,
             ));
-            continue;
         }
         match measured.get(path.as_str()) {
-            None => out.push(structure_diag(
+            None => Some(structure_diag(
                 BASELINE_REL_PATH,
                 Severity::Error,
-                format!("stale entry {path} (file no longer measured); remove it"),
+                format!("stale {entry_label} {path} (file no longer measured); remove it"),
                 None,
             )),
-            Some(&actual) if actual <= config.fail_lines => out.push(structure_diag(
+            Some(&actual) if actual <= fail_lines => Some(structure_diag(
                 BASELINE_REL_PATH,
                 Severity::Error,
                 format!(
-                    "stale entry {path} ({actual} <= {}, was {cap}); remove it",
-                    config.fail_lines
+                    "stale {entry_label} {path} ({actual} <= {fail_lines}, was {cap}); remove it"
                 ),
                 None,
             )),
-            Some(_) => {}
+            Some(_) => None,
         }
-    }
+    }));
 }
 
 pub(super) fn evaluate_dir_limits(

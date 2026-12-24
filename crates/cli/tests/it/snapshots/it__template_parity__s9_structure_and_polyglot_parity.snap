@@ -1,0 +1,13 @@
+---
+source: crates/cli/tests/it/template_parity.rs
+expression: render_diagnostics(&report.diagnostics)
+---
+Sources/App/Big.swift:1:1 [error] code/structure: Sources/App/Big.swift: 5 lines exceeds limit 4
+crates/app/Cargo.toml:1:1 [error] rust/docs: [package.metadata.docs.rs] needs features and --cap-lints warn in app
+crates/app/Cargo.toml:1:1 [error] rust/structure: missing autotests = false while tests/ has Rust files
+crates/app/Cargo.toml:1:1 [error] rust/structure: dependency "sibling" climbs with '..' (../sibling); inherit from the root Cargo workspace with workspace = true
+crates/app/tests/fixtures/bad.rs.fixture:1:1 [error] rust/structure: rename to bad.rs (fixture directories already skip linters; do not add a .fixture suffix)
+crates/app/tests/fixtures/notes.txt:1:1 [error] rust/structure: replace .txt with a real language or format extension (do not use .txt for fixtures or embedded assets)
+crates/app/tests/it/main.rs:1:1 [error] rust/structure: crates/app/tests/it/main.rs: 11 test lines exceeds limit 10
+kiban.luau:1:1 [error] code/structure: kiban.luau: 16 lines exceeds limit 5
+web/exempt/gen.ts:1:1 [warn] code/structure: web/exempt/gen.ts: 6 lines (warns over 3)

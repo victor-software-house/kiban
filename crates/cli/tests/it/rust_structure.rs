@@ -7,7 +7,6 @@ use kiban::core::cache::CacheMode;
 use kiban::core::error::KibanError;
 use kiban::core::pack::BuiltinPackSource;
 use kiban::engine::engine::{CheckOptions, CheckReport, run_check};
-use kiban::engine::files::FileScope;
 use kiban::luau::sandbox::evaluate_plan;
 
 use crate::common::{Scenario, Suite, check_dir, render_diagnostics, run_kiban_bin};
@@ -22,18 +21,11 @@ fn rust_fns(count: usize) -> String {
 
 fn check_cached(repo: &Scenario) -> Result<CheckReport, KibanError> {
     let plan = evaluate_plan(repo.path(), &BuiltinPackSource)?;
-    run_check(
-        repo.path(),
-        &plan,
-        &CheckOptions {
-            scope: FileScope::All,
-            cache_mode: CacheMode::Enabled,
-            cache_file: Some(repo.cache_file()),
-            remote_cache: None,
-            selectors: Vec::new(),
-            ..CheckOptions::default()
-        },
-    )
+    let opts = CheckOptions::builder()
+        .cache_mode(CacheMode::Enabled)
+        .cache_file(repo.cache_file())
+        .build();
+    run_check(repo.path(), &plan, &opts)
 }
 
 #[test]
@@ -45,6 +37,10 @@ fn subtracts_inline_cfg_test_skips_moved_tests_and_rejects_cfg_not_test() {
         indoc! {r#"
             use { "@std/rust" }
             disable { "rust/inline-test-module", "duplicates" }
+            configure "rust/structure" {
+                test_warn_lines = 0,
+                test_max_lines = 0,
+            }
         "#},
     )
     .expect("must write kiban.luau");

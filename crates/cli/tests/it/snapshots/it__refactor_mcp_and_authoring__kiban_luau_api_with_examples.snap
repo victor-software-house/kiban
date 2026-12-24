@@ -13,6 +13,7 @@ export type StringOrList = string | { string }
 export type RepoSpec = {
         default_branch: string?,
         generated: { string }?,
+        strict: boolean?,
 }
 
 export type RuleSpec = {
