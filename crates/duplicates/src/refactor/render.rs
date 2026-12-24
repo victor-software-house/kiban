@@ -202,8 +202,16 @@ pub(super) fn import_insert_offset(lang: Language, source: &str) -> usize {
     }
     let mut offset = 0usize;
     let mut in_inner_attr = false;
+    let mut in_block_comment = false;
     for line in source.split_inclusive('\n') {
         let trimmed = line.trim();
+        if in_block_comment {
+            offset += line.len();
+            if trimmed.contains("*/") {
+                in_block_comment = false;
+            }
+            continue;
+        }
         if in_inner_attr {
             offset += line.len();
             if trimmed.contains(']') {
@@ -211,8 +219,15 @@ pub(super) fn import_insert_offset(lang: Language, source: &str) -> usize {
             }
             continue;
         }
-        if trimmed.is_empty() || trimmed.starts_with("//!") {
+        if trimmed.is_empty() || trimmed.starts_with("//") {
             offset += line.len();
+            continue;
+        }
+        if trimmed.starts_with("/*") {
+            offset += line.len();
+            if !trimmed.contains("*/") {
+                in_block_comment = true;
+            }
             continue;
         }
         if trimmed.starts_with("#![") {

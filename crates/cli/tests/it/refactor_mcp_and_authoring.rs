@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use std::process::ExitCode;
+use std::io::{self, Write as _};
+use std::process::{Command, ExitCode, Stdio};
 
 use indoc::indoc;
 use kiban::cli::{CliOutput, EmptyOutcome};
@@ -384,7 +385,7 @@ fn cli_output_type_is_importable_for_smoke_check() {
     assert!(val.is_object());
 }
 
-fn populate_mcp_clone_repo(repo: &Scenario) {
+fn populate_mcp_clone_repo(repo: &Scenario) -> io::Result<()> {
     repo.file(
         "kiban.luau",
         indoc! {r#"
@@ -392,8 +393,7 @@ fn populate_mcp_clone_repo(repo: &Scenario) {
             repo { default_branch = "main" }
             configure "duplicates" { warn_tokens = 12, warn_lines = 3 }
         "#},
-    )
-    .expect("kiban.luau");
+    )?;
     repo.file(
         "src/a.rs",
         indoc! {r#"
@@ -407,8 +407,7 @@ fn populate_mcp_clone_repo(repo: &Scenario) {
                 finish_span("one");
             }
         "#},
-    )
-    .expect("a.rs");
+    )?;
     repo.file(
         "src/b.rs",
         indoc! {r#"
@@ -423,15 +422,15 @@ fn populate_mcp_clone_repo(repo: &Scenario) {
                 finish_span("two");
             }
         "#},
-    )
-    .expect("b.rs");
+    )?;
+    Ok(())
 }
 
 #[test]
 fn mcp_protocol_handshake_and_dir_traversal_guard() {
     let suite = Suite::new("s6-mcp-handshake").expect("suite");
     let repo = suite.scenario("repo").expect("scenario");
-    populate_mcp_clone_repo(&repo);
+    populate_mcp_clone_repo(&repo).expect("populate");
     let srv = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
 
     let init = srv
@@ -474,11 +473,13 @@ fn mcp_protocol_handshake_and_dir_traversal_guard() {
 #[case::preflight("kiban_preflight", json!({ "target": "src/a.rs", "name": "check_one" }))]
 #[case::symbols_fuzzy("kiban_symbols", json!({ "query": "ck_one", "max_edits": 2 }))]
 #[case::arch_dsm("kiban_architecture", json!({ "include_dsm": true, "cycles_only": false }))]
+#[case::arch_cycles("kiban_architecture", json!({ "include_dsm": true, "cycles_only": true }))]
+#[case::callers_colon("kiban_callers", json!({ "path": "src/a.rs", "symbol": "mod::check_one" }))]
 #[case::refactor_clones("kiban_refactor", json!({ "helper_name": "shared_check", "roi_multiplier": 1.0 }))]
 fn mcp_symbolic_tools_dispatch_cleanly(#[case] tool_name: &str, #[case] args: Value) {
     let suite = Suite::new("s6-mcp-dispatch").expect("suite");
     let repo = suite.scenario("repo").expect("scenario");
-    populate_mcp_clone_repo(&repo);
+    populate_mcp_clone_repo(&repo).expect("populate");
     let srv = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
     let resp = srv
         .handle_message(&json!({
@@ -502,7 +503,7 @@ fn mcp_symbolic_tools_dispatch_cleanly(#[case] tool_name: &str, #[case] args: Va
 fn refactor_clone_mode_renders_all_formats(#[case] fmt: &str) {
     let suite = Suite::new("s6-refactor-fmt").expect("suite");
     let repo = suite.scenario("repo").expect("scenario");
-    populate_mcp_clone_repo(&repo);
+    populate_mcp_clone_repo(&repo).expect("populate");
     let dir_str = repo.path().display().to_string();
     let (code, stdout, stderr) = run_kiban_bin(&[
         "refactor",
@@ -523,7 +524,7 @@ fn refactor_clone_mode_renders_all_formats(#[case] fmt: &str) {
 fn refactor_clone_mode_confidence_gate_apply_and_single_flag_error() {
     let suite = Suite::new("s6-refactor-apply").expect("suite");
     let repo = suite.scenario("repo").expect("scenario");
-    populate_mcp_clone_repo(&repo);
+    populate_mcp_clone_repo(&repo).expect("populate");
     let dir_str = repo.path().display().to_string();
 
     let (bad_code, _, _) = run_kiban_bin(&["refactor", "--dir", &dir_str, "--pattern", "foo($X)"]);
@@ -617,4 +618,77 @@ fn authoring_commands_handle_max_depth_failing_fixtures_and_plain_api() {
     let (api_code, api_out, api_err) = run_kiban_bin(&["luau-api", "--format", "json"]);
     assert_eq!(api_code, ExitCode::SUCCESS, "api stderr={api_err}");
     assert_ne!(api_out, "");
+
+    let on_rule = repo
+        .file(
+            "on_rule.luau",
+            indoc! {r#"
+                rule "custom/find-call" {
+                    lang = "rust",
+                    on = "call_expression",
+                    severity = "warn",
+                    message = "call found",
+                }
+            "#},
+        )
+        .expect("on_rule");
+    let on_str = on_rule.display().to_string();
+    let (on_code, on_out, on_err) = run_kiban_bin(&[
+        "test-rule",
+        &on_str,
+        "--inline",
+        "fn g() { run(); }",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(on_code, ExitCode::SUCCESS, "on_rule stderr={on_err}");
+    let on_json: Value = serde_json::from_str(&on_out).expect("on json");
+    assert_eq!(
+        on_json["cases"][0]["hits"].as_array().map(Vec::len),
+        Some(1)
+    );
+}
+
+#[test]
+fn mcp_stdio_cli_and_ai_diagnostics_truncation() {
+    let suite = Suite::new("s6-mcp-stdio").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    populate_mcp_clone_repo(&repo).expect("populate");
+    let dir_str = repo.path().display().to_string();
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_kiban"))
+        .args(["mcp", "--dir", &dir_str, "--tools", "*"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn kiban mcp");
+    {
+        let mut stdin = child.stdin.take().expect("stdin");
+        let payload = indoc! {r#"
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+            not-valid-json
+            {"jsonrpc":"2.0","id":2,"method":"ping","params":{}}
+            {"jsonrpc":"2.0","id":3,"method":"resources/list","params":{}}
+        "#};
+        stdin.write_all(payload.as_bytes()).expect("write stdin");
+    }
+    let output = child.wait_with_output().expect("wait mcp");
+    assert!(output.status.success(), "mcp stdio exited non-zero");
+    let text = String::from_utf8(output.stdout).expect("utf8");
+    let replies: Vec<Value> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("valid json reply"))
+        .collect();
+    assert_eq!(
+        replies[0]["result"]["serverInfo"]["name"].as_str(),
+        Some("kiban")
+    );
+    assert_eq!(replies[1]["error"]["code"].as_i64(), Some(-32700));
+
+    // Run check --format ai when findings are present to exercise AI rendering.
+    let (_chk_code, chk_out, _chk_err) =
+        run_kiban_bin(&["check", "--dir", &dir_str, "--format", "ai"]);
+    assert_ne!(chk_out, "");
 }

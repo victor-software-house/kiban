@@ -718,8 +718,6 @@ fn infer_divergence_annotation(
         },
         Language::Go => match first_kind {
             "interpreted_string_literal" | "raw_string_literal" => Some("string".to_owned()),
-            "int_literal" => Some("int".to_owned()),
-            "float_literal" => Some("float64".to_owned()),
             _ => None,
         },
         Language::TypeScript | Language::Tsx | Language::Luau => Some(String::new()),

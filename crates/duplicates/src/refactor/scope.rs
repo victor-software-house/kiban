@@ -90,14 +90,19 @@ fn extract_enclosing_param_annotations(
     for child in params.children(&mut walk) {
         match lang {
             Language::Rust if child.kind() == "parameter" => {
-                if let (Some(pat), Some(ty)) = (
-                    child.child_by_field_name("pattern"),
-                    child.child_by_field_name("type"),
-                ) && let (Ok(name), Ok(ty_text)) = (pat.utf8_text(bytes), ty.utf8_text(bytes))
+                if fn_node.child_by_field_name("type_parameters").is_none()
+                    && let (Some(pat), Some(ty)) = (
+                        child.child_by_field_name("pattern"),
+                        child.child_by_field_name("type"),
+                    )
+                    && let (Ok(name), Ok(ty_text)) = (pat.utf8_text(bytes), ty.utf8_text(bytes))
                 {
-                    let trimmed = name.trim();
-                    let clean_name = trimmed.strip_prefix("mut ").unwrap_or(trimmed);
-                    out.insert(clean_name.to_owned(), ty_text.trim().to_owned());
+                    let ty_trimmed = ty_text.trim();
+                    if !ty_trimmed.contains('\'') && !ty_trimmed.contains("impl ") {
+                        let trimmed = name.trim();
+                        let clean_name = trimmed.strip_prefix("mut ").unwrap_or(trimmed);
+                        out.insert(clean_name.to_owned(), ty_trimmed.to_owned());
+                    }
                 }
             }
             Language::Go if child.kind() == "parameter_declaration" => {
@@ -138,7 +143,12 @@ pub(super) fn collect_ast_declared_locals(
         if node.start_byte() >= range_start && node.end_byte() <= range_end {
             match node.kind() {
                 "let_declaration" | "for_expression" | "let_condition" | "match_arm" => {
-                    if let Some(pat) = node.child_by_field_name("pattern") {
+                    if let Some(mut pat) = node.child_by_field_name("pattern") {
+                        if pat.kind() == "match_pattern"
+                            && let Some(inner) = pat.named_child(0)
+                        {
+                            pat = inner;
+                        }
                         collect_pattern_idents(pat, source, &mut out);
                     }
                 }
