@@ -281,10 +281,13 @@ fn process_alive(pid: u32, _path: &Path) -> bool {
 
 #[cfg(all(not(unix), not(windows)))]
 fn process_alive(_pid: u32, path: &Path) -> bool {
+    use std::io::Error;
+    use std::time::Duration;
+
     // Without an OS process probe, retain only worktrees touched within the
     // last hour so abandoned crash directories are swept on subsequent runs.
     path.metadata()
         .and_then(|meta| meta.modified())
-        .and_then(|mtime| mtime.elapsed().map_err(std::io::Error::other))
-        .is_ok_and(|age| age < std::time::Duration::from_secs(3600))
+        .and_then(|mtime| mtime.elapsed().map_err(Error::other))
+        .is_ok_and(|age| age < Duration::from_secs(3600))
 }

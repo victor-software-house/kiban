@@ -2,10 +2,11 @@
 id: no-stuttering-call
 language: rust
 severity: error
-message: Import stuttering `module::module(...)` call with `use` instead of repeating the name
+message: Import stuttering `module::module(...)` call or macro with `use` instead of repeating the name
 note: >-
-  Add `use foo::foo;` at the top of the file and call `foo(...)` directly so the
-  dependency is listed in imports and the call site does not repeat its module name.
+  Add `use foo::foo;` at the top of the file and call `foo(...)` or `foo!(...)`
+  directly so the dependency is listed in imports and the call site does not
+  repeat its module name.
 ignores:
   - "crates/cli/tests/fixtures/**"
   - "skills/kiban/SKILL.md"
@@ -14,9 +15,13 @@ ignores:
 rule:
   all:
     - kind: scoped_identifier
-    - inside:
-        kind: call_expression
-        field: function
+    - any:
+        - inside:
+            kind: call_expression
+            field: function
+        - inside:
+            kind: macro_invocation
+            field: macro
     - has:
         field: path
         kind: identifier

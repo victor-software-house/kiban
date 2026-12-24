@@ -1,7 +1,7 @@
 //! Tests for search, rewrite, dry-run diffs, and LSP resolve.
 
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -302,12 +302,12 @@ impl ResolveLspClient {
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| io::Error::other("missing stdin"))?;
+            .ok_or_else(|| IoError::other("missing stdin"))?;
         let stdout = BufReader::new(
             child
                 .stdout
                 .take()
-                .ok_or_else(|| io::Error::other("missing stdout"))?,
+                .ok_or_else(|| IoError::other("missing stdout"))?,
         );
         let mut client = Self {
             child,
@@ -324,7 +324,7 @@ impl ResolveLspClient {
             }),
         )?;
         if init["result"]["capabilities"]["codeActionProvider"]["resolveProvider"] != json!(true) {
-            return Err(io::Error::other(format!(
+            return Err(IoError::other(format!(
                 "expected resolveProvider=true in {init}"
             )));
         }
@@ -343,7 +343,7 @@ impl ResolveLspClient {
         loop {
             let mut line = String::new();
             if self.stdout.read_line(&mut line)? == 0 {
-                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "eof"));
+                return Err(IoError::new(ErrorKind::UnexpectedEof, "eof"));
             }
             if line == "\r\n" || line == "\n" {
                 break;
@@ -354,7 +354,7 @@ impl ResolveLspClient {
         }
         let mut buf = vec![0u8; len];
         self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(io::Error::other)
+        serde_json::from_slice(&buf).map_err(IoError::other)
     }
 
     fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {

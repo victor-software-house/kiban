@@ -1,0 +1,66 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 7
+expression: __ctl_rendered
+---
+Usage: kiban rewrite [OPTIONS] --lang <LANG> --pattern <PATTERN> --replace
+<TEMPLATE>
+
+Rewrite matched syntax templates with safe auto-parens and `EditPlan`
+
+Options
+┌──┬──────────────────┬──────────┬─────────────────────────────────────────────┐
+│  ┆ --dir            ┆ PATH     ┆ Repo root path (defaults to current dir)    │
+│  ┆                  ┆          ┆ [env: KIBAN_DIR]                            │
+│  ┆ --lang           ┆ LANG     ┆ Target Tree-sitter language key (for        │
+│  ┆                  ┆          ┆ example `rust`, `typescript`, `go`) [env:   │
+│  ┆                  ┆          ┆ KIBAN_LANG]                                 │
+│  ┆ --pattern        ┆ PATTERN  ┆ Concrete-syntax search pattern [env:        │
+│  ┆                  ┆          ┆ KIBAN_PATTERN]                              │
+│  ┆ --replace        ┆ TEMPLATE ┆ Concrete-syntax replacement template [env:  │
+│  ┆                  ┆          ┆ KIBAN_REPLACE]                              │
+│  ┆ --where          ┆ LUAU     ┆ Optional pure sandboxed Luau boolean filter │
+│  ┆                  ┆          ┆ receiving `captures` [env: KIBAN_WHERE]     │
+│  ┆ --transform      ┆ LUAU     ┆ Optional pure sandboxed Luau transform body │
+│  ┆                  ┆          ┆ returning replacement text [env:            │
+│  ┆                  ┆          ┆ KIBAN_TRANSFORM]                            │
+│  ┆ --dry-run        ┆          ┆ Preview unified diffs without writing       │
+│  ┆                  ┆          ┆ changes to disk [env: KIBAN_DRY_RUN]        │
+│  ┆ --min-confidence ┆ SCORE    ┆ Minimum confidence in `[0.0, 1.0]` required │
+│  ┆                  ┆          ┆ before writing edits [env:                  │
+│  ┆                  ┆          ┆ KIBAN_MIN_CONFIDENCE]                       │
+│  ┆ --no-auto-parens ┆          ┆ Disable Tree-sitter re-parse                │
+│  ┆                  ┆          ┆ auto-parenthesization                       │
+└──┴──────────────────┴──────────┴─────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────┬───────────────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github] ┆ Output representation [env:       │
+│    ┆            ┆                        ┆ KIBAN_FORMAT]                     │
+│ -c ┆ --color    ┆ [auto|always|never]    ┆ Pretty-output colour policy. JSON │
+│    ┆            ┆                        ┆ never contains ANSI [default:     │
+│    ┆            ┆                        ┆ auto] [env: KIBAN_COLOR]          │
+│    ┆ --no-color ┆                        ┆ Force colourless pretty output.   │
+│    ┆            ┆                        ┆ Wins over `--color`               │
+│ -q ┆ --quiet    ┆                        ┆ Suppress successful pretty output │
+│    ┆            ┆                        ┆ [env: KIBAN_QUIET]                │
+│    ┆ --stream   ┆                        ┆ Write each record when the        │
+│    ┆            ┆                        ┆ command produces it [env:         │
+│    ┆            ┆                        ┆ KIBAN_STREAM]                     │
+│    ┆ --json     ┆                        ┆ Shorthand for `--format json`     │
+│    ┆            ┆                        ┆ [env: KIBAN_JSON]                 │
+└────┴────────────┴────────────────────────┴───────────────────────────────────┘
+
+Input
+┌──┬────────────────┬────────┬────────────────────────────────────────────────┐
+│  ┆ --input        ┆ FILE   ┆ Fill this command's arguments from a document; │
+│  ┆                ┆        ┆ `-` reads stdin [env: KIBAN_INPUT]             │
+│  ┆ --input-format ┆ [json] ┆ The document's format, which stdin needs; a    │
+│  ┆                ┆        ┆ file's extension names it otherwise [env:      │
+│  ┆                ┆        ┆ KIBAN_INPUT_FORMAT]                            │
+└──┴────────────────┴────────┴────────────────────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

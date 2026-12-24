@@ -1,0 +1,21 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 7
+expression: __ctl_rendered
+---
+# kiban skill: packs
+
+External pack search paths, @std precedence, and plan inspection
+
+## Pack resolution order
+
+Built-in `@std/*` packs always take precedence over external packs with the same name. External packs resolve from:
+
+- `.config/kiban/packs/` and `.kiban/packs/` inside the repository
+- `.pm/kiban/` and `$PM_STATE_DIR/env/<hash>/kiban/` (managed by `pm`)
+- `$KIBAN_PACKS_DIR`
+- `<prefix>/share/kiban/`
+
+Inspect active config, packs, and required tools with `kiban plan --json` or `kiban plan --profile pre-push --tools`.
+
+[kiban:skill:packs] end of topic v<VERSION>

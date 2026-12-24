@@ -5,11 +5,13 @@ use std::env;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
+use blake3::Hash;
 use serde::{Deserialize, Serialize};
 
+use crate::VERSION;
 use crate::diagnostic::{Diagnostic, Span};
 use crate::error::KibanError;
-use crate::{VERSION, private_io};
+use crate::private_io::{self, ParentDirPolicy};
 
 const CACHE_SCHEMA_VERSION: u32 = 4;
 const MAX_CACHE_BYTES: u64 = 64 * 1024 * 1024;
@@ -300,7 +302,7 @@ impl EvalCache {
         let newline = rest.iter().position(|&byte| byte == b'\n')?;
         let mac_hex = rest.get(..newline)?;
         let payload = rest.get(newline + 1..)?;
-        let claimed = blake3::Hash::from_hex(mac_hex).ok()?;
+        let claimed = Hash::from_hex(mac_hex).ok()?;
         let key = blake3::derive_key(MAC_KEY_CONTEXT, signing_key.as_bytes());
         let expected = blake3::keyed_hash(&key, payload);
         (claimed == expected)
@@ -405,7 +407,7 @@ impl EvalCache {
     /// Fails with [`KibanError::Io`] or [`KibanError::Eval`] if creating the
     /// parent dir, locking, serializing, or renaming fails.
     pub fn save(&self, cache_file: &Path) -> Result<(), KibanError> {
-        self.save_with_policy(cache_file, private_io::ParentDirPolicy::EnforcePrivate)
+        self.save_with_policy(cache_file, ParentDirPolicy::EnforcePrivate)
     }
 
     /// Writes the cache atomically to `cache_file` with `0600` file
@@ -419,7 +421,7 @@ impl EvalCache {
     pub fn save_with_policy(
         &self,
         cache_file: &Path,
-        policy: private_io::ParentDirPolicy,
+        policy: ParentDirPolicy,
     ) -> Result<(), KibanError> {
         let encoded = self.encode_bytes()?;
         private_io::write_private_atomic_with_policy(cache_file, &encoded, policy)

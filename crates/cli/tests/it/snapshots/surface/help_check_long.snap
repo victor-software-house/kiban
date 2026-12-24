@@ -1,0 +1,99 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 7
+expression: __ctl_rendered
+---
+Usage: kiban check [OPTIONS] [SELECTOR]...
+
+Run native rules and checks over repo files
+
+Arguments
+┌──┬──────────┬──┬───────────────────────────────────────────────────────┐
+│  ┆ SELECTOR ┆  ┆ Optional rule, check, or group selectors (for example │
+│  ┆          ┆  ┆ `rust/*`)                                             │
+└──┴──────────┴──┴───────────────────────────────────────────────────────┘
+
+Options
+┌──┬──────────────────────┬─────────┬──────────────────────────────────────────┐
+│  ┆ --dir                ┆ PATH    ┆ Repo root path (defaults to current dir) │
+│  ┆                      ┆         ┆ [env: KIBAN_DIR]                         │
+│  ┆ --profile            ┆ NAME    ┆ Named profile from `kiban.luau` or       │
+│  ┆                      ┆         ┆ `.kiban/*.luau` [env: KIBAN_PROFILE]     │
+│  ┆ --fix                ┆         ┆ Apply safe fixes in place and re-check   │
+│  ┆                      ┆         ┆ edited files [env: KIBAN_FIX]            │
+│  ┆ --dry-run            ┆         ┆ Preview `--fix` edits as unified diffs   │
+│  ┆                      ┆         ┆ without writing files to disk [env:      │
+│  ┆                      ┆         ┆ KIBAN_DRY_RUN]                           │
+│  ┆ --min-confidence     ┆ SCORE   ┆ Minimum confidence in `[0.0, 1.0]`       │
+│  ┆                      ┆         ┆ required before `--fix` writes edits     │
+│  ┆                      ┆         ┆ [env: KIBAN_MIN_CONFIDENCE]              │
+│  ┆ --changed            ┆         ┆ Check only files changed against the     │
+│  ┆                      ┆         ┆ default branch [env: KIBAN_CHANGED]      │
+│  ┆ --no-cache           ┆         ┆ Skip cached entries and write nothing to │
+│  ┆                      ┆         ┆ the local cache                          │
+│  ┆ --cache-file         ┆ PATH    ┆ Path to the local cache file [env:       │
+│  ┆                      ┆         ┆ KIBAN_CACHE_FILE]                        │
+│  ┆ --cache-url          ┆ URL     ┆ Remote BLAKE3 cache URL (`https://`,     │
+│  ┆                      ┆         ┆ `http://`, `file://`) [env:              │
+│  ┆                      ┆         ┆ KIBAN_CACHE_URL]                         │
+│  ┆ --cache-signing-key  ┆ KEY     ┆ Shared secret for BLAKE3 MAC checks on   │
+│  ┆                      ┆         ┆ remote cache files [env:                 │
+│  ┆                      ┆         ┆ KIBAN_CACHE_SIGNING_KEY]                 │
+│  ┆ --cache-write        ┆         ┆ Upload updated cache snapshots to the    │
+│  ┆                      ┆         ┆ remote cache [env: KIBAN_CACHE_WRITE]    │
+│  ┆ --generated          ┆         ┆ Include generated and minified files     │
+│  ┆                      ┆         ┆ instead of auto-skipping them [env:      │
+│  ┆                      ┆         ┆ KIBAN_GENERATED]                         │
+│  ┆ --on-unused-ignore   ┆ LEVEL   ┆ Override unused-ignore audit level       │
+│  ┆                      ┆         ┆ (`ignore`, `warn`, or `error`) [env:     │
+│  ┆                      ┆         ┆ KIBAN_ON_UNUSED_IGNORE]                  │
+│  ┆ --on-missing-reason  ┆ LEVEL   ┆ Override missing-reason audit level      │
+│  ┆                      ┆         ┆ (`ignore`, `warn`, or `error`) [env:     │
+│  ┆                      ┆         ┆ KIBAN_ON_MISSING_REASON]                 │
+│  ┆ --on-unused-disable  ┆ LEVEL   ┆ Override unused-disable audit level      │
+│  ┆                      ┆         ┆ (`ignore`, `warn`, or `error`) [env:     │
+│  ┆                      ┆         ┆ KIBAN_ON_UNUSED_DISABLE]                 │
+│  ┆ --suppress-all       ┆         ┆ Record current finding counts into       │
+│  ┆                      ┆         ┆ `.kiban/suppressions.toml` [env:         │
+│  ┆                      ┆         ┆ KIBAN_SUPPRESS_ALL]                      │
+│  ┆ --prune-suppressions ┆         ┆ Lower saved counts in                    │
+│  ┆                      ┆         ┆ `.kiban/suppressions.toml` to match live │
+│  ┆                      ┆         ┆ hits [env: KIBAN_PRUNE_SUPPRESSIONS]     │
+│  ┆ --timings            ┆         ┆ Include per-rule timing totals in        │
+│  ┆                      ┆         ┆ microseconds [env: KIBAN_TIMINGS]        │
+│  ┆ --baseline-from-ref  ┆ GIT_REF ┆ Gate only findings new relative to a Git │
+│  ┆                      ┆         ┆ ref without a committed baseline file    │
+│  ┆                      ┆         ┆ [env: KIBAN_BASELINE_FROM_REF]           │
+└──┴──────────────────────┴─────────┴──────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────┬───────────────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github] ┆ Output representation [env:       │
+│    ┆            ┆                        ┆ KIBAN_FORMAT]                     │
+│ -c ┆ --color    ┆ [auto|always|never]    ┆ Pretty-output colour policy. JSON │
+│    ┆            ┆                        ┆ never contains ANSI [default:     │
+│    ┆            ┆                        ┆ auto] [env: KIBAN_COLOR]          │
+│    ┆ --no-color ┆                        ┆ Force colourless pretty output.   │
+│    ┆            ┆                        ┆ Wins over `--color`               │
+│ -q ┆ --quiet    ┆                        ┆ Suppress successful pretty output │
+│    ┆            ┆                        ┆ [env: KIBAN_QUIET]                │
+│    ┆ --stream   ┆                        ┆ Write each record when the        │
+│    ┆            ┆                        ┆ command produces it [env:         │
+│    ┆            ┆                        ┆ KIBAN_STREAM]                     │
+│    ┆ --json     ┆                        ┆ Shorthand for `--format json`     │
+│    ┆            ┆                        ┆ [env: KIBAN_JSON]                 │
+└────┴────────────┴────────────────────────┴───────────────────────────────────┘
+
+Input
+┌──┬────────────────┬────────┬────────────────────────────────────────────────┐
+│  ┆ --input        ┆ FILE   ┆ Fill this command's arguments from a document; │
+│  ┆                ┆        ┆ `-` reads stdin [env: KIBAN_INPUT]             │
+│  ┆ --input-format ┆ [json] ┆ The document's format, which stdin needs; a    │
+│  ┆                ┆        ┆ file's extension names it otherwise [env:      │
+│  ┆                ┆        ┆ KIBAN_INPUT_FORMAT]                            │
+└──┴────────────────┴────────┴────────────────────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

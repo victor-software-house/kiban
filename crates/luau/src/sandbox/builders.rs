@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use kiban_core::error::KibanError;
-use kiban_core::luau_api::phase1;
+use kiban_core::luau_api::phase1::{
+    self, check, component, overlay, profile, repo, rule, size_budget, tool,
+};
 use kiban_core::plan::{
     CheckSpec, ComponentSpec, OverlaySpec, ProfileSpec, RuleSpec, Severity, SizeBudgetOverride,
     TargetOs, ToolAdapterSpec,
@@ -46,8 +48,8 @@ fn bind_repo(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
                         "`repo.exclude` is removed; migrate to ordered `ignore { ... }`".to_owned(),
                     ));
                 }
-                let branch = tbl.get::<Option<String>>(phase1::repo::DEFAULT_BRANCH)?;
-                let generated = match tbl.get::<Option<Table>>(phase1::repo::GENERATED)? {
+                let branch = tbl.get::<Option<String>>(repo::DEFAULT_BRANCH)?;
+                let generated = match tbl.get::<Option<Table>>(repo::GENERATED)? {
                     Some(gen_tbl) => read_luau_string_list(&gen_tbl)?,
                     None => Vec::new(),
                 };
@@ -120,18 +122,18 @@ fn bind_rule(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
             lua.create_function(move |lua, id: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
-                    let severity = match tbl.get::<Option<String>>(phase1::rule::SEVERITY)? {
+                    let severity = match tbl.get::<Option<String>>(rule::SEVERITY)? {
                         Some(raw) => Severity::parse(&raw)
                             .map_err(|err| LuaError::RuntimeError(err.to_string()))?,
                         None => Severity::Error,
                     };
-                    let lang: Option<String> = tbl.get(phase1::rule::LANG)?;
-                    let files = read_string_or_list(&tbl, phase1::rule::FILES)?;
-                    let on: Option<String> = tbl.get(phase1::rule::ON)?;
-                    let pattern: Option<String> = tbl.get(phase1::rule::PATTERN)?;
-                    let message: Option<String> = tbl.get(phase1::rule::MESSAGE)?;
+                    let lang: Option<String> = tbl.get(rule::LANG)?;
+                    let files = read_string_or_list(&tbl, rule::FILES)?;
+                    let on: Option<String> = tbl.get(rule::ON)?;
+                    let pattern: Option<String> = tbl.get(rule::PATTERN)?;
+                    let message: Option<String> = tbl.get(rule::MESSAGE)?;
                     let allow = read_rule_allow_list(&tbl)?;
-                    let has_callback = tbl.get::<Option<Function>>(phase1::rule::MATCH)?.is_some();
+                    let has_callback = tbl.get::<Option<Function>>(rule::MATCH)?.is_some();
 
                     let mut builder = inner.borrow_mut();
                     if !builder.seen_rule_ids.insert(id.clone()) {
@@ -170,13 +172,13 @@ fn bind_check(
             lua.create_function(move |lua, id: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |lua, tbl: Table| {
-                    let os = parse_optional_os(&tbl, phase1::check::OS)?;
-                    let globs = read_string_or_list(&tbl, phase1::check::GLOBS)?;
-                    let tools = read_string_or_list(&tbl, phase1::check::TOOLS)?;
-                    let cmd = read_string_or_list(&tbl, phase1::check::CMD)?;
-                    let run_fn = tbl.get::<Option<Function>>(phase1::check::RUN)?;
+                    let os = parse_optional_os(&tbl, check::OS)?;
+                    let globs = read_string_or_list(&tbl, check::GLOBS)?;
+                    let tools = read_string_or_list(&tbl, check::TOOLS)?;
+                    let cmd = read_string_or_list(&tbl, check::CMD)?;
+                    let run_fn = tbl.get::<Option<Function>>(check::RUN)?;
                     let has_run = run_fn.is_some();
-                    let has_fix = tbl.get::<Option<Function>>(phase1::check::FIX)?.is_some();
+                    let has_fix = tbl.get::<Option<Function>>(check::FIX)?.is_some();
 
                     let callbacks = if matches!(capture_mode, CaptureMode::WithCallbacks) && has_run
                     {
@@ -223,9 +225,9 @@ fn bind_tool(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanErr
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
                     let bin = tbl
-                        .get::<Option<String>>(phase1::tool::BIN)?
+                        .get::<Option<String>>(tool::BIN)?
                         .unwrap_or_else(|| id.clone());
-                    let globs = read_string_or_list(&tbl, phase1::tool::GLOBS)?;
+                    let globs = read_string_or_list(&tbl, tool::GLOBS)?;
 
                     let mut builder = inner.borrow_mut();
                     let defined_in = builder.current_source.clone();
@@ -251,8 +253,8 @@ fn bind_component(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kib
             lua.create_function(move |lua, name: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
-                    let path: String = tbl.get(phase1::component::PATH)?;
-                    let packs = read_string_or_list(&tbl, phase1::component::USE)?;
+                    let path: String = tbl.get(component::PATH)?;
+                    let packs = read_string_or_list(&tbl, component::USE)?;
 
                     let mut builder = inner.borrow_mut();
                     let defined_in = builder.current_source.clone();
@@ -278,9 +280,9 @@ fn bind_profile(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kiban
             lua.create_function(move |lua, name: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
-                    let os = parse_optional_os(&tbl, phase1::profile::OS)?;
-                    let format: Option<String> = tbl.get(phase1::profile::FORMAT)?;
-                    let run = read_string_or_list(&tbl, phase1::profile::RUN)?;
+                    let os = parse_optional_os(&tbl, profile::OS)?;
+                    let format: Option<String> = tbl.get(profile::FORMAT)?;
+                    let run = read_string_or_list(&tbl, profile::RUN)?;
                     inner.borrow_mut().profiles.insert(
                         name.clone(),
                         ProfileSpec {
@@ -306,8 +308,8 @@ fn bind_overlay(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kiban
             lua.create_function(move |lua, name: String| {
                 let inner = Rc::clone(&st);
                 lua.create_function(move |_, tbl: Table| {
-                    let disable = read_string_or_list(&tbl, phase1::overlay::DISABLE)?;
-                    let run = read_string_or_list(&tbl, phase1::overlay::RUN)?;
+                    let disable = read_string_or_list(&tbl, overlay::DISABLE)?;
+                    let run = read_string_or_list(&tbl, overlay::RUN)?;
                     inner.borrow_mut().overlays.insert(
                         name.clone(),
                         OverlaySpec {
@@ -331,7 +333,7 @@ fn bind_size_budget(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), K
             phase1::SIZE_BUDGET,
             lua.create_function(move |_, tbl: Table| {
                 let compressed_max_bytes = tbl
-                    .get::<Option<i64>>(phase1::size_budget::COMPRESSED_MAX_BYTES)?
+                    .get::<Option<i64>>(size_budget::COMPRESSED_MAX_BYTES)?
                     .map(|val| {
                         u64::try_from(val).ok().ok_or_else(|| {
                             LuaError::RuntimeError(
@@ -342,7 +344,7 @@ fn bind_size_budget(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), K
                     })
                     .transpose()?;
                 let unpacked_max_bytes = tbl
-                    .get::<Option<i64>>(phase1::size_budget::UNPACKED_MAX_BYTES)?
+                    .get::<Option<i64>>(size_budget::UNPACKED_MAX_BYTES)?
                     .map(|val| {
                         u64::try_from(val).ok().ok_or_else(|| {
                             LuaError::RuntimeError(
@@ -353,7 +355,7 @@ fn bind_size_budget(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), K
                     })
                     .transpose()?;
                 let compression_level = tbl
-                    .get::<Option<i64>>(phase1::size_budget::COMPRESSION_LEVEL)?
+                    .get::<Option<i64>>(size_budget::COMPRESSION_LEVEL)?
                     .map(|val| {
                         u8::try_from(val)
                             .ok()
@@ -367,7 +369,7 @@ fn bind_size_budget(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), K
                     })
                     .transpose()?;
                 let warn_ratio = tbl
-                    .get::<Option<f64>>(phase1::size_budget::WARN_RATIO)?
+                    .get::<Option<f64>>(size_budget::WARN_RATIO)?
                     .map(|val| {
                         if val.is_finite() && val > 0.0 && val <= 1.0 {
                             Ok(val)

@@ -1,7 +1,7 @@
-use std::io::Write as _;
+use std::io::{self, Error, Write as _};
 use std::path::Path;
 use std::process::{Command, ExitCode, Output, Stdio};
-use std::{env, fs, io};
+use std::{env, fs};
 
 use indoc::{formatdoc, indoc};
 use kiban::core::plan::Plan;
@@ -24,7 +24,7 @@ fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
         .args(args)
         .output()?;
     if !out.status.success() {
-        return Err(io::Error::other(format!(
+        return Err(Error::other(format!(
             "git {:?} failed: {}",
             args,
             String::from_utf8_lossy(&out.stderr)

@@ -1,0 +1,11 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 7
+expression: __ctl_rendered
+---
+# kiban skill topics
+
+| Topic   | Command             | Summary                                                          |
+| ------- | ------------------- | ---------------------------------------------------------------- |
+| `packs` | `kiban skill packs` | External pack search paths, @std precedence, and plan inspection |
+| `ide`   | `kiban skill ide`   | IDE setup, LSP server, callback trust, Git hooks, and MCP        |

@@ -4,9 +4,10 @@
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, sync_channel};
-use std::{fs, thread};
+use std::thread::Builder;
 
 use kiban_core::cache::DuplicateFragment;
 use kiban_core::diagnostic::Diagnostic as KibanDiagnostic;
@@ -167,7 +168,7 @@ pub(super) enum SyntaxErrorPolicy {
 /// [`WarmupSnapshot`] without blocking LSP `initialize`.
 pub(super) fn spawn_warmup(repo_root: PathBuf, plan: Plan) -> Receiver<WarmupSnapshot> {
     let (tx, rx) = sync_channel(1);
-    let _ = thread::Builder::new()
+    let _ = Builder::new()
         .name("kiban-lsp-warmup".to_owned())
         .spawn(move || {
             let snapshot = build_warmup_snapshot(&repo_root, &plan);

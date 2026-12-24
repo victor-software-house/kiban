@@ -1,0 +1,295 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 7
+expression: __ctl_rendered
+---
+# kiban
+
+Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban LSP server. Use in repositories with .config/kiban.luau, .config/kiban/, kiban.luau, or .kiban/.
+
+## Rules
+
+- Keep Phase 1 files (`.config/kiban.luau`, `.config/kiban/*.luau`, `kiban.luau`, `.kiban/*.luau`) pure and free of IO.
+- Built-in `@std/*` packs always win over external packs with the same name.
+- Run `kiban trust` before repo-local Phase 2 callbacks execute inside `kiban lsp`.
+- Pass `--format json` (or `--json`) for machine-readable diagnostics without ANSI escapes.
+
+## Commands
+
+| Command               | Summary                                                                          | Hints                 |
+| --------------------- | -------------------------------------------------------------------------------- | --------------------- |
+| `kiban check`         | Run native rules and checks over repo files                                      | idempotent            |
+| `kiban fix`           | Apply fixes and formatters matching `kiban lsp`                                  | idempotent            |
+| `kiban commit-msg`    | Check a commit message or Git range                                              | read-only, idempotent |
+| `kiban hook head`     | Block direct pushes to protected branches                                        | read-only, idempotent |
+| `kiban hook pushed`   | Scan pushed commits for policy and secret errors                                 | read-only, idempotent |
+| `kiban hook lockfile` | Check lockfile drift against manifest edits                                      | read-only, idempotent |
+| `kiban ide setup`     | Write merged Luau types, baseline schema, and user tombi config                  | idempotent            |
+| `kiban lsp`           | Start the LSP server over stdio                                                  | none                  |
+| `kiban mcp`           | Start the MCP server over stdio                                                  | none                  |
+| `kiban plan`          | Read Phase 1 config and print the plan or needed tools                           | read-only, idempotent |
+| `kiban trust`         | Manage trust for repo LSP callbacks                                              | idempotent            |
+| `kiban check-size`    | Check stripped release binary size against configurable byte caps                | read-only, idempotent |
+| `kiban map`           | Render a token-capped Personalized `PageRank` map and utility hotspots           | read-only, idempotent |
+| `kiban preflight`     | Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and blast radius | read-only, idempotent |
+| `kiban search`        | Search workspace files with concrete-syntax Tree-sitter templates                | read-only, idempotent |
+| `kiban rewrite`       | Rewrite matched syntax templates with safe auto-parens and `EditPlan`            | idempotent            |
+| `kiban completion`    | Print the script that loads shell completion for this command                    | none                  |
+
+Run `kiban describe <command> --json` or `kiban <command> --help` for exact flags, defaults, and input schemas.
+
+### Inputs
+
+#### `kiban check`
+
+| Key                  | Type      | Required | Details                                                                              |
+| -------------------- | --------- | -------- | ------------------------------------------------------------------------------------ |
+| `baseline-from-ref`  | `string`  | no       | Gate only findings new relative to a Git ref without a committed baseline file       |
+| `cache-file`         | `string`  | no       | Path to the local cache file                                                         |
+| `cache-signing-key`  | `string`  | no       | Shared secret for BLAKE3 MAC checks on remote cache files                            |
+| `cache-url`          | `string`  | no       | Remote BLAKE3 cache URL (`https://`, `http://`, `file://`)                           |
+| `cache-write`        | `boolean` | no       | Upload updated cache snapshots to the remote cache; default: false                   |
+| `changed`            | `boolean` | no       | Check only files changed against the default branch; default: false                  |
+| `dir`                | `string`  | no       | Repo root path (defaults to current dir)                                             |
+| `dry-run`            | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false |
+| `fix`                | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                  |
+| `generated`          | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false   |
+| `min-confidence`     | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits              |
+| `no-cache`           | `boolean` | no       | Skip cached entries and write nothing to the local cache; default: false             |
+| `on-missing-reason`  | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                   |
+| `on-unused-disable`  | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                   |
+| `on-unused-ignore`   | `string`  | no       | Override unused-ignore audit level (`ignore`, `warn`, or `error`)                    |
+| `profile`            | `string`  | no       | Named profile from `kiban.luau` or `.kiban/*.luau`                                   |
+| `prune-suppressions` | `boolean` | no       | Lower saved counts in `.kiban/suppressions.toml` to match live hits; default: false  |
+| `quiet`              | `boolean` | no       | Suppress successful pretty output; default: false                                    |
+| `selectors`          | `array`   | no       | Optional rule, check, or group selectors (for example `rust/*`)                      |
+| `suppress-all`       | `boolean` | no       | Record current finding counts into `.kiban/suppressions.toml`; default: false        |
+| `timings`            | `boolean` | no       | Include per-rule timing totals in microseconds; default: false                       |
+
+#### `kiban fix`
+
+| Key              | Type      | Required | Details                                                                      |
+| ---------------- | --------- | -------- | ---------------------------------------------------------------------------- |
+| `changed`        | `boolean` | no       | Fix only files changed against the default branch; default: false            |
+| `dir`            | `string`  | no       | Repo root path (defaults to current dir)                                     |
+| `dry-run`        | `boolean` | no       | Preview edits as unified diffs without writing files to disk; default: false |
+| `min-confidence` | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits             |
+| `quiet`          | `boolean` | no       | Suppress successful pretty output; default: false                            |
+
+#### `kiban commit-msg`
+
+| Key     | Type      | Required | Details                                                       |
+| ------- | --------- | -------- | ------------------------------------------------------------- |
+| `dir`   | `string`  | no       | Repo root path (defaults to current dir)                      |
+| `file`  | `string`  | no       | Commit message file to check (such as `.git/COMMIT_EDITMSG`)  |
+| `quiet` | `boolean` | no       | Suppress successful pretty output; default: false             |
+| `rev`   | `string`  | no       | Check a Git ref or range (for example `HEAD` or `main..HEAD`) |
+| `stdin` | `boolean` | no       | Read the commit message from stdin; default: false            |
+
+#### `kiban hook head`
+
+| Key     | Type      | Required | Details                                           |
+| ------- | --------- | -------- | ------------------------------------------------- |
+| `dir`   | `string`  | no       | Repo root path (defaults to current dir)          |
+| `quiet` | `boolean` | no       | Suppress successful pretty output; default: false |
+
+#### `kiban hook pushed`
+
+| Key           | Type      | Required | Details                                                    |
+| ------------- | --------- | -------- | ---------------------------------------------------------- |
+| `dir`         | `string`  | no       | Repo root path (defaults to current dir)                   |
+| `no-gitleaks` | `boolean` | no       | Skip gitleaks when scanning pushed commits; default: false |
+| `quiet`       | `boolean` | no       | Suppress successful pretty output; default: false          |
+
+#### `kiban hook lockfile`
+
+| Key        | Type      | Required | Details                                                                    |
+| ---------- | --------- | -------- | -------------------------------------------------------------------------- |
+| `dir`      | `string`  | no       | Repo root path (defaults to current dir)                                   |
+| `pre-push` | `boolean` | no       | Run in Git `pre-push` mode and read ref updates from stdin; default: false |
+| `quiet`    | `boolean` | no       | Suppress successful pretty output; default: false                          |
+
+#### `kiban ide setup`
+
+| Key     | Type      | Required | Details                                           |
+| ------- | --------- | -------- | ------------------------------------------------- |
+| `dir`   | `string`  | no       | Repo root path (defaults to current dir)          |
+| `quiet` | `boolean` | no       | Suppress successful pretty output; default: false |
+
+#### `kiban lsp`
+
+| Key                             | Type      | Required | Details                                                                                   |
+| ------------------------------- | --------- | -------- | ----------------------------------------------------------------------------------------- |
+| `debounce-ms`                   | `integer` | no       | Debounce delay in milliseconds before cross-file peer refresh runs                        |
+| `dir`                           | `string`  | no       | Repo root overriding LSP `workspaceFolders` or `rootUri`                                  |
+| `no-skip-peers-on-syntax-error` | `boolean` | no       | Run cross-file peer checks even while the active buffer has syntax errors; default: false |
+| `quiet`                         | `boolean` | no       | Suppress successful pretty output; default: false                                         |
+
+#### `kiban mcp`
+
+| Key     | Type      | Required | Details                                           |
+| ------- | --------- | -------- | ------------------------------------------------- |
+| `quiet` | `boolean` | no       | Suppress successful pretty output; default: false |
+
+#### `kiban plan`
+
+| Key         | Type      | Required | Details                                                                    |
+| ----------- | --------- | -------- | -------------------------------------------------------------------------- |
+| `component` | `string`  | no       | Named component to filter active checks and tools                          |
+| `dir`       | `string`  | no       | Repo root path (defaults to current dir)                                   |
+| `overlay`   | `string`  | no       | Named overlay merged on top of the selected profile                        |
+| `profile`   | `string`  | no       | Named profile to filter active checks and tools                            |
+| `quiet`     | `boolean` | no       | Suppress successful pretty output; default: false                          |
+| `tools`     | `boolean` | no       | Print only the sorted list of tools needed for this filter; default: false |
+
+#### `kiban trust`
+
+| Key      | Type      | Required | Details                                                        |
+| -------- | --------- | -------- | -------------------------------------------------------------- |
+| `dir`    | `string`  | no       | Repo root path (defaults to current dir)                       |
+| `list`   | `boolean` | no       | List all trusted repo paths; default: false                    |
+| `quiet`  | `boolean` | no       | Suppress successful pretty output; default: false              |
+| `revoke` | `boolean` | no       | Revoke trust for the repo; default: false                      |
+| `status` | `boolean` | no       | Print whether the repo is trusted or untrusted; default: false |
+
+#### `kiban check-size`
+
+| Key                    | Type      | Required | Details                                                                  |
+| ---------------------- | --------- | -------- | ------------------------------------------------------------------------ |
+| `binary`               | `string`  | no       | Path to the stripped release binary (defaults to `target/release/kiban`) |
+| `compressed-max-bytes` | `integer` | no       | Override maximum compressed archive size in bytes                        |
+| `compression-level`    | `integer` | no       | Override gzip compression level (`1` through `9`)                        |
+| `dir`                  | `string`  | no       | Repo root path (defaults to current dir)                                 |
+| `quiet`                | `boolean` | no       | Suppress successful pretty output; default: false                        |
+| `unpacked-max-bytes`   | `integer` | no       | Override maximum unpacked binary size in bytes                           |
+| `warn-ratio`           | `number`  | no       | Override headroom warning ratio (`0.0 &lt; ratio &lt;= 1.0`)             |
+
+#### `kiban map`
+
+| Key                   | Type      | Required | Details                                                                    |
+| --------------------- | --------- | -------- | -------------------------------------------------------------------------- |
+| `collision-min-score` | `number`  | no       | Override minimum symbol clash score in `[0.0, 1.0]`                        |
+| `dir`                 | `string`  | no       | Repo root path (defaults to current dir)                                   |
+| `file-context`        | `string`  | no       | Render only cross-file declarations referenced by this file                |
+| `focus`               | `array`   | no       | Focused file paths boosted in Personalized `PageRank`                      |
+| `include-tests`       | `boolean` | no       | Include test files in cross-module symbol clash detection; default: false  |
+| `mention`             | `array`   | no       | Symbol names boosted in graph edge weighting                               |
+| `module-api`          | `string`  | no       | Render exported declarations for one module or directory prefix            |
+| `no-hotspots`         | `boolean` | no       | Omit the Shared Utility Hotspots and clash summary section; default: false |
+| `quiet`               | `boolean` | no       | Suppress successful pretty output; default: false                          |
+| `tokens`              | `integer` | no       | Maximum token budget for the rendered skeleton                             |
+
+#### `kiban preflight`
+
+| Key                      | Type      | Required | Details                                                                           |
+| ------------------------ | --------- | -------- | --------------------------------------------------------------------------------- |
+| `blast-radius-depth`     | `integer` | no       | Maximum caller hops for blast-radius traversal                                    |
+| `collision-min-score`    | `number`  | no       | Override minimum symbol clash score in `[0.0, 1.0]`                               |
+| `dir`                    | `string`  | no       | Repo root path (defaults to current dir)                                          |
+| `include-tests`          | `boolean` | no       | Include test files in clash detection; default: false                             |
+| `max-results`            | `integer` | no       | Maximum results returned per section                                              |
+| `name`                   | `string`  | yes      | Proposed or edited symbol name                                                    |
+| `no-observed-boundaries` | `boolean` | no       | Disable zero-config observed module boundary warnings; default: false             |
+| `quiet`                  | `boolean` | no       | Suppress successful pretty output; default: false                                 |
+| `signature`              | `string`  | no       | Optional declaration signature for arity matching                                 |
+| `snippet`                | `string`  | no       | Optional code snippet (or `-` to read from stdin) for clone and boundary previews |
+| `target`                 | `string`  | yes      | Repository-relative target file path for the proposed symbol or edit              |
+
+#### `kiban search`
+
+| Key       | Type      | Required | Details                                                                  |
+| --------- | --------- | -------- | ------------------------------------------------------------------------ |
+| `dir`     | `string`  | no       | Repo root path (defaults to current dir)                                 |
+| `lang`    | `string`  | yes      | Target Tree-sitter language key (for example `rust`, `typescript`, `go`) |
+| `pattern` | `string`  | yes      | Concrete-syntax pattern with `$VAR`, `$_`, and `$$$ARGS` slots           |
+| `quiet`   | `boolean` | no       | Suppress successful pretty output; default: false                        |
+| `where`   | `string`  | no       | Optional pure sandboxed Luau boolean filter receiving `captures`         |
+
+#### `kiban rewrite`
+
+| Key              | Type      | Required | Details                                                                  |
+| ---------------- | --------- | -------- | ------------------------------------------------------------------------ |
+| `dir`            | `string`  | no       | Repo root path (defaults to current dir)                                 |
+| `dry-run`        | `boolean` | no       | Preview unified diffs without writing changes to disk; default: false    |
+| `lang`           | `string`  | yes      | Target Tree-sitter language key (for example `rust`, `typescript`, `go`) |
+| `min-confidence` | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits         |
+| `no-auto-parens` | `boolean` | no       | Disable Tree-sitter re-parse auto-parenthesization; default: false       |
+| `pattern`        | `string`  | yes      | Concrete-syntax search pattern                                           |
+| `quiet`          | `boolean` | no       | Suppress successful pretty output; default: false                        |
+| `replace`        | `string`  | yes      | Concrete-syntax replacement template                                     |
+| `transform`      | `string`  | no       | Optional pure sandboxed Luau transform body returning replacement text   |
+| `where`          | `string`  | no       | Optional pure sandboxed Luau boolean filter receiving `captures`         |
+
+#### `kiban completion`
+
+| Key     | Type      | Required | Details                                                                                                            |
+| ------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `quiet` | `boolean` | no       | Suppress successful pretty output; default: false                                                                  |
+| `shell` | `string`  | yes      | Shell to load completion into: bash, zsh, fish, powershell, or elvish; values: bash, zsh, fish, powershell, elvish |
+
+## Examples
+
+| Task                                                             | Command                                                                             |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Inspect active configuration and required tools                  | `kiban plan --profile pre-push --tools --json`                                      |
+| Evaluate active rules and Luau checks as JSON                    | `kiban check --format json`                                                         |
+| Seed or prune count-ratchet suppressions                         | `kiban check --suppress-all && kiban check --prune-suppressions`                    |
+| Gate new findings against a git ref                              | `kiban check --baseline-from-ref origin/main`                                       |
+| Render a token-capped workspace map with utility hotspots        | `kiban map --tokens 1024 --json`                                                    |
+| Run a pre-write clash, clone, boundary, and blast-radius gate    | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json` |
+| Search or preview syntax template rewrites with safe auto-parens | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`     |
+| Apply safe autofixes across changed files                        | `kiban fix --changed`                                                               |
+| Regenerate merged Luau type declarations and JSON Schema         | `kiban ide setup --json`                                                            |
+| Check a stripped release binary against size caps                | `kiban check-size target/release/kiban --json`                                      |
+
+## Output, input, and environment
+
+- Pass `--json` (or `--format json`) for machine-readable output; JSON never contains ANSI escape codes.
+- Pass `--input <FILE>` (or `--input -` with `--input-format <FORMAT>`) to populate flags from structured input.
+- Environment bindings: `KIBAN_COLOR`, `KIBAN_FORMAT`, `KIBAN_INPUT`, `KIBAN_INPUT_FORMAT`, `KIBAN_JSON`, `KIBAN_QUIET`, `KIBAN_STREAM` (command-line flags always win).
+
+## Error kinds
+
+| Kind      | Exit code | Description                                   |
+| --------- | --------: | --------------------------------------------- |
+| `runtime` |         1 | Config, rule evaluation, hook, or I/O failure |
+| `usage`   |         2 | Invalid CLI arguments, profile, or selector   |
+
+## Topics
+
+| Topic   | Command             | Summary                                                          |
+| ------- | ------------------- | ---------------------------------------------------------------- |
+| `packs` | `kiban skill packs` | External pack search paths, @std precedence, and plan inspection |
+| `ide`   | `kiban skill ide`   | IDE setup, LSP server, callback trust, Git hooks, and MCP        |
+
+## Topic: packs
+
+External pack search paths, @std precedence, and plan inspection
+
+### Pack resolution order
+
+Built-in `@std/*` packs always take precedence over external packs with the same name. External packs resolve from:
+
+- `.config/kiban/packs/` and `.kiban/packs/` inside the repository
+- `.pm/kiban/` and `$PM_STATE_DIR/env/<hash>/kiban/` (managed by `pm`)
+- `$KIBAN_PACKS_DIR`
+- `<prefix>/share/kiban/`
+
+Inspect active config, packs, and required tools with `kiban plan --json` or `kiban plan --profile pre-push --tools`.
+
+## Topic: ide
+
+IDE setup, LSP server, callback trust, Git hooks, and MCP
+
+### IDE setup and LSP server
+
+- Run `kiban ide setup --json` to regenerate merged Luau type declarations and the baseline JSON Schema.
+- Start the language server over stdio with `kiban lsp [--dir <path>]`.
+- Manage trust for repository-local Phase 2 callbacks with `kiban trust`, `kiban trust --status`, `kiban trust --list`, and `kiban trust --revoke`.
+
+### Git hooks and MCP
+
+- Run native Git hook checks with `kiban hook head`, `kiban hook pushed`, `kiban hook lockfile`, and `kiban commit-msg`.
+- Start the embedded MCP server over stdio with `kiban mcp`.
+
+[kiban:skill] end of guide v<VERSION>

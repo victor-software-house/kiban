@@ -1,0 +1,62 @@
+---
+source: crates/cli/tests/it/surface.rs
+assertion_line: 7
+expression: __ctl_rendered
+---
+Usage: kiban check-size [OPTIONS] [BINARY]
+
+Check stripped release binary size against configurable byte caps
+
+Arguments
+┌──┬────────┬──┬──────────────────────────────────────────────────┐
+│  ┆ BINARY ┆  ┆ Path to the stripped release binary (defaults to │
+│  ┆        ┆  ┆ `target/release/kiban`)                          │
+└──┴────────┴──┴──────────────────────────────────────────────────┘
+
+Options
+┌──┬────────────────────────┬───────┬──────────────────────────────────────────┐
+│  ┆ --dir                  ┆ PATH  ┆ Repo root path (defaults to current dir) │
+│  ┆                        ┆       ┆ [env: KIBAN_DIR]                         │
+│  ┆ --compressed-max-bytes ┆ BYTES ┆ Override maximum compressed archive size │
+│  ┆                        ┆       ┆ in bytes [env:                           │
+│  ┆                        ┆       ┆ KIBAN_COMPRESSED_MAX_BYTES]              │
+│  ┆ --unpacked-max-bytes   ┆ BYTES ┆ Override maximum unpacked binary size in │
+│  ┆                        ┆       ┆ bytes [env: KIBAN_UNPACKED_MAX_BYTES]    │
+│  ┆ --compression-level    ┆ LEVEL ┆ Override gzip compression level (`1`     │
+│  ┆                        ┆       ┆ through `9`) [env:                       │
+│  ┆                        ┆       ┆ KIBAN_COMPRESSION_LEVEL]                 │
+│  ┆ --warn-ratio           ┆ RATIO ┆ Override headroom warning ratio (`0.0 <  │
+│  ┆                        ┆       ┆ ratio <= 1.0`) [env: KIBAN_WARN_RATIO]   │
+└──┴────────────────────────┴───────┴──────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────┬───────────────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github] ┆ Output representation [env:       │
+│    ┆            ┆                        ┆ KIBAN_FORMAT]                     │
+│ -c ┆ --color    ┆ [auto|always|never]    ┆ Pretty-output colour policy. JSON │
+│    ┆            ┆                        ┆ never contains ANSI [default:     │
+│    ┆            ┆                        ┆ auto] [env: KIBAN_COLOR]          │
+│    ┆ --no-color ┆                        ┆ Force colourless pretty output.   │
+│    ┆            ┆                        ┆ Wins over `--color`               │
+│ -q ┆ --quiet    ┆                        ┆ Suppress successful pretty output │
+│    ┆            ┆                        ┆ [env: KIBAN_QUIET]                │
+│    ┆ --stream   ┆                        ┆ Write each record when the        │
+│    ┆            ┆                        ┆ command produces it [env:         │
+│    ┆            ┆                        ┆ KIBAN_STREAM]                     │
+│    ┆ --json     ┆                        ┆ Shorthand for `--format json`     │
+│    ┆            ┆                        ┆ [env: KIBAN_JSON]                 │
+└────┴────────────┴────────────────────────┴───────────────────────────────────┘
+
+Input
+┌──┬────────────────┬────────┬────────────────────────────────────────────────┐
+│  ┆ --input        ┆ FILE   ┆ Fill this command's arguments from a document; │
+│  ┆                ┆        ┆ `-` reads stdin [env: KIBAN_INPUT]             │
+│  ┆ --input-format ┆ [json] ┆ The document's format, which stdin needs; a    │
+│  ┆                ┆        ┆ file's extension names it otherwise [env:      │
+│  ┆                ┆        ┆ KIBAN_INPUT_FORMAT]                            │
+└──┴────────────────┴────────┴────────────────────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

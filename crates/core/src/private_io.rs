@@ -1,8 +1,9 @@
 //! Private file IO, file locks, and server hardening via [`unixd_os`].
 
+use std::io::{Error, ErrorKind};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::{fs, io, process};
+use std::{fs, process};
 
 #[cfg(unix)]
 use unixd_os::hardening;
@@ -211,13 +212,13 @@ fn refuse_non_regular_target(path: &Path) -> Result<(), KibanError> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.file_type().is_file() => Err(KibanError::io(
             path,
-            io::Error::new(
-                io::ErrorKind::PermissionDenied,
+            Error::new(
+                ErrorKind::PermissionDenied,
                 "refusing to overwrite symlink or non-regular file",
             ),
         )),
         Ok(_) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
         Err(err) => Err(KibanError::io(path, err)),
     }
 }
@@ -227,13 +228,13 @@ fn path_error_to_kiban(path: &Path, err: PathError) -> KibanError {
     match err {
         PathError::UnsafePath => KibanError::io(
             path,
-            io::Error::new(
-                io::ErrorKind::PermissionDenied,
+            Error::new(
+                ErrorKind::PermissionDenied,
                 "path is not private to the current user",
             ),
         ),
         PathError::Io(io_err) => KibanError::io(path, io_err),
-        other => KibanError::io(path, io::Error::other(other.to_string())),
+        other => KibanError::io(path, Error::other(other.to_string())),
     }
 }
 
@@ -242,16 +243,19 @@ fn lock_error_to_kiban(path: &Path, err: LockError) -> KibanError {
     match err {
         LockError::UnsafePath => KibanError::io(
             path,
-            io::Error::new(
-                io::ErrorKind::PermissionDenied,
+            Error::new(
+                ErrorKind::PermissionDenied,
                 "lock path is not a user-owned regular file",
             ),
         ),
         LockError::AlreadyHeld => KibanError::io(
             path,
-            io::Error::new(io::ErrorKind::WouldBlock, "lock is already held"),
+            Error::new(ErrorKind::WouldBlock, "lock is already held"),
         ),
         LockError::Io(io_err) => KibanError::io(path, io_err),
-        other => KibanError::io(path, io::Error::other(other.to_string())),
+        other => KibanError::io(path, Error::other(other.to_string())),
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests;

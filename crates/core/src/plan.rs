@@ -3,10 +3,13 @@
 mod baseline;
 mod edit_plan;
 mod policy;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 pub use self::baseline::{
     BaselineMatchTier, BaselineRow, DEFAULT_CONTEXT_WEIGHT, DEFAULT_DICE_LCS_FLOOR,
@@ -316,7 +319,7 @@ pub struct Plan {
     pub disabled: BTreeSet<String>,
     /// Per-rule or per-tool JSON overrides declared via `configure "<id>" { ...
     /// }`.
-    pub overrides: BTreeMap<String, serde_json::Value>,
+    pub overrides: BTreeMap<String, Value>,
     /// Registered structural and document rules.
     pub rules: Vec<RuleSpec>,
     /// Registered custom checks.
@@ -351,12 +354,12 @@ impl Plan {
     pub fn resolve_lsp_policy(&self) -> LspPolicyConfig {
         let mut cfg = LspPolicyConfig::default();
         if let Some(val) = self.overrides.get("lsp") {
-            if let Some(ms) = val.get("debounce_ms").and_then(serde_json::Value::as_u64) {
+            if let Some(ms) = val.get("debounce_ms").and_then(Value::as_u64) {
                 cfg.debounce_ms = ms;
             }
             if let Some(skip) = val
                 .get("skip_peers_on_syntax_error")
-                .and_then(serde_json::Value::as_bool)
+                .and_then(Value::as_bool)
             {
                 cfg.skip_peers_on_syntax_error = skip;
             }
@@ -370,19 +373,13 @@ impl Plan {
     pub fn resolve_tiebreak_config(&self) -> TiebreakConfig {
         let mut cfg = TiebreakConfig::default();
         if let Some(val) = self.overrides.get("baseline") {
-            if let Some(floor) = val
-                .get("dice_lcs_floor")
-                .and_then(serde_json::Value::as_f64)
-            {
+            if let Some(floor) = val.get("dice_lcs_floor").and_then(Value::as_f64) {
                 cfg.dice_lcs_floor = floor;
             }
-            if let Some(lw) = val.get("line_weight").and_then(serde_json::Value::as_f64) {
+            if let Some(lw) = val.get("line_weight").and_then(Value::as_f64) {
                 cfg.line_weight = lw;
             }
-            if let Some(cw) = val
-                .get("context_weight")
-                .and_then(serde_json::Value::as_f64)
-            {
+            if let Some(cw) = val.get("context_weight").and_then(Value::as_f64) {
                 cfg.context_weight = cw;
             }
         }

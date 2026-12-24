@@ -1,4 +1,4 @@
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 use std::{env, fs};
@@ -93,12 +93,12 @@ impl LspClient {
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| io::Error::other("missing lsp stdin"))?;
+            .ok_or_else(|| Error::other("missing lsp stdin"))?;
         let stdout = BufReader::new(
             child
                 .stdout
                 .take()
-                .ok_or_else(|| io::Error::other("missing lsp stdout"))?,
+                .ok_or_else(|| Error::other("missing lsp stdout"))?,
         );
         let mut client = Self {
             child,
@@ -115,14 +115,14 @@ impl LspClient {
             }),
         )?;
         if init_resp.get("result").is_none() {
-            return Err(io::Error::other(format!("initialize failed: {init_resp}")));
+            return Err(Error::other(format!("initialize failed: {init_resp}")));
         }
         client.notify("initialized", &json!({}))?;
         Ok(client)
     }
 
     fn send(&mut self, msg: &Value) -> io::Result<()> {
-        let payload = serde_json::to_string(msg).map_err(io::Error::other)?;
+        let payload = serde_json::to_string(msg).map_err(Error::other)?;
         let mut header = format!("Content-Length: {}", payload.len()).into_bytes();
         header.extend_from_slice(b"\r\n\r\n");
         self.stdin.write_all(&header)?;
@@ -136,8 +136,8 @@ impl LspClient {
             let mut line = String::new();
             let n = self.stdout.read_line(&mut line)?;
             if n == 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
+                return Err(Error::new(
+                    ErrorKind::UnexpectedEof,
                     "unexpected EOF reading LSP response",
                 ));
             }
@@ -149,10 +149,10 @@ impl LspClient {
                 content_len = rest.trim().parse::<usize>().ok();
             }
         }
-        let len = content_len.ok_or_else(|| io::Error::other("missing Content-Length header"))?;
+        let len = content_len.ok_or_else(|| Error::other("missing Content-Length header"))?;
         let mut buf = vec![0u8; len];
         self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(io::Error::other)
+        serde_json::from_slice(&buf).map_err(Error::other)
     }
 
     fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
@@ -222,19 +222,19 @@ impl LspClient {
         resp["result"][0]["newText"]
             .as_str()
             .map(str::to_owned)
-            .ok_or_else(|| io::Error::other(format!("missing formatted text: {resp}")))
+            .ok_or_else(|| Error::other(format!("missing formatted text: {resp}")))
     }
 
     fn shutdown(mut self) -> io::Result<()> {
         let resp = self.request("shutdown", &Value::Null)?;
         if resp.get("error").is_some() {
-            return Err(io::Error::other(format!("shutdown error: {resp}")));
+            return Err(Error::other(format!("shutdown error: {resp}")));
         }
         self.notify("exit", &Value::Null)?;
         drop(self.stdin);
         let status = self.child.wait()?;
         if !status.success() {
-            return Err(io::Error::other(format!("kiban lsp exited with {status}")));
+            return Err(Error::other(format!("kiban lsp exited with {status}")));
         }
         Ok(())
     }

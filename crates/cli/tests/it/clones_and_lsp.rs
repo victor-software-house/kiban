@@ -1,5 +1,5 @@
 use std::fmt::Write as _;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -27,7 +27,7 @@ fn run_git(dir: &Path, args: &[&str]) -> io::Result<()> {
         .env("GIT_COMMITTER_EMAIL", "kiban-test@example.com")
         .status()?;
     if !status.success() {
-        return Err(io::Error::other(format!("git {args:?} failed: {status}")));
+        return Err(Error::other(format!("git {args:?} failed: {status}")));
     }
     Ok(())
 }
@@ -349,12 +349,12 @@ impl LiveLspClient {
         let stdin = child
             .stdin
             .take()
-            .ok_or_else(|| io::Error::other("missing stdin"))?;
+            .ok_or_else(|| Error::other("missing stdin"))?;
         let stdout = BufReader::new(
             child
                 .stdout
                 .take()
-                .ok_or_else(|| io::Error::other("missing stdout"))?,
+                .ok_or_else(|| Error::other("missing stdout"))?,
         );
         let mut client = Self {
             child,
@@ -371,7 +371,7 @@ impl LiveLspClient {
             }),
         )?;
         if resp.get("result").is_none() {
-            return Err(io::Error::other(format!("initialize failed: {resp}")));
+            return Err(Error::other(format!("initialize failed: {resp}")));
         }
         client.notify("initialized", &json!({}))?;
         Ok(client)
@@ -389,7 +389,7 @@ impl LiveLspClient {
             let mut line = String::new();
             let read = self.stdout.read_line(&mut line)?;
             if read == 0 {
-                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "lsp eof"));
+                return Err(Error::new(ErrorKind::UnexpectedEof, "lsp eof"));
             }
             if line == "\r\n" || line == "\n" {
                 break;
@@ -400,7 +400,7 @@ impl LiveLspClient {
         }
         let mut buf = vec![0u8; content_len];
         self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(io::Error::other)
+        serde_json::from_slice(&buf).map_err(Error::other)
     }
 
     fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
@@ -454,8 +454,8 @@ impl LiveLspClient {
                 return Ok(list);
             }
         }
-        Err(io::Error::new(
-            io::ErrorKind::TimedOut,
+        Err(Error::new(
+            ErrorKind::TimedOut,
             "expected publishDiagnostics did not arrive",
         ))
     }

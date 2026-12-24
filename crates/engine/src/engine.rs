@@ -27,6 +27,7 @@ use kiban_syntax::ignore::{apply_suppressions_with_config, collect_suppressions_
 use kiban_syntax::lang::Language;
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 use serde::Serialize;
+use serde_json::Value;
 
 use self::duplicates::{
     BaselineErrors, DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions,
@@ -496,19 +497,15 @@ fn effective_ignore_config(plan: &Plan, options: &CheckOptions) -> IgnoreConfig 
 pub(crate) fn effective_disable_from_plan(plan: &Plan) -> DisableConfig {
     let mut cfg = plan.disable_config.clone();
     if let Some(val) = plan.overrides.get("disable") {
-        if let Some(prefix) = val.get("prefix").and_then(serde_json::Value::as_str) {
+        if let Some(prefix) = val.get("prefix").and_then(Value::as_str) {
             prefix.clone_into(&mut cfg.prefix);
         }
-        if let Some(raw) = val
-            .get("on_unused_disable")
-            .and_then(serde_json::Value::as_str)
+        if let Some(raw) = val.get("on_unused_disable").and_then(Value::as_str)
             && let Ok(parsed) = AuditLevel::parse(raw)
         {
             cfg.on_unused_disable = parsed;
         }
-        if let Some(raw) = val
-            .get("on_missing_reason")
-            .and_then(serde_json::Value::as_str)
+        if let Some(raw) = val.get("on_missing_reason").and_then(Value::as_str)
             && let Ok(parsed) = AuditLevel::parse(raw)
         {
             cfg.on_missing_reason = parsed;
@@ -534,60 +531,54 @@ fn effective_disable_config(plan: &Plan, options: &CheckOptions) -> DisableConfi
 pub(crate) fn effective_generated_from_plan(plan: &Plan) -> GeneratedFilterConfig {
     let mut cfg = GeneratedFilterConfig::default();
     if let Some(val) = plan.overrides.get("generated") {
-        if let Some(skip) = val
-            .get("skip_generated")
-            .and_then(serde_json::Value::as_bool)
-        {
+        if let Some(skip) = val.get("skip_generated").and_then(Value::as_bool) {
             cfg.skip_generated = skip;
         }
         if let Some(bytes) = val
             .get("header_scan_bytes")
-            .and_then(serde_json::Value::as_u64)
+            .and_then(Value::as_u64)
             .and_then(|n| usize::try_from(n).ok())
         {
             cfg.header_scan_bytes = bytes;
         }
-        if let Some(arr) = val.get("markers").and_then(serde_json::Value::as_array) {
+        if let Some(arr) = val.get("markers").and_then(Value::as_array) {
             cfg.markers = arr
                 .iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))
                 .collect();
         }
-        if let Some(arr) = val.get("patterns").and_then(serde_json::Value::as_array) {
+        if let Some(arr) = val.get("patterns").and_then(Value::as_array) {
             cfg.patterns = arr
                 .iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))
                 .collect();
         }
         if let Some(mini) = val.get("minified") {
-            if let Some(en) = mini.get("enabled").and_then(serde_json::Value::as_bool) {
+            if let Some(en) = mini.get("enabled").and_then(Value::as_bool) {
                 cfg.minified.enabled = en;
             }
             if let Some(n) = mini
                 .get("sample_bytes")
-                .and_then(serde_json::Value::as_u64)
+                .and_then(Value::as_u64)
                 .and_then(|v| usize::try_from(v).ok())
             {
                 cfg.minified.sample_bytes = n;
             }
             if let Some(n) = mini
                 .get("min_size")
-                .and_then(serde_json::Value::as_u64)
+                .and_then(Value::as_u64)
                 .and_then(|v| usize::try_from(v).ok())
             {
                 cfg.minified.min_size = n;
             }
             if let Some(n) = mini
                 .get("min_max_line_len")
-                .and_then(serde_json::Value::as_u64)
+                .and_then(Value::as_u64)
                 .and_then(|v| usize::try_from(v).ok())
             {
                 cfg.minified.min_max_line_len = n;
             }
-            if let Some(ratio) = mini
-                .get("max_whitespace_ratio")
-                .and_then(serde_json::Value::as_f64)
-            {
+            if let Some(ratio) = mini.get("max_whitespace_ratio").and_then(Value::as_f64) {
                 cfg.minified.max_whitespace_ratio = ratio;
             }
         }

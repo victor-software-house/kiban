@@ -8,6 +8,7 @@ mod tests;
 
 use std::collections::HashMap;
 
+use blake3::Hasher;
 use kiban_syntax::Node;
 use kiban_syntax::lang::Language;
 
@@ -368,7 +369,7 @@ fn canonical_op_bytes(op: &str) -> &'static [u8] {
 }
 
 fn operand_order_key(tokens: &[SpstToken<'_>]) -> (usize, u64) {
-    let mut h = blake3::Hasher::new();
+    let mut h = Hasher::new();
     let mut weight = 0usize;
     for tok in tokens {
         weight += tok.weight();
@@ -489,7 +490,7 @@ pub fn hash_spst_tokens(
     ident_mode: IdentifierMode,
     lit_mode: LiteralMode,
 ) -> String {
-    let mut hasher = blake3::Hasher::new();
+    let mut hasher = Hasher::new();
     hasher.update(lang_key.as_bytes());
     hasher.update(&[0u8]);
 

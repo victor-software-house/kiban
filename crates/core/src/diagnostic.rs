@@ -1,6 +1,6 @@
 //! Diagnostic spans, text edits, and output formatters.
 
-use std::io::{self, Write};
+use std::io::{self, Error, Write};
 
 use serde::{Deserialize, Serialize};
 
@@ -163,7 +163,7 @@ pub fn write_diagnostics(
         }
         OutputFormat::Json => {
             let rendered = serde_json::to_string_pretty(diagnostics)
-                .map_err(|err| io::Error::other(err.to_string()))?;
+                .map_err(|err| Error::other(err.to_string()))?;
             writeln!(out, "{rendered}")
         }
     }

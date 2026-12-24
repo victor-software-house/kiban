@@ -14,6 +14,7 @@ use kiban_core::error::KibanError;
 use kiban_core::plan::{Plan, SanityConfig, Severity};
 use kiban_syntax::Tree;
 use kiban_syntax::lang::Language;
+use serde_json::Value;
 
 pub use self::comments::COMMENTS_NO_HISTORY_RULE;
 use self::comments::CommentHistoryRules;
@@ -62,7 +63,7 @@ impl CompiledRules {
         let mut rule_allows: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
         for (rule_id, cfg) in &plan.overrides {
-            if let Some(arr) = cfg.get("allow").and_then(serde_json::Value::as_array) {
+            if let Some(arr) = cfg.get("allow").and_then(Value::as_array) {
                 let entries: Vec<String> = arr
                     .iter()
                     .filter_map(|item| item.as_str().map(str::to_owned))

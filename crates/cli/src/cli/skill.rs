@@ -1,14 +1,16 @@
-//! Progressive three-tier `SKILL.md` declaration for `kiban`.
+//! Skill doc and command metadata for `kiban`.
 
+use ctl_core::catalog::{CommandHints, CommandMeta, ErrorKindDoc, Exposure};
 use ctl_core::prelude::*;
 
-/// Builds the three-tier progressive skill document served by `kiban skill`.
+/// Builds the skill doc for `kiban skill`.
 pub(super) fn skill_doc() -> SkillDoc {
     skill! {
         description: "Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban LSP server. Use in repositories with .config/kiban.luau, .config/kiban/, kiban.luau, or .kiban/.",
         license: "MIT",
         compatibility: "Requires `kiban` on PATH.",
         allowed_tools: ["Bash(kiban:*)"],
+        align_tables;
 
         section("Rules") {
             ul {
@@ -115,4 +117,82 @@ pub(super) fn skill_doc() -> SkillDoc {
             }
         }
     }
+}
+
+/// Returns command metadata, safety hints, and error kinds for `kiban`.
+pub(super) fn command_meta() -> Vec<CommandMeta> {
+    let usage = ErrorKindDoc::new("usage", 2, "Invalid CLI arguments, profile, or selector");
+    let runtime = ErrorKindDoc::new(
+        "runtime",
+        1,
+        "Config, rule evaluation, hook, or I/O failure",
+    );
+
+    vec![
+        CommandMeta::new(["check"])
+            .hints(CommandHints::new().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["fix"])
+            .hints(CommandHints::new().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["commit-msg"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["hook", "head"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(runtime.clone()),
+        CommandMeta::new(["hook", "pushed"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(runtime.clone()),
+        CommandMeta::new(["hook", "lockfile"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(runtime.clone()),
+        CommandMeta::new(["ide", "setup"])
+            .hints(CommandHints::new().idempotent())
+            .error(runtime.clone()),
+        CommandMeta::new(["lsp"])
+            .expose(Exposure::default().hide_from_mcp())
+            .error(runtime.clone()),
+        CommandMeta::new(["mcp"])
+            .expose(Exposure::default().hide_from_mcp())
+            .error(runtime.clone()),
+        CommandMeta::new(["plan"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone())
+            .as_resource(),
+        CommandMeta::new(["trust"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["check-size"])
+            .expose(Exposure::default().hide_from_mcp())
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["map"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["preflight"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["search"])
+            .hints(CommandHints::new().read_only().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
+        CommandMeta::new(["rewrite"])
+            .hints(CommandHints::new().idempotent())
+            .error(usage)
+            .error(runtime),
+    ]
 }
