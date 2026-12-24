@@ -119,7 +119,7 @@ pub fn evaluate_polyglot_structure(
 
     let mut out = Vec::new();
     let mut dir_counts: BTreeMap<(String, String), usize> = BTreeMap::new();
-    let mut sample_paths: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut dir_caps: BTreeMap<(String, String), (Option<usize>, Option<usize>)> = BTreeMap::new();
 
     for file in discovered {
         let rel = file.display_path.as_str();
@@ -135,9 +135,14 @@ pub fn evaluate_polyglot_structure(
         );
         let dir = parent_dir(rel).to_owned();
         let bucket = (lang_key.to_owned(), dir);
-        sample_paths
+        let file_dir_cap = (cap.warn_dir_files, cap.max_dir_files);
+        dir_caps
             .entry(bucket.clone())
-            .or_insert_with(|| rel.to_owned());
+            .and_modify(|(warn, max)| {
+                *warn = strictest_cap(*warn, file_dir_cap.0);
+                *max = strictest_cap(*max, file_dir_cap.1);
+            })
+            .or_insert(file_dir_cap);
         *dir_counts.entry(bucket).or_insert(0) += 1;
 
         if cap.warn_lines.is_none() && cap.max_lines.is_none() {
@@ -151,27 +156,29 @@ pub fn evaluate_polyglot_structure(
     }
 
     for ((lang_key, dir), count) in dir_counts {
-        let probe = sample_paths
-            .get(&(lang_key.clone(), dir.clone()))
-            .map_or("", String::as_str);
-        let cap = resolve_cap(
-            &lang_key,
-            probe,
-            &global_cap,
-            &opts.languages,
-            &compiled_overrides,
-        );
+        let (warn_dir_files, max_dir_files) = dir_caps
+            .get(&(lang_key, dir.clone()))
+            .copied()
+            .unwrap_or((None, None));
         check_metric(
             if dir.is_empty() { "." } else { &dir },
             count,
             "source files",
-            cap.warn_dir_files,
-            cap.max_dir_files,
+            warn_dir_files,
+            max_dir_files,
             &mut out,
         );
     }
 
     Ok(out)
+}
+
+fn strictest_cap(a: Option<usize>, b: Option<usize>) -> Option<usize> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (None, None) => None,
+    }
 }
 
 fn resolve_cap(
