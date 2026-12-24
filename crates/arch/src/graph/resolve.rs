@@ -88,11 +88,12 @@ pub(super) fn build_dir_index(
             if let Some((dir, _)) = node.path.rsplit_once('/')
                 && !dir.is_empty()
             {
-                index.entry(dir.to_owned()).or_insert(node.id);
                 if let Some(ref module_prefix) = go_module {
                     index
                         .entry(format!("{module_prefix}/{dir}"))
                         .or_insert(node.id);
+                } else {
+                    index.entry(dir.to_owned()).or_insert(node.id);
                 }
             }
         } else if has_ext(&node.path, "swift")

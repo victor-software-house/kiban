@@ -258,6 +258,7 @@ fn build_from_sources_resolves_workspace_crates_super_barrels_go_and_swift() {
             "crates/core/src/sub/peer.rs",
             false,
         ),
+        ("crates/app/src/lib.rs", "crates/core/src/lib.rs", false),
         ("web/main.ts", "web/leaf.ts", true),
         ("pkg/api/main.go", "pkg/db/conn.go", false),
         ("Sources/App/Main.swift", "Sources/CoreKit/Lib.swift", false),
