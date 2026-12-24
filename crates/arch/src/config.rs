@@ -5,7 +5,7 @@ mod parse;
 mod tests;
 
 use kiban_core::error::KibanError;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::plan::{HealthConfig, Plan, Severity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -15,6 +15,8 @@ use self::parse::{
     parse_layers_list, parse_opt_usize, parse_pos_f64, parse_protected_list, parse_required_list,
     parse_severity, parse_str_list,
 };
+use crate::drift::DriftConfig;
+use crate::reachability::ReachabilityConfig;
 
 /// Allow and deny edge pairs checked on load.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,6 +328,12 @@ pub struct ArchConfig {
     pub containment: ContainmentConfig,
     /// Markdown `#L` anchor check config.
     pub line_anchor: LineAnchorConfig,
+    /// Outlier call-site and Plane C intent-drift config.
+    pub drift: DriftConfig,
+    /// Dual-root dead-code reachability and confidence config.
+    pub reachability: ReachabilityConfig,
+    /// Health score settings.
+    pub health: HealthConfig,
 }
 
 impl Default for ArchConfig {
@@ -352,13 +360,16 @@ impl Default for ArchConfig {
             require_evidence: false,
             containment: ContainmentConfig::default(),
             line_anchor: LineAnchorConfig::default(),
+            drift: DriftConfig::default(),
+            reachability: ReachabilityConfig::default(),
+            health: HealthConfig::default(),
         }
     }
 }
 
 impl ArchConfig {
     /// Loads `ArchConfig` from `plan.overrides` (`architecture`, `containment`,
-    /// and `docs/line-anchor` sections).
+    /// `docs/line-anchor`, `intent_drift`, `reachability`, and `health`).
     ///
     /// # Errors
     ///
@@ -374,6 +385,13 @@ impl ArchConfig {
         if let Some(raw) = plan.overrides.get("docs/line-anchor") {
             cfg.apply_line_anchor_json(raw)?;
         }
+        if let Some(raw) = plan.overrides.get("intent_drift") {
+            cfg.drift = DriftConfig::from_json_override(raw)?;
+        }
+        if let Some(raw) = plan.overrides.get("reachability") {
+            cfg.reachability = ReachabilityConfig::from_json_override(raw)?;
+        }
+        cfg.health = HealthConfig::from_plan(plan)?;
         Ok(cfg)
     }
 

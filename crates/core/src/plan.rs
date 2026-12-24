@@ -2,6 +2,7 @@
 
 mod baseline;
 mod edit_plan;
+mod health;
 mod policy;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,10 @@ pub use self::baseline::{
 };
 pub use self::edit_plan::{
     ByteEdit, DEFAULT_FIX_MIN_CONFIDENCE, EditApplyOutcome, EditPlan, FileEditPlan,
+};
+pub use self::health::{
+    DEFAULT_HALF_LIFE_DENSITY, DEFAULT_PRIOR_LINES, DEFAULT_PRIOR_RATE, HealthConfig, HealthReport,
+    PillarEvidence, PillarScore, compute_health_score,
 };
 pub use self::policy::{
     AuditLevel, DEFAULT_DISABLE_PREFIX, DEFAULT_LSP_DEBOUNCE_MS,

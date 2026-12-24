@@ -344,11 +344,33 @@ fn present_arch(outcome: &ArchOutcome) -> Document {
             outcome.report.evidence.degraded_checks.join(",")
         );
     }
+    if outcome.explain {
+        let _ = writeln!(
+            text,
+            "health: score={:.2} prior_lines={:.0}",
+            outcome.report.health.overall_score, outcome.report.health.prior_lines
+        );
+        for finding in &outcome.report.reachability.findings {
+            let steps: Vec<String> = finding
+                .explain
+                .iter()
+                .map(|s| format!("{}({:+})", s.label, s.delta))
+                .collect();
+            let _ = writeln!(
+                text,
+                "explain: {} {} confidence={} [{}]",
+                finding.path,
+                finding.symbol,
+                finding.confidence,
+                steps.join(" ")
+            );
+        }
+    }
     if text.is_empty() {
         let _ = writeln!(
             text,
-            "architecture ok ({} files parsed, 0 violations)",
-            outcome.report.evidence.parsed_files
+            "architecture ok ({} files parsed, 0 violations, health {:.2})",
+            outcome.report.evidence.parsed_files, outcome.report.health.overall_score
         );
     }
     verbatim_lines(&text)

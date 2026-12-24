@@ -1,0 +1,5 @@
+---
+source: crates/arch/src/drift/symmetry/tests.rs
+expression: d.message
+---
+`backfill_order` touches `table:orders` but skips `auth` guard used by 4/5 peers

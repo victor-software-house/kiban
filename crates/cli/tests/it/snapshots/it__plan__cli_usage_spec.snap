@@ -349,6 +349,7 @@ cmd arch display_order=21 args_override_self=#false help="Check architecture bou
     flag --baseline-from-ref help="Diff observed boundaries and guards against a Git ref" {
         arg <GIT_REF>
     }
+    flag --explain help="Print step-by-step dead-code confidence math and health score details"
     complete path type=dir
     cmd dsm display_order=0 args_override_self=#false help="Render a condensation-ordered Dependency Structure Matrix (DSM)" unknown_flags=error {
         flag --dir help="Repo root path (defaults to current dir)" {

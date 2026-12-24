@@ -587,6 +587,8 @@ name = "kiban-core"
 version = "0.0.4"
 dependencies = [
  "blake3",
+ "insta",
+ "rstest",
  "saphyr",
  "serde",
  "serde_json",

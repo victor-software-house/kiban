@@ -465,6 +465,9 @@ pub struct ArchArgs {
     /// Diff observed boundaries and guards against a Git ref.
     #[arg(long, value_name = "GIT_REF")]
     pub baseline_from_ref: Option<String>,
+    /// Print step-by-step dead-code confidence math and health score details.
+    #[arg(long)]
+    pub explain: bool,
 }
 
 /// Subcommands under `kiban arch`.
