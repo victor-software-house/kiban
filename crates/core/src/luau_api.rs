@@ -8,6 +8,7 @@ mod tables;
 use std::fmt::Write as _;
 
 pub use self::tables::LUAU_TABLES;
+use crate::assets::LUAU_API_EXAMPLES;
 use crate::diagnostic::OutputFormat;
 use crate::plan::{AuditLevel, Severity, TargetOs};
 
@@ -471,6 +472,13 @@ pub fn render_std_luau_defs() -> String {
     }
 
     out
+}
+
+/// Renders runnable Luau configuration examples covering every Phase 1 block
+/// and built-in subsystem `configure` schema.
+#[must_use]
+pub fn render_luau_examples() -> String {
+    LUAU_API_EXAMPLES.to_owned()
 }
 
 fn write_literal_union(out: &mut String, name: &str, literals: &[&str]) {

@@ -1,0 +1,246 @@
+---
+source: crates/cli/tests/it/refactor_mcp_and_authoring.rs
+expression: api_out
+---
+-- Standard kiban Luau type declarations for luau-lsp (`luau-lsp.platform.type = "standard"`).
+
+export type Severity = "error" | "warn" | "warning" | "off"
+export type AuditLevel = "ignore" | "warn" | "warning" | "error"
+export type TargetOs = "macos" | "linux"
+export type OutputFormat = "terminal" | "github" | "json"
+export type StringOrList = string | { string }
+
+export type RepoSpec = {
+        default_branch: string?,
+        generated: { string }?,
+}
+
+export type RuleSpec = {
+        lang: string?,
+        files: StringOrList?,
+        on: string?,
+        pattern: string?,
+        severity: Severity?,
+        message: string?,
+        allow: StringOrList?,
+        match: ((node: SyntaxNode, report: (diag: DiagnosticInput) -> ()) -> ())?,
+}
+
+export type DiagnosticInput = {
+        path: string,
+        message: string,
+        line: number?,
+        col: number?,
+        end_line: number?,
+        end_col: number?,
+        severity: Severity?,
+        rule_id: string?,
+        note: string?,
+}
+
+export type CheckContext = {
+        root: string,
+        check_id: string,
+        files: { string },
+        report: (diag: DiagnosticInput) -> (),
+}
+
+export type CheckSpec = {
+        os: TargetOs?,
+        globs: StringOrList?,
+        tools: StringOrList?,
+        cmd: StringOrList?,
+        run: ((ctx: CheckContext) -> ())?,
+        fix: ((ctx: CheckContext) -> ())?,
+}
+
+export type ToolAdapterSpec = {
+        bin: string?,
+        globs: StringOrList?,
+}
+
+export type ComponentSpec = {
+        path: string,
+        use: StringOrList?,
+}
+
+export type ProfileSpec = {
+        os: TargetOs?,
+        format: OutputFormat?,
+        run: StringOrList?,
+}
+
+export type OverlaySpec = {
+        disable: StringOrList?,
+        run: StringOrList?,
+}
+
+export type SizeBudgetSpec = {
+        compressed_max_bytes: number?,
+        unpacked_max_bytes: number?,
+        compression_level: number?,
+        warn_ratio: number?,
+}
+
+export type IgnoreSpec = {
+        paths: StringOrList,
+        reason: string?,
+        task: string?,
+        on_unused: AuditLevel?,
+}
+
+export type SanitySpec = {
+        max_per_rule_per_file: number?,
+        max_total_per_file: number?,
+}
+
+export type SyntaxNode = {
+        text: (self: SyntaxNode) -> string,
+        line_count: (self: SyntaxNode) -> number,
+        in_test_code: (self: SyntaxNode) -> boolean,
+        as_rust_string: (self: SyntaxNode) -> string?,
+        to_raw_string: (self: SyntaxNode) -> string?,
+}
+
+export type ProcResult = {
+        code: number,
+        ok: boolean,
+        stdout: string,
+        stderr: string,
+}
+
+export type GitApi = {
+        run: (args: { string }) -> ProcResult,
+}
+
+export type FsApi = {
+        read: (path: string) -> string,
+        exists: (path: string) -> boolean,
+}
+
+export type ProcApi = {
+        run: (argv: { string }) -> ProcResult,
+}
+
+export type CargoApi = {
+        run: (args: { string }) -> ProcResult,
+}
+
+export type TomlApi = {
+        parse: (input: string) -> any,
+}
+
+export type YamlApi = {
+        parse: (input: string) -> any,
+}
+
+export type JsonApi = {
+        parse: (input: string) -> any,
+        stringify: (input: any) -> string,
+}
+
+export type EnvApi = {
+        get: (name: string) -> string?,
+}
+
+declare function repo(spec: RepoSpec): ()
+declare function use(packs: { string }): ()
+declare function disable(ids: { string }): ()
+declare function configure(id: string): (config: { [string]: any }) -> ()
+declare function rule(id: string): (spec: RuleSpec) -> ()
+declare function check(id: string): (spec: CheckSpec) -> ()
+declare function tool(id: string): (spec: ToolAdapterSpec) -> ()
+declare function component(name: string): (spec: ComponentSpec) -> ()
+declare function profile(name: string): (spec: ProfileSpec) -> ()
+declare function overlay(name: string): (spec: OverlaySpec) -> ()
+declare function size_budget(spec: SizeBudgetSpec): ()
+declare function ignore(entries: { string | IgnoreSpec }): ()
+declare function sanity(spec: SanitySpec): ()
+
+declare git: GitApi
+declare fs: FsApi
+declare proc: ProcApi
+declare cargo: CargoApi
+declare toml: TomlApi
+declare yaml: YamlApi
+declare json: JsonApi
+declare env: EnvApi
+
+-- Example .kiban/init.luau covering all configurable blocks.
+
+repo {
+  default_branch = "main",
+  generated = { "**/generated/**" },
+}
+
+use { "@std/rust", "@std/markdown" }
+disable { "rust/print-macro" }
+
+ignore {
+  { paths = { "fixtures/**" }, reason = "test fixtures", on_unused = "warn" },
+}
+
+sanity {
+  max_per_rule_per_file = 20,
+  max_total_per_file = 50,
+}
+
+size_budget {
+  compressed_max_bytes = 3950000,
+  unpacked_max_bytes = 12000000,
+  compression_level = 9,
+  warn_ratio = 0.90,
+}
+
+configure "duplicates" {
+  min_tokens = 30,
+  min_statements = 4,
+  near_miss_threshold = 0.80,
+}
+
+configure "refactor" {
+  roi_multiplier = 1.75,
+  max_total_params = 5,
+  max_divergence_params = 3,
+  best_effort = true,
+  prune_dead_writes = true,
+}
+
+configure "arch" {
+  boundaries = {
+    {
+      name = "layers",
+      mode = "layers",
+      layers = { "crates/core/**", "crates/engine/**", "crates/cli/**" },
+    },
+  },
+}
+
+configure "stm" {
+  auto_parenthesize = true,
+  min_confidence = 0.85,
+}
+
+configure "mcp" {
+  tool_mask = "*",
+  default_page_tokens = 1200,
+}
+
+rule "custom/no-raw-query" {
+  lang = "rust",
+  files = { "crates/**/*.rs" },
+  pattern = "db.query($SQL)",
+  severity = "error",
+  message = "use parameterized query builder instead of db.query",
+}
+
+check "custom/lockfile" {
+  globs = { "Cargo.toml" },
+  tools = { "cargo" },
+  cmd = { "cargo", "metadata", "--locked", "--no-deps" },
+}
+
+tool "custom-fmt" { bin = "rustfmt", globs = { "**/*.rs" } }
+component "core" { path = "crates/core", use = { "@std/rust" } }
+profile "ci" { format = "github", run = { "all" } }
+overlay "strict" { run = { "custom/no-raw-query" } }

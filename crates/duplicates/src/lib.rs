@@ -11,6 +11,7 @@ mod config;
 mod extract;
 mod index;
 mod profile;
+pub mod refactor;
 pub mod spst;
 pub mod tiers;
 
@@ -29,7 +30,10 @@ pub use self::config::{
     LiteralMode, NoiseGuards, SpaceConfig, TestScope,
 };
 pub use self::extract::extract_fragments;
-pub use self::index::{detect_duplicates, detect_duplicates_with_fan_in};
+pub use self::index::{
+    CloneCluster, ClusterSite, detect_clone_clusters, detect_duplicates,
+    detect_duplicates_with_fan_in,
+};
 pub use self::profile::{LanguageProfile, profile_for};
 
 /// Detects intra-file clones in one in-memory buffer for fast `kiban lsp`

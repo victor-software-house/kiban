@@ -17,6 +17,7 @@ flag "-f --format" help="Output representation" global=#true help_heading=Output
             choice json help="Machine JSON. Never contains ANSI"
             choice terminal help="Plain diagnostics and human text"
             choice github help="GitHub Actions workflow annotations. Never contains ANSI"
+            choice ai help="Concise token-bounded agent summary with relative paths and next steps"
         }
     }
 }
@@ -151,7 +152,15 @@ cmd lsp display_order=11 args_override_self=#false help="Start the LSP server ov
     flag --no-skip-peers-on-syntax-error help="Run cross-file peer checks even while the active buffer has syntax errors"
     complete path type=dir
 }
-cmd mcp display_order=12 args_override_self=#false help="Start the MCP server over stdio" unknown_flags=error
+cmd mcp display_order=12 args_override_self=#false help="Start the MCP server over stdio" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --tools help="Comma-separated deny-first tool mask (for example `\"-*,kiban_preflight,kiban_symbols\"`)" {
+        arg <MASK>
+    }
+    complete path type=dir
+}
 cmd plan display_order=13 args_override_self=#false help="Read Phase 1 config and print the plan or needed tools" unknown_flags=error {
     flag --dir help="Repo root path (defaults to current dir)" {
         arg <PATH>
@@ -299,7 +308,39 @@ cmd rewrite display_order=19 args_override_self=#false help="Rewrite matched syn
     flag --no-auto-parens help="Disable Tree-sitter re-parse auto-parenthesization"
     complete path type=dir
 }
-cmd arch display_order=20 args_override_self=#false help="Check architecture boundaries, cycles, containment, and dependency matrix" unknown_flags=error {
+cmd refactor display_order=20 args_override_self=#false help="Extract shared helpers from clones or syntax templates" unknown_flags=error {
+    flag --dir help="Repo root path (defaults to current dir)" {
+        arg <PATH>
+    }
+    flag --dry-run help="Preview unified diffs without writing files to disk (default)"
+    flag --apply help="Write generated `EditPlan` changes atomically to disk" conflicts=--dry-run
+    flag --helper-name help="Name for the extracted shared helper function" {
+        arg <NAME>
+    }
+    flag --min-confidence help="Minimum confidence in `[0.0, 1.0]` required before `--apply` writes" {
+        arg <SCORE>
+    }
+    flag --roi-multiplier help="Override leaf-compression ratio required to extract a helper" {
+        arg <RATIO>
+    }
+    flag --max-total-params help="Override maximum total parameters allowed on an extracted helper" {
+        arg <N>
+    }
+    flag --max-divergence-params help="Override maximum divergence parameters allowed on an extracted helper" {
+        arg <N>
+    }
+    flag --lang help="Optional language key for `kiban-stm` pattern/replace mode" {
+        arg <LANG>
+    }
+    flag --pattern help="Optional concrete-syntax search pattern" {
+        arg <PATTERN>
+    }
+    flag --replace help="Optional concrete-syntax replacement template" {
+        arg <TEMPLATE>
+    }
+    complete path type=dir
+}
+cmd arch display_order=21 args_override_self=#false help="Check architecture boundaries, cycles, containment, and dependency matrix" unknown_flags=error {
     flag --dir help="Repo root path (defaults to current dir)" {
         arg <PATH>
     }
@@ -326,7 +367,33 @@ cmd arch display_order=20 args_override_self=#false help="Check architecture bou
         complete path type=dir
     }
 }
-cmd completion display_order=21 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
+cmd ast display_order=22 args_override_self=#false help="Print an indented Tree-sitter concrete syntax tree for a file or stdin" unknown_flags=error {
+    flag --lang help="Target Tree-sitter language key (inferred from extension when omitted)" {
+        arg <LANG>
+    }
+    flag --max-depth help="Optional maximum syntax tree depth to print" {
+        arg <N>
+    }
+    arg <FILE> help="Source file path, or `-` to read from stdin"
+}
+cmd test-rule display_order=23 args_override_self=#false help="Run a Luau rule inside the Phase-1 sandbox against inline text or fixtures" unknown_flags=error {
+    flag --inline help="Inline snippet text (or `-` to read from stdin) to test the rule against" conflicts=--fixture {
+        arg <CODE>
+    }
+    flag --fixture help="Directory containing `expect-violation*` and `expect-clean*` fixtures" conflicts=--inline {
+        arg <DIR>
+    }
+    flag --lang help="Target Tree-sitter language key override" {
+        arg <LANG>
+    }
+    arg <RULE> help="Path to a `.luau` rule file evaluated in the Phase-1 sandbox"
+    complete rule type=path
+    complete dir type=dir
+}
+cmd luau-api display_order=24 args_override_self=#false help="Print `.d.luau` type stubs and optional runnable configuration examples" unknown_flags=error {
+    flag --examples help="Append curated runnable examples covering every configurable block"
+}
+cmd completion display_order=25 args_override_self=#false help="Print the script that loads shell completion for this command" unknown_flags=error {
     arg <SHELL> help="Shell to load completion into: bash, zsh, fish, powershell, or elvish" {
         choices {
             choice bash help=Bash

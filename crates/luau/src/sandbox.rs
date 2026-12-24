@@ -100,6 +100,44 @@ pub fn evaluate_plan(repo_root: &Path, pack_source: &dyn PackSource) -> Result<P
     Ok(evaluated.plan)
 }
 
+/// Evaluates one standalone Luau rule file inside the pure Phase 1 sandbox
+/// (`10 ms` release CPU cap, no IO) and returns the declared [`RuleSpec`] list.
+///
+/// # Errors
+///
+/// Fails with [`KibanError`] on Luau syntax, sandbox, or CPU-budget errors.
+pub fn evaluate_rule_source(source: &str, display_name: &str) -> Result<Vec<RuleSpec>, KibanError> {
+    let lua = Lua::new();
+    let state = Rc::new(RefCell::new(PlanBuilder::default()));
+    display_name.clone_into(&mut state.borrow_mut().current_source);
+
+    strip_impure_globals(&lua)?;
+    bind_phase1_builders(&lua, &state, CaptureMode::PlanOnly)?;
+    bind_policy_builders(&lua, &state)?;
+
+    lua.sandbox(true)
+        .map_err(|err| KibanError::luau(None, err.to_string()))?;
+
+    let cpu_start = Instant::now();
+    lua.set_interrupt(move |_| {
+        if cpu_start.elapsed() > PHASE1_CPU_CAP {
+            Err(LuaError::RuntimeError(format!(
+                "Phase 1 CPU budget exceeded ({} ms)",
+                PHASE1_CPU_CAP.as_millis()
+            )))
+        } else {
+            Ok(VmState::Continue)
+        }
+    });
+
+    let result = lua.load(source).set_name(format!("@{display_name}")).exec();
+    lua.remove_interrupt();
+    result.map_err(|err| KibanError::luau(Some(PathBuf::from(display_name)), err.to_string()))?;
+
+    let rules = state.borrow().rules.clone();
+    Ok(rules)
+}
+
 pub(crate) fn evaluate_sandbox(
     repo_root: &Path,
     pack_source: &dyn PackSource,

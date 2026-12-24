@@ -1,0 +1,240 @@
+//! Finds local names and parameter types from syntax trees.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kiban_syntax::lang::Language;
+use kiban_syntax::{Node, Parser};
+
+use super::anti_unify::CloneSite;
+
+pub(super) fn resolve_free_input_annotations(
+    lang: Language,
+    sites: &[CloneSite],
+    free_inputs: &[String],
+) -> Result<Vec<(String, String)>, String> {
+    if free_inputs.is_empty() {
+        return Ok(Vec::new());
+    }
+    if matches!(lang, Language::TypeScript | Language::Tsx | Language::Luau) {
+        return Ok(free_inputs
+            .iter()
+            .map(|name| (name.clone(), String::new()))
+            .collect());
+    }
+    let mut parser = Parser::new();
+    if parser.set_language(&lang.grammar()).is_err() {
+        return Err(format!("grammar unavailable for {lang:?}"));
+    }
+    let mut site_param_maps = Vec::with_capacity(sites.len());
+    for site in sites {
+        let map = extract_enclosing_param_annotations(
+            &mut parser,
+            lang,
+            &site.source,
+            site.byte_start,
+            site.byte_end,
+        );
+        site_param_maps.push(map);
+    }
+    let mut out = Vec::with_capacity(free_inputs.len());
+    for name in free_inputs {
+        let Some(first_ty) = site_param_maps.first().and_then(|m| m.get(name)) else {
+            return Err(format!(
+                "cannot prove parameter annotation for free input {name:?} in {lang:?}"
+            ));
+        };
+        let all_match = site_param_maps
+            .iter()
+            .all(|m| m.get(name) == Some(first_ty));
+        if !all_match {
+            return Err(format!(
+                "free input {name:?} has differing parameter annotations across sites"
+            ));
+        }
+        out.push((name.clone(), first_ty.clone()));
+    }
+    Ok(out)
+}
+
+fn extract_enclosing_param_annotations(
+    parser: &mut Parser,
+    lang: Language,
+    source: &str,
+    byte_start: usize,
+    byte_end: usize,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let Some(tree) = parser.parse(source, None) else {
+        return out;
+    };
+    let mut cursor = tree
+        .root_node()
+        .descendant_for_byte_range(byte_start, byte_end);
+    let fn_node = loop {
+        let Some(node) = cursor else {
+            return out;
+        };
+        if matches!(
+            node.kind(),
+            "function_item" | "function_declaration" | "method_declaration"
+        ) {
+            break node;
+        }
+        cursor = node.parent();
+    };
+    let has_enclosing_generics = has_generic_context(fn_node);
+    let Some(params) = fn_node.child_by_field_name("parameters") else {
+        return out;
+    };
+    let bytes = source.as_bytes();
+    let mut walk = params.walk();
+    for child in params.children(&mut walk) {
+        match lang {
+            Language::Rust if child.kind() == "parameter" => {
+                if !has_enclosing_generics
+                    && let (Some(pat), Some(ty)) = (
+                        child.child_by_field_name("pattern"),
+                        child.child_by_field_name("type"),
+                    )
+                    && let (Ok(name), Ok(ty_text)) = (pat.utf8_text(bytes), ty.utf8_text(bytes))
+                {
+                    let ty_trimmed = ty_text.trim();
+                    if !ty_trimmed.contains('\'')
+                        && !ty_trimmed.contains("impl ")
+                        && !ty_trimmed.contains("Self")
+                    {
+                        let trimmed = name.trim();
+                        let clean_name = trimmed.strip_prefix("mut ").unwrap_or(trimmed);
+                        out.insert(clean_name.to_owned(), ty_trimmed.to_owned());
+                    }
+                }
+            }
+            Language::Go if child.kind() == "parameter_declaration" => {
+                if let (Some(name_node), Some(ty_node)) = (
+                    child.child_by_field_name("name"),
+                    child.child_by_field_name("type"),
+                ) && let (Ok(name), Ok(ty_text)) =
+                    (name_node.utf8_text(bytes), ty_node.utf8_text(bytes))
+                {
+                    out.insert(name.trim().to_owned(), ty_text.trim().to_owned());
+                }
+            }
+            Language::Rust
+            | Language::Go
+            | Language::TypeScript
+            | Language::Tsx
+            | Language::Luau
+            | Language::Swift
+            | Language::Nix
+            | Language::Bash
+            | Language::Toml
+            | Language::Yaml => {}
+        }
+    }
+    out
+}
+
+fn has_generic_context(fn_node: Node<'_>) -> bool {
+    if fn_node.child_by_field_name("type_parameters").is_some() {
+        return true;
+    }
+    let mut cursor = fn_node.parent();
+    while let Some(node) = cursor {
+        if matches!(node.kind(), "impl_item" | "trait_item")
+            && node.child_by_field_name("type_parameters").is_some()
+        {
+            return true;
+        }
+        cursor = node.parent();
+    }
+    false
+}
+
+pub(super) fn collect_ast_declared_locals(
+    root: Node<'_>,
+    source: &[u8],
+    range_start: usize,
+    range_end: usize,
+) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut cursor = root.walk();
+    loop {
+        let node = cursor.node();
+        if node.start_byte() >= range_start && node.end_byte() <= range_end {
+            match node.kind() {
+                "let_declaration" | "for_expression" | "let_condition" | "match_arm" => {
+                    if let Some(mut pat) = node.child_by_field_name("pattern") {
+                        if pat.kind() == "match_pattern"
+                            && let Some(inner) = pat.named_child(0)
+                        {
+                            pat = inner;
+                        }
+                        collect_pattern_idents(pat, source, &mut out);
+                    }
+                }
+                "closure_parameters" | "parameters" => {
+                    collect_pattern_idents(node, source, &mut out);
+                }
+                "variable_declarator" | "var_spec" | "parameter_declaration" => {
+                    if let Some(name) = node.child_by_field_name("name") {
+                        collect_pattern_idents(name, source, &mut out);
+                    }
+                }
+                "short_var_declaration" | "range_clause" | "for_in_statement" => {
+                    if let Some(left) = node.child_by_field_name("left") {
+                        collect_pattern_idents(left, source, &mut out);
+                    }
+                }
+                "variable_declaration" => {
+                    if let Some(first) = node.named_child(0) {
+                        let lhs = if first.kind() == "assignment_statement" {
+                            first.named_child(0)
+                        } else {
+                            Some(first)
+                        };
+                        if let Some(vars) = lhs {
+                            collect_pattern_idents(vars, source, &mut out);
+                        }
+                    }
+                }
+                "for_numeric_clause" | "for_generic_clause" => {
+                    if let Some(first) = node.named_child(0) {
+                        collect_pattern_idents(first, source, &mut out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return out;
+            }
+        }
+    }
+}
+
+fn collect_pattern_idents(node: Node<'_>, source: &[u8], out: &mut BTreeSet<String>) {
+    let mut cursor = node.walk();
+    loop {
+        let cur = cursor.node();
+        if cur.child_count() == 0
+            && cur.kind() == "identifier"
+            && let Ok(text) = cur.utf8_text(source)
+            && !text.is_empty()
+            && text != "_"
+        {
+            out.insert(text.to_owned());
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() || cursor.node().id() == node.id() {
+                return;
+            }
+        }
+    }
+}

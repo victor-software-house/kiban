@@ -39,7 +39,7 @@ pub enum Command {
     /// Start the LSP server over stdio.
     Lsp(LspArgs),
     /// Start the MCP server over stdio.
-    Mcp,
+    Mcp(McpArgs),
     /// Read Phase 1 config and print the plan or needed tools.
     Plan(PlanArgs),
     /// Manage trust for repo LSP callbacks.
@@ -55,9 +55,18 @@ pub enum Command {
     Search(SearchArgs),
     /// Rewrite matched syntax templates with safe auto-parens and `EditPlan`.
     Rewrite(RewriteArgs),
+    /// Extract shared helpers from clones or syntax templates.
+    Refactor(RefactorArgs),
     /// Check architecture boundaries, cycles, containment, and dependency
     /// matrix.
     Arch(ArchArgs),
+    /// Print an indented Tree-sitter concrete syntax tree for a file or stdin.
+    Ast(AstArgs),
+    /// Run a Luau rule inside the Phase-1 sandbox against inline text or
+    /// fixtures.
+    TestRule(TestRuleArgs),
+    /// Print `.d.luau` type stubs and optional runnable configuration examples.
+    LuauApi(LuauApiArgs),
     /// Print shell completion scripts.
     #[command(flatten)]
     Completion(CompletionCommand),
@@ -483,4 +492,94 @@ pub struct ArchDsmArgs {
     /// Show only cyclic strongly connected component blocks.
     #[arg(long)]
     pub cycles_only: bool,
+}
+
+/// Arguments for `kiban mcp`.
+#[derive(Debug, Args)]
+pub struct McpArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Comma-separated deny-first tool mask (for example
+    /// `"-*,kiban_preflight,kiban_symbols"`).
+    #[arg(long, value_name = "MASK")]
+    pub tools: Option<String>,
+}
+
+/// Arguments for `kiban refactor`.
+#[derive(Debug, Args)]
+pub struct RefactorArgs {
+    /// Repo root path (defaults to current dir).
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Preview unified diffs without writing files to disk (default).
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Write generated `EditPlan` changes atomically to disk.
+    #[arg(long, conflicts_with = "dry_run")]
+    pub apply: bool,
+    /// Name for the extracted shared helper function.
+    #[arg(long, value_name = "NAME")]
+    pub helper_name: Option<String>,
+    /// Minimum confidence in `[0.0, 1.0]` required before `--apply` writes.
+    #[arg(long, value_name = "SCORE")]
+    pub min_confidence: Option<f32>,
+    /// Override leaf-compression ratio required to extract a helper.
+    #[arg(long, value_name = "RATIO")]
+    pub roi_multiplier: Option<f64>,
+    /// Override maximum total parameters allowed on an extracted helper.
+    #[arg(long, value_name = "N")]
+    pub max_total_params: Option<usize>,
+    /// Override maximum divergence parameters allowed on an extracted helper.
+    #[arg(long, value_name = "N")]
+    pub max_divergence_params: Option<usize>,
+    /// Optional language key for `kiban-stm` pattern/replace mode.
+    #[arg(long, value_name = "LANG")]
+    pub lang: Option<String>,
+    /// Optional concrete-syntax search pattern.
+    #[arg(long, value_name = "PATTERN")]
+    pub pattern: Option<String>,
+    /// Optional concrete-syntax replacement template.
+    #[arg(long, value_name = "TEMPLATE")]
+    pub replace: Option<String>,
+}
+
+/// Arguments for `kiban ast`.
+#[derive(Debug, Args)]
+pub struct AstArgs {
+    /// Source file path, or `-` to read from stdin.
+    #[arg(value_name = "FILE")]
+    pub file: String,
+    /// Target Tree-sitter language key (inferred from extension when omitted).
+    #[arg(long, value_name = "LANG")]
+    pub lang: Option<String>,
+    /// Optional maximum syntax tree depth to print.
+    #[arg(long, value_name = "N")]
+    pub max_depth: Option<usize>,
+}
+
+/// Arguments for `kiban test-rule`.
+#[derive(Debug, Args)]
+pub struct TestRuleArgs {
+    /// Path to a `.luau` rule file evaluated in the Phase-1 sandbox.
+    #[arg(value_name = "RULE", value_hint = ValueHint::FilePath)]
+    pub rule: PathBuf,
+    /// Inline snippet text (or `-` to read from stdin) to test the rule
+    /// against.
+    #[arg(long, value_name = "CODE", conflicts_with = "fixture")]
+    pub inline: Option<String>,
+    /// Directory containing `expect-violation*` and `expect-clean*` fixtures.
+    #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath, conflicts_with = "inline")]
+    pub fixture: Option<PathBuf>,
+    /// Target Tree-sitter language key override.
+    #[arg(long, value_name = "LANG")]
+    pub lang: Option<String>,
+}
+
+/// Arguments for `kiban luau-api`.
+#[derive(Debug, Args)]
+pub struct LuauApiArgs {
+    /// Append curated runnable examples covering every configurable block.
+    #[arg(long)]
+    pub examples: bool,
 }

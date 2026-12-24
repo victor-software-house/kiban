@@ -19,6 +19,8 @@ pub use kiban_luau as luau;
 #[doc(no_inline)]
 pub use kiban_syntax as syntax;
 
+pub use self::commands::{McpConfig, SymbolicMcpServer, ToolMask};
+
 #[cfg(test)]
 mod tests {
     use super::{VERSION, version_line};
