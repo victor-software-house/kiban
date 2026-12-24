@@ -79,3 +79,48 @@ fn diff_guard_flags_each_regression_category(#[case] diff: &str, #[case] expecte
         "diff guard emits expected rule id"
     );
 }
+
+#[test]
+fn observed_boundaries_flag_cross_owner_edges_and_diff_handles_plus_plus_lines() {
+    let nodes = vec![
+        node(0, "crates/api/src/lib.rs", "api"),
+        node(1, "crates/db/src/lib.rs", "db"),
+    ];
+    let baseline = ModuleGraph::from_parts(nodes.clone(), Vec::new());
+    let current = ModuleGraph::from_parts(
+        nodes,
+        vec![ModuleEdge {
+            from: 0,
+            to: 1,
+            raw_specifier: "db::conn".to_owned(),
+            line: 2,
+            is_indirect: false,
+            is_dev: false,
+        }],
+    );
+    let diags = diff_observed_boundaries(&baseline, &current, &ObservedConfig::default());
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.message.contains("crate/package crossing")),
+        "owner crossing emitted"
+    );
+
+    let diff = indoc! {r"
+        --- a/src/a.rs
+        +++ b/src/a.rs
+        @@ -1,2 +1,4 @@
+        -old
+         ctx
+        +++ b/fake.rs
+        +#[allow(dead_code)]
+        \ No newline at end of file
+    "};
+    let regs = scan_unified_diff_regressions(diff, &DiffGuardConfig::default());
+    assert_eq!(regs.len(), 1, "one disable found inside hunk");
+    assert_eq!(
+        regs.first().map(|d| (d.path.as_str(), d.span.line)),
+        Some(("src/a.rs", 3)),
+        "++ line inside hunk must not hijack current_file or line numbers"
+    );
+}
