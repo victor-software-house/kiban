@@ -9,7 +9,6 @@ pub const BUILTIN_PACKS: &[&str] = &[
     "@std/rust-crate",
     "@std/shell",
     "@std/nix",
-    "@std/workflows",
     "@std/mise",
     "@std/openspec",
     "@std/hooks",
@@ -24,7 +23,6 @@ pub const BUILTIN_PACKS: &[&str] = &[
     "rust-crate",
     "shell",
     "nix",
-    "workflows",
     "mise",
     "openspec",
     "hooks",
@@ -91,12 +89,6 @@ pub const SWIFT_PACKS: &[&str] = &[
 pub const LUAU_PACKS: &[&str] = &[
     "@std/luau",
     "luau",
-];
-
-/// Pack names that enable the `workflows` group.
-pub const WORKFLOW_PACKS: &[&str] = &[
-    "@std/workflows",
-    "workflows",
 ];
 
 /// Pack names that enable the `mise` group.

@@ -139,7 +139,7 @@ fn render_adapter_config(
             })?;
             Ok(Some(("toml", rendered)))
         }
-        AdapterId::Hakkiri | AdapterId::Jactionlint => {
+        AdapterId::Hakkiri | AdapterId::Arbitre => {
             if merged.as_object().is_none_or(Map::is_empty) && !has_explicit_override(plan, adapter)
             {
                 return Ok(None);
@@ -184,7 +184,7 @@ fn default_pack_config(adapter: AdapterId) -> Value {
                 "extend-enable": ["MD051", "MD052", "MD057"]
             }
         }),
-        AdapterId::Hakkiri | AdapterId::Jactionlint | AdapterId::Shellcheck | AdapterId::Nixfmt => {
+        AdapterId::Hakkiri | AdapterId::Arbitre | AdapterId::Shellcheck | AdapterId::Nixfmt => {
             json!({})
         }
         AdapterId::Shfmt => json!({

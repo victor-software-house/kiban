@@ -18,7 +18,6 @@ use {
   "@std/shell",
   "@std/nix",
   "@std/swift",
-  "@std/workflows",
   "@std/mise",
   "@std/openspec",
 }

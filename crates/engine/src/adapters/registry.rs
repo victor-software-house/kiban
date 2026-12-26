@@ -33,8 +33,8 @@ pub enum AdapterId {
     Shellcheck,
     /// Shell script formatter (`shfmt`).
     Shfmt,
-    /// GitHub Actions workflow linter (`jactionlint`).
-    Jactionlint,
+    /// GitHub Actions workflow linter (`arbitre`).
+    Arbitre,
     /// Luau formatter (`stylua`).
     Stylua,
     /// Nix formatter (`nixfmt`).
@@ -49,7 +49,7 @@ impl AdapterId {
         Self::Hakkiri,
         Self::Shellcheck,
         Self::Shfmt,
-        Self::Jactionlint,
+        Self::Arbitre,
         Self::Stylua,
         Self::Nixfmt,
     ];
@@ -65,7 +65,7 @@ impl AdapterId {
             "hakkiri" => Some(Self::Hakkiri),
             "shellcheck" => Some(Self::Shellcheck),
             "shfmt" => Some(Self::Shfmt),
-            "jactionlint" => Some(Self::Jactionlint),
+            "arbitre" | "jactionlint" => Some(Self::Arbitre),
             "stylua" => Some(Self::Stylua),
             "nixfmt" => Some(Self::Nixfmt),
             _ => None,
@@ -81,7 +81,7 @@ impl AdapterId {
             Self::Hakkiri => "hakkiri",
             Self::Shellcheck => "shellcheck",
             Self::Shfmt => "shfmt",
-            Self::Jactionlint => "jactionlint",
+            Self::Arbitre => "arbitre",
             Self::Stylua => "stylua",
             Self::Nixfmt => "nixfmt",
         }
@@ -101,7 +101,7 @@ impl AdapterId {
             Self::Rumdl => &["**/*.md", "**/*.markdown"],
             Self::Hakkiri => &["**/*.md", "**/*.rs"],
             Self::Shellcheck | Self::Shfmt => &["**/*.sh", "**/*.bash"],
-            Self::Jactionlint => &[
+            Self::Arbitre => &[
                 ".github/workflows/*.yml",
                 ".github/workflows/*.yaml",
                 "action.yml",

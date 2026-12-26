@@ -353,7 +353,6 @@ fn rust_toolchain_docs_and_cli_selector_invocation_work_offline() {
         "--dir",
         &repo_dir,
         "rust:structure",
-        "workflow/*",
         "mise/*",
     ]);
     assert_eq!(

@@ -28,4 +28,3 @@ mod std_rules_parity;
 mod stm_and_edit_plan;
 mod surface;
 mod template_parity;
-mod workflow_policy;

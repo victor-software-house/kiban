@@ -18,7 +18,7 @@ use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 
 pub use self::config::{default_cfg_cache_dir, materialize_adapter_config};
 use self::config::{shfmt_args, typos_excludes};
-use self::linters::{run_hakkiri, run_jactionlint, run_rumdl_check, run_shellcheck, run_typos};
+use self::linters::{run_arbitre, run_hakkiri, run_rumdl_check, run_shellcheck, run_typos};
 pub use self::registry::{AdapterId, FIXED_ROOT_CONFIGS, is_fixed_root_config};
 use self::run::{
     format_nixfmt, format_rumdl, format_shfmt, format_stylua, run_nixfmt_check, run_shfmt_check,
@@ -269,10 +269,9 @@ pub fn format_with_resolved_adapters(
                 &current,
             ),
             AdapterId::Nixfmt => format_nixfmt(repo_root, &adapter.bin, rel_path, &current),
-            AdapterId::Typos
-            | AdapterId::Hakkiri
-            | AdapterId::Shellcheck
-            | AdapterId::Jactionlint => None,
+            AdapterId::Typos | AdapterId::Hakkiri | AdapterId::Shellcheck | AdapterId::Arbitre => {
+                None
+            }
         };
         if let Some(next) = formatted
             && next != current
@@ -333,7 +332,7 @@ fn run_resolved_on_buffer(
                 let extra = shfmt_args(plan);
                 run_shfmt_check(repo_root, &adapter.bin, rel_path, &extra, source)
             }
-            AdapterId::Jactionlint => run_jactionlint(
+            AdapterId::Arbitre => run_arbitre(
                 repo_root,
                 &adapter.bin,
                 adapter.config_path.as_deref(),

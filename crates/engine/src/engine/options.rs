@@ -47,7 +47,7 @@ pub struct CheckOptions {
     /// Optional remote BLAKE3 cache consulted when the local cache is cold.
     pub remote_cache: Option<RemoteCacheConfig>,
     /// Optional rule/check selectors (for example `rust:structure`,
-    /// `workflow/*`). When empty, every rule and native check enabled by the
+    /// `mise/*`). When empty, every rule and native check enabled by the
     /// plan runs.
     #[builder(default)]
     pub selectors: Vec<Selector>,
