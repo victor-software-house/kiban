@@ -15,7 +15,7 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
 blake3.workspace = true
-bon.workspace = true
+bok.workspace = true
 globset.workspace = true
 ignore.workspace = true
 kiban-core.workspace = true
