@@ -410,7 +410,11 @@ fn stub_linter_adapter_selectors_match_canonical_and_legacy_keys(
         Some(&cache_dir),
     )
     .expect("run adapters with legacy rule disabled");
-    assert!(suppressed.is_empty());
+    assert_eq!(
+        suppressed,
+        Vec::new(),
+        "legacy rule disable must suppress diagnostics"
+    );
 }
 
 #[cfg(unix)]
