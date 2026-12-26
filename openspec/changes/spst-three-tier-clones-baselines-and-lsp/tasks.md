@@ -54,7 +54,7 @@
 - [x] 5.1 Expose all clone, baseline, and LSP knobs in `.kiban/init.luau` and CLI flags.
   Update `SkillDoc` ([skill.rs][skill-rs]), `CommandMeta`, [AGENTS.md][agents-md], `docs/` pages, rustdoc on public items, and a `.changeset/` note.
   Verify `mise run verify` and the size gate pass cleanly.
-  - Evidence: Updated flags, `SkillDoc`, snapshots, docs, and [s2-changeset][s2-changeset].
+  - Evidence: Updated flags, `SkillDoc`, snapshots, docs, and `.changeset/s2-spst-clones-baselines-lsp.md`.
     All 220 integration, unit, alloc, and doc tests pass.
 
 [agents-md]: ../../../AGENTS.md
@@ -67,7 +67,6 @@
 [engine-rs]: ../../../crates/engine/src/engine.rs
 [extract-rs]: ../../../crates/duplicates/src/extract.rs
 [index-rs]: ../../../crates/duplicates/src/index.rs
-[s2-changeset]: ../../../.changeset/s2-spst-clones-baselines-lsp.md
 [session-rs]: ../../../crates/cli/src/lsp/session.rs
 [skill-rs]: ../../../crates/cli/src/cli/skill.rs
 [spst-rs]: ../../../crates/duplicates/src/spst.rs

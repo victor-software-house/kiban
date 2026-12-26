@@ -35,7 +35,7 @@
 
 - [x] 4.1 Update `SkillDoc` ([skill.rs][skill-rs]), `CommandMeta`, [AGENTS.md][agents-md], `docs/` pages, rustdoc on public items in `kiban-map`, and a `.changeset/` note.
   Verify `mise run verify` and the size gate pass cleanly.
-  - Evidence: Updated `SkillDoc`, snapshots, rustdoc, and [s3-changeset][s3-changeset].
+  - Evidence: Updated `SkillDoc`, snapshots, rustdoc, and `.changeset/s3-map-preflight-collisions.md`.
     All workspace unit, integration, doc, and size gates pass.
 
 [agents-md]: ../../../AGENTS.md
@@ -54,5 +54,4 @@
 [preflight-tests]: ../../../crates/map/src/preflight/tests.rs
 [render-rs]: ../../../crates/map/src/render.rs
 [render-tests]: ../../../crates/map/src/render/tests.rs
-[s3-changeset]: ../../../.changeset/s3-map-preflight-collisions.md
 [skill-rs]: ../../../crates/cli/src/cli/skill.rs

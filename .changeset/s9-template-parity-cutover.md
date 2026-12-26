@@ -1,11 +1,5 @@
 ---
-"kiban": minor
-"kiban-core": minor
-"kiban-syntax": minor
-"kiban-duplicates": minor
-"kiban-engine": minor
-"kiban-luau": minor
-"kiban-arch": minor
+"kiban": minor-rc
 ---
 
 Port all pattern rules for Rust, Shell, Nix, and Swift.
