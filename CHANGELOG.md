@@ -1,5 +1,32 @@
 # Changelog
 
+## kiban [0.1.0-rc.1](https://github.com/victor-software-house/kiban/compare/v0.0.4...v0.1.0-rc.1) - 2026-12-26
+
+- Upgrade `ctl-core` to `0.9.0-rc.13`.
+  Align skill tables and add CLI surface snapshots ([`b6636cd`](https://github.com/victor-software-house/kiban/commit/b6636cd5439a2df6fd2d95ef21189bc2baebbe71)).
+- Cut release binary size by replacing `lsp-types` with small Language Server Protocol (LSP) 3.17 structs.
+  Trim `regex-syntax` and `mlua` features, merge eight copied helpers, and add `kiban check-size` ([`8831aec`](https://github.com/victor-software-house/kiban/commit/8831aec9209607c620944047348eb236ff1c5258)).
+- Add the `kiban-index` crate with file hashes, a fast search slab, and symbol tables ([`577ae9f`](https://github.com/victor-software-house/kiban/commit/577ae9fd62954a4a6448b522cd36a0ff324f273b)).
+
+  Add full default statement lists for all nine grammars.
+  Add compact 16-byte rule dispatch, bitset skips, `--timings`, and syntax-error breakers.
+
+  Add ordered `ignore` rules, generated-file skips, inline disable ranges, rule `allow` lists, and count ratchets.
+- Add five-space clone checks, prefix-sum windows, and three-tier baselines.
+  Add `--baseline-from-ref`, `--changed` cross-file clones, and live cross-file LSP checks ([`c77901a`](https://github.com/victor-software-house/kiban/commit/c77901af530c22aad1f93365d1594d4e99b2b0e6)).
+- Add `kiban-map` with PageRank repo maps, symbol clash checks, `kiban map`, and `kiban preflight` ([`b9c5a3f`](https://github.com/victor-software-house/kiban/commit/b9c5a3f6b14f15fca8a485d8f99a876c8f160537)).
+- Add `kiban-stm` syntax matching, `EditPlan` diffs, `kiban search`, `kiban rewrite`, and lazy LSP code actions ([`28b2e92`](https://github.com/victor-software-house/kiban/commit/28b2e922b6fe98237c7970b54e8af9b36cf51104)).
+- Add `kiban-arch`, `kiban arch`, cycle breakers, Cargo feature checks, containment, and `#L` anchor checks ([`013dd2a`](https://github.com/victor-software-house/kiban/commit/013dd2acd6040c45378856ba15601d70bb8eb1db)).
+- Add clone extraction (`kiban refactor`) and a seven-tool MCP server (`kiban mcp --tools`).
+  Add `--format ai` and local rule checks (`kiban ast`, `kiban test-rule`, `kiban luau-api`) ([`efaaf19`](https://github.com/victor-software-house/kiban/commit/efaaf1987cf3dd9761da00b2632b2483bc56ecd0)).
+- Add outlier call-site grouping and resource drift checks.
+  Add dead-code checks, unused-param fixes, and a repo health score ([`e30075f`](https://github.com/victor-software-house/kiban/commit/e30075f5f094be6e0de5d9dfa8abd3c7d7a53ce4)).
+- Add the `kiban-lsp-client` bridge for warm sockets and stdio servers.
+  Wire hover, reference, and diagnostic calls into CLI and LSP commands ([`6b63785`](https://github.com/victor-software-house/kiban/commit/6b637850b2051666a122435686f6185c005e7030)).
+- Port all pattern rules for Rust, Shell, Nix, and Swift.
+  Support `[test_files]` caps, polyglot `code/structure` limits, and strict error profiles (`repo { strict = true }` and `@std/strict-gates`).
+  Provide `bon` builders and opt-in Cargo features for `kiban-core`, `kiban-syntax`, and `kiban-engine` ([`f5a2dd7`](https://github.com/victor-software-house/kiban/commit/f5a2dd7a4f2f12d55130cef45fdffa2138a4d9e1)).
+
 ## kiban [0.0.4](https://github.com/victor-software-house/kiban/compare/v0.0.3...v0.0.4) - 2026-12-23
 
 ### Changed
