@@ -26,41 +26,41 @@ signer = "sigstore-oidc:https://github.com/victor-software-house/verctl/.github/
 repository_ids = { repository = "1490506030" }
 
 [[tools.nushell]]
-version = "0.117.0"
+version = "0.118.0"
 backend = "aqua:nushell/nushell"
-specifiers = ["0.117.0"]
+specifiers = ["0.118.0"]
 
 [tools.nushell."platforms.linux-arm64"]
-checksum = "sha256:e1a4ff6baa2d7976bb51eccfd44295a871cdd0bc69890a5e9b3b83a0abd9acb1"
+checksum = "sha256:0e79af5dd5d67b76015e6f28e87d2e7ae214ecfe084fdae77cf63352945d4956"
 checksum_source = "mise-versions"
-url = "https://github.com/nushell/nushell/releases/download/0.117.0/nu-0.117.0-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/729060198"
+url = "https://github.com/nushell/nushell/releases/download/0.118.0/nu-0.118.0-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/907819840"
 
 [tools.nushell."platforms.linux-x64"]
-checksum = "sha256:33b907da92b0e80bd10fea9fa0e8a1624cabfebd89ee2568e365da3c492ffc68"
+checksum = "sha256:914a5c3ba77a5c9395400247fd132de523b94026c16ff26921434a7ecd67c010"
 checksum_source = "mise-versions"
-url = "https://github.com/nushell/nushell/releases/download/0.117.0/nu-0.117.0-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/729055920"
+url = "https://github.com/nushell/nushell/releases/download/0.118.0/nu-0.118.0-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/907812292"
 
 [tools.nushell."platforms.macos-arm64"]
-checksum = "sha256:1d0e642ef3bff22113a82749a0fa24a0126f4fea0db46a5909e56e94a4b57527"
+checksum = "sha256:c5068c9eb4f4d78504ac8acf5899655964db42ee6aa443256970bf02e89a046c"
 checksum_source = "mise-versions"
-url = "https://github.com/nushell/nushell/releases/download/0.117.0/nu-0.117.0-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/729066896"
+url = "https://github.com/nushell/nushell/releases/download/0.118.0/nu-0.118.0-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/907856310"
 
 [[tools.rust]]
-version = "1.100.1"
+version = "1.101.0"
 backend = "core:rust"
-specifiers = ["1.100.1"]
+specifiers = ["1.101.0"]
 
 [tools.rust.options]
 components = "clippy"
 profile = "minimal"
 
 [[tools.rust]]
-version = "nightly-2026-11-18"
+version = "nightly-2026-12-25"
 backend = "core:rust"
-specifiers = ["nightly-2026-11-18"]
+specifiers = ["nightly-2026-12-25"]
 
 [tools.rust.options]
 components = "rustfmt"

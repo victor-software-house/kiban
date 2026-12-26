@@ -26,10 +26,6 @@ name = "nix"
 groups = ["code", "nix"]
 
 [[pack]]
-name = "workflows"
-groups = ["workflows"]
-
-[[pack]]
 name = "mise"
 groups = ["mise"]
 

@@ -1,4 +1,4 @@
-use { "@std/rust", "@std/workflows", "@std/mise", "@std/openspec" }
+use { "@std/rust", "@std/mise", "@std/openspec" }
 
 configure "rust/structure" {
   warn_lines = 500,
@@ -12,5 +12,5 @@ configure "tombi" {
 }
 
 profile "pre-push" {
-  run = { "rust/no-escaped-quote", "workflow/pins" },
+  run = { "rust/no-escaped-quote", "mise/no-nested-mise" },
 }

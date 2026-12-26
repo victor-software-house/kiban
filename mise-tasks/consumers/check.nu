@@ -7,7 +7,6 @@ const clean_fixtures = [rust-workspace shell-and-nix]
 const expected_regression_rules = [
     "rust/no-escaped-quote"
     "rust/structure"
-    "workflow/pins"
     "mise/no-nested-mise"
     "specs/budget"
 ]

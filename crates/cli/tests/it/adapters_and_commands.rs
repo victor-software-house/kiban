@@ -117,7 +117,7 @@ fn adapter_registry_and_config_materialization_cover_every_adapter() {
         }),
     );
     plan.overrides.insert(
-        "jactionlint".to_owned(),
+        "arbitre".to_owned(),
         json!({ "self-hosted-runner": { "labels": ["ubuntu-26.04"] } }),
     );
     plan.overrides.insert(
@@ -167,6 +167,22 @@ fn adapter_registry_and_config_materialization_cover_every_adapter() {
         materialize_adapter_config(AdapterId::Shellcheck, &empty_plan, Some(&cache_dir))
             .expect("empty shellcheck"),
         None
+    );
+
+    let mut legacy_plan = Plan::default();
+    legacy_plan.overrides.insert(
+        "jactionlint".to_owned(),
+        json!({ "self-hosted-runner": { "labels": ["ubuntu-26.04"] } }),
+    );
+    let legacy_cfg = materialize_adapter_config(AdapterId::Arbitre, &legacy_plan, Some(&cache_dir))
+        .expect("legacy jactionlint config")
+        .expect("legacy config path present");
+    assert!(legacy_cfg.is_file());
+    legacy_plan.disabled.insert("jactionlint".to_owned());
+    assert!(
+        resolve_active_adapters(&legacy_plan, &[], TrustLevel::Trusted, Some(&cache_dir))
+            .expect("resolve disabled legacy")
+            .is_empty()
     );
 }
 
@@ -232,8 +248,8 @@ fn build_stub_adapter_plan(sc: &Scenario) -> io::Result<Plan> {
             "#},
         ),
         (
-            "jactionlint",
-            "bin/jactionlint",
+            "arbitre",
+            "bin/arbitre",
             ".github/workflows/*.yml",
             indoc! {r#"
                 #!/bin/sh
@@ -279,8 +295,48 @@ fn build_stub_adapter_plan(sc: &Scenario) -> io::Result<Plan> {
 }
 
 #[cfg(unix)]
-#[test]
-fn stub_linter_adapters_parse_all_structured_outputs() {
+#[rstest]
+#[case::markdown(
+    "README.md",
+    "say blorp florb\n",
+    &[
+        ("typos/spelling", Severity::Error, true),
+        ("typos/spelling", Severity::Error, false),
+        ("rumdl/MD041", Severity::Warn, true),
+        ("hakkiri/ProseStyle.Word", Severity::Error, false),
+    ]
+)]
+#[case::shell(
+    "scripts/run.sh",
+    indoc! {"
+        #!/bin/sh
+        echo $x
+    "},
+    &[
+        ("shellcheck/SC2086", Severity::Error, false),
+        ("shfmt/format", Severity::Error, true),
+    ]
+)]
+#[case::workflow(
+    ".github/workflows/ci.yml",
+    "name: ci\n",
+    &[("arbitre/runner-label", Severity::Warn, true)]
+)]
+#[case::luau(
+    "kiban.luau",
+    "local x=1\n",
+    &[("stylua/format", Severity::Error, true)]
+)]
+#[case::nix(
+    "flake.nix",
+    "{a=1;}\n",
+    &[("nixfmt/format", Severity::Error, true)]
+)]
+fn stub_linter_adapters_parse_structured_outputs(
+    #[case] rel_path: &str,
+    #[case] source: &str,
+    #[case] expected: &[(&str, Severity, bool)],
+) {
     let suite = Suite::new("adapter-linter-stubs").expect("suite");
     let sc = suite.scenario("repo").expect("scenario");
     let cache_dir = sc.path().join("cfg");
@@ -290,87 +346,22 @@ fn stub_linter_adapters_parse_all_structured_outputs() {
         .expect("resolve adapters");
     assert_eq!(resolved.len(), 8);
 
-    let md_diags = run_adapters_on_buffer(
+    let diags = run_adapters_on_buffer(
         sc.path(),
         &plan,
-        "README.md",
-        "say blorp florb\n",
+        rel_path,
+        source,
         &[],
         TrustLevel::Trusted,
         Some(&cache_dir),
     )
-    .expect("run md adapters");
-    let md_rules: Vec<&str> = md_diags.iter().map(|d| d.rule_id.as_str()).collect();
-    assert_eq!(
-        md_rules,
-        vec![
-            "typos/spelling",
-            "typos/spelling",
-            "rumdl/MD041",
-            "hakkiri/ProseStyle.Word"
-        ]
-    );
-    assert!(md_diags[0].fix.is_some());
-    assert_eq!(md_diags[1].fix, None);
-    assert_eq!(md_diags[2].severity, Severity::Warn);
-    assert_eq!(md_diags[3].severity, Severity::Error);
+    .expect("run adapters on buffer");
 
-    let sh_source = indoc! {"
-        #!/bin/sh
-        echo $x
-    "};
-    let sh_diags = run_adapters_on_buffer(
-        sc.path(),
-        &plan,
-        "scripts/run.sh",
-        sh_source,
-        &[],
-        TrustLevel::Trusted,
-        Some(&cache_dir),
-    )
-    .expect("run sh adapters");
-    let sh_rules: Vec<&str> = sh_diags.iter().map(|d| d.rule_id.as_str()).collect();
-    assert_eq!(sh_rules, vec!["shellcheck/SC2086", "shfmt/format"]);
-
-    let wf_diags = run_adapters_on_buffer(
-        sc.path(),
-        &plan,
-        ".github/workflows/ci.yml",
-        "name: ci\n",
-        &[],
-        TrustLevel::Trusted,
-        Some(&cache_dir),
-    )
-    .expect("run workflow adapter");
-    assert_eq!(wf_diags.len(), 1);
-    assert_eq!(wf_diags[0].rule_id, "jactionlint/runner-label");
-    assert!(wf_diags[0].fix.is_some());
-
-    let luau_diags = run_adapters_on_buffer(
-        sc.path(),
-        &plan,
-        "kiban.luau",
-        "local x=1\n",
-        &[],
-        TrustLevel::Trusted,
-        Some(&cache_dir),
-    )
-    .expect("run stylua adapter");
-    assert_eq!(luau_diags.len(), 1);
-    assert_eq!(luau_diags[0].rule_id, "stylua/format");
-
-    let nix_diags = run_adapters_on_buffer(
-        sc.path(),
-        &plan,
-        "flake.nix",
-        "{a=1;}\n",
-        &[],
-        TrustLevel::Trusted,
-        Some(&cache_dir),
-    )
-    .expect("run nixfmt adapter");
-    assert_eq!(nix_diags.len(), 1);
-    assert_eq!(nix_diags[0].rule_id, "nixfmt/format");
+    let actual: Vec<(&str, Severity, bool)> = diags
+        .iter()
+        .map(|d| (d.rule_id.as_str(), d.severity, d.fix.is_some()))
+        .collect();
+    assert_eq!(actual, expected);
 }
 
 #[cfg(unix)]
@@ -410,75 +401,92 @@ fn stub_linter_adapters_run_on_discovered_files() {
 }
 
 #[cfg(unix)]
-#[test]
-fn stub_formatter_adapters_reformat_sources() {
+#[rstest]
+#[case::markdown("README.md", "blorp\n", "the\n")]
+#[case::shell(
+    "scripts/run.sh",
+    indoc! {"
+        #!/bin/sh
+        echo $x
+    "},
+    indoc! {r#"
+        #!/bin/sh
+        echo "$x"
+    "#}
+)]
+#[case::luau("kiban.luau", "local x=1\n", "local x = 1\n")]
+#[case::nix("flake.nix", "{a=1;}\n", "{ a = 1; }\n")]
+fn stub_formatter_adapters_reformat_sources(
+    #[case] rel_path: &str,
+    #[case] source: &str,
+    #[case] expected: &str,
+) {
     let suite = Suite::new("adapter-fmt-stubs").expect("suite");
     let sc = suite.scenario("repo").expect("scenario");
     let cache_dir = sc.path().join("cfg");
     let plan = build_stub_adapter_plan(&sc).expect("build stub plan");
 
-    let sh_source = indoc! {"
-        #!/bin/sh
-        echo $x
-    "};
-    let sh_formatted = indoc! {r#"
-        #!/bin/sh
-        echo "$x"
-    "#};
-
-    assert_eq!(
-        format_with_adapters(
-            sc.path(),
-            &plan,
-            "README.md",
-            "blorp\n",
-            TrustLevel::Trusted,
-            Some(&cache_dir),
-        )
-        .expect("format md"),
-        Some("the\n".to_owned())
-    );
-    assert_eq!(
-        format_with_adapters(
-            sc.path(),
-            &plan,
-            "scripts/run.sh",
-            sh_source,
-            TrustLevel::Trusted,
-            Some(&cache_dir),
-        )
-        .expect("format sh"),
-        Some(sh_formatted.to_owned())
-    );
-    assert_eq!(
-        format_with_adapters(
-            sc.path(),
-            &plan,
-            "kiban.luau",
-            "local x=1\n",
-            TrustLevel::Trusted,
-            Some(&cache_dir),
-        )
-        .expect("format luau"),
-        Some("local x = 1\n".to_owned())
-    );
-    assert_eq!(
-        format_with_adapters(
-            sc.path(),
-            &plan,
-            "flake.nix",
-            "{a=1;}\n",
-            TrustLevel::Trusted,
-            Some(&cache_dir),
-        )
-        .expect("format nix"),
-        Some("{ a = 1; }\n".to_owned())
-    );
+    let formatted = format_with_adapters(
+        sc.path(),
+        &plan,
+        rel_path,
+        source,
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("format buffer");
+    assert_eq!(formatted.as_deref(), Some(expected));
 }
 
 #[cfg(unix)]
-#[test]
-fn rust_subprocess_checks_handle_pass_fail_and_missing_configs() {
+#[derive(Clone, Copy)]
+enum VerConfig {
+    Absent,
+    Present,
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+enum SubprocOutcome {
+    Pass,
+    Fail,
+}
+
+#[cfg(unix)]
+#[rstest]
+#[case::features_pass(&["rust/features"], &[], VerConfig::Absent, SubprocOutcome::Pass)]
+#[case::features_fail(
+    &["rust/features"],
+    &[("STUB_CARGO_FAIL", "1")],
+    VerConfig::Absent,
+    SubprocOutcome::Fail
+)]
+#[case::versions_absent_config(&["rust/versions"], &[], VerConfig::Absent, SubprocOutcome::Pass)]
+#[case::versions_missing_env(
+    &["rust/versions"],
+    &[("VERCTL_CONFIG", "missing.yaml")],
+    VerConfig::Absent,
+    SubprocOutcome::Fail
+)]
+#[case::semver_missing_config(&["rust/semver"], &[], VerConfig::Absent, SubprocOutcome::Fail)]
+#[case::versions_and_semver_pass(
+    &["rust/versions", "rust/semver"],
+    &[],
+    VerConfig::Present,
+    SubprocOutcome::Pass
+)]
+#[case::versions_and_semver_fail(
+    &["rust/versions", "rust/semver"],
+    &[("STUB_VERCTL_FAIL", "1")],
+    VerConfig::Present,
+    SubprocOutcome::Fail
+)]
+fn rust_subprocess_checks_handle_pass_fail_and_missing_configs(
+    #[case] selectors: &[&str],
+    #[case] extra_env: &[(&str, &str)],
+    #[case] ver_config: VerConfig,
+    #[case] expected: SubprocOutcome,
+) {
     let suite = Suite::new("rust-subproc-checks").expect("suite");
     let sc = suite.scenario("crate").expect("scenario");
 
@@ -502,6 +510,10 @@ fn rust_subprocess_checks_handle_pass_fail_and_missing_configs() {
         "#},
     )
     .expect("write kiban.luau");
+    if matches!(ver_config, VerConfig::Present) {
+        sc.file(".ctl/ver.yaml", "packages: []\n")
+            .expect("write .ctl/ver.yaml");
+    }
 
     #[expect(
         clippy::literal_string_with_formatting_args,
@@ -540,51 +552,21 @@ fn rust_subprocess_checks_handle_pass_fail_and_missing_configs() {
 
     let bin_dir = stub_cargo.parent().expect("stub-bin parent");
     let path_env = format!("{}:/usr/bin:/bin", bin_dir.display());
-    let kiban_bin = env!("CARGO_BIN_EXE_kiban");
     let dir_str = sc.path().display().to_string();
 
-    let run = |selectors: &[&str], extra_env: &[(&str, &str)]| {
-        let mut cmd = Command::new(kiban_bin);
-        cmd.env("PATH", &path_env)
-            .env_remove("VERCTL_CONFIG")
-            .args(["check", "--dir", &dir_str, "--no-cache", "--format", "json"]);
-        for sel in selectors {
-            cmd.arg(sel);
-        }
-        for (k, v) in extra_env {
-            cmd.env(k, v);
-        }
-        cmd.output().expect("spawn kiban")
-    };
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_kiban"));
+    cmd.env("PATH", &path_env)
+        .env_remove("VERCTL_CONFIG")
+        .args(["check", "--dir", &dir_str, "--no-cache", "--format", "json"])
+        .args(selectors)
+        .envs(extra_env.iter().copied());
 
-    let feat_ok = run(&["rust/features"], &[]);
-    assert!(
-        feat_ok.status.success(),
-        "features pass: {:?}",
-        String::from_utf8_lossy(&feat_ok.stderr)
+    let output = cmd.output().expect("spawn kiban");
+    let expect_ok = matches!(expected, SubprocOutcome::Pass);
+    assert_eq!(
+        output.status.success(),
+        expect_ok,
+        "unexpected status for {selectors:?}: stderr={}",
+        String::from_utf8_lossy(&output.stderr)
     );
-
-    let feat_fail = run(&["rust/features"], &[("STUB_CARGO_FAIL", "1")]);
-    assert!(!feat_fail.status.success());
-
-    let ver_absent = run(&["rust/versions"], &[]);
-    assert!(ver_absent.status.success());
-
-    let ver_missing_env = run(&["rust/versions"], &[("VERCTL_CONFIG", "missing.yaml")]);
-    assert!(!ver_missing_env.status.success());
-
-    let semver_missing = run(&["rust/semver"], &[]);
-    assert!(!semver_missing.status.success());
-
-    sc.file(".ctl/ver.yaml", "packages: []\n")
-        .expect("write .ctl/ver.yaml");
-
-    let ver_ok = run(&["rust/versions", "rust/semver"], &[]);
-    assert!(ver_ok.status.success());
-
-    let ver_fail = run(
-        &["rust/versions", "rust/semver"],
-        &[("STUB_VERCTL_FAIL", "1")],
-    );
-    assert!(!ver_fail.status.success());
 }

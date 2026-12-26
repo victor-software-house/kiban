@@ -1,5 +1,5 @@
 //! External structured-JSON linter adapters (`typos`, `rumdl`, `hakkiri`,
-//! `shellcheck`, `jactionlint`).
+//! `shellcheck`, `arbitre`).
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -74,20 +74,20 @@ struct ShellcheckComment {
 }
 
 #[derive(Deserialize)]
-struct JactionlintEdit {
+struct ArbitreEdit {
     start: usize,
     end: usize,
     new_text: String,
 }
 
 #[derive(Deserialize)]
-struct JactionlintFix {
+struct ArbitreFix {
     #[serde(default)]
-    edits: Vec<JactionlintEdit>,
+    edits: Vec<ArbitreEdit>,
 }
 
 #[derive(Deserialize)]
-struct JactionlintFinding {
+struct ArbitreFinding {
     line: usize,
     column: usize,
     end_line: Option<usize>,
@@ -97,7 +97,7 @@ struct JactionlintFinding {
     category: Option<String>,
     severity: Option<String>,
     message: String,
-    fix: Option<JactionlintFix>,
+    fix: Option<ArbitreFix>,
 }
 
 pub(super) fn run_typos(
@@ -324,7 +324,7 @@ pub(super) fn run_shellcheck(
         .collect()
 }
 
-pub(super) fn run_jactionlint(
+pub(super) fn run_arbitre(
     repo_root: &Path,
     bin: &str,
     config_path: Option<&Path>,
@@ -344,7 +344,7 @@ pub(super) fn run_jactionlint(
     let Some(output) = run_stdin(repo_root, bin, &args, source) else {
         return Vec::new();
     };
-    let Ok(findings) = serde_json::from_slice::<Vec<JactionlintFinding>>(&output.stdout) else {
+    let Ok(findings) = serde_json::from_slice::<Vec<ArbitreFinding>>(&output.stdout) else {
         return Vec::new();
     };
     findings
@@ -374,7 +374,7 @@ pub(super) fn run_jactionlint(
                 _ => None,
             });
             Diagnostic {
-                rule_id: format!("jactionlint/{suffix}"),
+                rule_id: format!("arbitre/{suffix}"),
                 path: rel_path.to_owned(),
                 span,
                 severity,

@@ -598,7 +598,7 @@ fn tombi_fixed_root_config_stays_unshadowed_and_ide_setup_is_idempotent() {
 }
 
 #[test]
-fn lsp_publishes_live_workflow_mise_and_specs_diagnostics() {
+fn lsp_publishes_live_mise_and_specs_diagnostics() {
     let suite = Suite::new("lsp-native").expect("suite");
     let sc = suite.scenario("native").expect("scenario");
     let sandbox = EnvSandbox::create(sc.path().parent().expect("parent")).expect("sandbox");
@@ -606,7 +606,7 @@ fn lsp_publishes_live_workflow_mise_and_specs_diagnostics() {
     sc.file(
         "kiban.luau",
         indoc! {r#"
-            use { "@std/workflows", "@std/mise", "@std/openspec" }
+            use { "@std/mise", "@std/openspec" }
             configure "specs/budget" {
               proposal = 5,
             }
@@ -614,14 +614,6 @@ fn lsp_publishes_live_workflow_mise_and_specs_diagnostics() {
     )
     .expect("kiban.luau");
 
-    let wf_body = indoc! {r"
-        on: push
-        jobs:
-          build:
-            runs-on: ubuntu-26.04
-            steps:
-              - uses: actions/checkout@v4
-    "};
     let mise_body = indoc! {r#"
         [check]
         run = "mise run lint"
@@ -632,21 +624,11 @@ fn lsp_publishes_live_workflow_mise_and_specs_diagnostics() {
         one two three four five six seven eight
     "};
 
-    sc.file(".github/workflows/ci.yml", wf_body).expect("wf");
     sc.file("mise-tasks/check.toml", mise_body).expect("mise");
     sc.file("openspec/changes/demo/proposal.md", spec_body)
         .expect("proposal");
 
     let mut lsp = LspClient::spawn(sc.path(), &sandbox).expect("spawn lsp");
-
-    let wf_uri = file_uri(&sc.path().join(".github/workflows/ci.yml"));
-    let wf_diags = lsp.did_open(&wf_uri, "yaml", wf_body).expect("open wf");
-    assert!(
-        wf_diags
-            .iter()
-            .any(|d| d["code"].as_str() == Some("workflow/pins")),
-        "expected workflow/pins in {wf_diags:?}"
-    );
 
     let mise_uri = file_uri(&sc.path().join("mise-tasks/check.toml"));
     let mise_diags = lsp

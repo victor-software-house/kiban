@@ -4,7 +4,6 @@ pub mod commit_msg;
 pub mod mise_layout;
 pub mod rust_checks;
 pub mod specs;
-pub mod workflow;
 
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
@@ -25,7 +24,7 @@ pub struct Selector {
 }
 
 impl Selector {
-    /// Parses one CLI selector such as `workflow/*`, `rust:structure`, or
+    /// Parses one CLI selector such as `mise/*`, `rust:structure`, or
     /// `specs:budget`.
     #[must_use]
     pub fn parse(raw: &str) -> Self {
@@ -202,8 +201,8 @@ pub fn file_diag(
     }
 }
 
-/// Runs all active native non-AST checks (`workflow/*`, `mise/*`,
-/// `specs/budget`, and `rust/*` toolchain/docs/subprocess checks).
+/// Runs all active native non-AST checks (`mise/*`, `specs/budget`, and
+/// `rust/*` toolchain/docs/subprocess checks).
 ///
 /// # Errors
 ///
@@ -217,9 +216,6 @@ pub fn evaluate_native_checks(
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let mut out = Vec::new();
 
-    out.extend(workflow::evaluate_workflows(
-        repo_root, plan, discovered, selectors,
-    )?);
     out.extend(mise_layout::evaluate_mise_layout(
         repo_root, plan, discovered, selectors,
     )?);

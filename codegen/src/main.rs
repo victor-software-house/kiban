@@ -15,7 +15,6 @@ const GROUP_ORDER: &[(&str, &str)] = &[
     ("nix", "NIX_PACKS"),
     ("swift", "SWIFT_PACKS"),
     ("luau", "LUAU_PACKS"),
-    ("workflows", "WORKFLOW_PACKS"),
     ("mise", "MISE_PACKS"),
     ("openspec", "OPENSPEC_PACKS"),
     ("strict", "STRICT_PACKS"),
