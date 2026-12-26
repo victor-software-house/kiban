@@ -168,6 +168,22 @@ fn adapter_registry_and_config_materialization_cover_every_adapter() {
             .expect("empty shellcheck"),
         None
     );
+
+    let mut legacy_plan = Plan::default();
+    legacy_plan.overrides.insert(
+        "jactionlint".to_owned(),
+        json!({ "self-hosted-runner": { "labels": ["ubuntu-26.04"] } }),
+    );
+    let legacy_cfg = materialize_adapter_config(AdapterId::Arbitre, &legacy_plan, Some(&cache_dir))
+        .expect("legacy jactionlint config")
+        .expect("legacy config path present");
+    assert!(legacy_cfg.is_file());
+    legacy_plan.disabled.insert("jactionlint".to_owned());
+    assert!(
+        resolve_active_adapters(&legacy_plan, &[], TrustLevel::Trusted, Some(&cache_dir))
+            .expect("resolve disabled legacy")
+            .is_empty()
+    );
 }
 
 #[cfg(unix)]
@@ -298,7 +314,7 @@ fn build_stub_adapter_plan(sc: &Scenario) -> io::Result<Plan> {
     "},
     &[
         ("shellcheck/SC2086", Severity::Error, false),
-        ("shfmt/format", Severity::Warn, true),
+        ("shfmt/format", Severity::Error, true),
     ]
 )]
 #[case::workflow(
@@ -309,12 +325,12 @@ fn build_stub_adapter_plan(sc: &Scenario) -> io::Result<Plan> {
 #[case::luau(
     "kiban.luau",
     "local x=1\n",
-    &[("stylua/format", Severity::Warn, true)]
+    &[("stylua/format", Severity::Error, true)]
 )]
 #[case::nix(
     "flake.nix",
     "{a=1;}\n",
-    &[("nixfmt/format", Severity::Warn, true)]
+    &[("nixfmt/format", Severity::Error, true)]
 )]
 fn stub_linter_adapters_parse_structured_outputs(
     #[case] rel_path: &str,

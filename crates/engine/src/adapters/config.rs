@@ -164,8 +164,10 @@ fn render_adapter_config(
 
 fn merged_config(adapter: AdapterId, plan: &Plan) -> Value {
     let mut base = default_pack_config(adapter);
-    if let Some(override_val) = lookup_override(plan, adapter.as_str()) {
-        merge_json(&mut base, override_val);
+    for key in adapter.config_keys().iter().rev() {
+        if let Some(override_val) = lookup_override(plan, key) {
+            merge_json(&mut base, override_val);
+        }
     }
     base
 }

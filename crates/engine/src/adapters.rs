@@ -99,13 +99,15 @@ pub fn resolve_active_adapters(
 
     let mut out = Vec::new();
     for id in ids {
-        if is_disabled(plan, id.as_str()) {
+        if is_adapter_disabled(plan, id) {
             continue;
         }
         if !selectors.is_empty()
-            && !selectors
-                .iter()
-                .any(|sel| sel.matches_namespace(id.as_str()))
+            && !selectors.iter().any(|sel| {
+                id.config_keys()
+                    .iter()
+                    .any(|key| sel.matches_namespace(key))
+            })
         {
             continue;
         }
@@ -363,15 +365,20 @@ fn adapter_diag_selected(
     adapter_id: AdapterId,
     rule_id: &str,
 ) -> bool {
-    if is_disabled(plan, rule_id) || is_disabled(plan, adapter_id.as_str()) {
+    if is_disabled(plan, rule_id) || is_adapter_disabled(plan, adapter_id) {
         return false;
     }
     if selectors.is_empty() {
         return true;
     }
-    selectors
-        .iter()
-        .any(|sel| sel.matches_id(rule_id) || normalize_id(sel.as_str()) == adapter_id.as_str())
+    selectors.iter().any(|sel| {
+        let normalized = normalize_id(sel.as_str());
+        sel.matches_id(rule_id) || adapter_id.config_keys().contains(&normalized.as_str())
+    })
+}
+
+fn is_adapter_disabled(plan: &Plan, id: AdapterId) -> bool {
+    id.config_keys().iter().any(|key| is_disabled(plan, key))
 }
 
 fn resolve_adapter_bin(id: AdapterId, configured: Option<&str>, trust_level: TrustLevel) -> String {
@@ -391,5 +398,7 @@ fn has_shell_shebang(source: &str) -> bool {
 }
 
 pub(super) fn has_explicit_override(plan: &Plan, id: AdapterId) -> bool {
-    lookup_override(plan, id.as_str()).is_some()
+    id.config_keys()
+        .iter()
+        .any(|key| lookup_override(plan, key).is_some())
 }

@@ -87,6 +87,21 @@ impl AdapterId {
         }
     }
 
+    /// Canonical adapter ID followed by any supported legacy aliases.
+    #[must_use]
+    pub const fn config_keys(self) -> &'static [&'static str] {
+        match self {
+            Self::Typos => &["typos"],
+            Self::Rumdl => &["rumdl"],
+            Self::Hakkiri => &["hakkiri"],
+            Self::Shellcheck => &["shellcheck"],
+            Self::Shfmt => &["shfmt"],
+            Self::Arbitre => &["arbitre", "jactionlint"],
+            Self::Stylua => &["stylua"],
+            Self::Nixfmt => &["nixfmt"],
+        }
+    }
+
     /// Default executable binary name on `PATH`.
     #[must_use]
     pub const fn default_bin(self) -> &'static str {
