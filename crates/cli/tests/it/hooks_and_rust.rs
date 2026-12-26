@@ -399,8 +399,14 @@ fn rust_toolchain_reads_every_mise_rust_tool_shape(
 ) {
     let suite = Suite::new("rust-mise-shapes").expect("must create suite");
     let repo = suite.scenario("crate").expect("must create scenario");
-    repo.file("mise.toml", format!("[tools]\n{mise_rust_entry}\n"))
-        .expect("must write mise.toml");
+    repo.file(
+        "mise.toml",
+        formatdoc! {"
+            [tools]
+            {mise_rust_entry}
+        "},
+    )
+    .expect("must write mise.toml");
     repo.file(
         "rust-toolchain.toml",
         indoc! {r#"

@@ -13,6 +13,7 @@ use kiban::engine::adapters::{
     is_fixed_root_config, materialize_adapter_config, resolve_active_adapters,
     run_adapters_on_buffer, run_adapters_on_files,
 };
+use kiban::engine::checks::Selector;
 use kiban::engine::files::{DiscoveredFile, FileScope, discover_files};
 use kiban::syntax::lang::Language;
 use rstest::rstest;
@@ -361,6 +362,37 @@ fn stub_linter_adapters_parse_structured_outputs(
         .iter()
         .map(|d| (d.rule_id.as_str(), d.severity, d.fix.is_some()))
         .collect();
+    assert_eq!(actual, expected);
+}
+
+#[cfg(unix)]
+#[rstest]
+#[case::canonical("arbitre", &["arbitre/runner-label"])]
+#[case::legacy_alias("jactionlint", &["arbitre/runner-label"])]
+#[case::exact_rule("arbitre/runner-label", &["arbitre/runner-label"])]
+#[case::unmatched_rule("arbitre/other-rule", &[])]
+fn stub_linter_adapter_selectors_match_canonical_and_legacy_keys(
+    #[case] raw_selector: &str,
+    #[case] expected: &[&str],
+) {
+    let suite = Suite::new("adapter-selectors").expect("suite");
+    let sc = suite.scenario("repo").expect("scenario");
+    let cache_dir = sc.path().join("cfg");
+    let plan = build_stub_adapter_plan(&sc).expect("build stub plan");
+    let selector = Selector::parse(raw_selector);
+
+    let diags = run_adapters_on_buffer(
+        sc.path(),
+        &plan,
+        ".github/workflows/ci.yml",
+        "name: ci\n",
+        &[selector],
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("run adapters with selector");
+
+    let actual: Vec<&str> = diags.iter().map(|d| d.rule_id.as_str()).collect();
     assert_eq!(actual, expected);
 }
 
