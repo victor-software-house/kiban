@@ -18,7 +18,7 @@ use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 
 pub use self::config::{default_cfg_cache_dir, materialize_adapter_config};
 use self::config::{shfmt_args, typos_excludes};
-use self::linters::{run_hakkiri, run_jactionlint, run_rumdl_check, run_shellcheck, run_typos};
+use self::linters::{run_arbitre, run_hakkiri, run_rumdl_check, run_shellcheck, run_typos};
 pub use self::registry::{AdapterId, FIXED_ROOT_CONFIGS, is_fixed_root_config};
 use self::run::{
     format_nixfmt, format_rumdl, format_shfmt, format_stylua, run_nixfmt_check, run_shfmt_check,
@@ -99,13 +99,15 @@ pub fn resolve_active_adapters(
 
     let mut out = Vec::new();
     for id in ids {
-        if is_disabled(plan, id.as_str()) {
+        if is_adapter_disabled(plan, id) {
             continue;
         }
         if !selectors.is_empty()
-            && !selectors
-                .iter()
-                .any(|sel| sel.matches_namespace(id.as_str()))
+            && !selectors.iter().any(|sel| {
+                id.config_keys()
+                    .iter()
+                    .any(|key| sel.matches_namespace(key))
+            })
         {
             continue;
         }
@@ -269,10 +271,9 @@ pub fn format_with_resolved_adapters(
                 &current,
             ),
             AdapterId::Nixfmt => format_nixfmt(repo_root, &adapter.bin, rel_path, &current),
-            AdapterId::Typos
-            | AdapterId::Hakkiri
-            | AdapterId::Shellcheck
-            | AdapterId::Jactionlint => None,
+            AdapterId::Typos | AdapterId::Hakkiri | AdapterId::Shellcheck | AdapterId::Arbitre => {
+                None
+            }
         };
         if let Some(next) = formatted
             && next != current
@@ -333,7 +334,7 @@ fn run_resolved_on_buffer(
                 let extra = shfmt_args(plan);
                 run_shfmt_check(repo_root, &adapter.bin, rel_path, &extra, source)
             }
-            AdapterId::Jactionlint => run_jactionlint(
+            AdapterId::Arbitre => run_arbitre(
                 repo_root,
                 &adapter.bin,
                 adapter.config_path.as_deref(),
@@ -364,15 +365,20 @@ fn adapter_diag_selected(
     adapter_id: AdapterId,
     rule_id: &str,
 ) -> bool {
-    if is_disabled(plan, rule_id) || is_disabled(plan, adapter_id.as_str()) {
+    if is_disabled(plan, rule_id) || is_adapter_disabled(plan, adapter_id) {
         return false;
     }
     if selectors.is_empty() {
         return true;
     }
-    selectors
-        .iter()
-        .any(|sel| sel.matches_id(rule_id) || normalize_id(sel.as_str()) == adapter_id.as_str())
+    selectors.iter().any(|sel| {
+        let normalized = normalize_id(sel.as_str());
+        sel.matches_id(rule_id) || adapter_id.config_keys().contains(&normalized.as_str())
+    })
+}
+
+fn is_adapter_disabled(plan: &Plan, id: AdapterId) -> bool {
+    id.config_keys().iter().any(|key| is_disabled(plan, key))
 }
 
 fn resolve_adapter_bin(id: AdapterId, configured: Option<&str>, trust_level: TrustLevel) -> String {
@@ -392,5 +398,7 @@ fn has_shell_shebang(source: &str) -> bool {
 }
 
 pub(super) fn has_explicit_override(plan: &Plan, id: AdapterId) -> bool {
-    lookup_override(plan, id.as_str()).is_some()
+    id.config_keys()
+        .iter()
+        .any(|key| lookup_override(plan, key).is_some())
 }

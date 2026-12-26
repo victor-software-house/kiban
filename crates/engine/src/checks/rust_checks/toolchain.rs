@@ -105,13 +105,22 @@ fn read_mise_rust_version(repo_root: &Path) -> Result<Option<String>, KibanError
     let Some(val) = doc.get("tools").and_then(|t| t.get("rust")) else {
         return Ok(None);
     };
-    if let Some(s) = val.as_str() {
-        return Ok(Some(s.to_owned()));
+    Ok(extract_mise_rust_version(val).map(str::to_owned))
+}
+
+fn extract_mise_rust_version(val: &TomlValue) -> Option<&str> {
+    match val {
+        TomlValue::String(s) => Some(s.as_str()),
+        TomlValue::Table(tbl) => tbl.get("version").and_then(TomlValue::as_str),
+        TomlValue::Array(items) => items.iter().find_map(|item| {
+            let ver = extract_mise_rust_version(item)?;
+            (!ver.starts_with("nightly")).then_some(ver)
+        }),
+        TomlValue::Integer(_)
+        | TomlValue::Float(_)
+        | TomlValue::Boolean(_)
+        | TomlValue::Datetime(_) => None,
     }
-    Ok(val
-        .get("version")
-        .and_then(TomlValue::as_str)
-        .map(str::to_owned))
 }
 
 fn read_rust_toolchain_channel(repo_root: &Path) -> Result<Option<String>, KibanError> {

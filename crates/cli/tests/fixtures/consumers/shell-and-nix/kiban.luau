@@ -1,5 +1,5 @@
-use { "@std/shell", "@std/nix", "@std/mise", "@std/workflows" }
+use { "@std/shell", "@std/nix", "@std/mise" }
 
 profile "pre-push" {
-  run = { "workflow/pins", "mise/no-nested-mise" },
+  run = { "mise/no-nested-mise" },
 }

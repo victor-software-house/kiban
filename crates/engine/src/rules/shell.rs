@@ -303,15 +303,10 @@ fn check_embedded_language(path: &str, node: Node<'_>, source: &[u8], out: &mut 
         return;
     };
 
-    let matched = if is_awk_command(cmd) {
-        !command_has_arg(node, source, &["-f", "--file"])
-    } else if is_python_command(cmd) {
-        command_has_arg(node, source, &["-c"])
-    } else if matches!(cmd, "node" | "bun" | "perl" | "ruby") {
-        command_has_arg(node, source, &["-e", "--eval"])
-    } else {
-        false
-    };
+    let matched = (is_awk_command(cmd) && !command_has_arg(node, source, &["-f", "--file"]))
+        || (is_python_command(cmd) && command_has_arg(node, source, &["-c"]))
+        || (matches!(cmd, "node" | "bun" | "perl" | "ruby")
+            && command_has_arg(node, source, &["-e", "--eval"]));
 
     if matched {
         out.push(Diagnostic {

@@ -8,7 +8,6 @@ repo {
 
 use {
   "@std/rust-workspace",
-  "@std/workflows",
   "@std/mise",
   "@std/openspec",
   "@std/shell",

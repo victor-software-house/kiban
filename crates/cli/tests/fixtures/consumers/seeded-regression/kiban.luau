@@ -1,4 +1,4 @@
-use { "@std/rust", "@std/workflows", "@std/mise", "@std/openspec" }
+use { "@std/rust", "@std/mise", "@std/openspec" }
 
 configure "specs/budget" {
   proposal = 5,

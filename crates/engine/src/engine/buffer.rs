@@ -19,7 +19,6 @@ use crate::adapters::{
 };
 use crate::checks::mise_layout::{ScriptMode, evaluate_mise_buffer};
 use crate::checks::specs::evaluate_specs_buffer;
-use crate::checks::workflow::evaluate_workflow_buffer;
 use crate::checks::{Selector, rule_selected};
 use crate::fix::apply_text_edits;
 use crate::rules::CompiledRules;
@@ -57,7 +56,6 @@ pub fn evaluate_in_process_buffer(
         selectors,
     )?;
 
-    diagnostics.extend(evaluate_workflow_buffer(repo_root, plan, rel_path, source)?);
     let script_mode = script_mode_for_path(repo_root, rel_path, source);
     diagnostics.extend(evaluate_mise_buffer(plan, rel_path, source, script_mode)?);
     diagnostics.extend(evaluate_specs_buffer(plan, rel_path, source)?);
