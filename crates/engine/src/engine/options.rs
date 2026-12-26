@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use bon::Builder;
+use bok::Builder;
 use kiban_core::cache::{CacheMode, CacheSource, RemoteCacheConfig};
 use kiban_core::diagnostic::Diagnostic;
 use kiban_core::plan::{AuditLevel, Severity};
@@ -33,26 +33,23 @@ pub(super) enum CacheState {
 
 /// Options controlling one `kiban check` evaluation pass.
 #[derive(Debug, Clone, Default, Builder)]
-#[builder(derive(Debug))]
 pub struct CheckOptions {
     /// Files to include (`All` or `Changed`).
-    #[builder(default)]
+    #[bok(default)]
     pub scope: FileScope,
     /// Whether to read and update the incremental BLAKE3 cache.
-    #[builder(default)]
+    #[bok(default)]
     pub cache_mode: CacheMode,
     /// Optional cache file path overriding the default.
-    #[builder(into)]
     pub cache_file: Option<PathBuf>,
     /// Optional remote BLAKE3 cache consulted when the local cache is cold.
     pub remote_cache: Option<RemoteCacheConfig>,
     /// Optional rule/check selectors (for example `rust:structure`,
     /// `mise/*`). When empty, every rule and native check enabled by the
     /// plan runs.
-    #[builder(default)]
+    #[bok(default)]
     pub selectors: Vec<Selector>,
     /// Check generated and minified files too.
-    #[builder(default, with = || true)]
     pub include_generated: bool,
     /// CLI override for unused `ignore` entries.
     pub on_unused_ignore: Option<AuditLevel>,
@@ -61,13 +58,11 @@ pub struct CheckOptions {
     /// CLI override for unused inline mutes.
     pub on_unused_disable: Option<AuditLevel>,
     /// Count-ratchet mode (`Check`, `SuppressAll`, or `Prune`).
-    #[builder(default)]
+    #[bok(default)]
     pub ratchet_mode: RatchetMode,
     /// Save rule timings in microseconds.
-    #[builder(default, with = || true)]
     pub timings: bool,
     /// Optional Git ref used for zero-file PR baseline gating.
-    #[builder(into)]
     pub baseline_from_ref: Option<String>,
 }
 

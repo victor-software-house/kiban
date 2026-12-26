@@ -370,6 +370,7 @@ fn stub_linter_adapters_parse_structured_outputs(
 #[case::canonical("arbitre", &["arbitre/runner-label"])]
 #[case::legacy_alias("jactionlint", &["arbitre/runner-label"])]
 #[case::exact_rule("arbitre/runner-label", &["arbitre/runner-label"])]
+#[case::legacy_exact_rule("jactionlint/runner-label", &["arbitre/runner-label"])]
 #[case::unmatched_rule("arbitre/other-rule", &[])]
 fn stub_linter_adapter_selectors_match_canonical_and_legacy_keys(
     #[case] raw_selector: &str,
@@ -394,6 +395,26 @@ fn stub_linter_adapter_selectors_match_canonical_and_legacy_keys(
 
     let actual: Vec<&str> = diags.iter().map(|d| d.rule_id.as_str()).collect();
     assert_eq!(actual, expected);
+
+    let mut disabled_plan = plan;
+    disabled_plan
+        .disabled
+        .insert("jactionlint/runner-label".to_owned());
+    let suppressed = run_adapters_on_buffer(
+        sc.path(),
+        &disabled_plan,
+        ".github/workflows/ci.yml",
+        "name: ci\n",
+        &[],
+        TrustLevel::Trusted,
+        Some(&cache_dir),
+    )
+    .expect("run adapters with legacy rule disabled");
+    assert_eq!(
+        suppressed,
+        Vec::new(),
+        "legacy rule disable must suppress diagnostics"
+    );
 }
 
 #[cfg(unix)]

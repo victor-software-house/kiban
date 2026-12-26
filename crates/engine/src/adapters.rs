@@ -365,7 +365,18 @@ fn adapter_diag_selected(
     adapter_id: AdapterId,
     rule_id: &str,
 ) -> bool {
-    if is_disabled(plan, rule_id) || is_adapter_disabled(plan, adapter_id) {
+    if is_adapter_disabled(plan, adapter_id) {
+        return false;
+    }
+    let rule_aliases: Vec<String> = match rule_id.split_once('/') {
+        Some((_, name)) => adapter_id
+            .config_keys()
+            .iter()
+            .map(|key| format!("{key}/{name}"))
+            .collect(),
+        None => vec![rule_id.to_owned()],
+    };
+    if rule_aliases.iter().any(|id| is_disabled(plan, id)) {
         return false;
     }
     if selectors.is_empty() {
@@ -373,7 +384,8 @@ fn adapter_diag_selected(
     }
     selectors.iter().any(|sel| {
         let normalized = normalize_id(sel.as_str());
-        sel.matches_id(rule_id) || adapter_id.config_keys().contains(&normalized.as_str())
+        rule_aliases.iter().any(|id| sel.matches_id(id))
+            || adapter_id.config_keys().contains(&normalized.as_str())
     })
 }
 
@@ -401,4 +413,32 @@ pub(super) fn has_explicit_override(plan: &Plan, id: AdapterId) -> bool {
     id.config_keys()
         .iter()
         .any(|key| lookup_override(plan, key).is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use kiban_core::plan::Plan;
+
+    use super::{AdapterId, adapter_diag_selected};
+    use crate::checks::Selector;
+
+    #[test]
+    fn adapter_diag_selected_handles_disabled_adapter_and_unprefixed_rule_ids() {
+        let mut disabled_plan = Plan::default();
+        disabled_plan.disabled.insert("jactionlint".to_owned());
+        assert!(!adapter_diag_selected(
+            &disabled_plan,
+            &[],
+            AdapterId::Arbitre,
+            "arbitre/runner-label"
+        ));
+
+        let plan = Plan::default();
+        assert!(adapter_diag_selected(
+            &plan,
+            &[Selector::parse("plain-rule")],
+            AdapterId::Arbitre,
+            "plain-rule"
+        ));
+    }
 }
