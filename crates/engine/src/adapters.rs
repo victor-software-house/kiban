@@ -414,3 +414,31 @@ pub(super) fn has_explicit_override(plan: &Plan, id: AdapterId) -> bool {
         .iter()
         .any(|key| lookup_override(plan, key).is_some())
 }
+
+#[cfg(test)]
+mod tests {
+    use kiban_core::plan::Plan;
+
+    use super::{AdapterId, adapter_diag_selected};
+    use crate::checks::Selector;
+
+    #[test]
+    fn adapter_diag_selected_handles_disabled_adapter_and_unprefixed_rule_ids() {
+        let mut disabled_plan = Plan::default();
+        disabled_plan.disabled.insert("jactionlint".to_owned());
+        assert!(!adapter_diag_selected(
+            &disabled_plan,
+            &[],
+            AdapterId::Arbitre,
+            "arbitre/runner-label"
+        ));
+
+        let plan = Plan::default();
+        assert!(adapter_diag_selected(
+            &plan,
+            &[Selector::parse("plain-rule")],
+            AdapterId::Arbitre,
+            "plain-rule"
+        ));
+    }
+}
