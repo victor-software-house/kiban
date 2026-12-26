@@ -48,7 +48,7 @@
 
 - [x] 5.1 Update `SkillDoc` ([skill.rs][skill-rs]), `CommandMeta`, [AGENTS.md][agents-md], matching `docs/` pages, rustdoc on new or changed public items, and a `.changeset/` note.
   Verify `mise run verify` passes with zero warnings or errors.
-  Updated `SkillDoc`, `CommandMeta`, snapshots, rustdoc, and [s0 changeset][s0-changeset]; full offline verification passes cleanly.
+  Updated `SkillDoc`, `CommandMeta`, snapshots, rustdoc, and `.changeset/s0-binary-slimming-and-size-budget.md`; full offline verification passes cleanly.
 
 [agents-md]: ../../../AGENTS.md
 [cargo-toml]: ../../../Cargo.toml
@@ -61,7 +61,6 @@
 [private-io-rs]: ../../../crates/core/src/private_io.rs
 [proto-rs]: ../../../crates/cli/src/lsp/proto.rs
 [readme-md]: ../../../README.md
-[s0-changeset]: ../../../.changeset/s0-binary-slimming-and-size-budget.md
 [size-budget-it]: ../../../crates/cli/tests/it/size_budget.rs
 [size-budget-rs]: ../../../crates/cli/src/cli/size_budget.rs
 [size-sh]: ../../../mise-tasks/check/size.sh

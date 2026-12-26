@@ -41,7 +41,7 @@
 - [x] 4.1 Expose all `stm` and `EditPlan` knobs in `.kiban/init.luau` and CLI flags.
   Update `SkillDoc` ([skill.rs][skill-rs]), `CommandMeta`, [AGENTS.md][agents-md], `docs/` pages, rustdoc on public items in `kiban-stm` and `kiban-core`, and a `.changeset/` note.
   Verify `mise run verify` and the size gate pass cleanly.
-  - Evidence: Added `kiban search`, `kiban rewrite`, `--dry-run`, and [s4-changeset][s4-changeset].
+  - Evidence: Added `kiban search`, `kiban rewrite`, `--dry-run`, and `.changeset/s4-stm-and-edit-plan.md`.
     All workspace lint, test, doc, and size gates pass.
 
 [agents-md]: ../../../AGENTS.md
@@ -55,7 +55,6 @@
 [matcher-tests]: ../../../crates/stm/src/matcher/tests.rs
 [rewrite-rs]: ../../../crates/stm/src/rewrite.rs
 [rewrite-tests]: ../../../crates/stm/src/rewrite/tests.rs
-[s4-changeset]: ../../../.changeset/s4-stm-and-edit-plan.md
 [session-rs]: ../../../crates/cli/src/lsp/session.rs
 [skill-rs]: ../../../crates/cli/src/cli/skill.rs
 [stm-it]: ../../../crates/cli/tests/it/stm_and_edit_plan.rs

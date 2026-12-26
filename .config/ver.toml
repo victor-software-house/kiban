@@ -15,6 +15,11 @@ publisher = "none"
 
 # Workspace crates release together at one version, and root Cargo.toml pins
 # each internal crate to that exact version.
+[patterns.kiban-arch-requirement]
+match = 'kiban-arch = { path = "crates/arch", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
 [patterns.kiban-core-requirement]
 match = 'kiban-core = { path = "crates/core", version = "={version}", default-features = false }'
 occurrences = "once"
@@ -30,8 +35,28 @@ match = 'kiban-engine = { path = "crates/engine", version = "={version}", defaul
 occurrences = "once"
 whole_line = true
 
+[patterns.kiban-index-requirement]
+match = 'kiban-index = { path = "crates/index", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
+[patterns.kiban-lsp-client-requirement]
+match = 'kiban-lsp-client = { path = "crates/lsp-client", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
 [patterns.kiban-luau-requirement]
 match = 'kiban-luau = { path = "crates/luau", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
+[patterns.kiban-map-requirement]
+match = 'kiban-map = { path = "crates/map", version = "={version}", default-features = false }'
+occurrences = "once"
+whole_line = true
+
+[patterns.kiban-stm-requirement]
+match = 'kiban-stm = { path = "crates/stm", version = "={version}", default-features = false }'
 occurrences = "once"
 whole_line = true
 
@@ -44,10 +69,15 @@ whole_line = true
 file = "Cargo.toml"
 package = "kiban"
 patterns = [
+  "kiban-arch-requirement",
   "kiban-core-requirement",
   "kiban-duplicates-requirement",
   "kiban-engine-requirement",
+  "kiban-index-requirement",
+  "kiban-lsp-client-requirement",
   "kiban-luau-requirement",
+  "kiban-map-requirement",
+  "kiban-stm-requirement",
   "kiban-syntax-requirement",
 ]
 
