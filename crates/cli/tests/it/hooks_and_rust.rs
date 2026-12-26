@@ -362,6 +362,79 @@ fn rust_toolchain_docs_and_cli_selector_invocation_work_offline() {
     );
 }
 
+#[derive(Clone, Copy)]
+enum ToolchainOutcome {
+    Clean,
+    Mismatch,
+}
+
+#[rstest]
+#[case::string_match(r#"rust = "1.101.0""#, ToolchainOutcome::Clean)]
+#[case::table_match(
+    r#"rust = { version = "1.101.0", profile = "minimal" }"#,
+    ToolchainOutcome::Clean
+)]
+#[case::array_skips_nightly_match(
+    indoc! {r#"
+        rust = [
+          { version = "nightly-2026-12-25", profile = "minimal" },
+          { version = "1.101.0", profile = "minimal" },
+        ]
+    "#},
+    ToolchainOutcome::Clean
+)]
+#[case::array_mismatch(
+    indoc! {r#"
+        rust = [
+          { version = "nightly-2026-12-25", profile = "minimal" },
+          { version = "1.100.1", profile = "minimal" },
+        ]
+    "#},
+    ToolchainOutcome::Mismatch
+)]
+#[case::non_string_ignored("rust = 101", ToolchainOutcome::Clean)]
+fn rust_toolchain_reads_every_mise_rust_tool_shape(
+    #[case] mise_rust_entry: &str,
+    #[case] expected: ToolchainOutcome,
+) {
+    let suite = Suite::new("rust-mise-shapes").expect("must create suite");
+    let repo = suite.scenario("crate").expect("must create scenario");
+    repo.file("mise.toml", format!("[tools]\n{mise_rust_entry}\n"))
+        .expect("must write mise.toml");
+    repo.file(
+        "rust-toolchain.toml",
+        indoc! {r#"
+            [toolchain]
+            channel = "1.101.0"
+        "#},
+    )
+    .expect("must write rust-toolchain.toml");
+    repo.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "demo-crate"
+            version = "0.1.0"
+            edition = "2024"
+            rust-version = "1.101.0"
+        "#},
+    )
+    .expect("must write Cargo.toml");
+
+    let report = check_dir_with_selectors(repo.path(), &["rust/toolchain"])
+        .expect("rust/toolchain must run");
+    let has_finding = report
+        .diagnostics
+        .iter()
+        .any(|d| d.rule_id == "rust/toolchain");
+    assert_eq!(
+        has_finding,
+        matches!(expected, ToolchainOutcome::Mismatch),
+        "unexpected rust/toolchain diagnostics: {}",
+        render_diagnostics(&report.diagnostics)
+    );
+}
+
 #[test]
 fn review_regressions_selectors_spans_comments_and_base_lockfile() {
     let source = "only one line";
