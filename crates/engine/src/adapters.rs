@@ -365,7 +365,18 @@ fn adapter_diag_selected(
     adapter_id: AdapterId,
     rule_id: &str,
 ) -> bool {
-    if is_disabled(plan, rule_id) || is_adapter_disabled(plan, adapter_id) {
+    if is_adapter_disabled(plan, adapter_id) {
+        return false;
+    }
+    let rule_aliases: Vec<String> = match rule_id.split_once('/') {
+        Some((_, name)) => adapter_id
+            .config_keys()
+            .iter()
+            .map(|key| format!("{key}/{name}"))
+            .collect(),
+        None => vec![rule_id.to_owned()],
+    };
+    if rule_aliases.iter().any(|id| is_disabled(plan, id)) {
         return false;
     }
     if selectors.is_empty() {
@@ -373,7 +384,8 @@ fn adapter_diag_selected(
     }
     selectors.iter().any(|sel| {
         let normalized = normalize_id(sel.as_str());
-        sel.matches_id(rule_id) || adapter_id.config_keys().contains(&normalized.as_str())
+        rule_aliases.iter().any(|id| sel.matches_id(id))
+            || adapter_id.config_keys().contains(&normalized.as_str())
     })
 }
 
