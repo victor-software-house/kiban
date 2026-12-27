@@ -62,18 +62,18 @@ dependencies = [
 
 [[package]]
 name = "bok"
-version = "0.0.3"
+version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3a410cfa76305a91427ab16a2e39cf3c33bcca1a0d9773ce95a84bd54cb4da3"
+checksum = "6dc29593e8acfe4a888344cc4942595810bc2c1ddbfea8716ac9aeb45e73ed6c"
 dependencies = [
  "bok-macros",
 ]
 
 [[package]]
 name = "bok-macros"
-version = "0.0.3"
+version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "790f886003cb8d6e776f305800da7855c8264faeaf2ad98600776f285f5055ff"
+checksum = "586060b52505d65b8944c844f29d35851db38a8d7414ad01e9d8b5109832da99"
 dependencies = [
  "proc-macro2",
  "quote",
