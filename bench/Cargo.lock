@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-core"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "blake3",
  "bok",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-duplicates"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "blake3",
  "kiban-core",
@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-engine"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "blake3",
  "bok",
@@ -425,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-index"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "blake3",
  "kiban-core",
@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-syntax"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "kiban-core",
  "serde",
