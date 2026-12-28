@@ -15,13 +15,16 @@ mod tests;
 use std::{
     collections::{BTreeMap, hash_map::RandomState},
     env,
-    fs::{self, DirBuilder, File, OpenOptions},
+    fs::{self, DirBuilder, File, Metadata, OpenOptions},
     hash::BuildHasher as _,
     io::{Error as IoError, ErrorKind, Result as IoResult},
     path::{Path, PathBuf},
     process,
-    sync::atomic::{AtomicU64, Ordering},
-    time::SystemTime,
+    sync::{
+        Once,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, SystemTime},
 };
 
 use kiban_core::{
@@ -358,6 +361,10 @@ fn resolve_library_path(
 }
 
 static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
+static STAGE_SWEEP_ONCE: Once = Once::new();
+const STAGE_DIR_PREFIX: &str = "kiban-grammars-";
+const STALE_STAGE_MAX_AGE: Duration = Duration::from_secs(3600);
+const STALE_STAGE_SWEEP_LIMIT: usize = 64;
 
 /// Private temporary directory and staged shared-library path cleaned up on
 /// drop.
@@ -443,10 +450,13 @@ fn copy_source_to_stage(source_path: &Path, staged_path: &Path) -> IoResult<Stri
 fn create_private_stage_dir() -> IoResult<PathBuf> {
     let base = env::temp_dir();
     let pid = process::id();
+    STAGE_SWEEP_ONCE.call_once(|| {
+        sweep_stale_stage_dirs_in(&base, pid, STALE_STAGE_MAX_AGE, STALE_STAGE_SWEEP_LIMIT);
+    });
     for _ in 0..32 {
         let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
         let nonce = RandomState::new().hash_one((pid, seq, SystemTime::now()));
-        let dir = base.join(format!("kiban-grammars-{pid}-{seq}-{nonce:016x}"));
+        let dir = base.join(format!("{STAGE_DIR_PREFIX}{pid}-{seq}-{nonce:016x}"));
         let mut builder = DirBuilder::new();
         #[cfg(unix)]
         {
@@ -463,6 +473,51 @@ fn create_private_stage_dir() -> IoResult<PathBuf> {
         ErrorKind::AlreadyExists,
         "failed to allocate unique private grammar staging directory",
     ))
+}
+
+fn sweep_stale_stage_dirs_in(
+    base: &Path,
+    current_pid: u32,
+    max_age: Duration,
+    limit: usize,
+) -> usize {
+    let Ok(entries) = fs::read_dir(base) else {
+        return 0;
+    };
+    let now = SystemTime::now();
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        if removed >= limit {
+            break;
+        }
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Some(owner_pid) = parse_stage_dir_pid(name_str) else {
+            continue;
+        };
+        if owner_pid == current_pid {
+            continue;
+        }
+        let is_stale = entry
+            .metadata()
+            .ok()
+            .filter(Metadata::is_dir)
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|mtime| now.duration_since(mtime).ok())
+            .is_some_and(|age| age >= max_age);
+        if is_stale && fs::remove_dir_all(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn parse_stage_dir_pid(dir_name: &str) -> Option<u32> {
+    let rest = dir_name.strip_prefix(STAGE_DIR_PREFIX)?;
+    let (pid_str, _) = rest.split_once('-')?;
+    pid_str.parse::<u32>().ok()
 }
 
 fn create_private_stage_file(path: &Path) -> IoResult<File> {

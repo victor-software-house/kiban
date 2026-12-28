@@ -1,17 +1,15 @@
 //! Tests for search, rewrite, dry-run diffs, and LSP resolve.
 
-use std::{
-    fs,
-    io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write},
-    path::Path,
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
-};
+use std::{fs, process::Command};
 
 use indoc::indoc;
 use kiban_core::plan::{DEFAULT_FIX_MIN_CONFIDENCE, EditPlan};
 use serde_json::{Value, json};
 
-use crate::common::Suite;
+use crate::common::{
+    Suite,
+    lsp::{LspTestClient, file_uri},
+};
 
 const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
 
@@ -286,102 +284,6 @@ fn check_fix_dry_run_prints_edit_plan_without_touching_disk() {
     assert_eq!(applied.edits_applied, 1, "one edit applied");
 }
 
-struct ResolveLspClient {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: i64,
-}
-
-impl ResolveLspClient {
-    fn spawn(repo_root: &Path) -> io::Result<Self> {
-        let mut child = Command::new(KIBAN_BIN)
-            .args(["lsp", "--dir", &repo_root.display().to_string()])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| IoError::other("missing stdin"))?;
-        let stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| IoError::other("missing stdout"))?,
-        );
-        let mut client = Self {
-            child,
-            stdin,
-            stdout,
-            next_id: 1,
-        };
-        let root_uri = format!("file://{}", repo_root.display());
-        let init = client.request(
-            "initialize",
-            &json!({
-                "capabilities": {},
-                "workspaceFolders": [{ "uri": root_uri, "name": "repo" }]
-            }),
-        )?;
-        if init["result"]["capabilities"]["codeActionProvider"]["resolveProvider"] != json!(true) {
-            return Err(IoError::other(format!(
-                "expected resolveProvider=true in {init}"
-            )));
-        }
-        client.notify("initialized", &json!({}))?;
-        Ok(client)
-    }
-
-    fn send(&mut self, msg: &Value) -> io::Result<()> {
-        let body = serde_json::to_string(msg)?;
-        write!(self.stdin, "Content-Length: {}\r\n\r\n{}", body.len(), body)?;
-        self.stdin.flush()
-    }
-
-    fn read_msg(&mut self) -> io::Result<Value> {
-        let mut len = 0usize;
-        loop {
-            let mut line = String::new();
-            if self.stdout.read_line(&mut line)? == 0 {
-                return Err(IoError::new(ErrorKind::UnexpectedEof, "eof"));
-            }
-            if line == "\r\n" || line == "\n" {
-                break;
-            }
-            if let Some(rest) = line.strip_prefix("Content-Length:") {
-                len = rest.trim().parse().unwrap_or(0);
-            }
-        }
-        let mut buf = vec![0u8; len];
-        self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(IoError::other)
-    }
-
-    fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("id").and_then(Value::as_i64) == Some(id) {
-                return Ok(msg);
-            }
-        }
-    }
-
-    fn notify(&mut self, method: &str, params: &Value) -> io::Result<()> {
-        self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
-    }
-
-    fn shutdown(mut self) {
-        let _ = self.request("shutdown", &json!(null));
-        let _ = self.notify("exit", &json!(null));
-        let _ = self.child.wait();
-    }
-}
-
 #[test]
 fn lsp_code_action_returns_lazy_stub_resolves_workspace_edit_and_rejects_stale_hash() {
     let suite = Suite::new("s4-lsp-resolve").expect("create suite");
@@ -395,8 +297,14 @@ fn lsp_code_action_returns_lazy_stub_resolves_workspace_edit_and_rejects_stale_h
     "#};
     repo.file("src/lib.rs", text).expect("write lib.rs");
 
-    let mut lsp = ResolveLspClient::spawn(repo.path()).expect("spawn lsp");
-    let uri = format!("file://{}/src/lib.rs", repo.path().display());
+    let mut lsp = LspTestClient::spawn(repo.path()).expect("spawn lsp");
+    assert_eq!(
+        lsp.init_result()["capabilities"]["codeActionProvider"]["resolveProvider"],
+        json!(true),
+        "expected resolveProvider=true in {}",
+        lsp.init_result()
+    );
+    let uri = file_uri(&repo.path().join("src/lib.rs"));
     lsp.notify(
         "textDocument/didOpen",
         &json!({
@@ -452,5 +360,5 @@ fn lsp_code_action_returns_lazy_stub_resolves_workspace_edit_and_rejects_stale_h
         "stale buffer hash must return no-op without WorkspaceEdit: {stale}"
     );
 
-    lsp.shutdown();
+    lsp.shutdown().expect("shutdown lsp");
 }

@@ -1,8 +1,11 @@
-use std::process::ExitCode;
+use std::{
+    io::{self, Error, Write as _},
+    path::Path,
+    process::{Command, ExitCode, Stdio},
+};
 
 use indoc::indoc;
 use insta::assert_snapshot;
-use kiban::{McpConfig, SymbolicMcpServer};
 use rstest::rstest;
 use serde_json::{Value, json};
 
@@ -11,6 +14,49 @@ use crate::common::{
     lsp::{LspTestClient, file_uri},
     repo_filtered_settings, run_kiban_bin, run_kiban_bin_with_env,
 };
+
+fn run_mcp_kiban_check(repo_root: &Path, xdg_state: &Path) -> io::Result<Vec<Value>> {
+    let dir_str = repo_root.display().to_string();
+    let state_str = xdg_state.display().to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_kiban"))
+        .args(["mcp", "--dir", &dir_str, "--tools", "*"])
+        .env("XDG_STATE_HOME", &state_str)
+        .env_remove("GITHUB_ACTIONS")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    {
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| Error::other("missing mcp stdin"))?;
+        let call = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": "kiban_check", "arguments": {} }
+        });
+        writeln!(stdin, "{call}")?;
+    }
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err(Error::other(format!(
+            "kiban mcp failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )));
+    }
+    let stdout = String::from_utf8(output.stdout).map_err(Error::other)?;
+    let line = stdout
+        .lines()
+        .next()
+        .ok_or_else(|| Error::other("missing mcp response line"))?;
+    let resp: Value = serde_json::from_str(line).map_err(Error::other)?;
+    resp["result"]["structuredContent"]["diagnostics"]
+        .as_array()
+        .cloned()
+        .ok_or_else(|| Error::other(format!("missing diagnostics array in {resp}")))
+}
 
 #[test]
 fn task_queue_validates_closed_unknown_nested_and_inline_suppressions() {
@@ -238,29 +284,45 @@ fn mcp_check_gates_untrusted_task_resolver_and_dynamic_grammars() {
     )
     .expect("src/lib.rs");
 
-    let server = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
-    let resp = server
-        .handle_message(&json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": { "name": "kiban_check", "arguments": {} }
-        }))
-        .expect("mcp kiban_check");
-    let diags = resp["result"]["structuredContent"]["diagnostics"]
-        .as_array()
-        .expect("diagnostics array");
+    let xdg_state = repo.dir(".xdg-state").expect("xdg state dir");
+    let untrusted_diags = run_mcp_kiban_check(repo.path(), &xdg_state).expect("untrusted mcp");
     assert!(
-        !diags
+        !untrusted_diags
             .iter()
             .any(|d| d["rule_id"].as_str() == Some("kiban/unknown-task")),
-        "untrusted MCP check must block Phase-2 resolver and suppress unknown-task: {diags:?}"
+        "untrusted MCP check must block Phase-2 resolver and suppress unknown-task: {untrusted_diags:?}"
     );
     assert!(
-        !diags
+        !untrusted_diags
             .iter()
             .any(|d| d["rule_id"].as_str() == Some("kiban/dynamic-grammar-missing")),
-        "untrusted MCP check must disable dynamic grammar loading before disk probing: {diags:?}"
+        "untrusted MCP check must disable dynamic grammar loading before disk probing: {untrusted_diags:?}"
+    );
+
+    let dir_str = repo.path().display().to_string();
+    let state_str = xdg_state.display().to_string();
+    let (trust_code, _trust_out, trust_err) = run_kiban_bin_with_env(
+        &["trust", "--dir", &dir_str],
+        &[("XDG_STATE_HOME", &state_str)],
+    );
+    assert_eq!(
+        trust_code,
+        ExitCode::SUCCESS,
+        "kiban trust failed: {trust_err}"
+    );
+
+    let trusted_diags = run_mcp_kiban_check(repo.path(), &xdg_state).expect("trusted mcp");
+    assert!(
+        trusted_diags
+            .iter()
+            .any(|d| d["rule_id"].as_str() == Some("kiban/unknown-task")),
+        "trusted MCP check positive control must run Phase-2 resolver and emit unknown-task: {trusted_diags:?}"
+    );
+    assert!(
+        trusted_diags
+            .iter()
+            .any(|d| d["rule_id"].as_str() == Some("kiban/dynamic-grammar-missing")),
+        "trusted MCP check positive control must probe dynamic grammars and emit missing diag: {trusted_diags:?}"
     );
 }
 

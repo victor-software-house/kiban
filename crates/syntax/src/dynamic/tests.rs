@@ -1,6 +1,6 @@
 mod fixture;
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use indoc::indoc;
 use kiban_core::{
@@ -18,7 +18,7 @@ use super::{
     DYNAMIC_GRAMMAR_MISSING_RULE, DYNAMIC_GRAMMAR_UNTRUSTED_RULE, DynamicGrammarRegistry,
     DynamicLoadPolicy,
     sha256::{format_hex, sha256_bytes, sha256_file_hex},
-    stage_verified_library,
+    stage_verified_library, sweep_stale_stage_dirs_in,
 };
 use crate::{
     Parser,
@@ -277,4 +277,27 @@ fn staged_library_uses_unique_private_dir_and_cleans_up_on_drop() {
     drop(second);
     assert!(!second_file.exists(), "staged file must clean up on drop");
     assert!(!second_dir.exists(), "staged dir must clean up on drop");
+}
+
+#[test]
+fn sweep_stale_stage_dirs_removes_foreign_entries_and_respects_limit() {
+    let sandbox = GrammarSandbox::new("stage-sweep");
+    let own_dir = sandbox.subdir("kiban-grammars-42-0-0000000000000001");
+    let foreign_a = sandbox.subdir("kiban-grammars-99-0-0000000000000002");
+    let foreign_b = sandbox.subdir("kiban-grammars-100-0-0000000000000003");
+    let unrelated = sandbox.subdir("keep-me-dir");
+
+    let removed_first = sweep_stale_stage_dirs_in(sandbox.path(), 42, Duration::ZERO, 1);
+    assert_eq!(removed_first, 1, "sweep must honor per-run removal cap");
+    assert!(own_dir.exists(), "own pid staging dir must be preserved");
+    assert!(unrelated.exists(), "unrelated temp dir must be preserved");
+
+    let removed_rest = sweep_stale_stage_dirs_in(sandbox.path(), 42, Duration::ZERO, 8);
+    assert_eq!(
+        removed_rest, 1,
+        "second sweep removes remaining foreign dir"
+    );
+    assert!(!foreign_a.exists() && !foreign_b.exists());
+    assert!(own_dir.exists());
+    assert!(unrelated.exists());
 }

@@ -1367,9 +1367,9 @@ checksum = "2734a9ebeb5b6c72e53d2d1ef57ad41d1a4a9940fc87439f194d6f007da1bc34"
 
 [[package]]
 name = "unixd-os"
-version = "0.1.0-rc.2"
+version = "0.1.0-rc.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3a3bf6069e37f30088d4fe127015f6ef512094dc0b4195d200f7a315ca523c3"
+checksum = "2f10eb8695bc6e6ad347f14c36feeb7a6f7aae14420dc0ee7eb17bb8a7b418e4"
 dependencies = [
  "document-features",
  "rustix",

@@ -1,14 +1,16 @@
 use std::{
-    env, fs,
-    io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
+    env, fs, io,
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio},
+    process::{Command, Output},
 };
 
 use indoc::indoc;
 use serde_json::{Value, json};
 
-use crate::common::{Scenario, Suite};
+use crate::common::{
+    Scenario, Suite,
+    lsp::{LspTestClient, file_uri},
+};
 
 const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
 
@@ -40,17 +42,31 @@ impl EnvSandbox {
         })
     }
 
-    fn apply(&self, cmd: &mut Command) {
+    fn env_pairs(&self) -> Vec<(&'static str, String)> {
         let mut path_val = self.bin_dir.display().to_string();
         if let Some(existing) = env::var_os("PATH") {
             path_val.push(':');
             path_val.push_str(&existing.to_string_lossy());
         }
-        cmd.env("XDG_CACHE_HOME", &self.cache)
-            .env("XDG_CONFIG_HOME", &self.config)
-            .env("XDG_DATA_HOME", &self.share)
-            .env("XDG_STATE_HOME", &self.state)
-            .env("PATH", path_val);
+        vec![
+            ("XDG_CACHE_HOME", self.cache.display().to_string()),
+            ("XDG_CONFIG_HOME", self.config.display().to_string()),
+            ("XDG_DATA_HOME", self.share.display().to_string()),
+            ("XDG_STATE_HOME", self.state.display().to_string()),
+            ("PATH", path_val),
+        ]
+    }
+
+    fn apply(&self, cmd: &mut Command) {
+        for (key, val) in self.env_pairs() {
+            cmd.env(key, val);
+        }
+    }
+
+    fn spawn_lsp(&self, repo_root: &Path) -> io::Result<LspTestClient> {
+        let owned = self.env_pairs();
+        let borrowed: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        LspTestClient::spawn_with_env_pairs(repo_root, &borrowed)
     }
 
     fn install_executable(&self, name: &str, body: &str) -> io::Result<()> {
@@ -74,177 +90,6 @@ impl EnvSandbox {
         fs::write(&path, body)?;
         Ok(path)
     }
-}
-
-struct LspClient {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: i64,
-}
-
-impl LspClient {
-    fn spawn(repo_root: &Path, sandbox: &EnvSandbox) -> io::Result<Self> {
-        let mut cmd = Command::new(KIBAN_BIN);
-        cmd.args(["lsp", "--dir", &repo_root.display().to_string()])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        sandbox.apply(&mut cmd);
-        let mut child = cmd.spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| Error::other("missing lsp stdin"))?;
-        let stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| Error::other("missing lsp stdout"))?,
-        );
-        let mut client = Self {
-            child,
-            stdin,
-            stdout,
-            next_id: 1,
-        };
-        let uri = file_uri(repo_root);
-        let init_resp = client.request(
-            "initialize",
-            &json!({
-                "capabilities": {},
-                "workspaceFolders": [{ "uri": uri, "name": "repo" }]
-            }),
-        )?;
-        if init_resp.get("result").is_none() {
-            return Err(Error::other(format!("initialize failed: {init_resp}")));
-        }
-        client.notify("initialized", &json!({}))?;
-        Ok(client)
-    }
-
-    fn send(&mut self, msg: &Value) -> io::Result<()> {
-        let payload = serde_json::to_string(msg).map_err(Error::other)?;
-        let mut header = format!("Content-Length: {}", payload.len()).into_bytes();
-        header.extend_from_slice(b"\r\n\r\n");
-        self.stdin.write_all(&header)?;
-        self.stdin.write_all(payload.as_bytes())?;
-        self.stdin.flush()
-    }
-
-    fn read_msg(&mut self) -> io::Result<Value> {
-        let mut content_len: Option<usize> = None;
-        loop {
-            let mut line = String::new();
-            let n = self.stdout.read_line(&mut line)?;
-            if n == 0 {
-                return Err(Error::new(
-                    ErrorKind::UnexpectedEof,
-                    "unexpected EOF reading LSP response",
-                ));
-            }
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                break;
-            }
-            if let Some(rest) = trimmed.strip_prefix("Content-Length:") {
-                content_len = rest.trim().parse::<usize>().ok();
-            }
-        }
-        let len = content_len.ok_or_else(|| Error::other("missing Content-Length header"))?;
-        let mut buf = vec![0u8; len];
-        self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(Error::other)
-    }
-
-    fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.send(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))?;
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("id").and_then(Value::as_i64) == Some(id) {
-                return Ok(msg);
-            }
-        }
-    }
-
-    fn notify(&mut self, method: &str, params: &Value) -> io::Result<()> {
-        self.send(&json!({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        }))
-    }
-
-    fn did_open(&mut self, uri: &str, lang: &str, text: &str) -> io::Result<Vec<Value>> {
-        self.notify(
-            "textDocument/didOpen",
-            &json!({
-                "textDocument": {
-                    "uri": uri,
-                    "languageId": lang,
-                    "version": 1,
-                    "text": text,
-                }
-            }),
-        )?;
-        self.wait_diagnostics(uri)
-    }
-
-    fn wait_diagnostics(&mut self, expected_uri: &str) -> io::Result<Vec<Value>> {
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("method").and_then(Value::as_str) == Some("textDocument/publishDiagnostics")
-            {
-                let uri = msg["params"]["uri"].as_str().unwrap_or("");
-                if uri == expected_uri {
-                    return Ok(msg["params"]["diagnostics"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default());
-                }
-            }
-        }
-    }
-
-    fn format_document(&mut self, uri: &str) -> io::Result<String> {
-        let resp = self.request(
-            "textDocument/formatting",
-            &json!({
-                "textDocument": { "uri": uri },
-                "options": { "tabSize": 2, "insertSpaces": true }
-            }),
-        )?;
-        resp["result"][0]["newText"]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| Error::other(format!("missing formatted text: {resp}")))
-    }
-
-    fn shutdown(mut self) -> io::Result<()> {
-        let resp = self.request("shutdown", &Value::Null)?;
-        if resp.get("error").is_some() {
-            return Err(Error::other(format!("shutdown error: {resp}")));
-        }
-        self.notify("exit", &Value::Null)?;
-        drop(self.stdin);
-        let status = self.child.wait()?;
-        if !status.success() {
-            return Err(Error::other(format!("kiban lsp exited with {status}")));
-        }
-        Ok(())
-    }
-}
-
-fn file_uri(path: &Path) -> String {
-    let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    format!("file://{}", canon.display())
 }
 
 fn run_kiban(sandbox: &EnvSandbox, args: &[&str]) -> io::Result<Output> {
@@ -348,7 +193,7 @@ fn lsp_cli_parity_diagnostics_code_action_and_formatting() {
         vec!["typos/spelling", "rust/no-escaped-quote"]
     );
 
-    let mut lsp = LspClient::spawn(sc.path(), &sandbox).expect("spawn lsp");
+    let mut lsp = sandbox.spawn_lsp(sc.path()).expect("spawn lsp");
     let rs_uri = file_uri(&sc.path().join("src/lib.rs"));
     let lsp_diags = lsp.did_open(&rs_uri, "rust", &rs_body).expect("open rs");
     let lsp_rs_rules: Vec<String> = lsp_diags
@@ -447,7 +292,7 @@ fn lsp_untrusted_workspace_skips_proc_and_fs_callbacks() {
     sc.file("src/lib.rs", rs_body).expect("src/lib.rs");
     let rs_uri = file_uri(&sc.path().join("src/lib.rs"));
 
-    let mut untrusted_lsp = LspClient::spawn(sc.path(), &sandbox).expect("spawn untrusted lsp");
+    let mut untrusted_lsp = sandbox.spawn_lsp(sc.path()).expect("spawn untrusted lsp");
     let untrusted_diags = untrusted_lsp
         .did_open(&rs_uri, "rust", rs_body)
         .expect("open untrusted");
@@ -478,7 +323,7 @@ fn lsp_untrusted_workspace_skips_proc_and_fs_callbacks() {
         "trusted"
     );
 
-    let mut trusted_lsp = LspClient::spawn(sc.path(), &sandbox).expect("spawn trusted lsp");
+    let mut trusted_lsp = sandbox.spawn_lsp(sc.path()).expect("spawn trusted lsp");
     let trusted_diags = trusted_lsp
         .did_open(&rs_uri, "rust", rs_body)
         .expect("open trusted");
@@ -630,7 +475,7 @@ fn lsp_publishes_live_mise_and_specs_diagnostics() {
     sc.file("openspec/changes/demo/proposal.md", spec_body)
         .expect("proposal");
 
-    let mut lsp = LspClient::spawn(sc.path(), &sandbox).expect("spawn lsp");
+    let mut lsp = sandbox.spawn_lsp(sc.path()).expect("spawn lsp");
 
     let mise_uri = file_uri(&sc.path().join("mise-tasks/check.toml"));
     let mise_diags = lsp
