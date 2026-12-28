@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "kiban"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "anyhow",
  "blake3",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-arch"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "blake3",
  "globset",
@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-core"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "blake3",
  "bok",
@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-duplicates"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "blake3",
  "indoc",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-engine"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "blake3",
  "bok",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-index"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "blake3",
  "indoc",
@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-lsp-client"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "ctl-core",
  "indoc",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-luau"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "blake3",
  "indoc",
@@ -642,7 +642,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-map"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "indoc",
  "kiban-core",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-stm"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "indoc",
  "kiban-core",
@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "kiban-syntax"
-version = "0.1.0-rc.4"
+version = "0.1.0-rc.5"
 dependencies = [
  "indoc",
  "kiban-core",
