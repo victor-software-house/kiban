@@ -1,7 +1,9 @@
-//! Handler for `kiban refactor`.
+//! Handler for `kiban refactor` and `kiban refactor extract-file`.
 //!
-//! Builds pure [`EditPlan`] diffs for clones and syntax templates. Dry-run is
-//! the default; `--apply` writes files.
+//! Builds pure [`EditPlan`] diffs for clones, syntax templates, and cross-file
+//! item extraction. Dry-run is the default; `--apply` writes files.
+
+pub(crate) mod extract_file;
 
 use std::{
     collections::BTreeMap,
@@ -27,8 +29,11 @@ use kiban_syntax::{Parser, lang::Language};
 use serde::Serialize;
 use serde_json::Value;
 
+pub(crate) use self::extract_file::{
+    ExtractFileCliOutcome, execute_extract_file_plan, run_extract_file_cmd,
+};
 use crate::{
-    cli::{CliOutput, RefactorArgs, RewriteArgs, resolve_root, usage_error},
+    cli::{CliOutput, RefactorArgs, RefactorSubcommand, RewriteArgs, resolve_root, usage_error},
     commands::{
         index_cache::{load_or_refresh_index, load_plan_or_default},
         lsp_bridge::{enrich_refactor_outcome, open_cli_bridge},
@@ -48,6 +53,9 @@ pub struct RefactorCliOutcome {
 }
 
 pub(crate) fn run_refactor_cmd(args: RefactorArgs) -> Result<CliOutput> {
+    if let Some(RefactorSubcommand::ExtractFile(extract_args)) = args.subcommand {
+        return run_extract_file_cmd(extract_args);
+    }
     let repo_root = resolve_root(args.dir)?;
 
     match (args.pattern, args.replace) {
@@ -171,6 +179,7 @@ pub(crate) fn run_clone_refactor(
         ),
         confidence: min_conf,
         files: combined_files,
+        evidence: None,
     });
 
     Ok(RefactorCliOutcome {

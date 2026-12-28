@@ -170,6 +170,7 @@ pub(crate) fn run_rewrite_cmd(args: RewriteArgs) -> Result<CliOutput> {
         ),
         confidence: if planned_files.is_empty() { 1.0 } else { min_conf },
         files: planned_files,
+        evidence: None,
     };
 
     if !args.dry_run && !edit_plan.files.is_empty() {

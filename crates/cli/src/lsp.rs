@@ -2,6 +2,7 @@
 
 mod bridge;
 mod convert;
+mod extract_action;
 mod ignore;
 mod proto;
 mod session;

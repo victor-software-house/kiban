@@ -113,6 +113,7 @@ fn diagnostics_and_code_actions_round_trip_cleanly() {
         is_preferred: Some(true),
         edit: Some(WorkspaceEdit {
             changes: Some(changes),
+            document_changes: None,
         }),
         resolve_token: None,
     };

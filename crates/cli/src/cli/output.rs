@@ -14,8 +14,8 @@ use serde::Serialize;
 
 use super::size_budget::SizeBudgetOutcome;
 use crate::commands::{
-    ArchOutcome, AstOutcome, DsmOutcome, LuauApiOutcome, RefactorCliOutcome, SearchOutcome,
-    TestRuleOutcome,
+    ArchOutcome, AstOutcome, DsmOutcome, ExtractFileCliOutcome, LuauApiOutcome, RefactorCliOutcome,
+    SearchOutcome, TestRuleOutcome,
 };
 
 /// Unified output returned by [`super::execute`] for every subcommand.
@@ -52,6 +52,8 @@ pub enum CliOutput {
     Dsm(Box<DsmOutcome>),
     /// Output of `kiban refactor`.
     Refactor(Box<RefactorCliOutcome>),
+    /// Output of `kiban refactor extract-file`.
+    ExtractFile(Box<ExtractFileCliOutcome>),
     /// Output of `kiban ast`.
     Ast(Box<AstOutcome>),
     /// Output of `kiban test-rule`.
@@ -82,6 +84,7 @@ impl Present for CliOutput {
             Self::Arch(outcome) => present_arch(outcome),
             Self::Dsm(outcome) => verbatim_lines(&outcome.rendered_text),
             Self::Refactor(outcome) => present_refactor(outcome),
+            Self::ExtractFile(outcome) => present_extract_file(outcome),
             Self::Ast(outcome) => verbatim_lines(&outcome.tree_text),
             Self::TestRule(outcome) => present_test_rule(outcome),
             Self::LuauApi(outcome) => verbatim_lines(&outcome.text),
@@ -105,6 +108,7 @@ impl Present for CliOutput {
                         .any(|d| d.severity == Severity::Error),
             ),
             Self::TestRule(outcome) => u8::from(!outcome.passed),
+            Self::ExtractFile(outcome) => u8::from(!outcome.plan_result.applicable),
             Self::Plan(_)
             | Self::PlanTools(_)
             | Self::IdeSetup(_)
@@ -392,6 +396,32 @@ fn present_refactor(outcome: &RefactorCliOutcome) -> Document {
     }
     if text.is_empty() {
         text.push_str("no extractable clones found\n");
+    }
+    verbatim_lines(&text)
+}
+
+fn present_extract_file(outcome: &ExtractFileCliOutcome) -> Document {
+    let mut text = String::new();
+    for warning in &outcome.plan_result.warnings {
+        let _ = writeln!(text, "warning: {warning}");
+    }
+    if !outcome.plan_result.applicable {
+        let reason = outcome
+            .plan_result
+            .blocked_reason
+            .as_deref()
+            .unwrap_or("extract-to-file blocked");
+        let _ = writeln!(text, "blocked: {reason}");
+        return verbatim_lines(&text);
+    }
+    if let Some(plan) = &outcome.plan_result.edit_plan {
+        let diff = plan.combined_diff();
+        if !diff.is_empty() {
+            text.push_str(&diff);
+        }
+    }
+    if text.is_empty() {
+        let _ = writeln!(text, "no changes");
     }
     verbatim_lines(&text)
 }

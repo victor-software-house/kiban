@@ -428,6 +428,346 @@ expression: __ctl_rendered
     },
     {
       "path": [
+        "refactor"
+      ],
+      "about": "Extract shared helpers from clones or syntax templates",
+      "hidden": false,
+      "arguments": [
+        {
+          "id": "dir",
+          "long": "dir",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Repo root path (defaults to current dir)",
+          "env": "KIBAN_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "dry_run",
+          "long": "dry-run",
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "help": "Preview unified diffs without writing files to disk (default)",
+          "env": "KIBAN_DRY_RUN",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "apply",
+          "long": "apply",
+          "value_names": [
+            "APPLY"
+          ],
+          "help": "Write generated `EditPlan` changes atomically to disk",
+          "env": "KIBAN_APPLY",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "helper_name",
+          "long": "helper-name",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "Name for the extracted shared helper function",
+          "env": "KIBAN_HELPER_NAME",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "min_confidence",
+          "long": "min-confidence",
+          "value_names": [
+            "SCORE"
+          ],
+          "help": "Minimum confidence in `[0.0, 1.0]` required before `--apply` writes",
+          "env": "KIBAN_MIN_CONFIDENCE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "roi_multiplier",
+          "long": "roi-multiplier",
+          "value_names": [
+            "RATIO"
+          ],
+          "help": "Override leaf-compression ratio required to extract a helper",
+          "env": "KIBAN_ROI_MULTIPLIER",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "max_total_params",
+          "long": "max-total-params",
+          "value_names": [
+            "N"
+          ],
+          "help": "Max total params on an extracted helper",
+          "env": "KIBAN_MAX_TOTAL_PARAMS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "max_divergence_params",
+          "long": "max-divergence-params",
+          "value_names": [
+            "N"
+          ],
+          "help": "Max divergence params on an extracted helper",
+          "env": "KIBAN_MAX_DIVERGENCE_PARAMS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "lang",
+          "long": "lang",
+          "value_names": [
+            "LANG"
+          ],
+          "help": "Language key for `kiban-stm` pattern/replace mode",
+          "env": "KIBAN_LANG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "pattern",
+          "long": "pattern",
+          "value_names": [
+            "PATTERN"
+          ],
+          "help": "Concrete-syntax search pattern",
+          "env": "KIBAN_PATTERN",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "replace",
+          "long": "replace",
+          "value_names": [
+            "TEMPLATE"
+          ],
+          "help": "Concrete-syntax replacement template",
+          "env": "KIBAN_REPLACE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "lsp",
+          "long": "lsp",
+          "value_names": [
+            "LSP"
+          ],
+          "help": "Enable external language server enrichment for candidate spans",
+          "env": "KIBAN_LSP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_lsp",
+          "long": "no-lsp",
+          "value_names": [
+            "NO_LSP"
+          ],
+          "help": "Disable external language server attachment",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "deep",
+          "long": "deep",
+          "value_names": [
+            "DEEP"
+          ],
+          "help": "Enable deep semantic enrichment via installed language servers",
+          "env": "KIBAN_DEEP",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        }
+      ],
+      "inherited_arguments": [
+        {
+          "id": "format",
+          "short": "f",
+          "long": "format",
+          "value_names": [
+            "FORMAT"
+          ],
+          "help": "Output representation",
+          "env": "KIBAN_FORMAT",
+          "possible_values": [
+            "json",
+            "terminal",
+            "github",
+            "ai",
+            "sarif"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "color",
+          "short": "c",
+          "long": "color",
+          "value_names": [
+            "COLOR"
+          ],
+          "help": "Pretty-output colour policy. JSON never contains ANSI",
+          "env": "KIBAN_COLOR",
+          "default_values": [
+            "auto"
+          ],
+          "possible_values": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_color",
+          "long": "no-color",
+          "value_names": [
+            "NO_COLOR"
+          ],
+          "help": "Force colourless pretty output. Wins over `--color`",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "quiet",
+          "short": "q",
+          "long": "quiet",
+          "value_names": [
+            "QUIET"
+          ],
+          "help": "Suppress successful pretty output",
+          "env": "KIBAN_QUIET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "stream",
+          "long": "stream",
+          "value_names": [
+            "STREAM"
+          ],
+          "help": "Write each record when the command produces it",
+          "env": "KIBAN_STREAM",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "json",
+          "long": "json",
+          "help": "Shorthand for `--format json`",
+          "env": "KIBAN_JSON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "input",
+          "long": "input",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Fill this command's arguments from a document; `-` reads stdin",
+          "env": "KIBAN_INPUT",
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "input_format",
+          "long": "input-format",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "The document's format, which stdin needs; a file's extension names it otherwise",
+          "env": "KIBAN_INPUT_FORMAT",
+          "possible_values": [
+            "json"
+          ],
+          "requirement": "optional",
+          "scope": "global",
+          "hidden": false,
+          "takes_values": true
+        }
+      ]
+    },
+    {
+      "path": [
         "arch"
       ],
       "about": "Check architecture boundaries, cycles, containment, and dependency matrix",
@@ -6130,9 +6470,10 @@ expression: __ctl_rendered
     },
     {
       "path": [
-        "refactor"
+        "refactor",
+        "extract-file"
       ],
-      "about": "Extract shared helpers from clones or syntax templates",
+      "about": "Move top-level items into a new or existing file with import splitting and architecture checks",
       "hidden": false,
       "aliases": [],
       "arguments": [
@@ -6148,6 +6489,193 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "source",
+          "long": "source",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Source file containing the top-level symbol(s) to move",
+          "env": "KIBAN_SOURCE",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "symbols",
+          "long": "symbol",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "Top-level symbol name to move (repeat for multiple symbols)",
+          "env": "KIBAN_SYMBOL",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "target",
+          "long": "target",
+          "value_names": [
+            "FILE"
+          ],
+          "help": "Target file path (new or existing)",
+          "env": "KIBAN_TARGET",
+          "requirement": "required",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "preserve_headers",
+          "long": "preserve-headers",
+          "value_names": [
+            "PRESERVE_HEADERS"
+          ],
+          "help": "Copy matching leading headers (licenses, build tags, pragmas) to new target files",
+          "env": "KIBAN_PRESERVE_HEADERS",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_preserve_headers",
+          "long": "no-preserve-headers",
+          "value_names": [
+            "NO_PRESERVE_HEADERS"
+          ],
+          "help": "Skip copying leading headers into new target files",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "reexport",
+          "long": "reexport",
+          "value_names": [
+            "POLICY"
+          ],
+          "help": "Origin re-export policy (`never`, `public_only`, or `always`)",
+          "env": "KIBAN_REEXPORT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "visibility_promotion",
+          "long": "visibility-promotion",
+          "value_names": [
+            "MODE"
+          ],
+          "help": "Access widening mode for private shared items (`minimal` or `none`)",
+          "env": "KIBAN_VISIBILITY_PROMOTION",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "update_callers",
+          "long": "update-callers",
+          "value_names": [
+            "UPDATE_CALLERS"
+          ],
+          "help": "Rewrite caller imports that point at moved symbols",
+          "env": "KIBAN_UPDATE_CALLERS",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_update_callers",
+          "long": "no-update-callers",
+          "value_names": [
+            "NO_UPDATE_CALLERS"
+          ],
+          "help": "Leave caller imports unchanged",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "allow_boundary_violation",
+          "long": "allow-boundary-violation",
+          "value_names": [
+            "ALLOW_BOUNDARY_VIOLATION"
+          ],
+          "help": "Allow moves that break layer rules by turning errors into warnings",
+          "env": "KIBAN_ALLOW_BOUNDARY_VIOLATION",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "enforce_boundaries",
+          "long": "enforce-boundaries",
+          "value_names": [
+            "MODE"
+          ],
+          "help": "Layer and cycle check mode (`error`, `warn`, or `ignore`)",
+          "env": "KIBAN_ENFORCE_BOUNDARIES",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "allow_existing_target",
+          "long": "allow-existing-target",
+          "value_names": [
+            "ALLOW_EXISTING_TARGET"
+          ],
+          "help": "Allow moving items into an existing target file",
+          "env": "KIBAN_ALLOW_EXISTING_TARGET",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_allow_existing_target",
+          "long": "no-allow-existing-target",
+          "value_names": [
+            "NO_ALLOW_EXISTING_TARGET"
+          ],
+          "help": "Refuse moves into an existing target file",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
         },
         {
           "id": "dry_run",
@@ -6182,19 +6710,6 @@ expression: __ctl_rendered
           "takes_values": false
         },
         {
-          "id": "helper_name",
-          "long": "helper-name",
-          "value_names": [
-            "NAME"
-          ],
-          "help": "Name for the extracted shared helper function",
-          "env": "KIBAN_HELPER_NAME",
-          "requirement": "optional",
-          "scope": "local",
-          "hidden": false,
-          "takes_values": true
-        },
-        {
           "id": "min_confidence",
           "long": "min-confidence",
           "value_names": [
@@ -6202,84 +6717,6 @@ expression: __ctl_rendered
           ],
           "help": "Minimum confidence in `[0.0, 1.0]` required before `--apply` writes",
           "env": "KIBAN_MIN_CONFIDENCE",
-          "requirement": "optional",
-          "scope": "local",
-          "hidden": false,
-          "takes_values": true
-        },
-        {
-          "id": "roi_multiplier",
-          "long": "roi-multiplier",
-          "value_names": [
-            "RATIO"
-          ],
-          "help": "Override leaf-compression ratio required to extract a helper",
-          "env": "KIBAN_ROI_MULTIPLIER",
-          "requirement": "optional",
-          "scope": "local",
-          "hidden": false,
-          "takes_values": true
-        },
-        {
-          "id": "max_total_params",
-          "long": "max-total-params",
-          "value_names": [
-            "N"
-          ],
-          "help": "Override maximum total parameters allowed on an extracted helper",
-          "env": "KIBAN_MAX_TOTAL_PARAMS",
-          "requirement": "optional",
-          "scope": "local",
-          "hidden": false,
-          "takes_values": true
-        },
-        {
-          "id": "max_divergence_params",
-          "long": "max-divergence-params",
-          "value_names": [
-            "N"
-          ],
-          "help": "Override maximum divergence parameters allowed on an extracted helper",
-          "env": "KIBAN_MAX_DIVERGENCE_PARAMS",
-          "requirement": "optional",
-          "scope": "local",
-          "hidden": false,
-          "takes_values": true
-        },
-        {
-          "id": "lang",
-          "long": "lang",
-          "value_names": [
-            "LANG"
-          ],
-          "help": "Optional language key for `kiban-stm` pattern/replace mode",
-          "env": "KIBAN_LANG",
-          "requirement": "optional",
-          "scope": "local",
-          "hidden": false,
-          "takes_values": true
-        },
-        {
-          "id": "pattern",
-          "long": "pattern",
-          "value_names": [
-            "PATTERN"
-          ],
-          "help": "Optional concrete-syntax search pattern",
-          "env": "KIBAN_PATTERN",
-          "requirement": "optional",
-          "scope": "local",
-          "hidden": false,
-          "takes_values": true
-        },
-        {
-          "id": "replace",
-          "long": "replace",
-          "value_names": [
-            "TEMPLATE"
-          ],
-          "help": "Optional concrete-syntax replacement template",
-          "env": "KIBAN_REPLACE",
           "requirement": "optional",
           "scope": "local",
           "hidden": false,
@@ -6471,6 +6908,18 @@ expression: __ctl_rendered
       "input_schema": {
         "additionalProperties": false,
         "properties": {
+          "allow-boundary-violation": {
+            "default": false,
+            "description": "Allow moves that break layer rules by turning errors into warnings",
+            "type": "boolean",
+            "x-ctl-flag": "--allow-boundary-violation"
+          },
+          "allow-existing-target": {
+            "default": false,
+            "description": "Allow moving items into an existing target file",
+            "type": "boolean",
+            "x-ctl-flag": "--allow-existing-target"
+          },
           "apply": {
             "default": false,
             "description": "Write generated `EditPlan` changes atomically to disk",
@@ -6494,15 +6943,10 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--dry-run"
           },
-          "helper-name": {
-            "description": "Name for the extracted shared helper function",
+          "enforce-boundaries": {
+            "description": "Layer and cycle check mode (`error`, `warn`, or `ignore`)",
             "type": "string",
-            "x-ctl-flag": "--helper-name"
-          },
-          "lang": {
-            "description": "Optional language key for `kiban-stm` pattern/replace mode",
-            "type": "string",
-            "x-ctl-flag": "--lang"
+            "x-ctl-flag": "--enforce-boundaries"
           },
           "lsp": {
             "default": false,
@@ -6510,22 +6954,16 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--lsp"
           },
-          "max-divergence-params": {
-            "description": "Override maximum divergence parameters allowed on an extracted helper",
-            "minimum": 0,
-            "type": "integer",
-            "x-ctl-flag": "--max-divergence-params"
-          },
-          "max-total-params": {
-            "description": "Override maximum total parameters allowed on an extracted helper",
-            "minimum": 0,
-            "type": "integer",
-            "x-ctl-flag": "--max-total-params"
-          },
           "min-confidence": {
             "description": "Minimum confidence in `[0.0, 1.0]` required before `--apply` writes",
             "type": "number",
             "x-ctl-flag": "--min-confidence"
+          },
+          "no-allow-existing-target": {
+            "default": false,
+            "description": "Refuse moves into an existing target file",
+            "type": "boolean",
+            "x-ctl-flag": "--no-allow-existing-target"
           },
           "no-lsp": {
             "default": false,
@@ -6533,10 +6971,23 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--no-lsp"
           },
-          "pattern": {
-            "description": "Optional concrete-syntax search pattern",
-            "type": "string",
-            "x-ctl-flag": "--pattern"
+          "no-preserve-headers": {
+            "default": false,
+            "description": "Skip copying leading headers into new target files",
+            "type": "boolean",
+            "x-ctl-flag": "--no-preserve-headers"
+          },
+          "no-update-callers": {
+            "default": false,
+            "description": "Leave caller imports unchanged",
+            "type": "boolean",
+            "x-ctl-flag": "--no-update-callers"
+          },
+          "preserve-headers": {
+            "default": false,
+            "description": "Copy matching leading headers (licenses, build tags, pragmas) to new target files",
+            "type": "boolean",
+            "x-ctl-flag": "--preserve-headers"
           },
           "quiet": {
             "default": false,
@@ -6544,20 +6995,56 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--quiet"
           },
-          "replace": {
-            "description": "Optional concrete-syntax replacement template",
+          "reexport": {
+            "description": "Origin re-export policy (`never`, `public_only`, or `always`)",
             "type": "string",
-            "x-ctl-flag": "--replace"
+            "x-ctl-flag": "--reexport"
           },
-          "roi-multiplier": {
-            "description": "Override leaf-compression ratio required to extract a helper",
-            "type": "number",
-            "x-ctl-flag": "--roi-multiplier"
+          "source": {
+            "description": "Source file containing the top-level symbol(s) to move",
+            "type": "string",
+            "x-ctl-flag": "--source"
+          },
+          "symbol": {
+            "description": "Top-level symbol name to move (repeat for multiple symbols)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--symbol"
+          },
+          "target": {
+            "description": "Target file path (new or existing)",
+            "type": "string",
+            "x-ctl-flag": "--target"
+          },
+          "update-callers": {
+            "default": false,
+            "description": "Rewrite caller imports that point at moved symbols",
+            "type": "boolean",
+            "x-ctl-flag": "--update-callers"
+          },
+          "visibility-promotion": {
+            "description": "Access widening mode for private shared items (`minimal` or `none`)",
+            "type": "string",
+            "x-ctl-flag": "--visibility-promotion"
           }
         },
-        "required": [],
+        "required": [
+          "source",
+          "symbol",
+          "target"
+        ],
         "type": "object",
         "x-ctl-conflicts": [
+          [
+            "allow-boundary-violation",
+            "enforce-boundaries"
+          ],
+          [
+            "allow-existing-target",
+            "no-allow-existing-target"
+          ],
           [
             "apply",
             "dry-run"
@@ -6569,6 +7056,14 @@ expression: __ctl_rendered
           [
             "lsp",
             "no-lsp"
+          ],
+          [
+            "no-preserve-headers",
+            "preserve-headers"
+          ],
+          [
+            "no-update-callers",
+            "update-callers"
           ]
         ]
       },
@@ -6598,7 +7093,7 @@ expression: __ctl_rendered
         "skill": true,
         "mcp": true
       },
-      "mcp_name": "refactor",
+      "mcp_name": "refactor_extract-file",
       "as_resource": false
     },
     {

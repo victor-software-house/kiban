@@ -17,4 +17,4 @@ pub mod rules;
 pub mod structure;
 pub mod suppressions;
 
-pub use self::engine::{buffer, duplicates, fix, ide};
+pub use self::engine::{buffer, duplicates, extract_file, fix, ide};

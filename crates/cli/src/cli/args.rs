@@ -1,6 +1,7 @@
 //! Clap command grammar for `kiban`.
 
 mod artifacts;
+mod refactor;
 
 use std::path::PathBuf;
 
@@ -15,7 +16,10 @@ use kiban_core::plan::{
 };
 use kiban_lsp_client::CliLspOverride;
 
-pub use self::artifacts::ArtifactArgs;
+pub use self::{
+    artifacts::ArtifactArgs,
+    refactor::{ExtractFileArgs, RefactorArgs, RefactorSubcommand},
+};
 use super::usage_error;
 
 /// Single-pass repo rule runner, LSP server, and pack runtime.
@@ -663,47 +667,6 @@ pub struct McpArgs {
     /// `"-*,kiban_preflight,kiban_symbols"`).
     #[arg(long, value_name = "MASK")]
     pub tools: Option<String>,
-}
-
-/// Arguments for `kiban refactor`.
-#[derive(Debug, Args)]
-pub struct RefactorArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Preview unified diffs without writing files to disk (default).
-    #[arg(long)]
-    pub dry_run: bool,
-    /// Write generated `EditPlan` changes atomically to disk.
-    #[arg(long, conflicts_with = "dry_run")]
-    pub apply: bool,
-    /// Name for the extracted shared helper function.
-    #[arg(long, value_name = "NAME")]
-    pub helper_name: Option<String>,
-    /// Minimum confidence in `[0.0, 1.0]` required before `--apply` writes.
-    #[arg(long, value_name = "SCORE")]
-    pub min_confidence: Option<f32>,
-    /// Override leaf-compression ratio required to extract a helper.
-    #[arg(long, value_name = "RATIO")]
-    pub roi_multiplier: Option<f64>,
-    /// Override maximum total parameters allowed on an extracted helper.
-    #[arg(long, value_name = "N")]
-    pub max_total_params: Option<usize>,
-    /// Override maximum divergence parameters allowed on an extracted helper.
-    #[arg(long, value_name = "N")]
-    pub max_divergence_params: Option<usize>,
-    /// Optional language key for `kiban-stm` pattern/replace mode.
-    #[arg(long, value_name = "LANG")]
-    pub lang: Option<String>,
-    /// Optional concrete-syntax search pattern.
-    #[arg(long, value_name = "PATTERN")]
-    pub pattern: Option<String>,
-    /// Optional concrete-syntax replacement template.
-    #[arg(long, value_name = "TEMPLATE")]
-    pub replace: Option<String>,
-    /// External language server flags.
-    #[command(flatten)]
-    pub lsp: LspBridgeArgs,
 }
 
 /// Arguments for `kiban ast`.

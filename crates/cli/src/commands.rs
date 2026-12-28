@@ -24,6 +24,6 @@ pub(crate) use self::{
     map::run_map_cmd,
     mcp::run_mcp_cmd,
     preflight::run_preflight_cmd,
-    refactor::{RefactorCliOutcome, run_refactor_cmd},
+    refactor::{ExtractFileCliOutcome, RefactorCliOutcome, run_refactor_cmd},
     stm::{SearchOutcome, run_rewrite_cmd, run_search_cmd},
 };

@@ -36,6 +36,8 @@ pub(super) const SEVERITY_ERROR: u8 = 1;
 pub(super) const SEVERITY_WARNING: u8 = 2;
 /// LSP `CodeActionKind.QuickFix` (`"quickfix"`).
 pub(super) const CODE_ACTION_KIND_QUICKFIX: &str = "quickfix";
+/// LSP `CodeActionKind.RefactorExtract` (`"refactor.extract"`).
+pub(super) const CODE_ACTION_KIND_REFACTOR_EXTRACT: &str = "refactor.extract";
 
 /// Document URI string (`file://...`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -159,12 +161,57 @@ pub(super) struct LspTextEdit {
     pub(super) new_text: String,
 }
 
+/// LSP 3.17 `OptionalVersionedTextDocumentIdentifier`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OptionalVersionedTextDocumentIdentifier {
+    pub(super) uri: Uri,
+    pub(super) version: Option<i32>,
+}
+
+/// One entry in an LSP 3.17 `WorkspaceEdit.documentChanges` list
+/// (`CreateFile` or `TextDocumentEdit`), kept flat to avoid serde buffering.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DocumentChange {
+    #[serde(rename = "kind", default, skip_serializing_if = "Option::is_none")]
+    pub(super) resource_op: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) uri: Option<Uri>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) text_document: Option<OptionalVersionedTextDocumentIdentifier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) edits: Option<Vec<LspTextEdit>>,
+}
+
+impl DocumentChange {
+    pub(super) fn create_file(uri: Uri) -> Self {
+        Self {
+            resource_op: Some("create".to_owned()),
+            uri: Some(uri),
+            text_document: None,
+            edits: None,
+        }
+    }
+
+    pub(super) fn text_document_edit(uri: Uri, edits: Vec<LspTextEdit>) -> Self {
+        Self {
+            resource_op: None,
+            uri: None,
+            text_document: Some(OptionalVersionedTextDocumentIdentifier { uri, version: None }),
+            edits: Some(edits),
+        }
+    }
+}
+
 /// LSP 3.17 `WorkspaceEdit` with deterministic URI key ordering.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct WorkspaceEdit {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) changes: Option<BTreeMap<Uri, Vec<LspTextEdit>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) document_changes: Option<Vec<DocumentChange>>,
 }
 
 /// Opaque token stored on lazy [`CodeAction`] stubs for `codeAction/resolve`.
@@ -172,8 +219,15 @@ pub(super) struct WorkspaceEdit {
 #[serde(rename_all = "camelCase")]
 pub(super) struct CodeActionResolveToken {
     pub(super) uri: Uri,
-    pub(super) diagnostic_index: usize,
     pub(super) expected_content_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) diagnostic_index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) extract_rel_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) extract_symbols: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) extract_target_path: Option<String>,
 }
 
 /// LSP 3.17 `CodeAction`.

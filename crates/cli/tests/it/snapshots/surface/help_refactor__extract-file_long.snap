@@ -1,0 +1,103 @@
+---
+source: crates/cli/tests/it/surface.rs
+expression: __ctl_rendered
+---
+Usage: kiban refactor extract-file [OPTIONS] --source <FILE> --symbol <NAME>
+--target <FILE>
+
+Move top-level items into a new or existing file with import splitting and
+architecture checks
+
+Options
+┌──┬────────────────────────────┬────────┬─────────────────────────────────────┐
+│  ┆ --dir                      ┆ PATH   ┆ Repo root path (defaults to current │
+│  ┆                            ┆        ┆ dir) [env: KIBAN_DIR]               │
+│  ┆ --source                   ┆ FILE   ┆ Source file containing the          │
+│  ┆                            ┆        ┆ top-level symbol(s) to move [env:   │
+│  ┆                            ┆        ┆ KIBAN_SOURCE]                       │
+│  ┆ --symbol                   ┆ NAME   ┆ Top-level symbol name to move       │
+│  ┆                            ┆        ┆ (repeat for multiple symbols) [env: │
+│  ┆                            ┆        ┆ KIBAN_SYMBOL]                       │
+│  ┆ --target                   ┆ FILE   ┆ Target file path (new or existing)  │
+│  ┆                            ┆        ┆ [env: KIBAN_TARGET]                 │
+│  ┆ --preserve-headers         ┆        ┆ Copy matching leading headers       │
+│  ┆                            ┆        ┆ (licenses, build tags, pragmas) to  │
+│  ┆                            ┆        ┆ new target files [env:              │
+│  ┆                            ┆        ┆ KIBAN_PRESERVE_HEADERS]             │
+│  ┆ --no-preserve-headers      ┆        ┆ Skip copying leading headers into   │
+│  ┆                            ┆        ┆ new target files                    │
+│  ┆ --reexport                 ┆ POLICY ┆ Origin re-export policy (`never`,   │
+│  ┆                            ┆        ┆ `public_only`, or `always`) [env:   │
+│  ┆                            ┆        ┆ KIBAN_REEXPORT]                     │
+│  ┆ --visibility-promotion     ┆ MODE   ┆ Access widening mode for private    │
+│  ┆                            ┆        ┆ shared items (`minimal` or `none`)  │
+│  ┆                            ┆        ┆ [env: KIBAN_VISIBILITY_PROMOTION]   │
+│  ┆ --update-callers           ┆        ┆ Rewrite caller imports that point   │
+│  ┆                            ┆        ┆ at moved symbols [env:              │
+│  ┆                            ┆        ┆ KIBAN_UPDATE_CALLERS]               │
+│  ┆ --no-update-callers        ┆        ┆ Leave caller imports unchanged      │
+│  ┆ --allow-boundary-violation ┆        ┆ Allow moves that break layer rules  │
+│  ┆                            ┆        ┆ by turning errors into warnings     │
+│  ┆                            ┆        ┆ [env:                               │
+│  ┆                            ┆        ┆ KIBAN_ALLOW_BOUNDARY_VIOLATION]     │
+│  ┆ --enforce-boundaries       ┆ MODE   ┆ Layer and cycle check mode          │
+│  ┆                            ┆        ┆ (`error`, `warn`, or `ignore`)      │
+│  ┆                            ┆        ┆ [env: KIBAN_ENFORCE_BOUNDARIES]     │
+│  ┆ --allow-existing-target    ┆        ┆ Allow moving items into an existing │
+│  ┆                            ┆        ┆ target file [env:                   │
+│  ┆                            ┆        ┆ KIBAN_ALLOW_EXISTING_TARGET]        │
+│  ┆ --no-allow-existing-target ┆        ┆ Refuse moves into an existing       │
+│  ┆                            ┆        ┆ target file                         │
+│  ┆ --dry-run                  ┆        ┆ Preview unified diffs without       │
+│  ┆                            ┆        ┆ writing files to disk (default)     │
+│  ┆                            ┆        ┆ [env: KIBAN_DRY_RUN]                │
+│  ┆ --apply                    ┆        ┆ Write generated `EditPlan` changes  │
+│  ┆                            ┆        ┆ atomically to disk [env:            │
+│  ┆                            ┆        ┆ KIBAN_APPLY]                        │
+│  ┆ --min-confidence           ┆ SCORE  ┆ Minimum confidence in `[0.0, 1.0]`  │
+│  ┆                            ┆        ┆ required before `--apply` writes    │
+│  ┆                            ┆        ┆ [env: KIBAN_MIN_CONFIDENCE]         │
+│  ┆ --lsp                      ┆        ┆ Enable external language server     │
+│  ┆                            ┆        ┆ enrichment for candidate spans      │
+│  ┆                            ┆        ┆ [env: KIBAN_LSP]                    │
+│  ┆ --no-lsp                   ┆        ┆ Disable external language server    │
+│  ┆                            ┆        ┆ attachment                          │
+│  ┆ --deep                     ┆        ┆ Enable deep semantic enrichment via │
+│  ┆                            ┆        ┆ installed language servers [env:    │
+│  ┆                            ┆        ┆ KIBAN_DEEP]                         │
+└──┴────────────────────────────┴────────┴─────────────────────────────────────┘
+
+Output
+┌────┬────────────┬─────────────────────────────────┬──────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github|ai|sarif] ┆ Output representation    │
+│    ┆            ┆                                 ┆ [env: KIBAN_FORMAT]      │
+│ -c ┆ --color    ┆ [auto|always|never]             ┆ Pretty-output colour     │
+│    ┆            ┆                                 ┆ policy. JSON never       │
+│    ┆            ┆                                 ┆ contains ANSI [default:  │
+│    ┆            ┆                                 ┆ auto] [env: KIBAN_COLOR] │
+│    ┆ --no-color ┆                                 ┆ Force colourless pretty  │
+│    ┆            ┆                                 ┆ output. Wins over        │
+│    ┆            ┆                                 ┆ `--color`                │
+│ -q ┆ --quiet    ┆                                 ┆ Suppress successful      │
+│    ┆            ┆                                 ┆ pretty output [env:      │
+│    ┆            ┆                                 ┆ KIBAN_QUIET]             │
+│    ┆ --stream   ┆                                 ┆ Write each record when   │
+│    ┆            ┆                                 ┆ the command produces it  │
+│    ┆            ┆                                 ┆ [env: KIBAN_STREAM]      │
+│    ┆ --json     ┆                                 ┆ Shorthand for `--format  │
+│    ┆            ┆                                 ┆ json` [env: KIBAN_JSON]  │
+└────┴────────────┴─────────────────────────────────┴──────────────────────────┘
+
+Input
+┌──┬────────────────┬────────┬────────────────────────────────────────────────┐
+│  ┆ --input        ┆ FILE   ┆ Fill this command's arguments from a document; │
+│  ┆                ┆        ┆ `-` reads stdin [env: KIBAN_INPUT]             │
+│  ┆ --input-format ┆ [json] ┆ The document's format, which stdin needs; a    │
+│  ┆                ┆        ┆ file's extension names it otherwise [env:      │
+│  ┆                ┆        ┆ KIBAN_INPUT_FORMAT]                            │
+└──┴────────────────┴────────┴────────────────────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

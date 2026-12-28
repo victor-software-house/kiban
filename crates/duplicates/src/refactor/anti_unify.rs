@@ -610,6 +610,7 @@ fn build_refactor_edit_plan(
         ),
         confidence: 0.92,
         files: file_plans,
+        evidence: None,
     }))
 }
 

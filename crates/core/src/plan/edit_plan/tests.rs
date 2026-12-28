@@ -147,6 +147,7 @@ fn file_edit_plan_renders_unified_diff_and_checks_hash() {
         summary: "update value".to_owned(),
         confidence: 0.95,
         files: vec![noop, fep],
+        evidence: None,
     };
     assert!(
         plan.combined_diff().starts_with("--- a/demo.rs"),
@@ -166,6 +167,7 @@ fn edit_plan_apply_atomic_handles_confidence_escape_and_write() {
         summary: "low confidence".to_owned(),
         confidence: 0.5,
         files: Vec::new(),
+        evidence: None,
     };
     let skipped = low_conf
         .apply_atomic(&repo, 0.85)
@@ -191,6 +193,7 @@ fn edit_plan_apply_atomic_handles_confidence_escape_and_write() {
             )
             .expect("build escape file plan"),
         ],
+        evidence: None,
     };
     let esc_err = escape_plan
         .apply_atomic(&repo, 0.85)
@@ -220,6 +223,7 @@ fn edit_plan_apply_atomic_handles_confidence_escape_and_write() {
             )
             .expect("build valid file plan"),
         ],
+        evidence: None,
     };
     let outcome = valid_plan
         .apply_atomic(&repo, 0.85)
@@ -231,5 +235,38 @@ fn edit_plan_apply_atomic_handles_confidence_escape_and_write() {
         fs::read_to_string(&target).expect("read updated file"),
         "let x = 2;\n",
         "file updated atomically"
+    );
+}
+
+#[test]
+fn edit_plan_apply_atomic_creates_new_files_and_refuses_overwrite() {
+    let base = TestDir::new("edit-plan-new");
+    let repo = base.mkdir("repo");
+    let new_file_plan = EditPlan {
+        id: "create".to_owned(),
+        summary: "create sibling file".to_owned(),
+        confidence: 0.95,
+        files: vec![FileEditPlan::new_file(
+            PathBuf::from("sub/helper.rs"),
+            "pub fn helper() -> i32 { 1 }\n".to_owned(),
+        )],
+        evidence: Some("tree-sitter".to_owned()),
+    };
+    assert!(
+        new_file_plan.combined_diff().starts_with("--- /dev/null"),
+        "new file diff header"
+    );
+    let create_out = new_file_plan
+        .apply_atomic(&repo, 0.85)
+        .expect("create new file atomically");
+    assert_eq!(create_out.files_modified, 1, "one new file created");
+    assert_eq!(
+        fs::read_to_string(repo.join("sub/helper.rs")).expect("read created file"),
+        "pub fn helper() -> i32 { 1 }\n",
+        "created file content matches"
+    );
+    assert!(
+        new_file_plan.apply_atomic(&repo, 0.85).is_err(),
+        "re-creating existing file must fail"
     );
 }

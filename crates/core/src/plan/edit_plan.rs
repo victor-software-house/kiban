@@ -7,7 +7,7 @@ mod tests;
 use std::{
     fmt::Write as _,
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
@@ -31,14 +31,19 @@ pub struct ByteEdit {
 /// Verified, non-overlapping edits for a single file with a `BLAKE3` guard.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileEditPlan {
-    /// Repository-relative path to edit.
+    /// Repository-relative path to edit or create.
     pub file_path: PathBuf,
-    /// Expected `BLAKE3` digest of file bytes before applying edits.
+    /// Expected `BLAKE3` digest of file bytes before applying edits (hash of
+    /// empty bytes when `is_new_file` is true).
     pub expected_content_hash: [u8; 32],
     /// Sorted, in-bounds, disjoint byte edits.
     pub edits: Vec<ByteEdit>,
     /// Unified diff preview rendered against the original file text.
     pub unified_diff: String,
+    /// True when this plan creates a brand-new file rather than editing an
+    /// existing file on disk.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_new_file: bool,
 }
 
 impl FileEditPlan {
@@ -71,7 +76,28 @@ impl FileEditPlan {
             expected_content_hash,
             edits,
             unified_diff,
+            is_new_file: false,
         })
+    }
+
+    /// Creates a new-file plan that writes `content` to `file_path` and
+    /// renders a unified diff against `/dev/null`.
+    #[must_use]
+    pub fn new_file(file_path: PathBuf, content: String) -> Self {
+        let expected_content_hash = *blake3::hash(b"").as_bytes();
+        let unified_diff = render_new_file_diff(&file_path, &content);
+        let edits = vec![ByteEdit {
+            start: 0,
+            end: 0,
+            replacement: content,
+        }];
+        Self {
+            file_path,
+            expected_content_hash,
+            edits,
+            unified_diff,
+            is_new_file: true,
+        }
     }
 
     /// Applies this plan in memory after checking `original`'s `BLAKE3` hash.
@@ -103,6 +129,10 @@ pub struct EditPlan {
     pub confidence: f32,
     /// Ordered per-file edit plans.
     pub files: Vec<FileEditPlan>,
+    /// Optional evidence tag describing how the plan was verified (for example
+    /// `"tree-sitter"` or `"tree-sitter+lsp"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
 }
 
 /// Summary produced after writing an [`EditPlan`] to disk.
@@ -156,6 +186,13 @@ impl EditPlan {
         // any file.
         let mut staged: Vec<(PathBuf, Vec<u8>, usize)> = Vec::with_capacity(self.files.len());
         for file_plan in &self.files {
+            if file_plan.is_new_file {
+                let target =
+                    validate_new_file_target(repo_root, &canonical_root, &file_plan.file_path)?;
+                let content = file_plan.apply_to_str("")?;
+                staged.push((target, content.into_bytes(), file_plan.edits.len()));
+                continue;
+            }
             let full = repo_root.join(&file_plan.file_path);
             let resolved =
                 fs::canonicalize(&full).map_err(|err| KibanError::io(&file_plan.file_path, err))?;
@@ -235,6 +272,65 @@ fn apply_verified_edits(original: &str, edits: &[ByteEdit]) -> String {
         );
     }
     String::from_utf8(bytes).unwrap_or_else(|_| original.to_owned())
+}
+
+fn validate_new_file_target(
+    repo_root: &Path,
+    canonical_root: &Path,
+    rel_path: &Path,
+) -> Result<PathBuf, KibanError> {
+    let escapes_rel = rel_path.is_absolute()
+        || rel_path.components().any(|comp| {
+            matches!(
+                comp,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        });
+    let full = repo_root.join(rel_path);
+    match (escapes_rel, fs::symlink_metadata(&full).is_ok()) {
+        (true, _) => Err(KibanError::operation(
+            rel_path.display().to_string(),
+            "edit target escapes repository root",
+        )),
+        (false, true) => Err(KibanError::operation(
+            rel_path.display().to_string(),
+            "new file target already exists on disk",
+        )),
+        (false, false) => {
+            let mut ancestor = full.parent().unwrap_or(repo_root);
+            while !ancestor.exists() {
+                let Some(parent) = ancestor.parent() else {
+                    break;
+                };
+                ancestor = parent;
+            }
+            let canon_ancestor =
+                fs::canonicalize(ancestor).map_err(|err| KibanError::io(rel_path, err))?;
+            if !canon_ancestor.starts_with(canonical_root) {
+                return Err(KibanError::operation(
+                    rel_path.display().to_string(),
+                    "edit target escapes repository root",
+                ));
+            }
+            let suffix = full
+                .strip_prefix(ancestor)
+                .map_err(|err| KibanError::operation(rel_path.display().to_string(), err))?;
+            Ok(canon_ancestor.join(suffix))
+        }
+    }
+}
+
+fn render_new_file_diff(path: &Path, content: &str) -> String {
+    let lines: Vec<&str> = content.lines().collect();
+    let display = path.to_string_lossy();
+    let mut out = String::new();
+    let _ = writeln!(out, "--- /dev/null");
+    let _ = writeln!(out, "+++ b/{display}");
+    let _ = writeln!(out, "@@ -0,0 +1,{} @@", lines.len());
+    for line in lines {
+        let _ = writeln!(out, "+{line}");
+    }
+    out
 }
 
 fn render_unified_diff(path: &Path, original: &str, updated: &str) -> String {

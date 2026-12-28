@@ -2,6 +2,7 @@
 
 pub mod buffer;
 pub mod duplicates;
+pub mod extract_file;
 pub mod fix;
 pub mod ide;
 mod options;

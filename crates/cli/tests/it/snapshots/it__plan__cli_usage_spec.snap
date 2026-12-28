@@ -389,19 +389,19 @@ cmd refactor display_order=20 args_override_self=#false help="Extract shared hel
     flag --roi-multiplier help="Override leaf-compression ratio required to extract a helper" {
         arg <RATIO>
     }
-    flag --max-total-params help="Override maximum total parameters allowed on an extracted helper" {
+    flag --max-total-params help="Max total params on an extracted helper" {
         arg <N>
     }
-    flag --max-divergence-params help="Override maximum divergence parameters allowed on an extracted helper" {
+    flag --max-divergence-params help="Max divergence params on an extracted helper" {
         arg <N>
     }
-    flag --lang help="Optional language key for `kiban-stm` pattern/replace mode" {
+    flag --lang help="Language key for `kiban-stm` pattern/replace mode" {
         arg <LANG>
     }
-    flag --pattern help="Optional concrete-syntax search pattern" {
+    flag --pattern help="Concrete-syntax search pattern" {
         arg <PATTERN>
     }
-    flag --replace help="Optional concrete-syntax replacement template" {
+    flag --replace help="Concrete-syntax replacement template" {
         arg <TEMPLATE>
     }
     flag --lsp help="Enable external language server enrichment for candidate spans" conflicts=--no-lsp
@@ -410,6 +410,48 @@ cmd refactor display_order=20 args_override_self=#false help="Extract shared hel
     }
     flag --deep help="Enable deep semantic enrichment via installed language servers" conflicts=--no-lsp
     complete path type=dir
+    cmd extract-file display_order=0 args_override_self=#false help="Move top-level items into a new or existing file with import splitting and architecture checks" unknown_flags=error {
+        flag --dir help="Repo root path (defaults to current dir)" {
+            arg <PATH>
+        }
+        flag --source help="Source file containing the top-level symbol(s) to move" required=#true {
+            arg <FILE>
+        }
+        flag --symbol help="Top-level symbol name to move (repeat for multiple symbols)" required=#true var=#true {
+            arg <NAME>… var=#true
+        }
+        flag --target help="Target file path (new or existing)" required=#true {
+            arg <FILE>
+        }
+        flag --preserve-headers help="Copy matching leading headers (licenses, build tags, pragmas) to new target files" conflicts=--no-preserve-headers
+        flag --no-preserve-headers help="Skip copying leading headers into new target files" conflicts=--preserve-headers
+        flag --reexport help="Origin re-export policy (`never`, `public_only`, or `always`)" {
+            arg <POLICY>
+        }
+        flag --visibility-promotion help="Access widening mode for private shared items (`minimal` or `none`)" {
+            arg <MODE>
+        }
+        flag --update-callers help="Rewrite caller imports that point at moved symbols" conflicts=--no-update-callers
+        flag --no-update-callers help="Leave caller imports unchanged" conflicts=--update-callers
+        flag --allow-boundary-violation help="Allow moves that break layer rules by turning errors into warnings" conflicts=--enforce-boundaries
+        flag --enforce-boundaries help="Layer and cycle check mode (`error`, `warn`, or `ignore`)" conflicts=--allow-boundary-violation {
+            arg <MODE>
+        }
+        flag --allow-existing-target help="Allow moving items into an existing target file" conflicts=--no-allow-existing-target
+        flag --no-allow-existing-target help="Refuse moves into an existing target file" conflicts=--allow-existing-target
+        flag --dry-run help="Preview unified diffs without writing files to disk (default)"
+        flag --apply help="Write generated `EditPlan` changes atomically to disk" conflicts=--dry-run
+        flag --min-confidence help="Minimum confidence in `[0.0, 1.0]` required before `--apply` writes" {
+            arg <SCORE>
+        }
+        flag --lsp help="Enable external language server enrichment for candidate spans" conflicts=--no-lsp
+        flag --no-lsp help="Disable external language server attachment" {
+            conflicts "--lsp" "--deep"
+        }
+        flag --deep help="Enable deep semantic enrichment via installed language servers" conflicts=--no-lsp
+        complete path type=dir
+        complete file type=path
+    }
 }
 cmd arch display_order=21 args_override_self=#false help="Check architecture boundaries, cycles, containment, and dependency matrix" unknown_flags=error {
     flag --dir help="Repo root path (defaults to current dir)" {

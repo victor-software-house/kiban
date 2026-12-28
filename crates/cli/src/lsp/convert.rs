@@ -15,8 +15,8 @@ use kiban_core::{
 
 use super::proto::{
     CODE_ACTION_KIND_QUICKFIX, CodeAction, CodeActionResolveToken, DiagnosticRelatedInformation,
-    InitializeParams, Location, LspDiagnostic, LspTextEdit, Position, Range, SEVERITY_ERROR,
-    SEVERITY_WARNING, Uri, WorkspaceEdit,
+    DocumentChange, InitializeParams, Location, LspDiagnostic, LspTextEdit, Position, Range,
+    SEVERITY_ERROR, SEVERITY_WARNING, Uri, WorkspaceEdit,
 };
 
 pub(super) fn resolve_workspace_root(
@@ -179,8 +179,11 @@ pub(super) fn quick_fix_actions(
             is_preferred: Some(true),
             resolve_token: Some(CodeActionResolveToken {
                 uri: uri.clone(),
-                diagnostic_index: idx,
                 expected_content_hash: content_hash.clone(),
+                diagnostic_index: Some(idx),
+                extract_rel_path: None,
+                extract_symbols: None,
+                extract_target_path: None,
             }),
         });
     }
@@ -198,7 +201,7 @@ pub(super) fn resolve_code_action(
     };
     let current_hash = blake3::hash(source.as_bytes()).to_hex();
     action.edit = (current_hash.as_str() == token.expected_content_hash.as_str())
-        .then(|| diagnostics.get(token.diagnostic_index))
+        .then(|| token.diagnostic_index.and_then(|idx| diagnostics.get(idx)))
         .flatten()
         .and_then(|diag| diag.fix.as_ref())
         .filter(|fix| source.get(fix.byte_start..fix.byte_end).is_some())
@@ -207,27 +210,33 @@ pub(super) fn resolve_code_action(
             changes.insert(uri.clone(), vec![text_edit_to_lsp(source, fix)]);
             WorkspaceEdit {
                 changes: Some(changes),
+                document_changes: None,
             }
         });
     action
 }
 
-/// Converts a pure [`EditPlan`] into an LSP 3.17 `WorkspaceEdit` JSON value so
-/// CLI `kiban refactor` and `kiban lsp` code actions produce identical edits.
-#[must_use]
-pub fn edit_plan_to_workspace_edit_json(
+pub(super) fn edit_plan_to_workspace_edit(
     repo_root: &Path,
     sources: &BTreeMap<String, String>,
     plan: &EditPlan,
-) -> serde_json::Value {
+) -> WorkspaceEdit {
     let mut changes: BTreeMap<Uri, Vec<LspTextEdit>> = BTreeMap::new();
+    let mut doc_changes: Vec<DocumentChange> = Vec::new();
+    let mut has_new_file = false;
+
     for file_plan in &plan.files {
         let rel = file_plan.file_path.to_string_lossy().replace('\\', "/");
-        let Some(source) = sources.get(&rel) else {
-            continue;
-        };
         let uri = path_to_uri(repo_root, &rel);
-        let edits = file_plan
+        let source = if file_plan.is_new_file {
+            ""
+        } else {
+            let Some(existing) = sources.get(&rel) else {
+                continue;
+            };
+            existing.as_str()
+        };
+        let edits: Vec<LspTextEdit> = file_plan
             .edits
             .iter()
             .map(|edit| LspTextEdit {
@@ -238,12 +247,54 @@ pub fn edit_plan_to_workspace_edit_json(
                 new_text: edit.replacement.clone(),
             })
             .collect();
+        if file_plan.is_new_file {
+            has_new_file = true;
+            doc_changes.push(DocumentChange::create_file(uri.clone()));
+        }
+        doc_changes.push(DocumentChange::text_document_edit(
+            uri.clone(),
+            edits.clone(),
+        ));
         changes.insert(uri, edits);
     }
-    serde_json::to_value(WorkspaceEdit {
+
+    WorkspaceEdit {
         changes: Some(changes),
-    })
-    .unwrap_or_else(|_| serde_json::json!({ "changes": {} }))
+        document_changes: has_new_file.then_some(doc_changes),
+    }
+}
+
+/// Converts a pure [`EditPlan`] into an LSP 3.17 `WorkspaceEdit` JSON value so
+/// CLI `kiban refactor` and `kiban lsp` code actions produce identical edits.
+#[must_use]
+pub fn edit_plan_to_workspace_edit_json(
+    repo_root: &Path,
+    sources: &BTreeMap<String, String>,
+    plan: &EditPlan,
+) -> serde_json::Value {
+    let ws_edit = edit_plan_to_workspace_edit(repo_root, sources, plan);
+    serde_json::to_value(ws_edit).unwrap_or_else(|_| serde_json::json!({ "changes": {} }))
+}
+
+pub(super) fn position_to_byte_offset(source: &str, pos: Position) -> usize {
+    let mut line = 0u32;
+    let mut col_utf16 = 0u32;
+    for (byte_idx, ch) in source.char_indices() {
+        if line == pos.line && col_utf16 >= pos.character {
+            return byte_idx;
+        }
+        if ch == '\n' {
+            if line == pos.line {
+                return byte_idx;
+            }
+            line = line.saturating_add(1);
+            col_utf16 = 0;
+        } else {
+            let width = u32::try_from(ch.len_utf16()).unwrap_or(1);
+            col_utf16 = col_utf16.saturating_add(width);
+        }
+    }
+    source.len()
 }
 
 pub(super) fn full_document_edit(original: &str, formatted: String) -> LspTextEdit {

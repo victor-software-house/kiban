@@ -11,7 +11,10 @@ pub use self::tables::LUAU_TABLES;
 use crate::{
     assets::LUAU_API_EXAMPLES,
     diagnostic::OutputFormat,
-    plan::{AuditLevel, CompilerJsonFormat, Severity, TargetOs},
+    plan::{
+        AuditLevel, BoundaryEnforcement, CompilerJsonFormat, ReexportPolicy, Severity, TargetOs,
+        VisibilityPromotion,
+    },
 };
 
 /// One field inside an exported Luau table type.
@@ -523,6 +526,17 @@ pub fn render_std_luau_defs() -> String {
         &mut out,
         "CompilerJsonFormat",
         CompilerJsonFormat::LUAU_LITERALS,
+    );
+    write_literal_union(&mut out, "ReexportPolicy", ReexportPolicy::LUAU_LITERALS);
+    write_literal_union(
+        &mut out,
+        "VisibilityPromotion",
+        VisibilityPromotion::LUAU_LITERALS,
+    );
+    write_literal_union(
+        &mut out,
+        "BoundaryEnforcement",
+        BoundaryEnforcement::LUAU_LITERALS,
     );
     let _ = writeln!(out, "export type StringOrList = string | {{ string }}");
 

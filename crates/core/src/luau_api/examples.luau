@@ -54,6 +54,14 @@ configure "refactor" {
   max_divergence_params = 3,
   best_effort = true,
   prune_dead_writes = true,
+  extract_to_file = {
+    preserve_headers = true,
+    reexport_at_origin = "never",
+    visibility_promotion = "minimal",
+    update_callers = true,
+    enforce_boundaries = "error",
+    allow_existing_target = true,
+  },
 }
 
 configure "arch" {

@@ -16,30 +16,30 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 
 ## Commands
 
-| Command               | Summary                                                                          | Hints                 |
-| --------------------- | -------------------------------------------------------------------------------- | --------------------- |
-| `kiban check`         | Run native rules and checks over repo files                                      | idempotent            |
-| `kiban fix`           | Apply fixes and formatters matching `kiban lsp`                                  | idempotent            |
-| `kiban commit-msg`    | Check a commit message or Git range                                              | read-only, idempotent |
-| `kiban hook head`     | Block direct pushes to protected branches                                        | read-only, idempotent |
-| `kiban hook pushed`   | Scan pushed commits for policy and secret errors                                 | read-only, idempotent |
-| `kiban hook lockfile` | Check lockfile drift against manifest edits                                      | read-only, idempotent |
-| `kiban ide setup`     | Write merged Luau types, baseline schema, and user tombi config                  | idempotent            |
-| `kiban lsp`           | Start the LSP server over stdio                                                  | none                  |
-| `kiban mcp`           | Start the MCP server over stdio                                                  | none                  |
-| `kiban plan`          | Read Phase 1 config and print the plan or needed tools                           | read-only, idempotent |
-| `kiban trust`         | Manage trust for repo LSP callbacks                                              | idempotent            |
-| `kiban check-size`    | Check stripped release binary size against configurable byte caps                | read-only, idempotent |
-| `kiban map`           | Render a token-capped Personalized `PageRank` map and utility hotspots           | read-only, idempotent |
-| `kiban preflight`     | Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and blast radius | read-only, idempotent |
-| `kiban search`        | Search workspace files with concrete-syntax Tree-sitter templates                | read-only, idempotent |
-| `kiban rewrite`       | Rewrite matched syntax templates with safe auto-parens and `EditPlan`            | idempotent            |
-| `kiban refactor`      | Extract shared helpers from clones or syntax templates                           | idempotent            |
-| `kiban arch dsm`      | Render a condensation-ordered Dependency Structure Matrix (DSM)                  | read-only, idempotent |
-| `kiban ast`           | Print an indented Tree-sitter concrete syntax tree for a file or stdin           | read-only, idempotent |
-| `kiban test-rule`     | Run a Luau rule inside the Phase-1 sandbox against inline text or fixtures       | read-only, idempotent |
-| `kiban luau-api`      | Print `.d.luau` type stubs and optional runnable configuration examples          | read-only, idempotent |
-| `kiban completion`    | Print the script that loads shell completion for this command                    | none                  |
+| Command                       | Summary                                                                                        | Hints                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------- | --------------------- |
+| `kiban check`                 | Run native rules and checks over repo files                                                    | idempotent            |
+| `kiban fix`                   | Apply fixes and formatters matching `kiban lsp`                                                | idempotent            |
+| `kiban commit-msg`            | Check a commit message or Git range                                                            | read-only, idempotent |
+| `kiban hook head`             | Block direct pushes to protected branches                                                      | read-only, idempotent |
+| `kiban hook pushed`           | Scan pushed commits for policy and secret errors                                               | read-only, idempotent |
+| `kiban hook lockfile`         | Check lockfile drift against manifest edits                                                    | read-only, idempotent |
+| `kiban ide setup`             | Write merged Luau types, baseline schema, and user tombi config                                | idempotent            |
+| `kiban lsp`                   | Start the LSP server over stdio                                                                | none                  |
+| `kiban mcp`                   | Start the MCP server over stdio                                                                | none                  |
+| `kiban plan`                  | Read Phase 1 config and print the plan or needed tools                                         | read-only, idempotent |
+| `kiban trust`                 | Manage trust for repo LSP callbacks                                                            | idempotent            |
+| `kiban check-size`            | Check stripped release binary size against configurable byte caps                              | read-only, idempotent |
+| `kiban map`                   | Render a token-capped Personalized `PageRank` map and utility hotspots                         | read-only, idempotent |
+| `kiban preflight`             | Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and blast radius               | read-only, idempotent |
+| `kiban search`                | Search workspace files with concrete-syntax Tree-sitter templates                              | read-only, idempotent |
+| `kiban rewrite`               | Rewrite matched syntax templates with safe auto-parens and `EditPlan`                          | idempotent            |
+| `kiban refactor extract-file` | Move top-level items into a new or existing file with import splitting and architecture checks | idempotent            |
+| `kiban arch dsm`              | Render a condensation-ordered Dependency Structure Matrix (DSM)                                | read-only, idempotent |
+| `kiban ast`                   | Print an indented Tree-sitter concrete syntax tree for a file or stdin                         | read-only, idempotent |
+| `kiban test-rule`             | Run a Luau rule inside the Phase-1 sandbox against inline text or fixtures                     | read-only, idempotent |
+| `kiban luau-api`              | Print `.d.luau` type stubs and optional runnable configuration examples                        | read-only, idempotent |
+| `kiban completion`            | Print the script that loads shell completion for this command                                  | none                  |
 
 Run `kiban describe <command> --json` or `kiban <command> --help` for exact flags, defaults, and input schemas.
 
@@ -260,25 +260,31 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `transform`      | `string`  | no       | Optional pure sandboxed Luau transform body returning replacement text   |
 | `where`          | `string`  | no       | Optional pure sandboxed Luau boolean filter receiving `captures`         |
 
-#### `kiban refactor`
+#### `kiban refactor extract-file`
 
-| Key                     | Type      | Required | Details                                                                        |
-| ----------------------- | --------- | -------- | ------------------------------------------------------------------------------ |
-| `apply`                 | `boolean` | no       | Write generated `EditPlan` changes atomically to disk; default: false          |
-| `deep`                  | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false |
-| `dir`                   | `string`  | no       | Repo root path (defaults to current dir)                                       |
-| `dry-run`               | `boolean` | no       | Preview unified diffs without writing files to disk (default); default: false  |
-| `helper-name`           | `string`  | no       | Name for the extracted shared helper function                                  |
-| `lang`                  | `string`  | no       | Optional language key for `kiban-stm` pattern/replace mode                     |
-| `lsp`                   | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false |
-| `max-divergence-params` | `integer` | no       | Override maximum divergence parameters allowed on an extracted helper          |
-| `max-total-params`      | `integer` | no       | Override maximum total parameters allowed on an extracted helper               |
-| `min-confidence`        | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--apply` writes            |
-| `no-lsp`                | `boolean` | no       | Disable external language server attachment; default: false                    |
-| `pattern`               | `string`  | no       | Optional concrete-syntax search pattern                                        |
-| `quiet`                 | `boolean` | no       | Suppress successful pretty output; default: false                              |
-| `replace`               | `string`  | no       | Optional concrete-syntax replacement template                                  |
-| `roi-multiplier`        | `number`  | no       | Override leaf-compression ratio required to extract a helper                   |
+| Key                        | Type      | Required | Details                                                                                           |
+| -------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `allow-boundary-violation` | `boolean` | no       | Allow moves that break layer rules by turning errors into warnings; default: false                |
+| `allow-existing-target`    | `boolean` | no       | Allow moving items into an existing target file; default: false                                   |
+| `apply`                    | `boolean` | no       | Write generated `EditPlan` changes atomically to disk; default: false                             |
+| `deep`                     | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false                    |
+| `dir`                      | `string`  | no       | Repo root path (defaults to current dir)                                                          |
+| `dry-run`                  | `boolean` | no       | Preview unified diffs without writing files to disk (default); default: false                     |
+| `enforce-boundaries`       | `string`  | no       | Layer and cycle check mode (`error`, `warn`, or `ignore`)                                         |
+| `lsp`                      | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false                    |
+| `min-confidence`           | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--apply` writes                               |
+| `no-allow-existing-target` | `boolean` | no       | Refuse moves into an existing target file; default: false                                         |
+| `no-lsp`                   | `boolean` | no       | Disable external language server attachment; default: false                                       |
+| `no-preserve-headers`      | `boolean` | no       | Skip copying leading headers into new target files; default: false                                |
+| `no-update-callers`        | `boolean` | no       | Leave caller imports unchanged; default: false                                                    |
+| `preserve-headers`         | `boolean` | no       | Copy matching leading headers (licenses, build tags, pragmas) to new target files; default: false |
+| `quiet`                    | `boolean` | no       | Suppress successful pretty output; default: false                                                 |
+| `reexport`                 | `string`  | no       | Origin re-export policy (`never`, `public_only`, or `always`)                                     |
+| `source`                   | `string`  | yes      | Source file containing the top-level symbol(s) to move                                            |
+| `symbol`                   | `array`   | yes      | Top-level symbol name to move (repeat for multiple symbols)                                       |
+| `target`                   | `string`  | yes      | Target file path (new or existing)                                                                |
+| `update-callers`           | `boolean` | no       | Rewrite caller imports that point at moved symbols; default: false                                |
+| `visibility-promotion`     | `string`  | no       | Access widening mode for private shared items (`minimal` or `none`)                               |
 
 #### `kiban arch dsm`
 
@@ -326,24 +332,25 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Examples
 
-| Task                                                                | Command                                                                                              |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Inspect active configuration and required tools                     | `kiban plan --profile pre-push --tools --json`                                                       |
-| Evaluate active rules and Luau checks as JSON                       | `kiban check --format json`                                                                          |
-| Run check with root ignore rules only, skipping nested ignore files | `kiban check --no-nested-ignore`                                                                     |
-| Ingest offline SCIP and compiler JSON logs with SARIF output        | `kiban check --scip index.scip --compiler-json cargo:target/check.json --format sarif`               |
-| Seed or prune count-ratchet suppressions                            | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
-| Gate new findings against a git ref                                 | `kiban check --baseline-from-ref origin/main`                                                        |
-| Run bounded git co-change and migration guards in strict CI         | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
-| Render a token-capped workspace map with utility hotspots           | `kiban map --tokens 1024 --json`                                                                     |
-| Run a pre-write clash, clone, boundary, and blast-radius gate       | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json`                  |
-| Search or preview syntax template rewrites with safe auto-parens    | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`                      |
-| Preview anti-unification helper extractions or template refactors   | `kiban refactor --dry-run`                                                                           |
-| Dump a concrete syntax tree or test a Luau rule in the sandbox      | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
-| Print Luau API type definitions with runnable examples              | `kiban luau-api --examples`                                                                          |
-| Apply safe autofixes across changed files                           | `kiban fix --changed`                                                                                |
-| Regenerate merged Luau type declarations and JSON Schema            | `kiban ide setup --json`                                                                             |
-| Check a stripped release binary against size caps                   | `kiban check-size target/release/kiban --json`                                                       |
+| Task                                                                   | Command                                                                                              |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Inspect active configuration and required tools                        | `kiban plan --profile pre-push --tools --json`                                                       |
+| Evaluate active rules and Luau checks as JSON                          | `kiban check --format json`                                                                          |
+| Run check with root ignore rules only, skipping nested ignore files    | `kiban check --no-nested-ignore`                                                                     |
+| Ingest offline SCIP and compiler JSON logs with SARIF output           | `kiban check --scip index.scip --compiler-json cargo:target/check.json --format sarif`               |
+| Seed or prune count-ratchet suppressions                               | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
+| Gate new findings against a git ref                                    | `kiban check --baseline-from-ref origin/main`                                                        |
+| Run bounded git co-change and migration guards in strict CI            | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
+| Render a token-capped workspace map with utility hotspots              | `kiban map --tokens 1024 --json`                                                                     |
+| Run a pre-write clash, clone, boundary, and blast-radius gate          | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json`                  |
+| Search or preview syntax template rewrites with safe auto-parens       | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`                      |
+| Preview anti-unification helper extractions or template refactors      | `kiban refactor --dry-run`                                                                           |
+| Move top-level items into a new or existing file with import splitting | `kiban refactor extract-file --source src/lib.rs --symbol parse_header --target src/header.rs`       |
+| Dump a concrete syntax tree or test a Luau rule in the sandbox         | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
+| Print Luau API type definitions with runnable examples                 | `kiban luau-api --examples`                                                                          |
+| Apply safe autofixes across changed files                              | `kiban fix --changed`                                                                                |
+| Regenerate merged Luau type declarations and JSON Schema               | `kiban ide setup --json`                                                                             |
+| Check a stripped release binary against size caps                      | `kiban check-size target/release/kiban --json`                                                       |
 
 ## Output, input, and environment
 
@@ -401,6 +408,7 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 - Enable bounded git co-change partner checks and unfinished-migration guards in `configure "history" { ... }` or via `--co-change`, `--no-co-change`, `--co-change-window`, `--migration-guard`, `--no-migration-guard`, and pass `--require-evidence` in CI to fail on shallow git clones.
 - Long CLI options bind `KIBAN_<FLAG>` environment variables (for example `KIBAN_CO_CHANGE` and `KIBAN_CO_CHANGE_WINDOW`); explicit CLI flags win over environment variables and config.
 - Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]`.
+- Move top-level items across files with exact three-way import splitting, header preservation, visibility updates, and architecture checks using `kiban refactor extract-file --source <file> --symbol <name> --target <file>` (preview by default; pass `--apply` to write), configured under `configure "refactor" { extract_to_file = { ... } }`.
 - Opt into external language server enrichment with `--lsp`, `--deep`, `--no-lsp` or configure warm sockets in `configure "lsp_clients"`.
 
 ## Topic: ignore
