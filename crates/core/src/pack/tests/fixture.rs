@@ -30,7 +30,7 @@ impl TestDir {
         dir
     }
 
-    pub(super) fn mkdir_abs(&self, abs: &Path) {
+    pub(super) fn mkdir_abs(abs: &Path) {
         fs::create_dir_all(abs).expect("create absolute fixture dir");
     }
 

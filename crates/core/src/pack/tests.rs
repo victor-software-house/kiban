@@ -182,7 +182,7 @@ fn pack_roots_for_repo_orders_pm_env_and_share_dirs() {
         home: None,
     };
     let via_pm = pm_state_kiban_root(&repo, pm_env).expect("pm root");
-    base.mkdir_abs(&via_pm);
+    TestDir::mkdir_abs(&via_pm);
 
     let bin_dir = base.mkdir("usr/bin");
     let share_dir = base.mkdir("usr/share/kiban");

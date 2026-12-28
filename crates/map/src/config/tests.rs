@@ -190,7 +190,6 @@ fn collision_and_preflight_configs_parse_valid_overrides() {
     let pre = PreflightConfig::from_json_override(&json!({
         "max_results": 5,
         "observed_boundaries": false,
-        "blast_radius_max_depth": 3,
         "blast_radius": { "max_depth": 6 },
         "declared_boundaries": [
             { "from": "crates/core", "deny": ["crates/cli"], "reason": "core stays leaf" }
@@ -201,6 +200,15 @@ fn collision_and_preflight_configs_parse_valid_overrides() {
     assert!(!pre.observed_boundaries, "observed_boundaries applied");
     assert_eq!(pre.blast_radius_max_depth, 6, "nested max_depth applied");
     assert_eq!(pre.declared_boundaries.len(), 1, "declared boundary parsed");
+
+    let flat_depth = PreflightConfig::from_json_override(&json!({
+        "blast_radius_max_depth": 3
+    }))
+    .expect("valid flat depth override");
+    assert_eq!(
+        flat_depth.blast_radius_max_depth, 3,
+        "flat max_depth applied"
+    );
 }
 
 #[rstest]
