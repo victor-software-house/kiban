@@ -1,17 +1,15 @@
 //! Tests for search, rewrite, dry-run diffs, and LSP resolve.
 
-use std::{fs, process::Command};
+use std::fs;
 
 use indoc::indoc;
 use kiban_core::plan::{DEFAULT_FIX_MIN_CONFIDENCE, EditPlan};
 use serde_json::{Value, json};
 
 use crate::common::{
-    Suite,
+    Suite, kiban_cmd,
     lsp::{LspTestClient, file_uri},
 };
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
 
 #[test]
 fn search_and_rewrite_dry_run_and_apply_with_auto_parens() {
@@ -34,7 +32,7 @@ fn search_and_rewrite_dry_run_and_apply_with_auto_parens() {
 
     // 1. `kiban search` skips unrelated file via index prefilter and matches 2
     //    calls.
-    let search_out = Command::new(KIBAN_BIN)
+    let search_out = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "search",
@@ -66,7 +64,7 @@ fn search_and_rewrite_dry_run_and_apply_with_auto_parens() {
     );
 
     // 2. `kiban rewrite --dry-run` emits unified diff without modifying disk.
-    let dry_out = Command::new(KIBAN_BIN)
+    let dry_out = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "rewrite",
@@ -93,7 +91,7 @@ fn search_and_rewrite_dry_run_and_apply_with_auto_parens() {
     );
 
     // 3. `kiban rewrite` writes safe auto-parenthesized edits atomically.
-    let apply_out = Command::new(KIBAN_BIN)
+    let apply_out = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "rewrite",
@@ -143,7 +141,7 @@ fn search_text_output_and_invalid_confidence_exit_two() {
     )
     .expect("write calc.rs");
 
-    let search_text = Command::new(KIBAN_BIN)
+    let search_text = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "search",
@@ -165,7 +163,7 @@ fn search_text_output_and_invalid_confidence_exit_two() {
         "}
     );
 
-    let bad_conf = Command::new(KIBAN_BIN)
+    let bad_conf = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "rewrite",
@@ -204,7 +202,7 @@ fn check_fix_dry_run_prints_edit_plan_without_touching_disk() {
     "#};
     repo.file("src/lib.rs", original).expect("write lib.rs");
 
-    let dry_out = Command::new(KIBAN_BIN)
+    let dry_out = kiban_cmd()
         .args(["check", "--dir", root_str, "--fix", "--dry-run", "--json"])
         .output()
         .expect("run check --fix --dry-run");
@@ -226,19 +224,19 @@ fn check_fix_dry_run_prints_edit_plan_without_touching_disk() {
     );
 
     // `kiban fix --dry-run` previews formatter diffs without touching disk.
-    let fix_dry = Command::new(KIBAN_BIN)
+    let fix_dry = kiban_cmd()
         .args(["fix", "--dir", root_str, "--dry-run", "--json"])
         .output()
         .expect("run kiban fix --dry-run");
     assert!(fix_dry.status.success(), "fix --dry-run succeeds");
     let fix_plan: Value = serde_json::from_slice(&fix_dry.stdout).expect("valid fix plan json");
     assert_eq!(fix_plan["id"].as_str(), Some("kiban/fix"));
-    let bad_fix = Command::new(KIBAN_BIN)
+    let bad_fix = kiban_cmd()
         .args(["fix", "--dir", root_str, "--min-confidence", "1.5"])
         .output()
         .expect("run bad fix");
     assert_eq!(bad_fix.status.code(), Some(2), "fix rejects confidence > 1");
-    let bad_check = Command::new(KIBAN_BIN)
+    let bad_check = kiban_cmd()
         .args([
             "check",
             "--dir",

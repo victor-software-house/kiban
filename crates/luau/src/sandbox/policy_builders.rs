@@ -7,7 +7,7 @@ use kiban_core::{
     error::KibanError,
     luau_api::phase1::{self, ignore, rule, sanity},
     plan::{
-        AuditLevel, GrammarsConfig, IgnoreConfig, IgnoreEntry, ImportsOverride,
+        AuditLevel, GrammarsPatch, IgnoreConfig, IgnoreEntry, ImportsOverride,
         validate_metadata_key, validate_nested_filename,
     },
 };
@@ -229,9 +229,9 @@ fn bind_grammars(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), Kiba
             lua.create_function(move |_, tbl: Table| {
                 let mut visited = BTreeSet::new();
                 let json = lua_table_to_json(&tbl, 0, &mut visited)?;
-                let parsed = GrammarsConfig::from_json_override(&json)
+                let patch = GrammarsPatch::from_json_override(&json)
                     .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
-                st.borrow_mut().plan.grammars.merge_from(parsed);
+                st.borrow_mut().plan.grammars.apply_patch(patch);
                 Ok(())
             })
             .map_err(|err| KibanError::luau(None, err.to_string()))?,

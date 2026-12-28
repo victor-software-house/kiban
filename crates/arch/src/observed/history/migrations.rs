@@ -4,12 +4,12 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
-    process::{Command, Stdio},
 };
 
 use globset::{Glob, GlobMatcher};
 use kiban_core::{
     diagnostic::{Diagnostic, Span},
+    git,
     plan::{AuditLevel, MigrationGuardConfig, MigrationRule},
 };
 use kiban_index::FileIndexEntry;
@@ -502,30 +502,12 @@ fn read_recent_patch_history(
     if window_commits == 0 {
         return None;
     }
-    let mut cmd = Command::new("git");
-    cmd.current_dir(repo_root).args([
-        "log",
-        "--no-merges",
-        "-p",
-        "--unified=0",
-        "-n",
-        &window_commits.to_string(),
-    ]);
-    if let Some(git_ref) = start_ref
-        && !git_ref.is_empty()
-        && !git_ref.starts_with('-')
-    {
-        cmd.arg(git_ref);
+    let limit = window_commits.to_string();
+    let mut args = vec!["log", "--no-merges", "-p", "--unified=0", "-n", &limit];
+    if let Some(git_ref) = start_ref.and_then(|raw| git::validate_ref_arg(raw).ok()) {
+        args.push(git_ref);
     }
-    let out = cmd
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
+    git::raw_stdout(repo_root, &args).ok()
 }
 
 fn contains_whole_ident(haystack: &str, needle: &str) -> bool {

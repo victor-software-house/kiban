@@ -5,6 +5,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+use bok::EnumStr;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -17,8 +18,9 @@ use crate::{
 pub const DEFAULT_MAX_ARTIFACT_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Supported compiler JSON diagnostic input formats.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
 #[serde(rename_all = "lowercase")]
+#[bok(rename_all = "lowercase", copy)]
 pub enum CompilerJsonFormat {
     /// Rust `cargo check --message-format=json` line-delimited JSON.
     Cargo,
@@ -32,7 +34,7 @@ pub enum CompilerJsonFormat {
 
 impl CompilerJsonFormat {
     /// Accepted Luau string literals for `CompilerJsonFormat`.
-    pub const LUAU_LITERALS: &[&str] = &["cargo", "tsc", "go", "custom"];
+    pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
     /// Parses a compiler JSON format string (`cargo`, `tsc`, `go`, or
     /// `custom`).
@@ -42,28 +44,13 @@ impl CompilerJsonFormat {
     /// Returns [`KibanError::InvalidSetting`] when `raw` is not a recognized
     /// format.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw {
-            "cargo" => Ok(Self::Cargo),
-            "tsc" => Ok(Self::Tsc),
-            "go" => Ok(Self::Go),
-            "custom" => Ok(Self::Custom),
-            other => Err(KibanError::invalid_setting(
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting(
                 "compiler_json.format",
-                other,
+                raw,
                 r#""cargo", "tsc", "go", or "custom""#,
-            )),
-        }
-    }
-
-    /// Returns the lowercase canonical label for this format.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Cargo => "cargo",
-            Self::Tsc => "tsc",
-            Self::Go => "go",
-            Self::Custom => "custom",
-        }
+            )
+        })
     }
 }
 

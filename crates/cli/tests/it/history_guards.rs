@@ -6,14 +6,16 @@ use std::{
     fs,
     io::{self, Error as IoError},
     path::Path,
-    process::{Command, ExitCode, Stdio},
+    process::{Command, ExitCode},
 };
 
 use indoc::indoc;
 use insta::assert_snapshot;
 use serde_json::Value;
 
-use crate::common::{Scenario, Suite, repo_filtered_settings, run_kiban_bin};
+use crate::common::{
+    Scenario, Suite, repo_filtered_settings, run_kiban_bin, run_kiban_bin_with_env,
+};
 
 fn run_git(repo: &Path, args: &[&str]) -> io::Result<()> {
     let out = Command::new("git")
@@ -31,26 +33,6 @@ fn run_git(repo: &Path, args: &[&str]) -> io::Result<()> {
         )));
     }
     Ok(())
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "integration test helper spawns kiban binary"
-)]
-fn run_kiban_with_env(args: &[&str], envs: &[(&str, &str)]) -> (ExitCode, String, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_kiban"));
-    cmd.args(args).stdin(Stdio::null());
-    for &(key, val) in envs {
-        cmd.env(key, val);
-    }
-    let output = cmd.output().expect("spawn kiban binary");
-    let raw_code = output.status.code().unwrap_or(1);
-    let code = ExitCode::from(u8::try_from(raw_code).unwrap_or(1));
-    (
-        code,
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
 }
 
 fn seed_cochange_repo(repo: &Scenario, extra_config: &str) -> io::Result<()> {
@@ -453,7 +435,7 @@ fn cli_flag_env_and_config_precedence_order_is_honored() {
     );
 
     // 2. Env KIBAN_CO_CHANGE=true overrides config enabled = false.
-    let (code_env, out_env, err_env) = run_kiban_with_env(
+    let (code_env, out_env, err_env) = run_kiban_bin_with_env(
         &[
             "check",
             "--dir",
@@ -476,7 +458,7 @@ fn cli_flag_env_and_config_precedence_order_is_honored() {
     );
 
     // 3. CLI --no-co-change overrides KIBAN_CO_CHANGE=true.
-    let (code_cli, out_cli, err_cli) = run_kiban_with_env(
+    let (code_cli, out_cli, err_cli) = run_kiban_bin_with_env(
         &[
             "check",
             "--dir",

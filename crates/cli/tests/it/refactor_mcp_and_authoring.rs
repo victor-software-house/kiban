@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     io::{self, Write as _},
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
 };
 
 use indoc::indoc;
@@ -14,7 +14,7 @@ use kiban::{
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use crate::common::{Scenario, Suite, run_kiban_bin};
+use crate::common::{Scenario, Suite, kiban_cmd, run_kiban_bin};
 
 #[test]
 fn symbolic_mcp_exposes_seven_tools_and_enforces_deny_first_masks() {
@@ -660,7 +660,7 @@ fn mcp_stdio_cli_and_ai_diagnostics_truncation() {
     populate_mcp_clone_repo(&repo).expect("populate");
     let dir_str = repo.path().display().to_string();
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_kiban"))
+    let mut child = kiban_cmd()
         .args(["mcp", "--dir", &dir_str, "--tools", "*"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

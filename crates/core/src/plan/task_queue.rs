@@ -1,6 +1,7 @@
 //! Config types for suppression task-queue validation and Phase-2 task
 //! resolvers.
 
+use bok::Partial;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -65,8 +66,14 @@ fn default_resolver_source() -> String {
 }
 
 /// Configurable field and status mapping for YAML and JSON task manifests.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Partial)]
 #[serde(default, deny_unknown_fields)]
+#[bok(partial(
+    name = "TaskQueueSchemaPatch",
+    vis = pub(crate),
+    derive(Debug, Deserialize),
+    attr(serde(default, deny_unknown_fields))
+))]
 pub struct TaskQueueSchema {
     /// Dot-path to the task array (`None` reads `"tasks"` or a root list).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,9 +87,11 @@ pub struct TaskQueueSchema {
     pub criteria_field: String,
     /// Status labels treated as open.
     #[serde(deserialize_with = "deserialize_luau_vec")]
+    #[bok(partial(attr(serde(default, deserialize_with = "deserialize_optional_luau_vec"))))]
     pub open_statuses: Vec<String>,
     /// Status labels treated as closed.
     #[serde(deserialize_with = "deserialize_luau_vec")]
+    #[bok(partial(attr(serde(default, deserialize_with = "deserialize_optional_luau_vec"))))]
     pub closed_statuses: Vec<String>,
 }
 
@@ -170,8 +179,15 @@ pub struct TaskQueueOverride {
 
 /// Suppression task-queue validation settings declared via `task_queue { ... }`
 /// or `configure "task_queue" { ... }`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Partial)]
 #[serde(default, deny_unknown_fields)]
+#[bok(partial(
+    name = "TaskQueueJsonPatch",
+    vis = pub(crate),
+    derive(Debug, Deserialize),
+    except(has_resolver),
+    attr(serde(default, deny_unknown_fields))
+))]
 pub struct TaskQueueConfig {
     /// Explicit enable toggle (`None` auto-enables when non-empty `sources` or
     /// a Phase-2 resolver is configured).
@@ -184,8 +200,10 @@ pub struct TaskQueueConfig {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "deserialize_optional_luau_vec"
     )]
+    #[bok(partial(attr(serde(default, deserialize_with = "deserialize_optional_luau_vec"))))]
     pub sources: Option<Vec<String>>,
     /// Manifest field path and status mapping schema.
+    #[bok(partial(nested = TaskQueueSchemaPatch))]
     pub schema: TaskQueueSchema,
     /// Audit level when a suppression cites an unknown task ID (default
     /// `error`).
@@ -200,6 +218,7 @@ pub struct TaskQueueConfig {
     pub removal_criteria_pattern: Option<String>,
     /// Rule IDs or globs whose inline disables must cite a valid task link.
     #[serde(default, deserialize_with = "deserialize_luau_vec")]
+    #[bok(partial(attr(serde(default, deserialize_with = "deserialize_optional_luau_vec"))))]
     pub require_task_for_rules: Vec<String>,
     /// Require a task link on root and nested ignore entries (default `false`).
     pub require_task_on_ignore: bool,
@@ -229,24 +248,6 @@ impl Default for TaskQueueConfig {
     }
 }
 
-/// Partial override payload accepted by `configure "task_queue" { ... }`.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct TaskQueueJsonPatch {
-    enabled: Option<bool>,
-    #[serde(default, deserialize_with = "deserialize_optional_luau_vec")]
-    sources: Option<Vec<String>>,
-    schema: Option<TaskQueueSchemaPatch>,
-    on_unknown_task: Option<AuditLevel>,
-    on_closed_task: Option<AuditLevel>,
-    on_missing_removal_criteria: Option<AuditLevel>,
-    removal_criteria_pattern: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_optional_luau_vec")]
-    require_task_for_rules: Option<Vec<String>>,
-    require_task_on_ignore: Option<bool>,
-    on_missing_source: Option<AuditLevel>,
-}
-
 const SCHEMA_SHORTHAND_KEYS: &[&str] = &[
     "items_path",
     "id_field",
@@ -255,42 +256,6 @@ const SCHEMA_SHORTHAND_KEYS: &[&str] = &[
     "open_statuses",
     "closed_statuses",
 ];
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct TaskQueueSchemaPatch {
-    items_path: Option<String>,
-    id_field: Option<String>,
-    status_field: Option<String>,
-    criteria_field: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_optional_luau_vec")]
-    open_statuses: Option<Vec<String>>,
-    #[serde(default, deserialize_with = "deserialize_optional_luau_vec")]
-    closed_statuses: Option<Vec<String>>,
-}
-
-impl TaskQueueSchemaPatch {
-    fn apply(self, schema: &mut TaskQueueSchema) {
-        if let Some(items_path) = self.items_path {
-            schema.items_path = Some(items_path);
-        }
-        if let Some(id_field) = self.id_field {
-            schema.id_field = id_field;
-        }
-        if let Some(status_field) = self.status_field {
-            schema.status_field = status_field;
-        }
-        if let Some(criteria_field) = self.criteria_field {
-            schema.criteria_field = criteria_field;
-        }
-        if let Some(open_statuses) = self.open_statuses {
-            schema.open_statuses = open_statuses;
-        }
-        if let Some(closed_statuses) = self.closed_statuses {
-            schema.closed_statuses = closed_statuses;
-        }
-    }
-}
 
 impl TaskQueueConfig {
     /// Returns `true` when task-queue validation is active.
@@ -366,42 +331,16 @@ impl TaskQueueConfig {
                 top_map.insert(key.clone(), entry.clone());
             }
         }
-        let patch: TaskQueueJsonPatch = serde_json::from_value(Value::Object(top_map))
+        let mut patch: TaskQueueJsonPatch = serde_json::from_value(Value::Object(top_map))
             .map_err(|err| KibanError::parse("task_queue override", err))?;
         let flat_schema: TaskQueueSchemaPatch =
             serde_json::from_value(Value::Object(flat_schema_map))
                 .map_err(|err| KibanError::parse("task_queue schema override", err))?;
-        if let Some(enabled) = patch.enabled {
-            self.enabled = Some(enabled);
-        }
-        if let Some(sources) = patch.sources {
-            self.sources = Some(sources);
-        }
-        if let Some(schema_patch) = patch.schema {
-            schema_patch.apply(&mut self.schema);
-        }
-        flat_schema.apply(&mut self.schema);
-        if let Some(level) = patch.on_unknown_task {
-            self.on_unknown_task = level;
-        }
-        if let Some(level) = patch.on_closed_task {
-            self.on_closed_task = level;
-        }
-        if let Some(level) = patch.on_missing_removal_criteria {
-            self.on_missing_removal_criteria = level;
-        }
-        if let Some(pattern) = patch.removal_criteria_pattern {
+        if let Some(pattern) = patch.removal_criteria_pattern.take() {
             self.removal_criteria_pattern = (!pattern.trim().is_empty()).then_some(pattern);
         }
-        if let Some(rules) = patch.require_task_for_rules {
-            self.require_task_for_rules = rules;
-        }
-        if let Some(flag) = patch.require_task_on_ignore {
-            self.require_task_on_ignore = flag;
-        }
-        if let Some(level) = patch.on_missing_source {
-            self.on_missing_source = level;
-        }
+        patch.apply_to(self);
+        flat_schema.apply_to(&mut self.schema);
         self.validate()
     }
 

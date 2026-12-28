@@ -19,6 +19,7 @@ use kiban_core::{
     cache::{CacheMode, default_cache_file},
     diagnostic::Diagnostic,
     error::KibanError,
+    git,
     plan::{BaselineRow, Plan, StructuralBaseline},
 };
 #[cfg(feature = "duplicates")]
@@ -55,21 +56,14 @@ impl TempRefWorktree {
         sweep_stale_worktrees(repo_root, &base_dir);
         fs::create_dir_all(&base_dir).map_err(|err| KibanError::io(&base_dir, err))?;
 
-        if git_ref.is_empty() || git_ref.starts_with('-') {
-            return Err(KibanError::invalid_setting(
-                "git ref",
-                git_ref,
-                "a non-empty ref not starting with '-'",
-            ));
-        }
+        git::validate_ref_arg(git_ref)?;
 
         let pid = process::id();
         let nonce = WORKTREE_NONCE.fetch_add(1, Ordering::Relaxed);
         let worktree_dir = base_dir.join(format!("ref-{pid}-{nonce}"));
 
-        let output = Command::new("git")
-            .current_dir(repo_root)
-            .env("GIT_LFS_SKIP_SMUDGE", "1")
+        let mut cmd = git::command(repo_root);
+        cmd.env("GIT_LFS_SKIP_SMUDGE", "1")
             .args([
                 "-c",
                 "core.hooksPath=/dev/null",
@@ -80,17 +74,8 @@ impl TempRefWorktree {
                 "--end-of-options",
             ])
             .arg(&worktree_dir)
-            .arg(git_ref)
-            .output()
-            .map_err(|err| KibanError::subprocess("git worktree add", err))?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(KibanError::subprocess(
-                format!("git worktree add {git_ref}"),
-                stderr.trim(),
-            ));
-        }
+            .arg(git_ref);
+        let _ = git::run_command(&mut cmd, &format!("worktree add {git_ref}"))?;
 
         Ok(Self {
             repo_root: repo_root.to_owned(),
@@ -107,8 +92,8 @@ impl TempRefWorktree {
 
 impl Drop for TempRefWorktree {
     fn drop(&mut self) {
-        let _ = Command::new("git")
-            .current_dir(&self.repo_root)
+        let mut remove_cmd = git::command(&self.repo_root);
+        remove_cmd
             .args([
                 "-c",
                 "core.hooksPath=/dev/null",
@@ -116,31 +101,24 @@ impl Drop for TempRefWorktree {
                 "remove",
                 "--force",
             ])
-            .arg(&self.worktree_dir)
-            .output();
+            .arg(&self.worktree_dir);
+        let _ = remove_cmd.output();
         if self.worktree_dir.exists() {
             let _ = fs::remove_dir_all(&self.worktree_dir);
         }
-        let _ = Command::new("git")
-            .current_dir(&self.repo_root)
-            .args(["-c", "core.hooksPath=/dev/null", "worktree", "prune"])
-            .output();
+        let _ = git::status_ok(
+            &self.repo_root,
+            &["-c", "core.hooksPath=/dev/null", "worktree", "prune"],
+        );
     }
 }
 
 /// Reads a single file blob from `git_ref` in RAM via `git cat-file -p`.
 #[must_use]
 pub fn read_git_blob_in_memory(repo_root: &Path, git_ref: &str, rel_path: &str) -> Option<String> {
-    let spec = format!("{git_ref}:{rel_path}");
-    let out = Command::new("git")
-        .current_dir(repo_root)
-        .args(["cat-file", "-p", &spec])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
+    let valid_ref = git::validate_ref_arg(git_ref).ok()?;
+    let spec = format!("{valid_ref}:{rel_path}");
+    git::raw_stdout(repo_root, &["cat-file", "-p", &spec]).ok()
 }
 
 /// Runs checks at `git_ref` and filters `head_diagnostics` through the 3-tier
@@ -270,8 +248,8 @@ pub fn sweep_stale_worktrees(repo_root: &Path, base_dir: &Path) {
         if pid == my_pid || process_alive(pid, &path) {
             continue;
         }
-        let _ = Command::new("git")
-            .current_dir(repo_root)
+        let mut remove_cmd = git::command(repo_root);
+        remove_cmd
             .args([
                 "-c",
                 "core.hooksPath=/dev/null",
@@ -279,8 +257,8 @@ pub fn sweep_stale_worktrees(repo_root: &Path, base_dir: &Path) {
                 "remove",
                 "--force",
             ])
-            .arg(&path)
-            .output();
+            .arg(&path);
+        let _ = remove_cmd.output();
         let _ = fs::remove_dir_all(&path);
     }
 }

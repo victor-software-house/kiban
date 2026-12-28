@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use bok::{Partial, With};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -219,12 +220,9 @@ pub struct GrammarsCliOverrides {
     pub on_missing: Option<AuditLevel>,
 }
 
-const EXPLICIT_ON_MISSING: u8 = 1 << 0;
-const EXPLICIT_ON_ABI_MISMATCH: u8 = 1 << 1;
-const EXPLICIT_DISABLE_DYNAMIC: u8 = 1 << 2;
-
 /// Top-level `grammars { ... }` and `configure "grammars"` settings.
-#[derive(Debug, Clone, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Partial, With)]
+#[bok(partial(name = "GrammarsPatch", derive(Debug, Clone, PartialEq, Eq)))]
 pub struct GrammarsConfig {
     /// Ordered local folders searched for bare library names.
     pub search_paths: Vec<String>,
@@ -236,19 +234,6 @@ pub struct GrammarsConfig {
     pub on_abi_mismatch: AuditLevel,
     /// Turns off all dynamic grammar loading when `true` (default `false`).
     pub disable_dynamic: bool,
-    /// Bitmask of scalar fields explicitly set by a parsed config layer.
-    #[serde(skip)]
-    explicit_scalars: u8,
-}
-
-impl PartialEq for GrammarsConfig {
-    fn eq(&self, other: &Self) -> bool {
-        self.search_paths == other.search_paths
-            && self.dynamic == other.dynamic
-            && self.on_missing == other.on_missing
-            && self.on_abi_mismatch == other.on_abi_mismatch
-            && self.disable_dynamic == other.disable_dynamic
-    }
 }
 
 impl Default for GrammarsConfig {
@@ -259,24 +244,16 @@ impl Default for GrammarsConfig {
             on_missing: AuditLevel::Warn,
             on_abi_mismatch: AuditLevel::Warn,
             disable_dynamic: false,
-            explicit_scalars: 0,
         }
     }
 }
 
-impl GrammarsConfig {
-    /// Returns `true` when this config equals [`Self::default`].
-    #[must_use]
-    pub fn is_default(&self) -> bool {
-        self.search_paths.is_empty()
-            && self.dynamic.is_empty()
-            && self.on_missing == AuditLevel::Warn
-            && self.on_abi_mismatch == AuditLevel::Warn
-            && !self.disable_dynamic
-    }
-
-    /// Parses and validates a `grammars` JSON table (from `grammars { ... }`
-    /// or `configure "grammars" { ... }`).
+impl GrammarsPatch {
+    /// Parses and validates a partial `grammars` JSON table (from
+    /// `grammars { ... }` or `configure "grammars" { ... }`).
+    ///
+    /// Fields omitted from `val` stay `None` so layering preserves prior
+    /// explicit scalar settings without sentinel tracking.
     ///
     /// # Errors
     ///
@@ -290,28 +267,25 @@ impl GrammarsConfig {
                 "must be a table",
             ));
         };
-        let mut cfg = Self::default();
+        let mut patch = Self::default();
         for (key, field_val) in obj {
             match key.as_str() {
                 "search_paths" => {
-                    cfg.search_paths = parse_luau_string_vec("grammars", key, field_val)?;
+                    patch.search_paths = Some(parse_luau_string_vec("grammars", key, field_val)?);
                 }
                 "dynamic" => {
-                    cfg.dynamic = parse_dynamic_map(field_val)?;
+                    patch.dynamic = Some(parse_dynamic_map(field_val)?);
                 }
                 "on_missing" => {
-                    cfg.on_missing = parse_audit_level("grammars", key, field_val)?;
-                    cfg.explicit_scalars |= EXPLICIT_ON_MISSING;
+                    patch.on_missing = Some(parse_audit_level("grammars", key, field_val)?);
                 }
                 "on_abi_mismatch" => {
-                    cfg.on_abi_mismatch = parse_audit_level("grammars", key, field_val)?;
-                    cfg.explicit_scalars |= EXPLICIT_ON_ABI_MISMATCH;
+                    patch.on_abi_mismatch = Some(parse_audit_level("grammars", key, field_val)?);
                 }
                 "disable_dynamic" => {
-                    cfg.disable_dynamic = field_val.as_bool().ok_or_else(|| {
+                    patch.disable_dynamic = Some(field_val.as_bool().ok_or_else(|| {
                         KibanError::invalid_option("grammars", key, "must be a boolean")
-                    })?;
-                    cfg.explicit_scalars |= EXPLICIT_DISABLE_DYNAMIC;
+                    })?);
                 }
                 other => {
                     return Err(KibanError::invalid_option(
@@ -322,6 +296,31 @@ impl GrammarsConfig {
                 }
             }
         }
+        let mut preview = GrammarsConfig::default();
+        preview.apply_patch(patch.clone());
+        preview.validate()?;
+        Ok(patch)
+    }
+}
+
+impl GrammarsConfig {
+    /// Returns `true` when this config equals [`Self::default`].
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Parses and validates a full `grammars` JSON table layered over
+    /// [`Self::default`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when unknown fields, bad types, or invalid
+    /// grammar settings are present.
+    pub fn from_json_override(val: &Value) -> Result<Self, KibanError> {
+        let patch = GrammarsPatch::from_json_override(val)?;
+        let mut cfg = Self::default();
+        cfg.apply_patch(patch);
         cfg.validate()?;
         Ok(cfg)
     }
@@ -336,35 +335,35 @@ impl GrammarsConfig {
     pub fn from_plan_with_cli(plan: &Plan, cli: &GrammarsCliOverrides) -> Result<Self, KibanError> {
         let mut cfg = plan.grammars.clone();
         if let Some(val) = plan.overrides.get("grammars") {
-            let override_cfg = Self::from_json_override(val)?;
-            cfg.merge_from(override_cfg);
+            cfg.apply_patch(GrammarsPatch::from_json_override(val)?);
         }
         cfg.apply_cli_overrides(cli);
         cfg.validate()?;
         Ok(cfg)
     }
 
-    /// Merges another validated [`GrammarsConfig`] onto `self`.
+    /// Applies a validated [`GrammarsPatch`] onto `self`.
     ///
-    /// Scalar fields omitted from `other` keep their existing values on `self`.
-    pub fn merge_from(&mut self, other: Self) {
-        for path in other.search_paths {
-            if !self.search_paths.contains(&path) {
-                self.search_paths.push(path);
+    /// Omitted scalar fields (`None`) keep their existing values on `self`.
+    pub fn apply_patch(&mut self, patch: GrammarsPatch) {
+        if let Some(paths) = patch.search_paths {
+            for path in paths {
+                if !self.search_paths.contains(&path) {
+                    self.search_paths.push(path);
+                }
             }
         }
-        self.dynamic.extend(other.dynamic);
-        if (other.explicit_scalars & EXPLICIT_ON_MISSING) != 0 {
-            self.on_missing = other.on_missing;
-            self.explicit_scalars |= EXPLICIT_ON_MISSING;
+        if let Some(dynamic) = patch.dynamic {
+            self.dynamic.extend(dynamic);
         }
-        if (other.explicit_scalars & EXPLICIT_ON_ABI_MISMATCH) != 0 {
-            self.on_abi_mismatch = other.on_abi_mismatch;
-            self.explicit_scalars |= EXPLICIT_ON_ABI_MISMATCH;
+        if let Some(on_missing) = patch.on_missing {
+            self.on_missing = on_missing;
         }
-        if (other.explicit_scalars & EXPLICIT_DISABLE_DYNAMIC) != 0 {
-            self.disable_dynamic = other.disable_dynamic;
-            self.explicit_scalars |= EXPLICIT_DISABLE_DYNAMIC;
+        if let Some(on_abi_mismatch) = patch.on_abi_mismatch {
+            self.on_abi_mismatch = on_abi_mismatch;
+        }
+        if let Some(disable_dynamic) = patch.disable_dynamic {
+            self.disable_dynamic = disable_dynamic;
         }
     }
 

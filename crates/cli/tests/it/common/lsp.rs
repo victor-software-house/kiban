@@ -2,12 +2,12 @@ use std::{
     fs,
     io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
     path::Path,
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Stdio},
 };
 
 use serde_json::{Value, json};
 
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+use super::kiban_cmd;
 
 pub(crate) fn file_uri(path: &Path) -> String {
     let canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -69,10 +69,9 @@ impl LspTestClient {
         extra_args: &[&str],
         envs: &[(&str, &str)],
     ) -> io::Result<Self> {
-        let mut cmd = Command::new(KIBAN_BIN);
+        let mut cmd = kiban_cmd();
         cmd.args(["lsp", "--dir", &repo_root.display().to_string()])
             .args(extra_args)
-            .env_remove("GITHUB_ACTIONS")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

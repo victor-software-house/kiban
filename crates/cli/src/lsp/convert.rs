@@ -13,6 +13,7 @@ use kiban_core::{
     plan::{EditPlan, OrganizeImportsConfig, Severity},
 };
 use kiban_engine::imports::organize_imports_for_buffer;
+use serde_json::{Value, json};
 
 use super::proto::{
     CODE_ACTION_KIND_ORGANIZE_IMPORTS, CODE_ACTION_KIND_QUICKFIX, CodeAction,
@@ -392,9 +393,9 @@ pub fn edit_plan_to_workspace_edit_json(
     repo_root: &Path,
     sources: &BTreeMap<String, String>,
     plan: &EditPlan,
-) -> serde_json::Value {
+) -> Value {
     let ws_edit = edit_plan_to_workspace_edit(repo_root, sources, plan);
-    serde_json::to_value(ws_edit).unwrap_or_else(|_| serde_json::json!({ "changes": {} }))
+    serde_json::to_value(ws_edit).unwrap_or_else(|_| json!({ "changes": {} }))
 }
 
 pub(super) fn position_to_byte_offset(source: &str, pos: Position) -> usize {

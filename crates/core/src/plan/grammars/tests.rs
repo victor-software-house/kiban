@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{
     AuditLevel, DynamicGrammarMode, GrammarLibrarySpec, GrammarsCliOverrides, GrammarsConfig,
-    current_platform_key,
+    GrammarsPatch, current_platform_key,
 };
 use crate::plan::Plan;
 
@@ -135,14 +135,14 @@ fn grammars_config_accepts_luau_empty_tables_and_cli_overrides() {
 
 #[test]
 fn grammars_merge_preserves_explicit_scalars_when_omitted_in_later_layer() {
-    let first = GrammarsConfig::from_json_override(&json!({
+    let first = GrammarsPatch::from_json_override(&json!({
         "search_paths": [".kiban/a"],
         "on_missing": "error",
         "on_abi_mismatch": "error",
         "disable_dynamic": true,
     }))
     .expect("first grammars layer");
-    let second = GrammarsConfig::from_json_override(&json!({
+    let second = GrammarsPatch::from_json_override(&json!({
         "search_paths": [".kiban/b"],
         "dynamic": {
             "sql": { "library": "libsql.so", "extensions": ["sql"] }
@@ -150,8 +150,9 @@ fn grammars_merge_preserves_explicit_scalars_when_omitted_in_later_layer() {
     }))
     .expect("second grammars layer omitting scalars");
 
-    let mut merged = first;
-    merged.merge_from(second);
+    let mut merged = GrammarsConfig::default();
+    merged.apply_patch(first);
+    merged.apply_patch(second);
     assert_eq!(merged.search_paths, vec![".kiban/a", ".kiban/b"]);
     assert_eq!(
         merged.on_missing,
@@ -169,12 +170,12 @@ fn grammars_merge_preserves_explicit_scalars_when_omitted_in_later_layer() {
     );
     assert!(merged.dynamic.contains_key("sql"));
 
-    let reenable = GrammarsConfig::from_json_override(&json!({
+    let reenable = GrammarsPatch::from_json_override(&json!({
         "disable_dynamic": false,
         "on_missing": "ignore",
     }))
     .expect("explicit scalar override");
-    merged.merge_from(reenable);
+    merged.apply_patch(reenable);
     assert!(
         !merged.disable_dynamic,
         "explicit disable_dynamic=false overrides earlier true"
@@ -188,18 +189,6 @@ fn grammars_merge_preserves_explicit_scalars_when_omitted_in_later_layer() {
         merged.on_abi_mismatch,
         AuditLevel::Error,
         "still preserves omitted on_abi_mismatch"
-    );
-
-    let same_values = GrammarsConfig {
-        search_paths: merged.search_paths.clone(),
-        dynamic: merged.dynamic.clone(),
-        on_missing: AuditLevel::Ignore,
-        on_abi_mismatch: AuditLevel::Error,
-        ..GrammarsConfig::default()
-    };
-    assert_eq!(
-        merged, same_values,
-        "PartialEq compares semantic fields, ignoring internal explicit-scalar tracking"
     );
     assert_ne!(merged, GrammarsConfig::default());
 }

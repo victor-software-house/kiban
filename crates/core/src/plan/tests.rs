@@ -1,5 +1,5 @@
 use rstest::rstest;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{
     AuditLevel, CheckSpec, CoChangeAllowPair, ComponentSpec, DEFAULT_CO_CHANGE_WINDOW_COMMITS,
@@ -539,7 +539,7 @@ fn history_config_overrides_and_cli_precedence() {
 #[case::zero_max_remaining(json!({"migrations": {"max_remaining_report": 0}}))]
 #[case::unknown_key(json!({"unknown_knob": true}))]
 #[case::non_object(json!("bad"))]
-fn history_config_rejects_invalid_settings(#[case] payload: serde_json::Value) {
+fn history_config_rejects_invalid_settings(#[case] payload: Value) {
     assert!(
         HistoryConfig::from_json_override(&payload).is_err(),
         "invalid history config must fail: {payload}"
@@ -696,7 +696,7 @@ fn task_queue_config_defaults_custom_schema_and_empty_luau_tables() {
 #[case::empty_id_field(json!({"schema": {"id_field": ""}}))]
 #[case::empty_rule_glob(json!({"require_task_for_rules": [""]}))]
 #[case::non_object(json!("bad"))]
-fn task_queue_config_rejects_invalid_overrides(#[case] payload: serde_json::Value) {
+fn task_queue_config_rejects_invalid_overrides(#[case] payload: Value) {
     let mut cfg = TaskQueueConfig::default();
     assert!(
         cfg.apply_json_override(&payload).is_err(),

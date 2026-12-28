@@ -5,6 +5,7 @@ mod tests;
 
 use std::{fmt, slice};
 
+use bok::EnumStr;
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
     de::{Error as DeError, MapAccess, Visitor},
@@ -33,11 +34,13 @@ pub const DEFAULT_RANK_WEIGHT_DIRECT_MODULE: f64 = 100.0;
 pub const DEFAULT_RANK_WEIGHT_PATH_LENGTH: f64 = 1.0;
 
 /// How to split leading imports into groups.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
 #[serde(rename_all = "snake_case")]
+#[bok(rename_all = "snake_case", trim, case_insensitive, copy)]
 pub enum ImportGroupStrategy {
     /// Keep blank-line groups apart and sort inside each group.
     #[default]
+    #[bok(alias = "preserve-blank-lines")]
     PreserveBlankLines,
     /// Split imports by ordered `groups` rules.
     Rules,
@@ -45,16 +48,7 @@ pub enum ImportGroupStrategy {
 
 impl ImportGroupStrategy {
     /// Valid Luau strings for `ImportGroupStrategy`.
-    pub const LUAU_LITERALS: &[&str] = &["preserve_blank_lines", "rules"];
-
-    /// Returns the snake-case name.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::PreserveBlankLines => "preserve_blank_lines",
-            Self::Rules => "rules",
-        }
-    }
+    pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
     /// Parses a group mode from Luau, CLI, or env text.
     ///
@@ -62,30 +56,34 @@ impl ImportGroupStrategy {
     ///
     /// Returns [`KibanError::InvalidSetting`] if `raw` is not known.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "preserve_blank_lines" | "preserve-blank-lines" => Ok(Self::PreserveBlankLines),
-            "rules" => Ok(Self::Rules),
-            other => Err(KibanError::invalid_setting(
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting(
                 "import_groups",
-                other,
+                raw.trim(),
                 r#""preserve_blank_lines" or "rules""#,
-            )),
-        }
+            )
+        })
     }
 }
 
 /// Sort order scored under `"auto"` or picked by hand.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, EnumStr,
+)]
 #[serde(rename_all = "snake_case")]
+#[bok(rename_all = "snake_case", trim, case_insensitive, copy)]
 pub enum ImportComparator {
     /// Case-sensitive byte order.
+    #[bok(alias = "lex-sensitive")]
     LexSensitive,
     /// Case-insensitive order, with case tie-break.
     #[default]
+    #[bok(alias = "lex-insensitive")]
     LexInsensitive,
     /// Natural order (`mod2` before `mod10`).
     Natural,
     /// Path depth order (short paths first).
+    #[bok(alias = "path-depth")]
     PathDepth,
 }
 
@@ -99,19 +97,7 @@ impl ImportComparator {
     ];
 
     /// Valid Luau strings for `ImportComparator`.
-    pub const LUAU_LITERALS: &[&str] =
-        &["lex_sensitive", "lex_insensitive", "natural", "path_depth"];
-
-    /// Returns the snake-case name.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::LexSensitive => "lex_sensitive",
-            Self::LexInsensitive => "lex_insensitive",
-            Self::Natural => "natural",
-            Self::PathDepth => "path_depth",
-        }
-    }
+    pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
     /// Parses the name of a sort order.
     ///
@@ -119,34 +105,34 @@ impl ImportComparator {
     ///
     /// Returns [`KibanError::InvalidSetting`] if `raw` is not known.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "lex_sensitive" | "lex-sensitive" => Ok(Self::LexSensitive),
-            "lex_insensitive" | "lex-insensitive" => Ok(Self::LexInsensitive),
-            "natural" => Ok(Self::Natural),
-            "path_depth" | "path-depth" => Ok(Self::PathDepth),
-            other => Err(KibanError::invalid_setting(
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting(
                 "default_sort_mode",
-                other,
+                raw.trim(),
                 r#""lex_sensitive", "lex_insensitive", "natural", or "path_depth""#,
-            )),
-        }
+            )
+        })
     }
 }
 
 /// Top-level sort mode for each group.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
 #[serde(rename_all = "snake_case")]
+#[bok(rename_all = "snake_case", trim, case_insensitive, copy)]
 pub enum ImportSortMode {
     /// Infer the file's order from pair scores.
     #[default]
     Auto,
     /// Case-sensitive byte order.
+    #[bok(alias = "lex-sensitive")]
     LexSensitive,
     /// Case-insensitive order.
+    #[bok(alias = "lex-insensitive")]
     LexInsensitive,
     /// Natural order.
     Natural,
     /// Path depth order.
+    #[bok(alias = "path-depth")]
     PathDepth,
     /// Keep current order without sorting.
     None,
@@ -154,27 +140,7 @@ pub enum ImportSortMode {
 
 impl ImportSortMode {
     /// Valid Luau strings for `ImportSortMode`.
-    pub const LUAU_LITERALS: &[&str] = &[
-        "auto",
-        "lex_sensitive",
-        "lex_insensitive",
-        "natural",
-        "path_depth",
-        "none",
-    ];
-
-    /// Returns the snake-case name.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::LexSensitive => "lex_sensitive",
-            Self::LexInsensitive => "lex_insensitive",
-            Self::Natural => "natural",
-            Self::PathDepth => "path_depth",
-            Self::None => "none",
-        }
-    }
+    pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
     /// Parses a sort mode from Luau, CLI, or env text.
     ///
@@ -182,19 +148,13 @@ impl ImportSortMode {
     ///
     /// Returns [`KibanError::InvalidSetting`] if `raw` is not known.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "auto" => Ok(Self::Auto),
-            "lex_sensitive" | "lex-sensitive" => Ok(Self::LexSensitive),
-            "lex_insensitive" | "lex-insensitive" => Ok(Self::LexInsensitive),
-            "natural" => Ok(Self::Natural),
-            "path_depth" | "path-depth" => Ok(Self::PathDepth),
-            "none" => Ok(Self::None),
-            other => Err(KibanError::invalid_setting(
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting(
                 "import_sort",
-                other,
+                raw.trim(),
                 r#""auto", "lex_sensitive", "lex_insensitive", "natural", "path_depth", or "none""#,
-            )),
-        }
+            )
+        })
     }
 }
 

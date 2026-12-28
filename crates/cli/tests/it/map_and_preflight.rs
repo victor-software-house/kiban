@@ -1,13 +1,11 @@
 //! End-to-end tests for `kiban map` and `kiban preflight`.
 
-use std::{io, process::Command};
+use std::io;
 
 use indoc::indoc;
 use serde_json::Value;
 
-use crate::common::{Scenario, Suite};
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+use crate::common::{Scenario, Suite, kiban_cmd};
 
 fn seed_multi_crate_repo(repo: &Scenario) -> io::Result<()> {
     repo.file(
@@ -97,7 +95,7 @@ fn map_renders_skeleton_hotspots_and_clashes() {
     let cache_dir = suite.scenario("cache").expect("cache dir");
     let cache_home = cache_dir.path().to_str().expect("utf8 cache path");
 
-    let out = Command::new(KIBAN_BIN)
+    let out = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "map",
@@ -146,7 +144,7 @@ fn map_file_context_and_module_api_filter_views() {
     let cache_dir = suite.scenario("cache").expect("cache dir");
     let cache_home = cache_dir.path().to_str().expect("utf8 cache path");
 
-    let ctx_out = Command::new(KIBAN_BIN)
+    let ctx_out = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "map",
@@ -174,7 +172,7 @@ fn map_file_context_and_module_api_filter_views() {
         "file context skips unreferenced isolated file: {ctx_json}"
     );
 
-    let api_out = Command::new(KIBAN_BIN)
+    let api_out = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "map",
@@ -225,7 +223,7 @@ fn preflight_cold_detects_clashes_snippet_clones_and_observed_boundaries() {
             sum
         }
     "};
-    let cold_out = Command::new(KIBAN_BIN)
+    let cold_out = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "preflight",
@@ -289,14 +287,14 @@ fn preflight_warm_reports_blast_radius_declared_boundaries_and_sub_30_ms() {
     let root_str = repo.path().to_str().expect("utf8 path");
 
     // Warm the persisted workspace index first.
-    let warmup = Command::new(KIBAN_BIN)
+    let warmup = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args(["map", "--dir", root_str, "--tokens", "128"])
         .output()
         .expect("warmup index");
     assert!(warmup.status.success(), "warmup map succeeds");
 
-    let warm_out = Command::new(KIBAN_BIN)
+    let warm_out = kiban_cmd()
         .env("XDG_CACHE_HOME", cache_home)
         .args([
             "preflight",
