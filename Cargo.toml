@@ -79,7 +79,7 @@ toml = { version = "1.2.3", default-features = false, features = [
   "serde",
   "std"
 ] }
-tree-sitter = { version = "0.27.2", default-features = false }
+tree-sitter = { version = "0.27.3", default-features = false }
 tree-sitter-bash = "0.25.1"
 tree-sitter-go = "0.25.0"
 tree-sitter-luau = "1.2.0"
