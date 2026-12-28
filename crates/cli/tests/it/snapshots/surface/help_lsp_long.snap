@@ -7,43 +7,54 @@ Usage: kiban lsp [OPTIONS]
 Start the LSP server over stdio
 
 Options
-┌──┬─────────────────────────────────┬──────┬──────────────────────────────────┐
-│  ┆ --dir                           ┆ PATH ┆ Repo root overriding LSP         │
-│  ┆                                 ┆      ┆ `workspaceFolders` or `rootUri`  │
-│  ┆                                 ┆      ┆ [env: KIBAN_DIR]                 │
-│  ┆ --debounce-ms                   ┆ MS   ┆ Debounce delay in milliseconds   │
-│  ┆                                 ┆      ┆ before cross-file peer refresh   │
-│  ┆                                 ┆      ┆ runs [env: KIBAN_DEBOUNCE_MS]    │
-│  ┆ --no-skip-peers-on-syntax-error ┆      ┆ Run cross-file peer checks even  │
-│  ┆                                 ┆      ┆ while the active buffer has      │
-│  ┆                                 ┆      ┆ syntax errors                    │
-│  ┆ --nested-ignore                 ┆      ┆ Enable walking nested per-folder │
-│  ┆                                 ┆      ┆ ignore files (overrides Luau     │
-│  ┆                                 ┆      ┆ config) [env:                    │
-│  ┆                                 ┆      ┆ KIBAN_NESTED_IGNORE]             │
-│  ┆ --no-nested-ignore              ┆      ┆ Disable walking nested           │
-│  ┆                                 ┆      ┆ per-folder ignore files and use  │
-│  ┆                                 ┆      ┆ root rules only                  │
-│  ┆ --nested-ignore-file            ┆ NAME ┆ Filename scanned for nested      │
-│  ┆                                 ┆      ┆ per-folder ignore rules (default │
-│  ┆                                 ┆      ┆ `.kibanignore`) [env:            │
-│  ┆                                 ┆      ┆ KIBAN_NESTED_IGNORE_FILE]        │
-│  ┆ --nested-ignore-max-depth       ┆ N    ┆ Maximum directory depth below    │
-│  ┆                                 ┆      ┆ the repo root for nested ignore  │
-│  ┆                                 ┆      ┆ walking [env:                    │
-│  ┆                                 ┆      ┆ KIBAN_NESTED_IGNORE_MAX_DEPTH]   │
-│  ┆ --task-queue                    ┆      ┆ Check task links against local   │
-│  ┆                                 ┆      ┆ task files [env:                 │
-│  ┆                                 ┆      ┆ KIBAN_TASK_QUEUE]                │
-│  ┆ --no-task-queue                 ┆      ┆ Skip task-link checks even when  │
-│  ┆                                 ┆      ┆ enabled in config                │
-│  ┆ --task-source                   ┆ PATH ┆ Local YAML or JSON task file     │
-│  ┆                                 ┆      ┆ path.                            │
-│  ┆                                 ┆      ┆                                  │
-│  ┆                                 ┆      ┆ Pass this flag more than once to │
-│  ┆                                 ┆      ┆ override `task_queue.sources`.   │
-│  ┆                                 ┆      ┆ [env: KIBAN_TASK_SOURCE]         │
-└──┴─────────────────────────────────┴──────┴──────────────────────────────────┘
+┌──┬─────────────────────────────────┬───────┬─────────────────────────────────┐
+│  ┆ --dir                           ┆ PATH  ┆ Repo root overriding LSP        │
+│  ┆                                 ┆       ┆ `workspaceFolders` or `rootUri` │
+│  ┆                                 ┆       ┆ [env: KIBAN_DIR]                │
+│  ┆ --debounce-ms                   ┆ MS    ┆ Debounce delay in milliseconds  │
+│  ┆                                 ┆       ┆ before cross-file peer refresh  │
+│  ┆                                 ┆       ┆ runs [env: KIBAN_DEBOUNCE_MS]   │
+│  ┆ --no-skip-peers-on-syntax-error ┆       ┆ Run cross-file peer checks even │
+│  ┆                                 ┆       ┆ while the active buffer has     │
+│  ┆                                 ┆       ┆ syntax errors                   │
+│  ┆ --nested-ignore                 ┆       ┆ Enable walking nested           │
+│  ┆                                 ┆       ┆ per-folder ignore files         │
+│  ┆                                 ┆       ┆ (overrides Luau config) [env:   │
+│  ┆                                 ┆       ┆ KIBAN_NESTED_IGNORE]            │
+│  ┆ --no-nested-ignore              ┆       ┆ Disable walking nested          │
+│  ┆                                 ┆       ┆ per-folder ignore files and use │
+│  ┆                                 ┆       ┆ root rules only                 │
+│  ┆ --nested-ignore-file            ┆ NAME  ┆ Filename scanned for nested     │
+│  ┆                                 ┆       ┆ per-folder ignore rules         │
+│  ┆                                 ┆       ┆ (default `.kibanignore`) [env:  │
+│  ┆                                 ┆       ┆ KIBAN_NESTED_IGNORE_FILE]       │
+│  ┆ --nested-ignore-max-depth       ┆ N     ┆ Maximum directory depth below   │
+│  ┆                                 ┆       ┆ the repo root for nested ignore │
+│  ┆                                 ┆       ┆ walking [env:                   │
+│  ┆                                 ┆       ┆ KIBAN_NESTED_IGNORE_MAX_DEPTH]  │
+│  ┆ --task-queue                    ┆       ┆ Check task links against local  │
+│  ┆                                 ┆       ┆ task files [env:                │
+│  ┆                                 ┆       ┆ KIBAN_TASK_QUEUE]               │
+│  ┆ --no-task-queue                 ┆       ┆ Skip task-link checks even when │
+│  ┆                                 ┆       ┆ enabled in config               │
+│  ┆ --task-source                   ┆ PATH  ┆ Local YAML or JSON task file    │
+│  ┆                                 ┆       ┆ path.                           │
+│  ┆                                 ┆       ┆                                 │
+│  ┆                                 ┆       ┆ Pass this flag more than once   │
+│  ┆                                 ┆       ┆ to override                     │
+│  ┆                                 ┆       ┆ `task_queue.sources`. [env:     │
+│  ┆                                 ┆       ┆ KIBAN_TASK_SOURCE]              │
+│  ┆ --grammar-dir                   ┆ DIR   ┆ Local folder searched for       │
+│  ┆                                 ┆       ┆ dynamic Tree-sitter shared      │
+│  ┆                                 ┆       ┆ libraries [env:                 │
+│  ┆                                 ┆       ┆ KIBAN_GRAMMAR_DIR]              │
+│  ┆ --no-dynamic-grammars           ┆       ┆ Skip loading dynamic            │
+│  ┆                                 ┆       ┆ Tree-sitter shared libraries    │
+│  ┆                                 ┆       ┆ for this run                    │
+│  ┆ --on-missing-grammar            ┆ LEVEL ┆ Set missing grammar severity    │
+│  ┆                                 ┆       ┆ (`ignore`, `warn`, or `error`)  │
+│  ┆                                 ┆       ┆ [env: KIBAN_ON_MISSING_GRAMMAR] │
+└──┴─────────────────────────────────┴───────┴─────────────────────────────────┘
 
 Output
 ┌────┬────────────┬─────────────────────────────────┬──────────────────────────┐

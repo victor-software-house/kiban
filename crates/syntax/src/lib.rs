@@ -1,8 +1,11 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
-//! Static Tree-sitter grammars, syntax queries, and `kiban-ignore` parsing.
+//! Static and opt-in dynamic Tree-sitter grammars, syntax queries, and
+//! `kiban-ignore` parsing.
 //!
-//! `kiban-syntax` isolates `tree-sitter` and the compiled-in C grammars behind
-//! [`lang::Language`], [`rust_string::RustString`], [`rust_scope`], and
+//! `kiban-syntax` isolates `tree-sitter`, compiled-in C grammars, and the
+//! opt-in dynamic shared library loader behind [`lang::Language`],
+//! [`lang::LanguageId`], [`dynamic::DynamicGrammarRegistry`],
+//! [`rust_string::RustString`], [`rust_scope`], and
 //! [`ignore::collect_suppressions`].
 //!
 //! ## Quick start
@@ -21,6 +24,7 @@
 //! # Ok::<(), String>(())
 //! ```
 
+pub mod dynamic;
 pub mod generated;
 pub mod ignore;
 pub mod lang;
@@ -30,7 +34,7 @@ pub mod rust_string;
 
 use kiban_core::diagnostic::Span;
 #[doc(no_inline)]
-pub use tree_sitter::{Node, Parser, Point, Tree};
+pub use tree_sitter::{Language as TsLanguage, Node, Parser, Point, Tree};
 
 /// Builds a 1-indexed [`Span`] from a Tree-sitter node.
 #[must_use]

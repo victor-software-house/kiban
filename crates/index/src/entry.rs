@@ -5,7 +5,7 @@
 mod tests;
 
 use blake3::Hasher;
-use kiban_syntax::{Node, Tree, lang::Language};
+use kiban_syntax::{Node, Tree, lang::LanguageId};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -101,8 +101,8 @@ pub struct IndexedSymbol {
 pub struct FileIndexEntry {
     /// Repository-relative POSIX path.
     pub path: String,
-    /// Detected source language.
-    pub lang: Language,
+    /// Detected source language (built-in or dynamic).
+    pub lang: LanguageId,
     /// 32-byte BLAKE3 hash of raw source bytes.
     pub content_hash: [u8; 32],
     /// 32-byte BLAKE3 hash of declarations, signatures, imports, and
@@ -129,7 +129,17 @@ pub struct FileIndexEntry {
 #[must_use]
 pub fn extract_file_entry(
     path: &str,
-    lang: Language,
+    lang: impl Into<LanguageId>,
+    tree: &Tree,
+    source: &[u8],
+    config: &IndexConfig,
+) -> FileIndexEntry {
+    extract_file_entry_inner(path, lang.into(), tree, source, config)
+}
+
+fn extract_file_entry_inner(
+    path: &str,
+    lang: LanguageId,
     tree: &Tree,
     source: &[u8],
     config: &IndexConfig,
@@ -148,10 +158,9 @@ pub fn extract_file_entry(
         let node = cursor.node();
         node_ids.insert(node.kind_id());
         let kind = node.kind();
+        let skipped = is_comment_syntax(kind) || config.is_ignored_node(&lang, kind);
 
-        if is_comment_syntax(kind) {
-            // Comments are skipped for both dup_hash and symbol extraction.
-        } else {
+        if !skipped {
             if node.child_count() == 0 {
                 let raw = node_bytes(node, source);
                 if !raw.is_empty() {
@@ -189,7 +198,7 @@ pub fn extract_file_entry(
             }
         }
 
-        if !is_comment_syntax(kind) && cursor.goto_first_child() {
+        if !skipped && cursor.goto_first_child() {
             continue;
         }
         while !cursor.goto_next_sibling() {
@@ -197,7 +206,7 @@ pub fn extract_file_entry(
                 references.sort_unstable();
                 references.dedup();
                 let dup_hash = *dup_hasher.finalize().as_bytes();
-                let stub_hash = compute_stub_hash(lang, &symbols, &imports, &supertypes);
+                let stub_hash = compute_stub_hash(&lang, &symbols, &imports, &supertypes);
                 let slab = SearchSlab::build(
                     symbols
                         .iter()
@@ -225,7 +234,7 @@ pub fn extract_file_entry(
 }
 
 fn compute_stub_hash(
-    lang: Language,
+    lang: &LanguageId,
     symbols: &[IndexedSymbol],
     imports: &[String],
     supertypes: &[String],

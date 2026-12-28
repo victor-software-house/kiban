@@ -208,8 +208,9 @@ fn prepare_containment_inputs<'a>(
     let prepared_cands = candidates
         .iter()
         .filter_map(|&cand| {
+            let builtin = cand.lang.as_builtin()?;
             let src = fs::read_to_string(repo_root.join(&cand.path)).ok()?;
-            let fragments = prepare_fragments(&mut parser, &cand.path, cand.lang, &src, dup_cfg);
+            let fragments = prepare_fragments(&mut parser, &cand.path, builtin, &src, dup_cfg);
             Some(PreparedCandidate {
                 entry: cand,
                 fragments,
@@ -234,6 +235,9 @@ fn resolve_protected_slices(
     let mut slices = Vec::new();
 
     for entry in entries {
+        let Some(builtin) = entry.lang.as_builtin() else {
+            continue;
+        };
         if !pattern_matches(file_glob, &entry.path) {
             continue;
         }
@@ -247,7 +251,7 @@ fn resolve_protected_slices(
                 {
                     slices.push(ProtectedSlice {
                         path: entry.path.clone(),
-                        lang: entry.lang,
+                        lang: builtin,
                         symbol_name: sym.name.clone(),
                         line: sym.line,
                         source: text.to_owned(),
@@ -257,7 +261,7 @@ fn resolve_protected_slices(
         } else {
             slices.push(ProtectedSlice {
                 path: entry.path.clone(),
-                lang: entry.lang,
+                lang: builtin,
                 symbol_name: "*".to_owned(),
                 line: 1,
                 source: src,

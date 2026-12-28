@@ -108,6 +108,16 @@ pub struct FileSuppressions {
     pub errors: Vec<Diagnostic>,
 }
 
+/// Extra comment syntax hooks supplied by dynamic Tree-sitter grammars.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CommentSyntax<'a> {
+    /// Additional single-line comment prefixes stripped before parsing
+    /// suppression directives (for example `["--"]` or `[";"]`).
+    pub comment_prefixes: &'a [String],
+    /// Additional Tree-sitter comment node names scanned for directives.
+    pub ignored_nodes: &'a [String],
+}
+
 /// Returns `true` when `comment_text` parses as a valid native suppression
 /// directive using the default prefix (`kiban-disable` or `kiban-ignore`).
 #[must_use]
@@ -121,7 +131,13 @@ pub fn is_ignore_directive_comment(comment_text: &str) -> bool {
 #[must_use]
 pub fn is_ignore_directive_comment_with_prefix(comment_text: &str, prefix: &str) -> bool {
     let effective = if prefix.is_empty() { "kiban-disable" } else { prefix };
-    parse_directive_text(comment_text, effective, EMPTY_SPAN).is_some()
+    parse_directive_text(
+        comment_text,
+        effective,
+        EMPTY_SPAN,
+        CommentSyntax::default(),
+    )
+    .is_some()
 }
 
 /// Scans comment nodes in `tree` using default suppression settings.
@@ -138,6 +154,19 @@ pub fn collect_suppressions_with_config(
     source: &[u8],
     config: &DisableConfig,
 ) -> FileSuppressions {
+    collect_suppressions_with_syntax(path, tree, source, config, CommentSyntax::default())
+}
+
+/// Scans comment nodes in `tree` using tunable [`DisableConfig`] and optional
+/// dynamic grammar [`CommentSyntax`] overrides.
+#[must_use]
+pub fn collect_suppressions_with_syntax(
+    path: &str,
+    tree: &Tree,
+    source: &[u8],
+    config: &DisableConfig,
+    syntax: CommentSyntax<'_>,
+) -> FileSuppressions {
     let total_lines = source.split(|&b| b == b'\n').count().max(1);
     let prefix = if config.prefix.is_empty() { "kiban-disable" } else { config.prefix.as_str() };
     let mut state = CollectorState {
@@ -153,9 +182,9 @@ pub fn collect_suppressions_with_config(
     let mut cursor = tree.walk();
     loop {
         let node = cursor.node();
-        if is_comment_node(node.kind())
+        if is_comment_node_with_syntax(node.kind(), syntax)
             && let Ok(text) = node.utf8_text(source)
-            && let Some(parsed) = parse_directive_text(text, prefix, node_span(node))
+            && let Some(parsed) = parse_directive_text(text, prefix, node_span(node), syntax)
         {
             state.record(node, parsed);
         }
@@ -511,19 +540,24 @@ enum ParsedDirective {
     BlockEnable { rule_ids: Vec<String> },
 }
 
-fn is_comment_node(syntax: &str) -> bool {
+fn is_comment_node_with_syntax(kind: &str, syntax: CommentSyntax<'_>) -> bool {
     matches!(
-        syntax,
+        kind,
         "comment" | "line_comment" | "block_comment" | "multiline_comment"
-    )
+    ) || syntax.ignored_nodes.iter().any(|extra| extra == kind)
 }
 
-fn parse_directive_text(comment_text: &str, prefix: &str, span: Span) -> Option<ParsedDirective> {
+fn parse_directive_text(
+    comment_text: &str,
+    prefix: &str,
+    span: Span,
+    syntax: CommentSyntax<'_>,
+) -> Option<ParsedDirective> {
     let trimmed_comment = comment_text.trim();
     if trimmed_comment.starts_with("///") || trimmed_comment.starts_with("//!") {
         return None;
     }
-    let body = strip_comment_delimiter(trimmed_comment).trim_start();
+    let body = strip_comment_delimiter(trimmed_comment, syntax.comment_prefixes).trim_start();
     body.strip_prefix(LEGACY_TOKEN).map_or_else(
         || parse_structured_directive(body, prefix, span),
         parse_legacy_directive,
@@ -668,7 +702,14 @@ fn parse_legacy_directive(after: &str) -> Option<ParsedDirective> {
     }
 }
 
-fn strip_comment_delimiter(comment: &str) -> &str {
+fn strip_comment_delimiter<'a>(comment: &'a str, custom_prefixes: &[String]) -> &'a str {
+    if let Some(stripped) = custom_prefixes
+        .iter()
+        .filter(|prefix| !prefix.is_empty())
+        .find_map(|prefix| comment.strip_prefix(prefix.as_str()))
+    {
+        return stripped;
+    }
     comment
         .strip_prefix("//")
         .or_else(|| {

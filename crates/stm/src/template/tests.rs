@@ -1,5 +1,8 @@
 use kiban_index::{IndexConfig, extract_file_entry};
-use kiban_syntax::{Parser, lang::Language};
+use kiban_syntax::{
+    Parser,
+    lang::{Language, LanguageId},
+};
 use rstest::rstest;
 
 use super::compile_template;
@@ -51,7 +54,7 @@ fn prefilter_skips_files_missing_required_literals() {
 fn compiles_template_with_custom_bash_sigils() {
     let bash_cfg = StmConfig {
         per_lang_sigils: vec![SigilOverride {
-            lang: Language::Bash,
+            lang: LanguageId::Builtin(Language::Bash),
             single: "@".to_owned(),
             variadic: "@@@".to_owned(),
         }],

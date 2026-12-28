@@ -16,6 +16,7 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 [dependencies]
 kiban-core.workspace = true
 serde.workspace = true
+thiserror.workspace = true
 tree-sitter.workspace = true
 tree-sitter-bash = { workspace = true, optional = true }
 tree-sitter-go = { workspace = true, optional = true }

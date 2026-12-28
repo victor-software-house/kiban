@@ -162,6 +162,16 @@ Options
 │  ┆                           ┆             ┆ to override                     │
 │  ┆                           ┆             ┆ `task_queue.sources`. [env:     │
 │  ┆                           ┆             ┆ KIBAN_TASK_SOURCE]              │
+│  ┆ --grammar-dir             ┆ DIR         ┆ Local folder searched for       │
+│  ┆                           ┆             ┆ dynamic Tree-sitter shared      │
+│  ┆                           ┆             ┆ libraries [env:                 │
+│  ┆                           ┆             ┆ KIBAN_GRAMMAR_DIR]              │
+│  ┆ --no-dynamic-grammars     ┆             ┆ Skip loading dynamic            │
+│  ┆                           ┆             ┆ Tree-sitter shared libraries    │
+│  ┆                           ┆             ┆ for this run                    │
+│  ┆ --on-missing-grammar      ┆ LEVEL       ┆ Set missing grammar severity    │
+│  ┆                           ┆             ┆ (`ignore`, `warn`, or `error`)  │
+│  ┆                           ┆             ┆ [env: KIBAN_ON_MISSING_GRAMMAR] │
 └──┴───────────────────────────┴─────────────┴─────────────────────────────────┘
 
 Output

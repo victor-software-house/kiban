@@ -1727,6 +1727,47 @@ expression: __ctl_rendered
           "takes_values": true
         },
         {
+          "id": "grammar_dirs",
+          "long": "grammar-dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Local folder searched for dynamic Tree-sitter shared libraries",
+          "env": "KIBAN_GRAMMAR_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_dynamic_grammars",
+          "long": "no-dynamic-grammars",
+          "value_names": [
+            "NO_DYNAMIC_GRAMMARS"
+          ],
+          "help": "Skip loading dynamic Tree-sitter shared libraries for this run",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "on_missing_grammar",
+          "long": "on-missing-grammar",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_MISSING_GRAMMAR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
           "id": "selectors",
           "index": 1,
           "value_names": [
@@ -1958,6 +1999,14 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--generated"
           },
+          "grammar-dir": {
+            "description": "Local folder searched for dynamic Tree-sitter shared libraries",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--grammar-dir"
+          },
           "import-groups": {
             "description": "Import grouping strategy (`preserve_blank_lines` or `rules`)",
             "type": "string",
@@ -2022,6 +2071,12 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--no-co-change"
           },
+          "no-dynamic-grammars": {
+            "default": false,
+            "description": "Skip loading dynamic Tree-sitter shared libraries for this run",
+            "type": "boolean",
+            "x-ctl-flag": "--no-dynamic-grammars"
+          },
           "no-lsp": {
             "default": false,
             "description": "Disable external language server attachment",
@@ -2050,6 +2105,11 @@ expression: __ctl_rendered
             "description": "Override missing-artifact policy (`ignore`, `warn`, or `error`)",
             "type": "string",
             "x-ctl-flag": "--on-missing-artifact"
+          },
+          "on-missing-grammar": {
+            "description": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+            "type": "string",
+            "x-ctl-flag": "--on-missing-grammar"
           },
           "on-missing-reason": {
             "description": "Override missing-reason audit level (`ignore`, `warn`, or `error`)",
@@ -3944,6 +4004,47 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "grammar_dirs",
+          "long": "grammar-dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Local folder searched for dynamic Tree-sitter shared libraries",
+          "env": "KIBAN_GRAMMAR_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_dynamic_grammars",
+          "long": "no-dynamic-grammars",
+          "value_names": [
+            "NO_DYNAMIC_GRAMMARS"
+          ],
+          "help": "Skip loading dynamic Tree-sitter shared libraries for this run",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "on_missing_grammar",
+          "long": "on-missing-grammar",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_MISSING_GRAMMAR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
         }
       ],
       "inherited_arguments": [
@@ -4095,6 +4196,14 @@ expression: __ctl_rendered
             "type": "string",
             "x-ctl-flag": "--dir"
           },
+          "grammar-dir": {
+            "description": "Local folder searched for dynamic Tree-sitter shared libraries",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--grammar-dir"
+          },
           "nested-ignore": {
             "default": false,
             "description": "Enable walking nested per-folder ignore files (overrides Luau config)",
@@ -4111,6 +4220,12 @@ expression: __ctl_rendered
             "minimum": 0,
             "type": "integer",
             "x-ctl-flag": "--nested-ignore-max-depth"
+          },
+          "no-dynamic-grammars": {
+            "default": false,
+            "description": "Skip loading dynamic Tree-sitter shared libraries for this run",
+            "type": "boolean",
+            "x-ctl-flag": "--no-dynamic-grammars"
           },
           "no-nested-ignore": {
             "default": false,
@@ -4129,6 +4244,11 @@ expression: __ctl_rendered
             "description": "Skip task-link checks even when enabled in config",
             "type": "boolean",
             "x-ctl-flag": "--no-task-queue"
+          },
+          "on-missing-grammar": {
+            "description": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+            "type": "string",
+            "x-ctl-flag": "--on-missing-grammar"
           },
           "quiet": {
             "default": false,
@@ -6230,6 +6350,47 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "grammar_dirs",
+          "long": "grammar-dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Local folder searched for dynamic Tree-sitter shared libraries",
+          "env": "KIBAN_GRAMMAR_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_dynamic_grammars",
+          "long": "no-dynamic-grammars",
+          "value_names": [
+            "NO_DYNAMIC_GRAMMARS"
+          ],
+          "help": "Skip loading dynamic Tree-sitter shared libraries for this run",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "on_missing_grammar",
+          "long": "on-missing-grammar",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_MISSING_GRAMMAR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
         }
       ],
       "inherited_arguments": [
@@ -6375,10 +6536,29 @@ expression: __ctl_rendered
             "type": "string",
             "x-ctl-flag": "--dir"
           },
+          "grammar-dir": {
+            "description": "Local folder searched for dynamic Tree-sitter shared libraries",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--grammar-dir"
+          },
           "lang": {
             "description": "Target Tree-sitter language key (for example `rust`, `typescript`, `go`)",
             "type": "string",
             "x-ctl-flag": "--lang"
+          },
+          "no-dynamic-grammars": {
+            "default": false,
+            "description": "Skip loading dynamic Tree-sitter shared libraries for this run",
+            "type": "boolean",
+            "x-ctl-flag": "--no-dynamic-grammars"
+          },
+          "on-missing-grammar": {
+            "description": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+            "type": "string",
+            "x-ctl-flag": "--on-missing-grammar"
           },
           "pattern": {
             "description": "Concrete-syntax pattern with `$VAR`, `$_`, and `$$$ARGS` slots",
@@ -6561,6 +6741,47 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": false
+        },
+        {
+          "id": "grammar_dirs",
+          "long": "grammar-dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Local folder searched for dynamic Tree-sitter shared libraries",
+          "env": "KIBAN_GRAMMAR_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_dynamic_grammars",
+          "long": "no-dynamic-grammars",
+          "value_names": [
+            "NO_DYNAMIC_GRAMMARS"
+          ],
+          "help": "Skip loading dynamic Tree-sitter shared libraries for this run",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "on_missing_grammar",
+          "long": "on-missing-grammar",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_MISSING_GRAMMAR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
         }
       ],
       "inherited_arguments": [
@@ -6712,6 +6933,14 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--dry-run"
           },
+          "grammar-dir": {
+            "description": "Local folder searched for dynamic Tree-sitter shared libraries",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--grammar-dir"
+          },
           "lang": {
             "description": "Target Tree-sitter language key (for example `rust`, `typescript`, `go`)",
             "type": "string",
@@ -6727,6 +6956,17 @@ expression: __ctl_rendered
             "description": "Disable Tree-sitter re-parse auto-parenthesization",
             "type": "boolean",
             "x-ctl-flag": "--no-auto-parens"
+          },
+          "no-dynamic-grammars": {
+            "default": false,
+            "description": "Skip loading dynamic Tree-sitter shared libraries for this run",
+            "type": "boolean",
+            "x-ctl-flag": "--no-dynamic-grammars"
+          },
+          "on-missing-grammar": {
+            "description": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+            "type": "string",
+            "x-ctl-flag": "--on-missing-grammar"
           },
           "pattern": {
             "description": "Concrete-syntax search pattern",
@@ -7718,6 +7958,19 @@ expression: __ctl_rendered
       "aliases": [],
       "arguments": [
         {
+          "id": "dir",
+          "long": "dir",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Repo root path for loading `.kiban/init.luau` dynamic grammars",
+          "env": "KIBAN_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
           "id": "file",
           "index": 1,
           "value_names": [
@@ -7750,6 +8003,47 @@ expression: __ctl_rendered
           ],
           "help": "Optional maximum syntax tree depth to print",
           "env": "KIBAN_MAX_DEPTH",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "grammar_dirs",
+          "long": "grammar-dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Local folder searched for dynamic Tree-sitter shared libraries",
+          "env": "KIBAN_GRAMMAR_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_dynamic_grammars",
+          "long": "no-dynamic-grammars",
+          "value_names": [
+            "NO_DYNAMIC_GRAMMARS"
+          ],
+          "help": "Skip loading dynamic Tree-sitter shared libraries for this run",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "on_missing_grammar",
+          "long": "on-missing-grammar",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_MISSING_GRAMMAR",
           "requirement": "optional",
           "scope": "local",
           "hidden": false,
@@ -7894,10 +8188,23 @@ expression: __ctl_rendered
       "input_schema": {
         "additionalProperties": false,
         "properties": {
+          "dir": {
+            "description": "Repo root path for loading `.kiban/init.luau` dynamic grammars",
+            "type": "string",
+            "x-ctl-flag": "--dir"
+          },
           "file": {
             "description": "Source file path, or `-` to read from stdin",
             "type": "string",
             "x-ctl-positional": 0
+          },
+          "grammar-dir": {
+            "description": "Local folder searched for dynamic Tree-sitter shared libraries",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--grammar-dir"
           },
           "lang": {
             "description": "Target Tree-sitter language key (inferred from extension when omitted)",
@@ -7909,6 +8216,17 @@ expression: __ctl_rendered
             "minimum": 0,
             "type": "integer",
             "x-ctl-flag": "--max-depth"
+          },
+          "no-dynamic-grammars": {
+            "default": false,
+            "description": "Skip loading dynamic Tree-sitter shared libraries for this run",
+            "type": "boolean",
+            "x-ctl-flag": "--no-dynamic-grammars"
+          },
+          "on-missing-grammar": {
+            "description": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+            "type": "string",
+            "x-ctl-flag": "--on-missing-grammar"
           },
           "quiet": {
             "default": false,
@@ -7960,6 +8278,19 @@ expression: __ctl_rendered
       "aliases": [],
       "arguments": [
         {
+          "id": "dir",
+          "long": "dir",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Repo root path for loading `.kiban/init.luau` dynamic grammars",
+          "env": "KIBAN_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
           "id": "rule",
           "index": 1,
           "value_names": [
@@ -8005,6 +8336,47 @@ expression: __ctl_rendered
           ],
           "help": "Target Tree-sitter language key override",
           "env": "KIBAN_LANG",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "grammar_dirs",
+          "long": "grammar-dir",
+          "value_names": [
+            "DIR"
+          ],
+          "help": "Local folder searched for dynamic Tree-sitter shared libraries",
+          "env": "KIBAN_GRAMMAR_DIR",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "no_dynamic_grammars",
+          "long": "no-dynamic-grammars",
+          "value_names": [
+            "NO_DYNAMIC_GRAMMARS"
+          ],
+          "help": "Skip loading dynamic Tree-sitter shared libraries for this run",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "on_missing_grammar",
+          "long": "on-missing-grammar",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_MISSING_GRAMMAR",
           "requirement": "optional",
           "scope": "local",
           "hidden": false,
@@ -8149,10 +8521,23 @@ expression: __ctl_rendered
       "input_schema": {
         "additionalProperties": false,
         "properties": {
+          "dir": {
+            "description": "Repo root path for loading `.kiban/init.luau` dynamic grammars",
+            "type": "string",
+            "x-ctl-flag": "--dir"
+          },
           "fixture": {
             "description": "Directory containing `expect-violation*` and `expect-clean*` fixtures",
             "type": "string",
             "x-ctl-flag": "--fixture"
+          },
+          "grammar-dir": {
+            "description": "Local folder searched for dynamic Tree-sitter shared libraries",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--grammar-dir"
           },
           "inline": {
             "description": "Inline snippet text (or `-` to read from stdin) to test the rule against",
@@ -8163,6 +8548,17 @@ expression: __ctl_rendered
             "description": "Target Tree-sitter language key override",
             "type": "string",
             "x-ctl-flag": "--lang"
+          },
+          "no-dynamic-grammars": {
+            "default": false,
+            "description": "Skip loading dynamic Tree-sitter shared libraries for this run",
+            "type": "boolean",
+            "x-ctl-flag": "--no-dynamic-grammars"
+          },
+          "on-missing-grammar": {
+            "description": "Set missing grammar severity (`ignore`, `warn`, or `error`)",
+            "type": "string",
+            "x-ctl-flag": "--on-missing-grammar"
           },
           "quiet": {
             "default": false,

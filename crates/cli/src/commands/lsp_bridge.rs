@@ -285,14 +285,21 @@ pub(crate) fn enrich_check_report(
     }
 
     for rel in candidate_paths {
-        let Some(lang) = Language::from_path(Path::new(&rel)) else {
+        let lang_key = Language::from_path(Path::new(&rel))
+            .map(Language::as_key)
+            .or_else(|| {
+                plan.grammars
+                    .find_by_path(Path::new(&rel))
+                    .map(|(id, _)| id)
+            });
+        let Some(lang_key) = lang_key else {
             continue;
         };
         let Ok(source) = fs::read_to_string(repo_root.join(&rel)) else {
             continue;
         };
-        let _ = bridge.semantic_tokens(lang.as_key(), &rel, &source);
-        let diags = bridge.pull_diagnostics(lang.as_key(), &rel, &source);
+        let _ = bridge.semantic_tokens(lang_key, &rel, &source);
+        let diags = bridge.pull_diagnostics(lang_key, &rel, &source);
         report.diagnostics.extend(diags);
     }
 

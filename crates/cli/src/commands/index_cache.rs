@@ -11,8 +11,9 @@ use kiban_luau::{loader::has_config, sandbox::evaluate_plan};
 use kiban_map::CacheWarmth;
 use kiban_syntax::{
     Parser,
+    dynamic::DynamicGrammarRegistry,
     generated::{GeneratedFilterConfig, classify_generated},
-    lang::Language,
+    lang::{Language, LanguageId},
 };
 
 /// Loads the Phase 1 [`Plan`] if a repo config exists, or returns defaults.
@@ -33,6 +34,16 @@ pub(crate) fn load_or_refresh_index(
     repo_root: &Path,
     plan: &Plan,
 ) -> Result<(WorkspaceIndex, CacheWarmth)> {
+    load_or_refresh_index_with_grammars(repo_root, plan, &DynamicGrammarRegistry::empty())
+}
+
+/// Loads or refreshes [`WorkspaceIndex`] while also indexing any dynamically
+/// loaded Tree-sitter grammars present in `dynamic_grammars`.
+pub(crate) fn load_or_refresh_index_with_grammars(
+    repo_root: &Path,
+    plan: &Plan,
+    dynamic_grammars: &DynamicGrammarRegistry,
+) -> Result<(WorkspaceIndex, CacheWarmth)> {
     let cache_path = default_index_file(repo_root);
     let mut index = cache_path
         .as_deref()
@@ -46,19 +57,23 @@ pub(crate) fn load_or_refresh_index(
         &FileScope::All,
     )?;
     let gen_cfg = GeneratedFilterConfig::default();
-    let idx_cfg = IndexConfig::default();
+    let idx_cfg = IndexConfig::from_dynamic_registry(dynamic_grammars);
 
     let mut seen_paths = BTreeSet::new();
     let mut dirty = false;
     let mut parser = Parser::new();
 
     for file in discovered {
-        let Some(lang) = Language::from_path(&file.path) else {
+        let lang_id = if let Some(builtin) = Language::from_path(&file.path) {
+            if !is_code_language(builtin) {
+                continue;
+            }
+            LanguageId::Builtin(builtin)
+        } else if let Some(dynamic) = dynamic_grammars.detect_path(&file.path) {
+            dynamic.language_id()
+        } else {
             continue;
         };
-        if !is_code_language(lang) {
-            continue;
-        }
         seen_paths.insert(file.display_path.clone());
 
         let Ok(bytes) = fs::read(&file.path) else {
@@ -77,11 +92,14 @@ pub(crate) fn load_or_refresh_index(
             }
             continue;
         }
-        if parser.set_language(&lang.grammar()).is_err() {
+        let Some(grammar) = dynamic_grammars.language_for_id(&lang_id) else {
+            continue;
+        };
+        if parser.set_language(&grammar).is_err() {
             continue;
         }
         if let Some(tree) = parser.parse(&bytes, None) {
-            let entry = extract_file_entry(&file.display_path, lang, &tree, &bytes, &idx_cfg);
+            let entry = extract_file_entry(&file.display_path, lang_id, &tree, &bytes, &idx_cfg);
             let _ = index.upsert_entry(entry);
             dirty = true;
         }

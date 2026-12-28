@@ -40,6 +40,7 @@ check "ssot/introspect" {
 				artifacts = type(artifacts) == "function",
 				organize_imports = type(organize_imports) == "function",
 				task_queue = type(task_queue) == "function",
+				grammars = type(grammars) == "function",
 			},
 		}
 

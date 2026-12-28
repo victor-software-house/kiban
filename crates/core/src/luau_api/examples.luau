@@ -38,6 +38,27 @@ task_queue {
   on_missing_source = "error",
 }
 
+grammars {
+  search_paths = { ".kiban/grammars" },
+  on_missing = "warn",
+  on_abi_mismatch = "error",
+  disable_dynamic = false,
+  dynamic = {
+    sql = {
+      library = {
+        darwin_arm64 = "libtree_sitter_sql.dylib",
+        linux_x64 = "libtree_sitter_sql.so",
+      },
+      symbol = "tree_sitter_sql",
+      extensions = { "sql" },
+      statement_containers = { "program", "statement" },
+      comment_prefixes = { "--" },
+      delimiter_kinds = { ",", ";" },
+      ignore_node_kinds = { "comment" },
+    },
+  },
+}
+
 size_budget {
   compressed_max_bytes = 3950000,
   unpacked_max_bytes = 12000000,

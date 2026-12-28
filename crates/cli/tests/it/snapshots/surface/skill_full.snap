@@ -10,7 +10,7 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 
 - Keep Phase 1 files (`.config/kiban.luau`, `.config/kiban/*.luau`, `kiban.luau`, `.kiban/*.luau`) pure and free of IO.
 - Built-in `@std/*` packs always win over external packs with the same name.
-- Run `kiban trust` before repo-local Phase 2 callbacks execute inside `kiban lsp`.
+- Run `kiban trust` before repo-local Phase 2 callbacks or dynamic Tree-sitter grammars load inside `kiban lsp`.
 - Pass `--format json` (or `--json`) or `--format sarif` for machine-readable diagnostics without ANSI escapes.
 - Long CLI options bind `KIBAN_<OPTION>` environment variables (for example `KIBAN_NESTED_IGNORE_FILE`); flags win over env vars and `--no-*` flags stay unbound.
 
@@ -63,6 +63,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `dry-run`                 | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false                                         |
 | `fix`                     | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                                                          |
 | `generated`               | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false                                           |
+| `grammar-dir`             | `array`   | no       | Local folder searched for dynamic Tree-sitter shared libraries                                                               |
 | `import-groups`           | `string`  | no       | Import grouping strategy (`preserve_blank_lines` or `rules`)                                                                 |
 | `import-sort`             | `string`  | no       | Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`)                            |
 | `lookup-table`            | `array`   | no       | Offline lookup table path or glob for symbols and subtypes (repeatable)                                                      |
@@ -74,11 +75,13 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                                                        |
 | `no-cache`                | `boolean` | no       | Skip cached entries and write nothing to the local cache; default: false                                                     |
 | `no-co-change`            | `boolean` | no       | Disable git co-change partner checks; default: false                                                                         |
+| `no-dynamic-grammars`     | `boolean` | no       | Skip loading dynamic Tree-sitter shared libraries for this run; default: false                                               |
 | `no-lsp`                  | `boolean` | no       | Disable external language server attachment; default: false                                                                  |
 | `no-migration-guard`      | `boolean` | no       | Disable unfinished-migration guards; default: false                                                                          |
 | `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false                                       |
 | `no-task-queue`           | `boolean` | no       | Skip task-link checks even when enabled in config; default: false                                                            |
 | `on-missing-artifact`     | `string`  | no       | Override missing-artifact policy (`ignore`, `warn`, or `error`)                                                              |
+| `on-missing-grammar`      | `string`  | no       | Set missing grammar severity (`ignore`, `warn`, or `error`)                                                                  |
 | `on-missing-reason`       | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                                                           |
 | `on-stale-artifact`       | `string`  | no       | Override stale-artifact policy (`ignore`, `warn`, or `error`)                                                                |
 | `on-unused-disable`       | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                                                           |
@@ -161,12 +164,15 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | ------------------------------- | --------- | -------- | --------------------------------------------------------------------------------------------------------- |
 | `debounce-ms`                   | `integer` | no       | Debounce delay in milliseconds before cross-file peer refresh runs                                        |
 | `dir`                           | `string`  | no       | Repo root overriding LSP `workspaceFolders` or `rootUri`                                                  |
+| `grammar-dir`                   | `array`   | no       | Local folder searched for dynamic Tree-sitter shared libraries                                            |
 | `nested-ignore`                 | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false                     |
 | `nested-ignore-file`            | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)                              |
 | `nested-ignore-max-depth`       | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                                     |
+| `no-dynamic-grammars`           | `boolean` | no       | Skip loading dynamic Tree-sitter shared libraries for this run; default: false                            |
 | `no-nested-ignore`              | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false                    |
 | `no-skip-peers-on-syntax-error` | `boolean` | no       | Run cross-file peer checks even while the active buffer has syntax errors; default: false                 |
 | `no-task-queue`                 | `boolean` | no       | Skip task-link checks even when enabled in config; default: false                                         |
+| `on-missing-grammar`            | `string`  | no       | Set missing grammar severity (`ignore`, `warn`, or `error`)                                               |
 | `quiet`                         | `boolean` | no       | Suppress successful pretty output; default: false                                                         |
 | `task-queue`                    | `boolean` | no       | Check task links against local task files; default: false                                                 |
 | `task-source`                   | `array`   | no       | Local YAML or JSON task file path.<br><br>Pass this flag more than once to override `task_queue.sources`. |
@@ -252,28 +258,34 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban search`
 
-| Key       | Type      | Required | Details                                                                  |
-| --------- | --------- | -------- | ------------------------------------------------------------------------ |
-| `dir`     | `string`  | no       | Repo root path (defaults to current dir)                                 |
-| `lang`    | `string`  | yes      | Target Tree-sitter language key (for example `rust`, `typescript`, `go`) |
-| `pattern` | `string`  | yes      | Concrete-syntax pattern with `$VAR`, `$_`, and `$$$ARGS` slots           |
-| `quiet`   | `boolean` | no       | Suppress successful pretty output; default: false                        |
-| `where`   | `string`  | no       | Optional pure sandboxed Luau boolean filter receiving `captures`         |
+| Key                   | Type      | Required | Details                                                                        |
+| --------------------- | --------- | -------- | ------------------------------------------------------------------------------ |
+| `dir`                 | `string`  | no       | Repo root path (defaults to current dir)                                       |
+| `grammar-dir`         | `array`   | no       | Local folder searched for dynamic Tree-sitter shared libraries                 |
+| `lang`                | `string`  | yes      | Target Tree-sitter language key (for example `rust`, `typescript`, `go`)       |
+| `no-dynamic-grammars` | `boolean` | no       | Skip loading dynamic Tree-sitter shared libraries for this run; default: false |
+| `on-missing-grammar`  | `string`  | no       | Set missing grammar severity (`ignore`, `warn`, or `error`)                    |
+| `pattern`             | `string`  | yes      | Concrete-syntax pattern with `$VAR`, `$_`, and `$$$ARGS` slots                 |
+| `quiet`               | `boolean` | no       | Suppress successful pretty output; default: false                              |
+| `where`               | `string`  | no       | Optional pure sandboxed Luau boolean filter receiving `captures`               |
 
 #### `kiban rewrite`
 
-| Key              | Type      | Required | Details                                                                  |
-| ---------------- | --------- | -------- | ------------------------------------------------------------------------ |
-| `dir`            | `string`  | no       | Repo root path (defaults to current dir)                                 |
-| `dry-run`        | `boolean` | no       | Preview unified diffs without writing changes to disk; default: false    |
-| `lang`           | `string`  | yes      | Target Tree-sitter language key (for example `rust`, `typescript`, `go`) |
-| `min-confidence` | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits         |
-| `no-auto-parens` | `boolean` | no       | Disable Tree-sitter re-parse auto-parenthesization; default: false       |
-| `pattern`        | `string`  | yes      | Concrete-syntax search pattern                                           |
-| `quiet`          | `boolean` | no       | Suppress successful pretty output; default: false                        |
-| `replace`        | `string`  | yes      | Concrete-syntax replacement template                                     |
-| `transform`      | `string`  | no       | Optional pure sandboxed Luau transform body returning replacement text   |
-| `where`          | `string`  | no       | Optional pure sandboxed Luau boolean filter receiving `captures`         |
+| Key                   | Type      | Required | Details                                                                        |
+| --------------------- | --------- | -------- | ------------------------------------------------------------------------------ |
+| `dir`                 | `string`  | no       | Repo root path (defaults to current dir)                                       |
+| `dry-run`             | `boolean` | no       | Preview unified diffs without writing changes to disk; default: false          |
+| `grammar-dir`         | `array`   | no       | Local folder searched for dynamic Tree-sitter shared libraries                 |
+| `lang`                | `string`  | yes      | Target Tree-sitter language key (for example `rust`, `typescript`, `go`)       |
+| `min-confidence`      | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits               |
+| `no-auto-parens`      | `boolean` | no       | Disable Tree-sitter re-parse auto-parenthesization; default: false             |
+| `no-dynamic-grammars` | `boolean` | no       | Skip loading dynamic Tree-sitter shared libraries for this run; default: false |
+| `on-missing-grammar`  | `string`  | no       | Set missing grammar severity (`ignore`, `warn`, or `error`)                    |
+| `pattern`             | `string`  | yes      | Concrete-syntax search pattern                                                 |
+| `quiet`               | `boolean` | no       | Suppress successful pretty output; default: false                              |
+| `replace`             | `string`  | yes      | Concrete-syntax replacement template                                           |
+| `transform`           | `string`  | no       | Optional pure sandboxed Luau transform body returning replacement text         |
+| `where`               | `string`  | no       | Optional pure sandboxed Luau boolean filter receiving `captures`               |
 
 #### `kiban refactor extract-file`
 
@@ -314,22 +326,30 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban ast`
 
-| Key         | Type      | Required | Details                                                                |
-| ----------- | --------- | -------- | ---------------------------------------------------------------------- |
-| `file`      | `string`  | yes      | Source file path, or `-` to read from stdin                            |
-| `lang`      | `string`  | no       | Target Tree-sitter language key (inferred from extension when omitted) |
-| `max-depth` | `integer` | no       | Optional maximum syntax tree depth to print                            |
-| `quiet`     | `boolean` | no       | Suppress successful pretty output; default: false                      |
+| Key                   | Type      | Required | Details                                                                        |
+| --------------------- | --------- | -------- | ------------------------------------------------------------------------------ |
+| `dir`                 | `string`  | no       | Repo root path for loading `.kiban/init.luau` dynamic grammars                 |
+| `file`                | `string`  | yes      | Source file path, or `-` to read from stdin                                    |
+| `grammar-dir`         | `array`   | no       | Local folder searched for dynamic Tree-sitter shared libraries                 |
+| `lang`                | `string`  | no       | Target Tree-sitter language key (inferred from extension when omitted)         |
+| `max-depth`           | `integer` | no       | Optional maximum syntax tree depth to print                                    |
+| `no-dynamic-grammars` | `boolean` | no       | Skip loading dynamic Tree-sitter shared libraries for this run; default: false |
+| `on-missing-grammar`  | `string`  | no       | Set missing grammar severity (`ignore`, `warn`, or `error`)                    |
+| `quiet`               | `boolean` | no       | Suppress successful pretty output; default: false                              |
 
 #### `kiban test-rule`
 
-| Key       | Type      | Required | Details                                                                  |
-| --------- | --------- | -------- | ------------------------------------------------------------------------ |
-| `fixture` | `string`  | no       | Directory containing `expect-violation*` and `expect-clean*` fixtures    |
-| `inline`  | `string`  | no       | Inline snippet text (or `-` to read from stdin) to test the rule against |
-| `lang`    | `string`  | no       | Target Tree-sitter language key override                                 |
-| `quiet`   | `boolean` | no       | Suppress successful pretty output; default: false                        |
-| `rule`    | `string`  | yes      | Path to a `.luau` rule file evaluated in the Phase-1 sandbox             |
+| Key                   | Type      | Required | Details                                                                        |
+| --------------------- | --------- | -------- | ------------------------------------------------------------------------------ |
+| `dir`                 | `string`  | no       | Repo root path for loading `.kiban/init.luau` dynamic grammars                 |
+| `fixture`             | `string`  | no       | Directory containing `expect-violation*` and `expect-clean*` fixtures          |
+| `grammar-dir`         | `array`   | no       | Local folder searched for dynamic Tree-sitter shared libraries                 |
+| `inline`              | `string`  | no       | Inline snippet text (or `-` to read from stdin) to test the rule against       |
+| `lang`                | `string`  | no       | Target Tree-sitter language key override                                       |
+| `no-dynamic-grammars` | `boolean` | no       | Skip loading dynamic Tree-sitter shared libraries for this run; default: false |
+| `on-missing-grammar`  | `string`  | no       | Set missing grammar severity (`ignore`, `warn`, or `error`)                    |
+| `quiet`               | `boolean` | no       | Suppress successful pretty output; default: false                              |
+| `rule`                | `string`  | yes      | Path to a `.luau` rule file evaluated in the Phase-1 sandbox                   |
 
 #### `kiban luau-api`
 
@@ -384,13 +404,14 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Topics
 
-| Topic        | Command                  | Summary                                                                        |
-| ------------ | ------------------------ | ------------------------------------------------------------------------------ |
-| `packs`      | `kiban skill packs`      | External pack search paths, @std precedence, and plan inspection               |
-| `ide`        | `kiban skill ide`        | IDE setup, LSP server, callback trust, Git hooks, and MCP                      |
-| `ignore`     | `kiban skill ignore`     | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates  |
-| `artifacts`  | `kiban skill artifacts`  | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates   |
-| `task-queue` | `kiban skill task-queue` | Suppression task-link validation against local manifests and Phase-2 resolvers |
+| Topic        | Command                  | Summary                                                                                |
+| ------------ | ------------------------ | -------------------------------------------------------------------------------------- |
+| `packs`      | `kiban skill packs`      | External pack search paths, @std precedence, and plan inspection                       |
+| `ide`        | `kiban skill ide`        | IDE setup, LSP server, callback trust, Git hooks, and MCP                              |
+| `ignore`     | `kiban skill ignore`     | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates          |
+| `artifacts`  | `kiban skill artifacts`  | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates           |
+| `task-queue` | `kiban skill task-queue` | Suppression task-link validation against local manifests and Phase-2 resolvers         |
+| `grammars`   | `kiban skill grammars`   | Opt-in dynamic Tree-sitter shared libraries, hash pins, custom profiles, and LSP trust |
 
 ## Topic: packs
 
@@ -467,5 +488,18 @@ Enable `task_queue { ... }` to check every `task` ID across root `.kiban/init.lu
 - Set `sources`, `schema`, `on_unknown_task`, `on_closed_task`, `on_missing_removal_criteria`, `removal_criteria_pattern`, `require_task_for_rules`, `require_task_on_ignore`, `on_missing_source` in `task_queue { ... }` or `configure "task_queue" { ... }`.
 - Override from the CLI or environment with `--task-queue`, `--no-task-queue`, `--task-source` (`KIBAN_TASK_QUEUE`, `KIBAN_TASK_SOURCE`).
 - Optional Phase-2 `resolve = function(ctx) ... end` hooks run in `kiban check` and stay blocked in `kiban lsp` until `kiban trust` runs.
+
+## Topic: grammars
+
+Opt-in dynamic Tree-sitter shared libraries, hash pins, custom profiles, and LSP trust
+
+### Dynamic Tree-sitter grammars
+
+Declare local prebuilt shared libraries (`.so`, `.dylib`, `.dll`) in `grammars { ... }` inside `.kiban/init.luau` so `kiban check`, `kiban ast`, `kiban test-rule`, `kiban search`, `kiban rewrite`, and `kiban lsp` parse extra languages without growing the core binary.
+
+- Set `search_paths` and per-language `dynamic.<lang_id>` entries with `library` (file path, filename, or platform map such as `darwin_arm64`, `linux_x64`, `linux_arm64`, `windows_x64`), optional `symbol`, `sha256` pin, `extensions`, `filenames`, and profile lists (`statement_containers`, `comment_prefixes`, `delimiter_kinds`, `ignore_node_kinds`).
+- Control missing-file and ABI checks with `on_missing`, `on_abi_mismatch` (`ignore`, `warn`, `error`) and `disable_dynamic`.
+- Override from the CLI or environment with `--grammar-dir`, `--no-dynamic-grammars`, `--on-missing-grammar` (`KIBAN_GRAMMAR_DIR`, `KIBAN_ON_MISSING_GRAMMAR`).
+- Manual CLI runs load declared grammars directly unless `--no-dynamic-grammars` is set. Inside `kiban lsp`, untrusted repos skip all native loads until `kiban trust` runs.
 
 [kiban:skill] end of guide v<VERSION>

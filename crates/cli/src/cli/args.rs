@@ -1,6 +1,7 @@
 //! Clap command grammar for `kiban`.
 
 mod artifacts;
+mod grammars;
 mod imports;
 mod refactor;
 mod task_queue;
@@ -20,6 +21,7 @@ use kiban_lsp_client::CliLspOverride;
 
 pub use self::{
     artifacts::ArtifactArgs,
+    grammars::DynamicGrammarArgs,
     imports::OrganizeImportsArgs,
     refactor::{ExtractFileArgs, RefactorArgs, RefactorSubcommand},
     task_queue::TaskQueueArgs,
@@ -47,7 +49,7 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Run native rules and checks over repo files.
-    Check(CheckArgs),
+    Check(Box<CheckArgs>),
     /// Apply fixes and formatters matching `kiban lsp`.
     Fix(FixArgs),
     /// Check a commit message or Git range.
@@ -289,6 +291,9 @@ pub struct CheckArgs {
     /// Task-queue suppression validation flags.
     #[command(flatten)]
     pub task_queue: TaskQueueArgs,
+    /// Dynamic Tree-sitter grammar loading flags.
+    #[command(flatten)]
+    pub grammars: DynamicGrammarArgs,
     /// Optional rule, check, or group selectors (for example `rust/*`).
     #[arg(value_name = "SELECTOR")]
     pub selectors: Vec<String>,
@@ -432,6 +437,9 @@ pub struct LspArgs {
     /// Task-queue suppression validation flags.
     #[command(flatten)]
     pub task_queue: TaskQueueArgs,
+    /// Dynamic Tree-sitter grammar loading flags.
+    #[command(flatten)]
+    pub grammars: DynamicGrammarArgs,
 }
 
 /// Arguments for `kiban plan`.
@@ -585,6 +593,9 @@ pub struct SearchArgs {
     /// Optional pure sandboxed Luau boolean filter receiving `captures`.
     #[arg(long = "where", value_name = "LUAU")]
     pub where_luau: Option<String>,
+    /// Dynamic Tree-sitter grammar loading flags.
+    #[command(flatten)]
+    pub grammars: DynamicGrammarArgs,
 }
 
 /// Arguments for `kiban rewrite`.
@@ -618,6 +629,9 @@ pub struct RewriteArgs {
     /// Disable Tree-sitter re-parse auto-parenthesization.
     #[arg(long)]
     pub no_auto_parens: bool,
+    /// Dynamic Tree-sitter grammar loading flags.
+    #[command(flatten)]
+    pub grammars: DynamicGrammarArgs,
 }
 
 /// Arguments for `kiban arch`.
@@ -691,6 +705,9 @@ pub struct McpArgs {
 /// Arguments for `kiban ast`.
 #[derive(Debug, Args)]
 pub struct AstArgs {
+    /// Repo root path for loading `.kiban/init.luau` dynamic grammars.
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
     /// Source file path, or `-` to read from stdin.
     #[arg(value_name = "FILE")]
     pub file: String,
@@ -700,11 +717,17 @@ pub struct AstArgs {
     /// Optional maximum syntax tree depth to print.
     #[arg(long, value_name = "N")]
     pub max_depth: Option<usize>,
+    /// Dynamic Tree-sitter grammar loading flags.
+    #[command(flatten)]
+    pub grammars: DynamicGrammarArgs,
 }
 
 /// Arguments for `kiban test-rule`.
 #[derive(Debug, Args)]
 pub struct TestRuleArgs {
+    /// Repo root path for loading `.kiban/init.luau` dynamic grammars.
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
     /// Path to a `.luau` rule file evaluated in the Phase-1 sandbox.
     #[arg(value_name = "RULE", value_hint = ValueHint::FilePath)]
     pub rule: PathBuf,
@@ -718,6 +741,9 @@ pub struct TestRuleArgs {
     /// Target Tree-sitter language key override.
     #[arg(long, value_name = "LANG")]
     pub lang: Option<String>,
+    /// Dynamic Tree-sitter grammar loading flags.
+    #[command(flatten)]
+    pub grammars: DynamicGrammarArgs,
 }
 
 /// Arguments for `kiban luau-api`.

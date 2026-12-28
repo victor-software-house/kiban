@@ -19,7 +19,7 @@ use kiban_core::{
     trust::{TrustLevel, default_trust_file},
 };
 use kiban_engine::{
-    adapters::run_adapters_on_buffer, buffer::evaluate_in_process_buffer,
+    adapters::run_adapters_on_buffer, buffer::evaluate_in_process_buffer_with_grammars,
     duplicates::DuplicateRunner, rules::CompiledRules,
 };
 use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
@@ -37,8 +37,8 @@ use super::{
     },
     task_queue::LspTaskQueueState,
     trust::{
-        CachedTrust, active_callback_ids, is_kiban_config_path, load_workspace_plan,
-        publish_diagnostics, resolve_lsp_policy,
+        CachedTrust, LspDynamicGrammars, active_callback_ids, is_kiban_config_path,
+        load_workspace_plan, publish_diagnostics, resolve_lsp_policy,
     },
     workspace::{SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool, spawn_warmup},
 };
@@ -104,6 +104,7 @@ pub(super) struct LspSession {
     plan: Plan,
     ignore: LspIgnoreState,
     task_queue: LspTaskQueueState,
+    dynamic: LspDynamicGrammars,
     rules: CompiledRules,
     duplicate_runner: Option<DuplicateRunner>,
     lsp_policy: LspPolicyConfig,
@@ -120,16 +121,22 @@ impl LspSession {
         let (pack_source, plan) = load_workspace_plan(&repo_root, &options.nested_ignore);
         let ignore = LspIgnoreState::from_plan(&plan, options.nested_ignore.clone());
         let task_queue = LspTaskQueueState::from_plan(&plan, options.task_queue.clone());
-        let rules = CompiledRules::from_plan(&plan)?;
+        let trust_path = options.trust_file.clone().or_else(default_trust_file);
+        let mut cached_trust = CachedTrust::load(trust_path.as_deref());
+        let trust = cached_trust.level_for(options.trust_file.as_deref(), &repo_root);
+        let dynamic = LspDynamicGrammars::load(&repo_root, &plan, &options.grammars, trust);
+        let rules = CompiledRules::from_plan_with_grammars(&plan, &dynamic.registry)?;
         let duplicate_runner = DuplicateRunner::from_plan(&plan, &[])?;
         let lsp_policy = resolve_lsp_policy(
             &plan,
             options.debounce_ms,
             options.skip_peers_on_syntax_error,
         );
-        let trust_path = options.trust_file.clone().or_else(default_trust_file);
-        let cached_trust = CachedTrust::load(trust_path.as_deref());
-        let warmup_rx = Some(spawn_warmup(repo_root.clone(), plan.clone()));
+        let warmup_rx = Some(spawn_warmup(
+            repo_root.clone(),
+            plan.clone(),
+            dynamic.registry.clone(),
+        ));
         Ok(Self {
             repo_root,
             options: options.clone(),
@@ -138,6 +145,7 @@ impl LspSession {
             plan,
             ignore,
             task_queue,
+            dynamic,
             rules,
             duplicate_runner,
             lsp_policy,
@@ -251,7 +259,10 @@ impl LspSession {
 
     fn reload_plan(&mut self) {
         let (pack_source, plan) = load_workspace_plan(&self.repo_root, self.ignore.cli_override());
-        if let Ok(rules) = CompiledRules::from_plan(&plan) {
+        let trust = self.trust_level();
+        let dynamic =
+            LspDynamicGrammars::load(&self.repo_root, &plan, &self.options.grammars, trust);
+        if let Ok(rules) = CompiledRules::from_plan_with_grammars(&plan, &dynamic.registry) {
             self.duplicate_runner = DuplicateRunner::from_plan(&plan, &[]).ok().flatten();
             self.lsp_policy = resolve_lsp_policy(
                 &plan,
@@ -262,6 +273,7 @@ impl LspSession {
             self.plan = plan.clone();
             self.ignore.rebuild(&self.plan);
             self.task_queue.rebuild(&self.plan);
+            self.dynamic = dynamic;
             self.lsp_bridge.reset();
             self.rules = rules;
             self.pool = WorkspacePool::new();
@@ -274,13 +286,31 @@ impl LspSession {
                 let _ = self.pool.update_buffer(
                     &self.plan,
                     self.duplicate_runner.as_ref(),
+                    &self.dynamic.registry,
                     &doc.rel_path,
                     &doc.text,
                     SyntaxErrorPolicy::IncludePeers,
                 );
             }
-            self.warmup_rx = Some(spawn_warmup(self.repo_root.clone(), plan));
+            self.warmup_rx = Some(spawn_warmup(
+                self.repo_root.clone(),
+                plan,
+                self.dynamic.registry.clone(),
+            ));
         }
+    }
+
+    fn sync_dynamic_trust(&mut self) {
+        let trust = self.trust_level();
+        if self.dynamic.trust_matches(trust) {
+            return;
+        }
+        let dynamic =
+            LspDynamicGrammars::load(&self.repo_root, &self.plan, &self.options.grammars, trust);
+        if let Ok(rules) = CompiledRules::from_plan_with_grammars(&self.plan, &dynamic.registry) {
+            self.rules = rules;
+        }
+        self.dynamic = dynamic;
     }
 
     fn handle_notification(
@@ -370,6 +400,7 @@ impl LspSession {
                             &self.repo_root,
                             &self.plan,
                             self.duplicate_runner.as_ref(),
+                            &self.dynamic.registry,
                             &closed.rel_path,
                         );
                     }
@@ -509,11 +540,13 @@ impl LspSession {
         version: Option<i32>,
         mode: EvalMode,
     ) -> Result<(), KibanError> {
+        self.sync_dynamic_trust();
         let key = uri.as_str().to_owned();
-        let mut local_diags = evaluate_in_process_buffer(
+        let mut local_diags = evaluate_in_process_buffer_with_grammars(
             &self.repo_root,
             &self.plan,
             &self.rules,
+            &self.dynamic.registry,
             &rel_path,
             &text,
             &[],
@@ -528,6 +561,11 @@ impl LspSession {
             &rel_path,
             &text,
         ));
+        local_diags.extend(self.dynamic.diagnostics_for(
+            &self.plan,
+            &self.options.grammars,
+            &rel_path,
+        ));
 
         let skip_policy = if self.lsp_policy.skip_peers_on_syntax_error {
             SyntaxErrorPolicy::SkipPeers
@@ -537,6 +575,7 @@ impl LspSession {
         let idx_outcome = self.pool.update_buffer(
             &self.plan,
             self.duplicate_runner.as_ref(),
+            &self.dynamic.registry,
             &rel_path,
             &text,
             skip_policy,

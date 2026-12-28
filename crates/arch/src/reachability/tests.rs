@@ -7,7 +7,7 @@ use kiban_index::{
     ArtifactOverlay, EvidenceSource, FileArtifactOverlay, FileIndexEntry, IndexedSymbol,
     NodeKindsBitset, SearchSlab, SymbolRole, slab::fnv1a_64,
 };
-use kiban_syntax::lang::Language;
+use kiban_syntax::lang::{Language, LanguageId};
 use rstest::rstest;
 
 use super::{
@@ -109,7 +109,7 @@ fn verified_scip_overlay_lifts_confidence_while_unverified_or_missing_stays_stru
     let entries = vec![
         FileIndexEntry {
             path: "src/main.rs".to_owned(),
-            lang: Language::Rust,
+            lang: LanguageId::Builtin(Language::Rust),
             content_hash: [0; 32],
             stub_hash: [0; 32],
             dup_hash: [0; 32],
@@ -133,7 +133,7 @@ fn verified_scip_overlay_lifts_confidence_while_unverified_or_missing_stays_stru
         },
         FileIndexEntry {
             path: "src/orphan.rs".to_owned(),
-            lang: Language::Rust,
+            lang: LanguageId::Builtin(Language::Rust),
             content_hash: [1; 32],
             stub_hash: [1; 32],
             dup_hash: [1; 32],
@@ -235,7 +235,7 @@ fn synth_file_entry(
     non_empty_nodes.insert(1);
     FileIndexEntry {
         path: path.to_owned(),
-        lang: Language::Rust,
+        lang: LanguageId::Builtin(Language::Rust),
         content_hash: [hash_byte; 32],
         stub_hash: [hash_byte; 32],
         dup_hash: [hash_byte; 32],

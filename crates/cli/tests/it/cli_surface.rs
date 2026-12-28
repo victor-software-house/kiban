@@ -313,6 +313,7 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
             "ctl://kiban/plan",
             "ctl://kiban/skill",
             "ctl://kiban/skill/artifacts",
+            "ctl://kiban/skill/grammars",
             "ctl://kiban/skill/ide",
             "ctl://kiban/skill/ignore",
             "ctl://kiban/skill/packs",

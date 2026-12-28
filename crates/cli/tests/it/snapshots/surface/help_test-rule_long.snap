@@ -12,14 +12,27 @@ Arguments
 └──┴──────┴──┴──────────────────────────────────────────────────────────────┘
 
 Options
-┌──┬───────────┬──────┬────────────────────────────────────────────────────┐
-│  ┆ --inline  ┆ CODE ┆ Inline snippet text (or `-` to read from stdin) to │
-│  ┆           ┆      ┆ test the rule against [env: KIBAN_INLINE]          │
-│  ┆ --fixture ┆ DIR  ┆ Directory containing `expect-violation*` and       │
-│  ┆           ┆      ┆ `expect-clean*` fixtures [env: KIBAN_FIXTURE]      │
-│  ┆ --lang    ┆ LANG ┆ Target Tree-sitter language key override [env:     │
-│  ┆           ┆      ┆ KIBAN_LANG]                                        │
-└──┴───────────┴──────┴────────────────────────────────────────────────────┘
+┌──┬───────────────────────┬───────┬───────────────────────────────────────────┐
+│  ┆ --dir                 ┆ PATH  ┆ Repo root path for loading                │
+│  ┆                       ┆       ┆ `.kiban/init.luau` dynamic grammars [env: │
+│  ┆                       ┆       ┆ KIBAN_DIR]                                │
+│  ┆ --inline              ┆ CODE  ┆ Inline snippet text (or `-` to read from  │
+│  ┆                       ┆       ┆ stdin) to test the rule against [env:     │
+│  ┆                       ┆       ┆ KIBAN_INLINE]                             │
+│  ┆ --fixture             ┆ DIR   ┆ Directory containing `expect-violation*`  │
+│  ┆                       ┆       ┆ and `expect-clean*` fixtures [env:        │
+│  ┆                       ┆       ┆ KIBAN_FIXTURE]                            │
+│  ┆ --lang                ┆ LANG  ┆ Target Tree-sitter language key override  │
+│  ┆                       ┆       ┆ [env: KIBAN_LANG]                         │
+│  ┆ --grammar-dir         ┆ DIR   ┆ Local folder searched for dynamic         │
+│  ┆                       ┆       ┆ Tree-sitter shared libraries [env:        │
+│  ┆                       ┆       ┆ KIBAN_GRAMMAR_DIR]                        │
+│  ┆ --no-dynamic-grammars ┆       ┆ Skip loading dynamic Tree-sitter shared   │
+│  ┆                       ┆       ┆ libraries for this run                    │
+│  ┆ --on-missing-grammar  ┆ LEVEL ┆ Set missing grammar severity (`ignore`,   │
+│  ┆                       ┆       ┆ `warn`, or `error`) [env:                 │
+│  ┆                       ┆       ┆ KIBAN_ON_MISSING_GRAMMAR]                 │
+└──┴───────────────────────┴───────┴───────────────────────────────────────────┘
 
 Output
 ┌────┬────────────┬─────────────────────────────────┬──────────────────────────┐

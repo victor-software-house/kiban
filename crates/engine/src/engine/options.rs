@@ -7,8 +7,8 @@ use kiban_core::{
     cache::{CacheMode, CacheSource, RemoteCacheConfig},
     diagnostic::Diagnostic,
     plan::{
-        ArtifactsCliOverrides, AuditLevel, DisableConfig, IgnoreConfig, NestedIgnoreOverride, Plan,
-        ResolvedTaskRow, Severity, TaskQueueOverride,
+        ArtifactsCliOverrides, AuditLevel, DisableConfig, GrammarsCliOverrides, IgnoreConfig,
+        NestedIgnoreOverride, Plan, ResolvedTaskRow, Severity, TaskQueueOverride,
     },
 };
 use kiban_syntax::generated::GeneratedFilterConfig;
@@ -75,6 +75,9 @@ pub struct CheckOptions {
     /// Optional Phase-2 Luau resolver rows merged into the task queue index.
     #[bok(default)]
     pub extra_task_rows: Vec<ResolvedTaskRow>,
+    /// CLI overrides for dynamic Tree-sitter grammar loading.
+    #[bok(default)]
+    pub grammars: GrammarsCliOverrides,
     /// Count-ratchet mode (`Check`, `SuppressAll`, or `Prune`).
     #[bok(default)]
     pub ratchet_mode: RatchetMode,

@@ -17,9 +17,12 @@ mod impl_enabled {
     };
     use kiban_duplicates::{
         DUPLICATES_RULE, DuplicateConfig, detect_duplicates_with_fan_in, detect_in_buffer,
-        extract_fragments, profile_for,
+        detect_in_buffer_for_dynamic, extract_fragments, extract_fragments_for_dynamic,
+        profile_for,
     };
-    use kiban_syntax::{Parser, Tree, ignore::FileSuppressions, lang::Language};
+    use kiban_syntax::{
+        Parser, Tree, dynamic::LoadedDynamicGrammar, ignore::FileSuppressions, lang::Language,
+    };
 
     use super::BaselineErrors;
     use crate::{
@@ -68,11 +71,16 @@ mod impl_enabled {
         /// checks.
         #[must_use]
         pub fn accepts(&self, lang: Language, rel_path: &str) -> bool {
-            profile_for(lang).is_some()
-                && self
-                    .exclude
-                    .as_ref()
-                    .is_none_or(|globs| !globs.is_match(rel_path))
+            profile_for(lang).is_some() && self.accepts_dynamic_path(rel_path)
+        }
+
+        /// Returns `true` when a dynamic-grammar file at `rel_path` is not
+        /// excluded from clone checks.
+        #[must_use]
+        pub fn accepts_dynamic_path(&self, rel_path: &str) -> bool {
+            self.exclude
+                .as_ref()
+                .is_none_or(|globs| !globs.is_match(rel_path))
         }
 
         /// Extracts unsuppressed clone fragments from one parsed file.
@@ -89,6 +97,26 @@ mod impl_enabled {
                 return Vec::new();
             }
             let mut frags = extract_fragments(rel_path, lang, tree, source, &self.config);
+            frags.retain(|frag| !is_line_suppressed(suppressions, frag.span.line));
+            frags
+        }
+
+        /// Extracts unsuppressed clone fragments from one parsed
+        /// dynamic-grammar file using its `.kiban/init.luau` profile.
+        #[must_use]
+        pub fn extract_dynamic(
+            &self,
+            rel_path: &str,
+            grammar: &LoadedDynamicGrammar,
+            tree: &Tree,
+            source: &[u8],
+            suppressions: &FileSuppressions,
+        ) -> Vec<DuplicateFragment> {
+            if !self.accepts_dynamic_path(rel_path) {
+                return Vec::new();
+            }
+            let mut frags =
+                extract_fragments_for_dynamic(rel_path, grammar, tree, source, &self.config);
             frags.retain(|frag| !is_line_suppressed(suppressions, frag.span.line));
             frags
         }
@@ -170,6 +198,19 @@ mod impl_enabled {
                 return Vec::new();
             }
             detect_in_buffer(rel_path, lang, tree, source, &self.config)
+        }
+
+        pub(in crate::engine) fn detect_buffer_dynamic(
+            &self,
+            rel_path: &str,
+            grammar: &LoadedDynamicGrammar,
+            tree: &Tree,
+            source: &[u8],
+        ) -> Vec<Diagnostic> {
+            if !self.accepts_dynamic_path(rel_path) {
+                return Vec::new();
+            }
+            detect_in_buffer_for_dynamic(rel_path, grammar, tree, source, &self.config)
         }
 
         /// Builds a [`DuplicateRunner`] to check snippet clones even when no
@@ -284,7 +325,9 @@ mod impl_disabled {
     use kiban_core::{
         cache::DuplicateFragment, diagnostic::Diagnostic, error::KibanError, plan::Plan,
     };
-    use kiban_syntax::{Tree, ignore::FileSuppressions, lang::Language};
+    use kiban_syntax::{
+        Tree, dynamic::LoadedDynamicGrammar, ignore::FileSuppressions, lang::Language,
+    };
 
     use super::BaselineErrors;
     use crate::checks::Selector;
@@ -319,6 +362,13 @@ mod impl_disabled {
             false
         }
 
+        /// Returns `false` when the `duplicates` feature is disabled.
+        #[must_use]
+        pub const fn accepts_dynamic_path(&self, _rel_path: &str) -> bool {
+            let () = self.sealed;
+            false
+        }
+
         /// Returns an empty fragment list when disabled.
         #[must_use]
         pub const fn extract(
@@ -333,12 +383,39 @@ mod impl_disabled {
             Vec::new()
         }
 
+        /// Returns an empty fragment list when disabled.
+        #[must_use]
+        pub const fn extract_dynamic(
+            &self,
+            _rel_path: &str,
+            _grammar: &LoadedDynamicGrammar,
+            _tree: &Tree,
+            _source: &[u8],
+            _suppressions: &FileSuppressions,
+        ) -> Vec<DuplicateFragment> {
+            let () = self.sealed;
+            Vec::new()
+        }
+
         /// Returns an empty diagnostic list when disabled.
         #[must_use]
         pub(in crate::engine) const fn detect_buffer(
             &self,
             _rel_path: &str,
             _lang: Language,
+            _tree: &Tree,
+            _source: &[u8],
+        ) -> Vec<Diagnostic> {
+            let () = self.sealed;
+            Vec::new()
+        }
+
+        /// Returns an empty diagnostic list when disabled.
+        #[must_use]
+        pub(in crate::engine) const fn detect_buffer_dynamic(
+            &self,
+            _rel_path: &str,
+            _grammar: &LoadedDynamicGrammar,
             _tree: &Tree,
             _source: &[u8],
         ) -> Vec<Diagnostic> {

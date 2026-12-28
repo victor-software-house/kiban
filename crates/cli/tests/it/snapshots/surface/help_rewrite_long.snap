@@ -8,29 +8,38 @@ Usage: kiban rewrite [OPTIONS] --lang <LANG> --pattern <PATTERN> --replace
 Rewrite matched syntax templates with safe auto-parens and `EditPlan`
 
 Options
-┌──┬──────────────────┬──────────┬─────────────────────────────────────────────┐
-│  ┆ --dir            ┆ PATH     ┆ Repo root path (defaults to current dir)    │
-│  ┆                  ┆          ┆ [env: KIBAN_DIR]                            │
-│  ┆ --lang           ┆ LANG     ┆ Target Tree-sitter language key (for        │
-│  ┆                  ┆          ┆ example `rust`, `typescript`, `go`) [env:   │
-│  ┆                  ┆          ┆ KIBAN_LANG]                                 │
-│  ┆ --pattern        ┆ PATTERN  ┆ Concrete-syntax search pattern [env:        │
-│  ┆                  ┆          ┆ KIBAN_PATTERN]                              │
-│  ┆ --replace        ┆ TEMPLATE ┆ Concrete-syntax replacement template [env:  │
-│  ┆                  ┆          ┆ KIBAN_REPLACE]                              │
-│  ┆ --where          ┆ LUAU     ┆ Optional pure sandboxed Luau boolean filter │
-│  ┆                  ┆          ┆ receiving `captures` [env: KIBAN_WHERE]     │
-│  ┆ --transform      ┆ LUAU     ┆ Optional pure sandboxed Luau transform body │
-│  ┆                  ┆          ┆ returning replacement text [env:            │
-│  ┆                  ┆          ┆ KIBAN_TRANSFORM]                            │
-│  ┆ --dry-run        ┆          ┆ Preview unified diffs without writing       │
-│  ┆                  ┆          ┆ changes to disk [env: KIBAN_DRY_RUN]        │
-│  ┆ --min-confidence ┆ SCORE    ┆ Minimum confidence in `[0.0, 1.0]` required │
-│  ┆                  ┆          ┆ before writing edits [env:                  │
-│  ┆                  ┆          ┆ KIBAN_MIN_CONFIDENCE]                       │
-│  ┆ --no-auto-parens ┆          ┆ Disable Tree-sitter re-parse                │
-│  ┆                  ┆          ┆ auto-parenthesization                       │
-└──┴──────────────────┴──────────┴─────────────────────────────────────────────┘
+┌──┬───────────────────────┬──────────┬────────────────────────────────────────┐
+│  ┆ --dir                 ┆ PATH     ┆ Repo root path (defaults to current    │
+│  ┆                       ┆          ┆ dir) [env: KIBAN_DIR]                  │
+│  ┆ --lang                ┆ LANG     ┆ Target Tree-sitter language key (for   │
+│  ┆                       ┆          ┆ example `rust`, `typescript`, `go`)    │
+│  ┆                       ┆          ┆ [env: KIBAN_LANG]                      │
+│  ┆ --pattern             ┆ PATTERN  ┆ Concrete-syntax search pattern [env:   │
+│  ┆                       ┆          ┆ KIBAN_PATTERN]                         │
+│  ┆ --replace             ┆ TEMPLATE ┆ Concrete-syntax replacement template   │
+│  ┆                       ┆          ┆ [env: KIBAN_REPLACE]                   │
+│  ┆ --where               ┆ LUAU     ┆ Optional pure sandboxed Luau boolean   │
+│  ┆                       ┆          ┆ filter receiving `captures` [env:      │
+│  ┆                       ┆          ┆ KIBAN_WHERE]                           │
+│  ┆ --transform           ┆ LUAU     ┆ Optional pure sandboxed Luau transform │
+│  ┆                       ┆          ┆ body returning replacement text [env:  │
+│  ┆                       ┆          ┆ KIBAN_TRANSFORM]                       │
+│  ┆ --dry-run             ┆          ┆ Preview unified diffs without writing  │
+│  ┆                       ┆          ┆ changes to disk [env: KIBAN_DRY_RUN]   │
+│  ┆ --min-confidence      ┆ SCORE    ┆ Minimum confidence in `[0.0, 1.0]`     │
+│  ┆                       ┆          ┆ required before writing edits [env:    │
+│  ┆                       ┆          ┆ KIBAN_MIN_CONFIDENCE]                  │
+│  ┆ --no-auto-parens      ┆          ┆ Disable Tree-sitter re-parse           │
+│  ┆                       ┆          ┆ auto-parenthesization                  │
+│  ┆ --grammar-dir         ┆ DIR      ┆ Local folder searched for dynamic      │
+│  ┆                       ┆          ┆ Tree-sitter shared libraries [env:     │
+│  ┆                       ┆          ┆ KIBAN_GRAMMAR_DIR]                     │
+│  ┆ --no-dynamic-grammars ┆          ┆ Skip loading dynamic Tree-sitter       │
+│  ┆                       ┆          ┆ shared libraries for this run          │
+│  ┆ --on-missing-grammar  ┆ LEVEL    ┆ Set missing grammar severity           │
+│  ┆                       ┆          ┆ (`ignore`, `warn`, or `error`) [env:   │
+│  ┆                       ┆          ┆ KIBAN_ON_MISSING_GRAMMAR]              │
+└──┴───────────────────────┴──────────┴────────────────────────────────────────┘
 
 Output
 ┌────┬────────────┬─────────────────────────────────┬──────────────────────────┐

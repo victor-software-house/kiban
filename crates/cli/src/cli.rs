@@ -29,9 +29,9 @@ use kiban_luau::loader::has_config;
 pub use self::{
     args::{
         ArchArgs, ArchDsmArgs, ArchSubcommand, ArtifactArgs, AstArgs, CheckArgs, CheckSizeArgs,
-        Cli, Command, CommitMsgArgs, ExtractFileArgs, FixArgs, HookArgs, HookCommand,
-        HookCommonArgs, HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs,
-        LspArgs, LspBridgeArgs, LuauApiArgs, MapArgs, McpArgs, NestedIgnoreArgs,
+        Cli, Command, CommitMsgArgs, DynamicGrammarArgs, ExtractFileArgs, FixArgs, HookArgs,
+        HookCommand, HookCommonArgs, HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand,
+        IdeSetupArgs, LspArgs, LspBridgeArgs, LuauApiArgs, MapArgs, McpArgs, NestedIgnoreArgs,
         OrganizeImportsArgs, PlanArgs, PreflightArgs, RefactorArgs, RefactorSubcommand,
         RewriteArgs, SearchArgs, TestRuleArgs, TrustArgs,
     },
@@ -233,7 +233,7 @@ fn entry_uid(path: &Path) -> Option<u32> {
     fs::symlink_metadata(path).ok().map(|meta| meta.uid())
 }
 
-fn discover_repo_root(cwd: &Path) -> PathBuf {
+pub(crate) fn discover_repo_root(cwd: &Path) -> PathBuf {
     let Ok(canonical_start) = fs::canonicalize(cwd) else {
         return cwd.to_path_buf();
     };

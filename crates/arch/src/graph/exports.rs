@@ -93,8 +93,10 @@ impl CanonicalExportIndex {
                     });
                 }
             }
-            if let Some(src) = sources.get(&entry.path) {
-                let links = extract_reexports(&entry.path, entry.lang, src, graph);
+            if let Some(builtin) = entry.lang.as_builtin()
+                && let Some(src) = sources.get(&entry.path)
+            {
+                let links = extract_reexports(&entry.path, builtin, src, graph);
                 if !links.is_empty() {
                     reexports.insert(entry.path.clone(), links);
                 }

@@ -1,6 +1,6 @@
 //! Per-language Tree-sitter node profiles for clone detection.
 
-use kiban_syntax::lang::Language;
+use kiban_syntax::{dynamic::LoadedDynamicGrammar, lang::Language};
 
 /// Static Tree-sitter node kinds for one code language.
 #[derive(Debug, Clone, Copy)]
@@ -54,6 +54,143 @@ impl LanguageProfile {
     #[must_use]
     pub fn is_candidate_subtree(&self, kind: &str) -> bool {
         self.candidate_subtrees.contains(&kind)
+    }
+
+    /// Borrows this static profile as a unified [`ProfileView`].
+    #[must_use]
+    pub(crate) const fn as_view(&'static self) -> ProfileView<'static> {
+        ProfileView::Static(self)
+    }
+}
+
+const GENERIC_DYNAMIC_COMMENTS: &[&str] = &[
+    "comment",
+    "line_comment",
+    "block_comment",
+    "multiline_comment",
+];
+const GENERIC_DYNAMIC_IDENTIFIERS: &[&str] = &[
+    "identifier",
+    "simple_identifier",
+    "field_identifier",
+    "property_identifier",
+    "variable_name",
+];
+const GENERIC_DYNAMIC_LITERALS: &[&str] = &[
+    "string",
+    "string_literal",
+    "number",
+    "integer",
+    "integer_literal",
+    "float",
+    "float_literal",
+    "boolean",
+    "boolean_literal",
+    "true",
+    "false",
+    "null",
+];
+const GENERIC_DYNAMIC_CONTAINERS: &[&str] = &[
+    "block",
+    "statement_block",
+    "statements",
+    "program",
+    "source_file",
+];
+const GENERIC_DYNAMIC_CANDIDATES: &[&str] = &[
+    "function_declaration",
+    "function_definition",
+    "function_item",
+    "method_definition",
+    "block",
+    "statement_block",
+    "statement",
+];
+
+/// Borrowed language profile shared between static and dynamic grammars.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ProfileView<'a> {
+    Static(&'static LanguageProfile),
+    Dynamic(&'a LoadedDynamicGrammar),
+}
+
+impl<'a> ProfileView<'a> {
+    #[must_use]
+    pub(crate) const fn for_dynamic(grammar: &'a LoadedDynamicGrammar) -> Self {
+        Self::Dynamic(grammar)
+    }
+
+    #[must_use]
+    pub(crate) fn is_comment(&self, kind: &str) -> bool {
+        match self {
+            Self::Static(profile) => profile.is_comment(kind),
+            Self::Dynamic(grammar) => {
+                GENERIC_DYNAMIC_COMMENTS.contains(&kind)
+                    || grammar.spec.ignored_nodes.iter().any(|extra| extra == kind)
+            }
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn is_skipped_subtree(&self, kind: &str) -> bool {
+        match self {
+            Self::Static(profile) => profile.is_skipped_subtree(kind),
+            Self::Dynamic(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn is_identifier(&self, kind: &str) -> bool {
+        match self {
+            Self::Static(profile) => profile.is_identifier(kind),
+            Self::Dynamic(_) => GENERIC_DYNAMIC_IDENTIFIERS.contains(&kind),
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn is_literal(&self, kind: &str) -> bool {
+        match self {
+            Self::Static(profile) => profile.is_literal(kind),
+            Self::Dynamic(_) => GENERIC_DYNAMIC_LITERALS.contains(&kind),
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn is_statement_container(&self, kind: &str) -> bool {
+        match self {
+            Self::Static(profile) => profile.is_statement_container(kind),
+            Self::Dynamic(grammar) if grammar.spec.statement_containers.is_empty() => {
+                GENERIC_DYNAMIC_CONTAINERS.contains(&kind)
+            }
+            Self::Dynamic(grammar) => grammar
+                .spec
+                .statement_containers
+                .iter()
+                .any(|extra| extra == kind),
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn is_candidate_subtree(&self, kind: &str) -> bool {
+        match self {
+            Self::Static(profile) => profile.is_candidate_subtree(kind),
+            Self::Dynamic(grammar) => {
+                GENERIC_DYNAMIC_CANDIDATES.contains(&kind)
+                    || grammar
+                        .spec
+                        .statement_containers
+                        .iter()
+                        .any(|extra| extra == kind)
+            }
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn is_delimiter_node(&self, kind: &str) -> bool {
+        match self {
+            Self::Static(_) => false,
+            Self::Dynamic(grammar) => grammar.spec.delimiters.iter().any(|extra| extra == kind),
+        }
     }
 }
 

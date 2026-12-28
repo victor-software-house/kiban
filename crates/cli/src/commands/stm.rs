@@ -1,20 +1,23 @@
 //! Handlers for `kiban search` and `kiban rewrite` powered by `kiban-stm`.
 
-use std::{fs, path::PathBuf};
+use std::{fs, path::Path};
 
 use anyhow::{Result, anyhow};
 use kiban_core::plan::{EditPlan, FileEditPlan, Plan};
 use kiban_index::IndexConfig;
 use kiban_stm::{
-    MatchResult, RewriteRequest, StmConfig, build_edit_plan_for_file, compile_template,
-    find_matches_with_hooks,
+    DynamicRewriteRequest, MatchResult, StmConfig, build_edit_plan_for_file_with_registry,
+    compile_template_with_registry, find_matches_with_hooks,
 };
-use kiban_syntax::{Parser, lang::Language};
+use kiban_syntax::{
+    Parser,
+    dynamic::{DynamicGrammarRegistry, DynamicLoadPolicy},
+};
 use serde::Serialize;
 
 use crate::{
     cli::{CliOutput, RewriteArgs, SearchArgs, resolve_root, usage_error},
-    commands::index_cache::{load_or_refresh_index, load_plan_or_default},
+    commands::index_cache::{load_or_refresh_index_with_grammars, load_plan_or_default},
 };
 
 /// One file's template matches returned by `kiban search`.
@@ -43,18 +46,26 @@ pub struct SearchOutcome {
 
 pub(crate) fn run_search_cmd(args: SearchArgs) -> Result<CliOutput> {
     let repo_root = resolve_root(args.dir)?;
-    let lang = Language::from_key(&args.lang)
-        .ok_or_else(|| usage_error(format!("unknown language {:?}", args.lang)))?;
     let plan = load_plan_or_default(&repo_root)?;
-    let stm_cfg = resolve_stm_config(&plan)?;
-    let template = compile_template(lang, &args.pattern, &stm_cfg, &[])?;
+    let grammars_cli = args.grammars.resolve_override()?;
+    let grammars_cfg = plan.resolve_grammars_config(&grammars_cli)?;
+    let dynamic_load =
+        DynamicGrammarRegistry::load(&repo_root, &grammars_cfg, DynamicLoadPolicy::Allow);
+    let registry = &dynamic_load.registry;
 
-    let (index, _warmth) = load_or_refresh_index(&repo_root, &plan)?;
-    let idx_cfg = IndexConfig::default();
+    let (lang, ts_lang) = registry
+        .resolve_key(&args.lang)
+        .ok_or_else(|| usage_error(format!("unknown language {:?}", args.lang)))?;
+    let stm_cfg = resolve_stm_config(&plan, registry)?;
+    let template =
+        compile_template_with_registry(lang.clone(), registry, &args.pattern, &stm_cfg, &[])?;
+
+    let (index, _warmth) = load_or_refresh_index_with_grammars(&repo_root, &plan, registry)?;
+    let idx_cfg = IndexConfig::from_dynamic_registry(registry);
 
     let mut parser = Parser::new();
     parser
-        .set_language(&lang.grammar())
+        .set_language(&ts_lang)
         .map_err(|err| anyhow!("grammar error: {err}"))?;
 
     let mut files_skipped_by_index = 0usize;
@@ -102,10 +113,17 @@ pub(crate) fn run_search_cmd(args: SearchArgs) -> Result<CliOutput> {
 
 pub(crate) fn run_rewrite_cmd(args: RewriteArgs) -> Result<CliOutput> {
     let repo_root = resolve_root(args.dir)?;
-    let lang = Language::from_key(&args.lang)
-        .ok_or_else(|| usage_error(format!("unknown language {:?}", args.lang)))?;
     let plan = load_plan_or_default(&repo_root)?;
-    let mut stm_cfg = resolve_stm_config(&plan)?;
+    let grammars_cli = args.grammars.resolve_override()?;
+    let grammars_cfg = plan.resolve_grammars_config(&grammars_cli)?;
+    let dynamic_load =
+        DynamicGrammarRegistry::load(&repo_root, &grammars_cfg, DynamicLoadPolicy::Allow);
+    let registry = &dynamic_load.registry;
+
+    let (lang, ts_lang) = registry
+        .resolve_key(&args.lang)
+        .ok_or_else(|| usage_error(format!("unknown language {:?}", args.lang)))?;
+    let mut stm_cfg = resolve_stm_config(&plan, registry)?;
     if args.no_auto_parens {
         stm_cfg.auto_parenthesize = false;
     }
@@ -116,13 +134,14 @@ pub(crate) fn run_rewrite_cmd(args: RewriteArgs) -> Result<CliOutput> {
         )));
     }
 
-    let template = compile_template(lang, &args.pattern, &stm_cfg, &[])?;
-    let (index, _warmth) = load_or_refresh_index(&repo_root, &plan)?;
-    let idx_cfg = IndexConfig::default();
+    let template =
+        compile_template_with_registry(lang.clone(), registry, &args.pattern, &stm_cfg, &[])?;
+    let (index, _warmth) = load_or_refresh_index_with_grammars(&repo_root, &plan, registry)?;
+    let idx_cfg = IndexConfig::from_dynamic_registry(registry);
 
     let mut parser = Parser::new();
     parser
-        .set_language(&lang.grammar())
+        .set_language(&ts_lang)
         .map_err(|err| anyhow!("grammar error: {err}"))?;
 
     let mut planned_files: Vec<FileEditPlan> = Vec::new();
@@ -148,15 +167,21 @@ pub(crate) fn run_rewrite_cmd(args: RewriteArgs) -> Result<CliOutput> {
         if report.matches.is_empty() {
             continue;
         }
-        let req = RewriteRequest {
+        let req = DynamicRewriteRequest {
             id: "kiban/rewrite",
             summary: &args.pattern,
-            lang,
-            file_path: PathBuf::from(&entry.path),
+            lang: &lang,
+            file_path: Path::new(&entry.path),
             replacement_template: &args.replace,
             transform_luau: args.transform_luau.as_deref(),
         };
-        let file_plan = build_edit_plan_for_file(&req, &source, &report.matches, &stm_cfg)?;
+        let file_plan = build_edit_plan_for_file_with_registry(
+            &req,
+            registry,
+            &source,
+            &report.matches,
+            &stm_cfg,
+        )?;
         min_conf = min_conf.min(file_plan.confidence);
         planned_files.extend(file_plan.files);
     }
@@ -187,9 +212,9 @@ pub(crate) fn run_rewrite_cmd(args: RewriteArgs) -> Result<CliOutput> {
     Ok(CliOutput::EditPlan(Box::new(edit_plan)))
 }
 
-fn resolve_stm_config(plan: &Plan) -> Result<StmConfig> {
+fn resolve_stm_config(plan: &Plan, registry: &DynamicGrammarRegistry) -> Result<StmConfig> {
     match plan.overrides.get("stm") {
-        Some(val) => Ok(StmConfig::from_json_override(val)?),
+        Some(val) => Ok(StmConfig::from_json_override_with_registry(val, registry)?),
         None => Ok(StmConfig::default()),
     }
 }

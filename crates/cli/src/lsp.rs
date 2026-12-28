@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use kiban_core::{
     error::KibanError,
-    plan::{NestedIgnoreOverride, TaskQueueOverride},
+    plan::{GrammarsCliOverrides, NestedIgnoreOverride, TaskQueueOverride},
     private_io,
 };
 use lsp_server::Connection;
@@ -47,6 +47,8 @@ pub struct LspOptions {
     pub nested_ignore: NestedIgnoreOverride,
     /// Optional CLI overrides for task-queue suppression validation.
     pub task_queue: TaskQueueOverride,
+    /// Optional CLI overrides for dynamic Tree-sitter grammar loading.
+    pub grammars: GrammarsCliOverrides,
 }
 
 /// Starts `kiban lsp` over standard input and output.

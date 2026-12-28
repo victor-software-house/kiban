@@ -12,8 +12,8 @@ use kiban_core::{
     pack::BuiltinPackSource,
     plan::{
         AuditLevel, BoundaryEnforcement, CoChangeAllowPair, DEFAULT_NESTED_IGNORE_FILENAME,
-        ImportComparator, ImportGroupStrategy, ImportSortMode, MigrationRule, ReexportPolicy,
-        VisibilityPromotion,
+        GrammarLibrarySpec, GrammarsCliOverrides, ImportComparator, ImportGroupStrategy,
+        ImportSortMode, MigrationRule, ReexportPolicy, VisibilityPromotion,
     },
 };
 use rstest::rstest;
@@ -370,4 +370,79 @@ fn task_queue_block_rejects_invalid_settings(#[case] luau: &str) {
         result.is_err(),
         "invalid task_queue config must fail: {luau}"
     );
+}
+
+#[test]
+fn grammars_block_and_configure_parse_target_maps_and_empty_tables() {
+    let dir = SandboxDir::new("grammars-ok");
+    let _ = dir.stage_fixture("grammars_init.luau", ".kiban/init.luau");
+
+    let plan = evaluate_plan(dir.path(), &BuiltinPackSource).expect("grammars plan");
+    let resolved = plan
+        .resolve_grammars_config(&GrammarsCliOverrides::default())
+        .expect("resolved grammars");
+    assert_eq!(resolved.search_paths, vec![".kiban/grammars"]);
+    assert_eq!(resolved.on_missing, AuditLevel::Warn);
+    assert_eq!(resolved.on_abi_mismatch, AuditLevel::Error);
+    assert!(!resolved.disable_dynamic);
+
+    let sql = resolved.dynamic.get("sql").expect("sql dynamic entry");
+    assert_eq!(
+        sql.library,
+        GrammarLibrarySpec::Targets(
+            [
+                (
+                    "darwin_arm64".to_owned(),
+                    "libtree_sitter_sql.dylib".to_owned()
+                ),
+                ("linux_x64".to_owned(), "libtree_sitter_sql.so".to_owned()),
+            ]
+            .into_iter()
+            .collect()
+        )
+    );
+    assert_eq!(sql.effective_symbol("sql"), "tree_sitter_sql");
+    assert_eq!(sql.extensions, vec!["sql"]);
+    assert!(sql.filenames.is_empty(), "empty Luau table for filenames");
+    assert_eq!(sql.statement_containers, vec!["program", "statement"]);
+    assert_eq!(sql.comment_prefixes, vec!["--"]);
+    assert_eq!(sql.delimiters, vec![",", ";"]);
+    assert_eq!(sql.ignored_nodes, vec!["comment"]);
+
+    let cfg_dir = temp_repo(
+        "configure-grammars",
+        indoc! {r#"
+            configure "grammars" {
+              search_paths = { "/opt/ts" },
+              on_missing = "ignore",
+              dynamic = {
+                zig = {
+                  library = "libtree_sitter_zig.so",
+                  symbol = "tree_sitter_zig_custom",
+                  extensions = { "zig" },
+                },
+              },
+            }
+        "#},
+    );
+    let cfg_plan = evaluate_plan(&cfg_dir, &BuiltinPackSource).expect("configure grammars plan");
+    let cfg_resolved = cfg_plan
+        .resolve_grammars_config(&GrammarsCliOverrides::default())
+        .expect("resolved configure grammars");
+    assert_eq!(cfg_resolved.search_paths, vec!["/opt/ts"]);
+    assert_eq!(cfg_resolved.on_missing, AuditLevel::Ignore);
+    let zig = cfg_resolved.dynamic.get("zig").expect("zig dynamic entry");
+    assert_eq!(zig.effective_symbol("zig"), "tree_sitter_zig_custom");
+    let _ = fs::remove_dir_all(&cfg_dir);
+}
+
+#[rstest]
+#[case::bad_sha(r#"grammars { dynamic = { sql = { library = "a.so", sha256 = "not-hex" } } }"#)]
+#[case::unknown_field("grammars { bogus = true }")]
+#[case::bad_on_missing(r#"grammars { on_missing = "fatal" }"#)]
+fn grammars_block_rejects_invalid_config(#[case] luau: &str) {
+    let dir = temp_repo("grammars-bad", luau);
+    let result = evaluate_plan(&dir, &BuiltinPackSource);
+    let _ = fs::remove_dir_all(&dir);
+    assert!(result.is_err(), "invalid grammars config must fail: {luau}");
 }

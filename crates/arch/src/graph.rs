@@ -231,7 +231,9 @@ impl ModuleGraph {
                     let source = store.read_to_string(&entry.path);
                     let healthy = !entry.node_ids.is_empty()
                         && source.as_deref().is_none_or(|src| {
-                            check_source_parse_health(src.as_bytes(), entry.lang)
+                            entry.lang.as_builtin().is_none_or(|builtin| {
+                                check_source_parse_health(src.as_bytes(), builtin)
+                            })
                         });
                     let extracted =
                         extract_raw_imports_from_source(source.as_deref().unwrap_or(""), entry);
