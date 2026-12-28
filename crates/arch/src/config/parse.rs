@@ -23,7 +23,11 @@ pub(super) fn parse_pos_f64(raw: &Value, key: &str) -> Result<f64, KibanError> {
         .as_f64()
         .ok_or_else(|| KibanError::invalid_option("architecture", key, "must be a number"))?;
     if !val.is_finite() || val <= 0.0 {
-        return Err(KibanError::out_of_range(key, val, "must be > 0"));
+        return Err(KibanError::out_of_range(
+            format!("architecture.{key}"),
+            val,
+            "must be > 0",
+        ));
     }
     Ok(val)
 }
