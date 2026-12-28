@@ -10,7 +10,10 @@ use std::{
 use indoc::indoc;
 use kiban_core::{
     pack::BuiltinPackSource,
-    plan::{AuditLevel, CoChangeAllowPair, DEFAULT_NESTED_IGNORE_FILENAME, MigrationRule},
+    plan::{
+        AuditLevel, BoundaryEnforcement, CoChangeAllowPair, DEFAULT_NESTED_IGNORE_FILENAME,
+        MigrationRule, ReexportPolicy, VisibilityPromotion,
+    },
 };
 use rstest::rstest;
 
@@ -194,5 +197,50 @@ fn ignore_block_rejects_invalid_nested_settings(#[case] luau: &str) {
     assert!(
         result.is_err(),
         "invalid nested ignore config must fail: {luau}"
+    );
+}
+
+#[test]
+fn evaluate_plan_loads_refactor_extract_to_file_overrides() {
+    let dir = temp_repo(
+        "extract-file-cfg",
+        r#"configure "refactor" { roi_multiplier = 1.5, extract_to_file = { preserve_headers = false, header_patterns = { go = { "^//go:build\\b", "^// Copyright" } }, reexport_at_origin = "public_only", visibility_promotion = "none", update_callers = false, enforce_boundaries = "warn", allow_existing_target = false } }"#,
+    );
+
+    let plan = evaluate_plan(&dir, &BuiltinPackSource).expect("evaluate plan");
+    let _ = fs::remove_dir_all(&dir);
+    let cfg = plan
+        .resolve_extract_to_file_config()
+        .expect("resolve extract_to_file config");
+    assert!(!cfg.preserve_headers, "preserve_headers override");
+    assert_eq!(cfg.reexport_at_origin, ReexportPolicy::PublicOnly);
+    assert_eq!(cfg.visibility_promotion, VisibilityPromotion::None);
+    assert!(!cfg.update_callers, "update_callers override");
+    assert_eq!(cfg.enforce_boundaries, BoundaryEnforcement::Warn);
+    assert!(!cfg.allow_existing_target, "allow_existing_target override");
+    assert!(
+        cfg.patterns_for_language("go").contains(&"^// Copyright"),
+        "custom go header pattern preserved"
+    );
+}
+
+#[test]
+fn evaluate_plan_layers_dotted_extract_to_file_override() {
+    let dir = temp_repo(
+        "extract-file-dotted",
+        r#"configure "refactor.extract_to_file" { reexport_at_origin = "always", enforce_boundaries = "ignore", header_patterns = { "^// SPDX-License-Identifier:" } }"#,
+    );
+
+    let plan = evaluate_plan(&dir, &BuiltinPackSource).expect("evaluate plan");
+    let _ = fs::remove_dir_all(&dir);
+    let cfg = plan
+        .resolve_extract_to_file_config()
+        .expect("resolve dotted config");
+    assert!(cfg.preserve_headers, "default preserve_headers");
+    assert_eq!(cfg.reexport_at_origin, ReexportPolicy::Always);
+    assert_eq!(cfg.enforce_boundaries, BoundaryEnforcement::Ignore);
+    assert_eq!(
+        cfg.header_patterns.get("*").map(Vec::as_slice),
+        Some(&["^// SPDX-License-Identifier:".to_owned()][..])
     );
 }

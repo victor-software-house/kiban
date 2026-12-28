@@ -2,9 +2,16 @@
 source: crates/cli/tests/it/surface.rs
 expression: __ctl_rendered
 ---
-Usage: kiban refactor [OPTIONS]
+Usage: kiban refactor [OPTIONS] [COMMAND]
 
 Extract shared helpers from clones or syntax templates
+
+Commands
+┌──────────────┬──────────────────────────────────────────────────────────────┐
+│ extract-file ┆ Move top-level items into a new or existing file with import │
+│              ┆ splitting and architecture checks                            │
+│ help         ┆ Print this message or the help of the given subcommand(s)    │
+└──────────────┴──────────────────────────────────────────────────────────────┘
 
 Options
 ┌──┬─────────────────────────┬──────────┬──────────────────────────────────────┐
@@ -24,20 +31,18 @@ Options
 │  ┆ --roi-multiplier        ┆ RATIO    ┆ Override leaf-compression ratio      │
 │  ┆                         ┆          ┆ required to extract a helper [env:   │
 │  ┆                         ┆          ┆ KIBAN_ROI_MULTIPLIER]                │
-│  ┆ --max-total-params      ┆ N        ┆ Override maximum total parameters    │
-│  ┆                         ┆          ┆ allowed on an extracted helper [env: │
-│  ┆                         ┆          ┆ KIBAN_MAX_TOTAL_PARAMS]              │
-│  ┆ --max-divergence-params ┆ N        ┆ Override maximum divergence          │
-│  ┆                         ┆          ┆ parameters allowed on an extracted   │
-│  ┆                         ┆          ┆ helper [env:                         │
+│  ┆ --max-total-params      ┆ N        ┆ Max total params on an extracted     │
+│  ┆                         ┆          ┆ helper [env: KIBAN_MAX_TOTAL_PARAMS] │
+│  ┆ --max-divergence-params ┆ N        ┆ Max divergence params on an          │
+│  ┆                         ┆          ┆ extracted helper [env:               │
 │  ┆                         ┆          ┆ KIBAN_MAX_DIVERGENCE_PARAMS]         │
-│  ┆ --lang                  ┆ LANG     ┆ Optional language key for            │
-│  ┆                         ┆          ┆ `kiban-stm` pattern/replace mode     │
-│  ┆                         ┆          ┆ [env: KIBAN_LANG]                    │
-│  ┆ --pattern               ┆ PATTERN  ┆ Optional concrete-syntax search      │
-│  ┆                         ┆          ┆ pattern [env: KIBAN_PATTERN]         │
-│  ┆ --replace               ┆ TEMPLATE ┆ Optional concrete-syntax replacement │
-│  ┆                         ┆          ┆ template [env: KIBAN_REPLACE]        │
+│  ┆ --lang                  ┆ LANG     ┆ Language key for `kiban-stm`         │
+│  ┆                         ┆          ┆ pattern/replace mode [env:           │
+│  ┆                         ┆          ┆ KIBAN_LANG]                          │
+│  ┆ --pattern               ┆ PATTERN  ┆ Concrete-syntax search pattern [env: │
+│  ┆                         ┆          ┆ KIBAN_PATTERN]                       │
+│  ┆ --replace               ┆ TEMPLATE ┆ Concrete-syntax replacement template │
+│  ┆                         ┆          ┆ [env: KIBAN_REPLACE]                 │
 │  ┆ --lsp                   ┆          ┆ Enable external language server      │
 │  ┆                         ┆          ┆ enrichment for candidate spans [env: │
 │  ┆                         ┆          ┆ KIBAN_LSP]                           │

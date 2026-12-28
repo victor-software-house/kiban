@@ -88,6 +88,7 @@ pub fn build_edit_plan_from_diagnostics(
         ),
         confidence: 1.0,
         files,
+        evidence: None,
     })
 }
 
@@ -252,6 +253,7 @@ pub fn build_format_edit_plan(
         summary: format!("format {} file(s)", files.len()),
         confidence: 1.0,
         files,
+        evidence: None,
     };
     Ok((edit_plan, errors))
 }

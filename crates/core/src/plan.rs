@@ -3,6 +3,7 @@
 mod artifacts;
 mod baseline;
 mod edit_plan;
+mod extract_file;
 mod health;
 mod history;
 mod overlay;
@@ -25,6 +26,10 @@ pub use self::{
         DEFAULT_LINE_WEIGHT, ShapeTraits, StructuralBaseline, TiebreakConfig, weighted_dice_lcs,
     },
     edit_plan::{ByteEdit, DEFAULT_FIX_MIN_CONFIDENCE, EditApplyOutcome, EditPlan, FileEditPlan},
+    extract_file::{
+        BoundaryEnforcement, ExtractToFileConfig, ReexportPolicy, VisibilityPromotion,
+        default_header_patterns,
+    },
     health::{
         DEFAULT_HALF_LIFE_DENSITY, DEFAULT_PRIOR_LINES, DEFAULT_PRIOR_RATE, HealthConfig,
         HealthReport, PillarEvidence, PillarScore, compute_health_score,
@@ -370,6 +375,32 @@ impl Plan {
     /// unknown keys, invalid types, or out-of-range thresholds.
     pub fn resolve_history_config(&self) -> Result<HistoryConfig, KibanError> {
         HistoryConfig::from_plan(self)
+    }
+
+    /// Resolves `refactor.extract_to_file` settings from `configure "refactor"`
+    /// and `configure "refactor.extract_to_file"` overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when an override has unknown keys, wrong types,
+    /// or invalid enum values.
+    pub fn resolve_extract_to_file_config(&self) -> Result<ExtractToFileConfig, KibanError> {
+        let mut cfg = ExtractToFileConfig::default();
+        if let Some(raw_refactor) = self.overrides.get("refactor")
+            && let Some(nested) = raw_refactor
+                .as_object()
+                .and_then(|o| o.get("extract_to_file"))
+        {
+            cfg.apply_json_override(nested)?;
+        }
+        if let Some(raw_direct) = self
+            .overrides
+            .get("refactor.extract_to_file")
+            .or_else(|| self.overrides.get("refactor/extract-to-file"))
+        {
+            cfg.apply_json_override(raw_direct)?;
+        }
+        Ok(cfg)
     }
 
     /// Resolves the active [`SizeBudgetConfig`] from `size_budget { ... }`

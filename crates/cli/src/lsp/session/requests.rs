@@ -6,10 +6,11 @@ use serde_json::Value as JsonValue;
 
 use super::LspSession;
 use crate::lsp::{
-    convert::{full_document_edit, quick_fix_actions, resolve_code_action},
+    convert::full_document_edit,
+    extract_action::{handle_code_action_request, handle_code_action_resolve_request},
     proto::{
-        CodeAction, CodeActionParams, DocumentFormattingParams, LspTextEdit, METHOD_CODE_ACTION,
-        METHOD_CODE_ACTION_RESOLVE, METHOD_FORMATTING,
+        DocumentFormattingParams, LspTextEdit, METHOD_CODE_ACTION, METHOD_CODE_ACTION_RESOLVE,
+        METHOD_FORMATTING,
     },
 };
 
@@ -20,58 +21,19 @@ const INTERNAL_ERROR: i32 = -32603;
 impl LspSession {
     pub(super) fn handle_request(&mut self, req: Request) -> Response {
         match req.method.as_str() {
-            METHOD_CODE_ACTION => self.handle_code_action(req),
-            METHOD_CODE_ACTION_RESOLVE => self.handle_code_action_resolve(req),
+            METHOD_CODE_ACTION => handle_code_action_request(&self.repo_root, &self.documents, req),
+            METHOD_CODE_ACTION_RESOLVE => handle_code_action_resolve_request(
+                &self.repo_root,
+                &self.plan,
+                &self.documents,
+                req,
+            ),
             METHOD_FORMATTING => self.handle_formatting(req),
             other => Response::new_err(
                 req.id,
                 METHOD_NOT_FOUND,
                 format!("unsupported LSP request {other}"),
             ),
-        }
-    }
-
-    fn handle_code_action_resolve(&self, req: Request) -> Response {
-        let action: CodeAction = match serde_json::from_value(req.params) {
-            Ok(parsed) => parsed,
-            Err(err) => {
-                return Response::new_err(req.id, INVALID_PARAMS, format!("invalid params: {err}"));
-            }
-        };
-        let resolved = action
-            .resolve_token
-            .as_ref()
-            .and_then(|token| self.documents.get(token.uri.as_str()))
-            .map_or_else(
-                || action.clone(),
-                |doc| resolve_code_action(&doc.uri, &doc.text, &doc.diagnostics, action.clone()),
-            );
-        match serde_json::to_value(resolved) {
-            Ok(val) => Response::new_ok(req.id, val),
-            Err(err) => Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
-        }
-    }
-
-    fn handle_code_action(&self, req: Request) -> Response {
-        let params: CodeActionParams = match serde_json::from_value(req.params) {
-            Ok(parsed) => parsed,
-            Err(err) => {
-                return Response::new_err(req.id, INVALID_PARAMS, format!("invalid params: {err}"));
-            }
-        };
-        let key = params.text_document.uri.as_str();
-        let actions = self.documents.get(key).map_or_else(Vec::new, |doc| {
-            quick_fix_actions(
-                &self.repo_root,
-                &doc.uri,
-                &doc.text,
-                &doc.diagnostics,
-                params.range,
-            )
-        });
-        match serde_json::to_value(actions) {
-            Ok(val) => Response::new_ok(req.id, val),
-            Err(err) => Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
         }
     }
 

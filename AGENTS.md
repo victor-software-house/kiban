@@ -25,6 +25,8 @@
 9. **Offline build artifacts:** `kiban-index` reads `index.scip` with a small wire reader and checks disk hashes before raising dead-code scores.
    `kiban-engine` reads `cargo`, `tsc`, `go`, and `custom` compiler JSON logs through ignores, inline mutes, baselines, and Static Analysis Results Interchange Format (SARIF) output.
    Keep `crates/cli/src/cli/skill.rs` and [offline-artifacts.md](docs/offline-artifacts.md) in sync when artifact flags or keys change.
+10. **Cross-file `extract-to-file` parity:** `kiban refactor extract-file` and the lazy `refactor.extract` code action in `kiban lsp` share the same planner (`kiban-engine`), boundary simulation (`kiban-arch`), and `refactor.extract_to_file` config schema (`kiban-core`).
+    Preview unified diffs by default and apply writes atomically only with `--apply` or explicit editor code-action resolution.
 
 ## Releases
 

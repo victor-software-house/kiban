@@ -110,6 +110,9 @@ Examples
 │                                       ┆ --dry-run                            │
 │ Preview anti-unification helper       ┆ kiban refactor --dry-run             │
 │ extractions or template refactors     ┆                                      │
+│ Move top-level items into a new or    ┆ kiban refactor extract-file --source │
+│ existing file with import splitting   ┆ src/lib.rs --symbol parse_header     │
+│                                       ┆ --target src/header.rs               │
 │ Dump a concrete syntax tree or test a ┆ kiban ast src/lib.rs --lang rust &&  │
 │ Luau rule in the sandbox              ┆ kiban test-rule                      │
 │                                       ┆ .kiban/checks/rule.luau --inline     │

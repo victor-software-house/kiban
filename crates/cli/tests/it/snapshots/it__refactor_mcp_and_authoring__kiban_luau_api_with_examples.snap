@@ -9,6 +9,9 @@ export type AuditLevel = "ignore" | "warn" | "warning" | "error"
 export type TargetOs = "macos" | "linux"
 export type OutputFormat = "terminal" | "github" | "json" | "sarif"
 export type CompilerJsonFormat = "cargo" | "tsc" | "go" | "custom"
+export type ReexportPolicy = "never" | "public_only" | "always"
+export type VisibilityPromotion = "minimal" | "none"
+export type BoundaryEnforcement = "error" | "warn" | "ignore"
 export type StringOrList = string | { string }
 
 export type RepoSpec = {
@@ -262,6 +265,14 @@ configure "refactor" {
   max_divergence_params = 3,
   best_effort = true,
   prune_dead_writes = true,
+  extract_to_file = {
+    preserve_headers = true,
+    reexport_at_origin = "never",
+    visibility_promotion = "minimal",
+    update_callers = true,
+    enforce_boundaries = "error",
+    allow_existing_target = true,
+  },
 }
 
 configure "arch" {

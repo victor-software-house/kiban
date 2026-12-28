@@ -130,6 +130,7 @@ fn enrich_refactor_replaces_placeholders_from_hover_and_inlay_hint() {
             summary: "enrich".to_owned(),
             confidence: 0.9,
             files: vec![fp],
+            evidence: None,
         }),
     };
 

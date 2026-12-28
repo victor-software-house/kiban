@@ -1,6 +1,7 @@
 //! Plane A boundary rules, policy examples, waivers, and coupling metrics.
 
 mod examples;
+pub mod extract_guard;
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +18,10 @@ use kiban_core::{
 };
 use regex::Regex;
 
-pub use self::examples::validate_policy_examples;
+pub use self::{
+    examples::validate_policy_examples,
+    extract_guard::{BoundaryCheckResult, simulate_extract_boundaries},
+};
 use crate::{
     config::{ArchConfig, ForbiddenRule, IndependenceRule, LayerSpec, ProtectedRule},
     graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole},

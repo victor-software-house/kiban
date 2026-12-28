@@ -3,7 +3,10 @@
 #[cfg(test)]
 mod tests;
 
-use kiban_core::{error::KibanError, plan::Plan};
+use kiban_core::{
+    error::KibanError,
+    plan::{ExtractToFileConfig, Plan},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -31,6 +34,9 @@ pub struct RefactorConfig {
     pub prune_dead_writes: bool,
     /// Minimum AST leaf count inside an extractable body.
     pub min_body_leaves: usize,
+    /// Cross-file item extraction settings (`refactor.extract_to_file`).
+    #[serde(default)]
+    pub extract_to_file: ExtractToFileConfig,
 }
 
 impl Default for RefactorConfig {
@@ -42,6 +48,7 @@ impl Default for RefactorConfig {
             best_effort: true,
             prune_dead_writes: true,
             min_body_leaves: DEFAULT_MIN_BODY_LEAVES,
+            extract_to_file: ExtractToFileConfig::default(),
         }
     }
 }
@@ -100,6 +107,9 @@ impl RefactorConfig {
                             "must be a boolean",
                         )
                     })?;
+                }
+                "extract_to_file" => {
+                    self.extract_to_file.apply_json_override(val)?;
                 }
                 other => {
                     return Err(KibanError::unknown_option("refactor", other));

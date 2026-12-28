@@ -167,6 +167,7 @@ pub fn build_edit_plan_for_file(
         summary: request.summary.to_owned(),
         confidence: if files.is_empty() { 1.0 } else { min_conf },
         files,
+        evidence: None,
     })
 }
 

@@ -622,6 +622,7 @@ fn run_tool_refactor_template(
         ),
         confidence: 0.95,
         files: planned_files,
+        evidence: None,
     };
     let diff = edit_plan.combined_diff();
     Ok((

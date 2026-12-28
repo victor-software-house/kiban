@@ -7,7 +7,10 @@ use kiban::{
             LUAU_TABLES, PHASE1_FUNCTIONS, PHASE2_GLOBALS, find_table, render_std_luau_defs,
         },
         pack::{BUILTIN_PACKS, BuiltinPackSource},
-        plan::{AuditLevel, CompilerJsonFormat, Severity, TargetOs},
+        plan::{
+            AuditLevel, BoundaryEnforcement, CompilerJsonFormat, ReexportPolicy, Severity,
+            TargetOs, VisibilityPromotion,
+        },
     },
     engine::structure::BaselineFile,
     luau::{
@@ -108,6 +111,39 @@ fn enum_luau_literals_round_trip_and_appear_in_std_defs() {
         assert!(
             defs.contains(&format!(r#""{literal}""#)),
             "std.d.luau must include CompilerJsonFormat literal {literal:?}"
+        );
+    }
+
+    for literal in ReexportPolicy::LUAU_LITERALS {
+        assert!(
+            ReexportPolicy::parse(literal).is_ok(),
+            "ReexportPolicy::parse must accept {literal:?}"
+        );
+        assert!(
+            defs.contains(&format!(r#""{literal}""#)),
+            "std.d.luau must include ReexportPolicy literal {literal:?}"
+        );
+    }
+
+    for literal in VisibilityPromotion::LUAU_LITERALS {
+        assert!(
+            VisibilityPromotion::parse(literal).is_ok(),
+            "VisibilityPromotion::parse must accept {literal:?}"
+        );
+        assert!(
+            defs.contains(&format!(r#""{literal}""#)),
+            "std.d.luau must include VisibilityPromotion literal {literal:?}"
+        );
+    }
+
+    for literal in BoundaryEnforcement::LUAU_LITERALS {
+        assert!(
+            BoundaryEnforcement::parse(literal).is_ok(),
+            "BoundaryEnforcement::parse must accept {literal:?}"
+        );
+        assert!(
+            defs.contains(&format!(r#""{literal}""#)),
+            "std.d.luau must include BoundaryEnforcement literal {literal:?}"
         );
     }
 }

@@ -31,6 +31,7 @@ use crate::common::{Suite, fixture_dir, run_kiban_bin, run_kiban_bin_in};
 #[case::arch_help(&["arch", "--help"], "Usage: kiban arch")]
 #[case::arch_dsm_help(&["arch", "dsm", "--help"], "Usage: kiban arch dsm")]
 #[case::refactor_help(&["refactor", "--help"], "Usage: kiban refactor")]
+#[case::refactor_extract_file_help(&["refactor", "extract-file", "--help"], "Usage: kiban refactor extract-file")]
 #[case::ast_help(&["ast", "--help"], "Usage: kiban ast")]
 #[case::test_rule_help(&["test-rule", "--help"], "Usage: kiban test-rule")]
 #[case::luau_api_help(&["luau-api", "--help"], "Usage: kiban luau-api")]
@@ -273,7 +274,7 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
             "map",
             "plan",
             "preflight",
-            "refactor",
+            "refactor_extract-file",
             "rewrite",
             "search",
         ],

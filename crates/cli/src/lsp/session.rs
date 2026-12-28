@@ -50,15 +50,15 @@ enum EvalMode {
     Full,
 }
 
-struct OpenDocument {
-    uri: Uri,
-    rel_path: String,
-    text: String,
+pub(super) struct OpenDocument {
+    pub(super) uri: Uri,
+    pub(super) rel_path: String,
+    pub(super) text: String,
     version: Option<i32>,
     local_diagnostics: Vec<KibanDiagnostic>,
     peer_diagnostics: Vec<KibanDiagnostic>,
     external_diagnostics: Vec<KibanDiagnostic>,
-    diagnostics: Vec<KibanDiagnostic>,
+    pub(super) diagnostics: Vec<KibanDiagnostic>,
     last_published: Option<Vec<LspDiagnostic>>,
     had_syntax_error: bool,
 }

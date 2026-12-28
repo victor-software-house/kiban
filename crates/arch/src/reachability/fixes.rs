@@ -58,6 +58,7 @@ pub fn build_unused_param_fixes(
         summary: format!("prefix unused parameter `{param_name}` with `_` in `{fn_name}`"),
         confidence: 0.98,
         files: vec![prefix_plan],
+        evidence: None,
     };
 
     let mut edits_by_file: BTreeMap<String, (String, Vec<ByteEdit>)> = BTreeMap::new();
@@ -95,6 +96,7 @@ pub fn build_unused_param_fixes(
         ),
         confidence: 0.90,
         files: file_plans,
+        evidence: None,
     });
 
     Ok(DualParamFixes {

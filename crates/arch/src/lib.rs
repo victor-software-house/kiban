@@ -26,7 +26,10 @@ use serde::{Deserialize, Serialize};
 pub use self::{
     config::ArchConfig,
     containment::evaluate_containment,
-    contracts::{evaluate_contracts, validate_policy_examples},
+    contracts::{
+        BoundaryCheckResult, evaluate_contracts, simulate_extract_boundaries,
+        validate_policy_examples,
+    },
     cycles::{
         CycleReport, check_cargo_features, cycle_diagnostics, detect_module_cycles, kosaraju_scc,
     },

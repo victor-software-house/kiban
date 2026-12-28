@@ -59,6 +59,7 @@ pub(super) fn skill_doc() -> SkillDoc {
             "Run a pre-write clash, clone, boundary, and blast-radius gate" => "kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json",
             "Search or preview syntax template rewrites with safe auto-parens" => "kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run",
             "Preview anti-unification helper extractions or template refactors" => "kiban refactor --dry-run",
+            "Move top-level items into a new or existing file with import splitting" => "kiban refactor extract-file --source src/lib.rs --symbol parse_header --target src/header.rs",
             "Dump a concrete syntax tree or test a Luau rule in the sandbox" => "kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'",
             "Print Luau API type definitions with runnable examples" => "kiban luau-api --examples",
             "Apply safe autofixes across changed files" => "kiban fix --changed",
@@ -162,6 +163,12 @@ pub(super) fn skill_doc() -> SkillDoc {
                     li {
                         "Start the embedded symbolic MCP server over stdio with "
                         code("kiban mcp [--tools <mask>]") "."
+                    }
+                    li {
+                        "Move top-level items across files with exact three-way import splitting, header preservation, visibility updates, and architecture checks using "
+                        code("kiban refactor extract-file --source <file> --symbol <name> --target <file>")
+                        " (preview by default; pass " code("--apply") " to write), configured under "
+                        code(r#"configure "refactor" { extract_to_file = { ... } }"#) "."
                     }
                     li {
                         "Opt into external language server enrichment with "
@@ -271,7 +278,7 @@ pub(super) fn command_meta() -> Vec<CommandMeta> {
         "Config, rule evaluation, hook, or I/O failure",
     );
 
-    vec![
+    let mut metas = vec![
         CommandMeta::new(["check"])
             .hints(CommandHints::new().idempotent())
             .error(usage.clone())
@@ -321,6 +328,13 @@ pub(super) fn command_meta() -> Vec<CommandMeta> {
             .hints(CommandHints::new().read_only().idempotent())
             .error(usage.clone())
             .error(runtime.clone()),
+    ];
+    metas.extend(analysis_and_refactor_metas(&usage, &runtime));
+    metas
+}
+
+fn analysis_and_refactor_metas(usage: &ErrorKindDoc, runtime: &ErrorKindDoc) -> Vec<CommandMeta> {
+    vec![
         CommandMeta::new(["map"])
             .hints(CommandHints::new().read_only().idempotent())
             .error(usage.clone())
@@ -349,6 +363,10 @@ pub(super) fn command_meta() -> Vec<CommandMeta> {
             .hints(CommandHints::new().idempotent())
             .error(usage.clone())
             .error(runtime.clone()),
+        CommandMeta::new(["refactor", "extract-file"])
+            .hints(CommandHints::new().idempotent())
+            .error(usage.clone())
+            .error(runtime.clone()),
         CommandMeta::new(["ast"])
             .expose(Exposure::default().hide_from_mcp())
             .hints(CommandHints::new().read_only().idempotent())
@@ -362,7 +380,7 @@ pub(super) fn command_meta() -> Vec<CommandMeta> {
         CommandMeta::new(["luau-api"])
             .expose(Exposure::default().hide_from_mcp())
             .hints(CommandHints::new().read_only().idempotent())
-            .error(usage)
-            .error(runtime),
+            .error(usage.clone())
+            .error(runtime.clone()),
     ]
 }

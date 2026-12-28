@@ -29,10 +29,11 @@ use kiban_luau::loader::has_config;
 pub use self::{
     args::{
         ArchArgs, ArchDsmArgs, ArchSubcommand, ArtifactArgs, AstArgs, CheckArgs, CheckSizeArgs,
-        Cli, Command, CommitMsgArgs, FixArgs, HookArgs, HookCommand, HookCommonArgs,
-        HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs,
-        LspBridgeArgs, LuauApiArgs, MapArgs, McpArgs, NestedIgnoreArgs, PlanArgs, PreflightArgs,
-        RefactorArgs, RewriteArgs, SearchArgs, TestRuleArgs, TrustArgs,
+        Cli, Command, CommitMsgArgs, ExtractFileArgs, FixArgs, HookArgs, HookCommand,
+        HookCommonArgs, HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs,
+        LspArgs, LspBridgeArgs, LuauApiArgs, MapArgs, McpArgs, NestedIgnoreArgs, PlanArgs,
+        PreflightArgs, RefactorArgs, RefactorSubcommand, RewriteArgs, SearchArgs, TestRuleArgs,
+        TrustArgs,
     },
     output::{CheckOutcome, CliOutput, DiagnosticsOutcome, EmptyOutcome, FixOutcome, TrustOutcome},
     size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMetricReport},
