@@ -49,7 +49,10 @@ use self::{
         collect_tree_node_ids, evaluate_rules_bucketed,
     },
 };
-use crate::{checks::Selector, files::compile_glob_set};
+use crate::{
+    checks::{Selector, normalize_id},
+    files::compile_glob_set,
+};
 
 /// Active native rules compiled from a [`Plan`].
 #[derive(Debug)]
@@ -94,19 +97,22 @@ impl CompiledRules {
         #[cfg(feature = "swift")]
         let swift = SwiftRules::from_plan(plan)?;
         let mut custom_by_lang: BTreeMap<Language, Vec<RuleEnum>> = BTreeMap::new();
-        let rule_allows: BTreeMap<String, Vec<String>> = plan
-            .overrides
-            .iter()
-            .filter_map(|(rule_id, cfg)| {
-                let entries: Vec<String> = cfg
-                    .get("allow")
-                    .and_then(Value::as_array)?
-                    .iter()
-                    .filter_map(|item| item.as_str().map(str::to_owned))
-                    .collect();
-                (!entries.is_empty()).then(|| (rule_id.clone(), entries))
-            })
-            .collect();
+        let mut rule_allows: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (rule_id, cfg) in &plan.overrides {
+            let Some(arr) = cfg.get("allow").and_then(Value::as_array) else {
+                continue;
+            };
+            let entries: Vec<String> = arr
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect();
+            if !entries.is_empty() {
+                rule_allows
+                    .entry(normalize_id(rule_id))
+                    .or_default()
+                    .extend(entries);
+            }
+        }
 
         for spec in &plan.rules {
             if spec.has_callback || plan.disabled.contains(&spec.id) {
@@ -134,7 +140,7 @@ impl CompiledRules {
                 .clone()
                 .unwrap_or_else(|| format!("matched rule {}", spec.id));
             let mut allow = spec.allow.clone();
-            if let Some(extra) = rule_allows.get(&spec.id) {
+            if let Some(extra) = rule_allows.get(&normalize_id(&spec.id)) {
                 allow.extend(extra.iter().cloned());
             }
             let selector_kind_id = lang.try_grammar().and_then(|grammar| {
@@ -365,7 +371,7 @@ impl CompiledRules {
         diagnostics
             .into_iter()
             .filter(|diag| {
-                let Some(tokens) = self.rule_allows.get(&diag.rule_id) else {
+                let Some(tokens) = self.rule_allows.get(&normalize_id(&diag.rule_id)) else {
                     return true;
                 };
                 let snippet = source

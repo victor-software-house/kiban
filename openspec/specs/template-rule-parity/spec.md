@@ -8,8 +8,8 @@ Defines native `@std/rust` parity with shared repository syntax rules and promot
 
 ### Requirement: Complete Pattern Rule Parity
 
-`kiban-engine` and `kiban-stm` SHALL ship all `28` remaining pattern rules (`7` Rust, `1` Shell, `10` Nix, `10` Swift) in `@std/*` packs.
-Each rule SHALL accept `.kiban/init.luau` overrides and match legacy `.ast-grep` fixtures.
+`kiban-engine` and `kiban-stm` SHALL ship all `38` template pattern rule IDs (`17` Rust, `1` Shell, `10` Nix, `10` Swift) in `@std/*` packs.
+Each rule SHALL accept `.kiban/init.luau` overrides (`severity`, `allow`, and rule limits) and match legacy `.ast-grep` fixtures.
 
 #### Scenario: Ported Nix and Swift rules match fixtures
 
@@ -18,8 +18,13 @@ Each rule SHALL accept `.kiban/init.luau` overrides and match legacy `.ast-grep`
 
 #### Scenario: Luau override changes ported rule behavior
 
-- **WHEN** `.kiban/init.luau` sets `severity = "warn"` or an `allow` pattern on a ported Rust rule
+- **WHEN** `.kiban/init.luau` sets `severity = "warn"`, threshold limits, or an `allow` pattern on a ported Rust rule
 - **THEN** `kiban check` and `kiban lsp` apply that override together
+
+#### Scenario: Two-tier Rust hygiene rules report warning and error levels
+
+- **WHEN** a Rust block has two early-return guards or a struct projects two fields under default `@std/rust` settings
+- **THEN** `kiban check` reports a `warn` diagnostic, and setting `warn_guards = 0` or `warn_fields = 0` disables the warning tier while preserving the error tier
 
 ### Requirement: Full Structure Check Parity
 

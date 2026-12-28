@@ -26,6 +26,21 @@ use {
 Run `kiban check --format json` and compare hits with the old linter output.
 Tune per-rule caps or globs in `.kiban/init.luau` when a repo needs them.
 
+## Native `@std/rust` Hygiene Rules
+
+`@std/rust` includes native checks for path depth, control-flow ladders, field projection, pass-through wrappers, import grouping, error formatting, and relative climbs.
+Every rule honors `disable`, `severity` (`"error"`, `"warn"`, or `"off"`), and `allow` patterns, plus rule-specific limits:
+
+```luau
+configure "rust/max-path-segments" { max_segments = 2 }
+configure "rust/no-long-if-else-chain" { min_branches = 3, severity = "warn" }
+configure "rust/no-collection-push-ladder" { min_calls = 4, severity = "warn" }
+configure "rust/no-early-return-ladder" { warn_guards = 2, min_guards = 3 }
+configure "rust/no-manual-field-projection" { warn_fields = 2, min_fields = 3 }
+```
+
+Set `warn_guards = 0` or `warn_fields = 0` to keep only the error tier.
+
 ## Stage 2: Turn On Strict Mode
 
 Turn advisory checks into errors once old hits are fixed or baselined.

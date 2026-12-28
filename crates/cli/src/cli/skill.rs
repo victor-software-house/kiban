@@ -67,6 +67,11 @@ pub(super) fn skill_doc() -> SkillDoc {
                 }
                 ul {
                     li {
+                        code("@std/rust")
+                        " ships native Rust hygiene rules (path depth, literal and long branch chains, push and early-return ladders, field projection, passthrough wrappers, repeated use prefixes, stringly errors, and super::super climbs), each configurable via "
+                        code(r#"configure "rust/<rule>" { ... }"#) "."
+                    }
+                    li {
                         code("@std/swift") " and " code("@std/strict-gates")
                         " add native Swift rules and strict error-promotion defaults."
                     }

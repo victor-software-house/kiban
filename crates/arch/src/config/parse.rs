@@ -18,12 +18,16 @@ pub(super) fn parse_bool(raw: &Value, key: &str) -> Result<bool, KibanError> {
         .ok_or_else(|| KibanError::invalid_option("architecture", key, "must be a boolean"))
 }
 
-pub(super) fn parse_pos_f64(raw: &Value, key: &str) -> Result<f64, KibanError> {
+pub(super) fn parse_pos_f64(raw: &Value, section: &str, key: &str) -> Result<f64, KibanError> {
     let val = raw
         .as_f64()
-        .ok_or_else(|| KibanError::invalid_option("architecture", key, "must be a number"))?;
+        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a number"))?;
     if !val.is_finite() || val <= 0.0 {
-        return Err(KibanError::out_of_range(key, val, "must be > 0"));
+        return Err(KibanError::out_of_range(
+            format!("{section}.{key}"),
+            val,
+            "must be > 0",
+        ));
     }
     Ok(val)
 }
@@ -442,14 +446,18 @@ pub(super) fn parse_containment_rules(raw: &Value) -> Result<Vec<ContainmentRule
             parse_str_list(v, "containment.rules[].allow")
         })?;
         let tiers = if let Some(val) = obj.get("tiers") {
-            let list = val
-                .as_array()
-                .ok_or_else(|| KibanError::Plan("tiers must be a list of 1..=3".to_owned()))?;
+            let list = val.as_array().ok_or_else(|| {
+                KibanError::invalid_option(
+                    "containment.rules[]",
+                    "tiers",
+                    "must be a list of 1..=3",
+                )
+            })?;
             let mut parsed = Vec::with_capacity(list.len());
             for t in list {
-                let n = t
-                    .as_u64()
-                    .ok_or_else(|| KibanError::Plan("tier must be 1, 2, or 3".to_owned()))?;
+                let n = t.as_u64().ok_or_else(|| {
+                    KibanError::invalid_option("containment.rules[]", "tiers", "must be 1, 2, or 3")
+                })?;
                 if !(1..=3).contains(&n) {
                     return Err(KibanError::out_of_range(
                         "containment.rules[].tiers",
@@ -465,7 +473,9 @@ pub(super) fn parse_containment_rules(raw: &Value) -> Result<Vec<ContainmentRule
         };
         let min_similarity = obj
             .get("min_similarity")
-            .map_or(Ok(0.75), |v| parse_pos_f64(v, "min_similarity"))?
+            .map_or(Ok(0.75), |v| {
+                parse_pos_f64(v, "containment.rules[]", "min_similarity")
+            })?
             .clamp(0.05, 1.0);
         let because = obj
             .get("because")
