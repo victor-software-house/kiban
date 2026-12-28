@@ -38,6 +38,8 @@ pub(super) const SEVERITY_WARNING: u8 = 2;
 pub(super) const CODE_ACTION_KIND_QUICKFIX: &str = "quickfix";
 /// LSP `CodeActionKind.RefactorExtract` (`"refactor.extract"`).
 pub(super) const CODE_ACTION_KIND_REFACTOR_EXTRACT: &str = "refactor.extract";
+/// LSP `CodeActionKind.SourceOrganizeImports` (`"source.organizeImports"`).
+pub(super) const CODE_ACTION_KIND_ORGANIZE_IMPORTS: &str = "source.organizeImports";
 
 /// Document URI string (`file://...`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -73,10 +75,13 @@ pub(super) struct WorkspaceFolder {
     pub(super) uri: Uri,
 }
 
-/// LSP 3.17 `CodeActionOptions` advertising lazy `codeAction/resolve`.
+/// LSP 3.17 `CodeActionOptions` advertising supported categories and lazy
+/// `codeAction/resolve`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CodeActionOptions {
+    #[serde(rename = "codeActionKinds")]
+    pub(super) supported_categories: Vec<String>,
     pub(super) resolve_provider: bool,
 }
 
@@ -222,6 +227,12 @@ pub(super) struct CodeActionResolveToken {
     pub(super) expected_content_hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) diagnostic_index: Option<usize>,
+    #[serde(
+        rename = "actionKind",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) action_category: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) extract_rel_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -319,12 +330,22 @@ pub(super) struct PublishDiagnosticsParams {
     pub(super) version: Option<i32>,
 }
 
+/// LSP 3.17 `CodeActionContext` subset read by `kiban lsp`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CodeActionContext {
+    #[serde(default)]
+    pub(super) only: Option<Vec<String>>,
+}
+
 /// LSP 3.17 `CodeActionParams`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CodeActionParams {
     pub(super) text_document: TextDocumentIdentifier,
     pub(super) range: Range,
+    #[serde(default)]
+    pub(super) context: CodeActionContext,
 }
 
 /// LSP 3.17 `DocumentFormattingParams`.

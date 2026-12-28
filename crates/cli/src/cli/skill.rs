@@ -62,6 +62,7 @@ pub(super) fn skill_doc() -> SkillDoc {
             "Move top-level items into a new or existing file with import splitting" => "kiban refactor extract-file --source src/lib.rs --symbol parse_header --target src/header.rs",
             "Dump a concrete syntax tree or test a Luau rule in the sandbox" => "kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'",
             "Print Luau API type definitions with runnable examples" => "kiban luau-api --examples",
+            "Preview style-preserving import organization diffs" => "kiban fix --organize-imports --dry-run",
             "Apply safe autofixes across changed files" => "kiban fix --changed",
             "Regenerate merged Luau type declarations and JSON Schema" => "kiban ide setup --json",
             "Check a stripped release binary against size caps" => "kiban check-size target/release/kiban --json",
@@ -86,6 +87,16 @@ pub(super) fn skill_doc() -> SkillDoc {
                     li {
                         code("@std/swift") " and " code("@std/strict-gates")
                         " add native Swift rules and strict error-promotion defaults."
+                    }
+                    li {
+                        "Configure style-preserving import organization and cycle-safe auto-import ranking via "
+                        code("organize_imports { ... }")
+                        " or "
+                        code(r#"configure "imports" { organize = { ... }, auto_import = { ... } }"#)
+                        ", with CLI and "
+                        code("KIBAN_*")
+                        " overrides "
+                        code(["--organize-imports", "--import-groups", "--import-sort"]) "."
                     }
                     li {
                         code(".config/kiban/packs/") " and " code(".kiban/packs/")
@@ -120,7 +131,14 @@ pub(super) fn skill_doc() -> SkillDoc {
                     li {
                         "Start the language server over stdio with "
                         code("kiban lsp [--dir <path>]")
-                        ". Editing a nested " code(".kibanignore")
+                        " (supports "
+                        code("source.organizeImports")
+                        " code actions matching "
+                        code("kiban check")
+                        " and "
+                        code("kiban fix")
+                        "). Editing a nested "
+                        code(".kibanignore")
                         " resets only that folder subtree and refreshes open buffers in place."
                     }
                     li {

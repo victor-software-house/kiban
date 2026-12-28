@@ -1,6 +1,7 @@
 //! Clap command grammar for `kiban`.
 
 mod artifacts;
+mod imports;
 mod refactor;
 
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use kiban_lsp_client::CliLspOverride;
 
 pub use self::{
     artifacts::ArtifactArgs,
+    imports::OrganizeImportsArgs,
     refactor::{ExtractFileArgs, RefactorArgs, RefactorSubcommand},
 };
 use super::usage_error;
@@ -279,6 +281,9 @@ pub struct CheckArgs {
     /// Nested per-folder ignore file flags.
     #[command(flatten)]
     pub nested_ignore: NestedIgnoreArgs,
+    /// Style-preserving import organization flags.
+    #[command(flatten)]
+    pub imports: OrganizeImportsArgs,
     /// Optional rule, check, or group selectors (for example `rust/*`).
     #[arg(value_name = "SELECTOR")]
     pub selectors: Vec<String>,
@@ -302,6 +307,9 @@ pub struct FixArgs {
     /// Nested per-folder ignore file flags.
     #[command(flatten)]
     pub nested_ignore: NestedIgnoreArgs,
+    /// Style-preserving import organization flags.
+    #[command(flatten)]
+    pub imports: OrganizeImportsArgs,
 }
 
 /// Arguments for `kiban commit-msg`.

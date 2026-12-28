@@ -12,13 +12,15 @@ use kiban_core::{
     pack::BuiltinPackSource,
     plan::{
         AuditLevel, BoundaryEnforcement, CoChangeAllowPair, DEFAULT_NESTED_IGNORE_FILENAME,
-        MigrationRule, ReexportPolicy, VisibilityPromotion,
+        ImportComparator, ImportGroupStrategy, ImportSortMode, MigrationRule, ReexportPolicy,
+        VisibilityPromotion,
     },
 };
 use rstest::rstest;
 
 use self::fixture::SandboxDir;
 use super::evaluate_plan;
+use crate::luaurc::tests::fixture::TestDir;
 
 #[test]
 fn luau_configure_history_populates_all_knobs_and_empty_tables() {
@@ -242,5 +244,47 @@ fn evaluate_plan_layers_dotted_extract_to_file_override() {
     assert_eq!(
         cfg.header_patterns.get("*").map(Vec::as_slice),
         Some(&["^// SPDX-License-Identifier:".to_owned()][..])
+    );
+}
+
+#[test]
+fn luau_organize_imports_and_configure_imports_resolve_overrides() {
+    let dir = TestDir::new("imports-override");
+    let _ = dir.write(
+        "kiban.luau",
+        r#"configure "imports" { organize = { enabled = true, group_strategy = "rules", default_sort_mode = "natural", min_sort_confidence = 0.80 }, auto_import = { rank_weights = { direct_over_barrel = 150.0 }, preferred_paths = { "src/core/**" } } }; organize_imports { sort_mode = "lex_sensitive", remove_unused = true }"#,
+    );
+
+    let plan = evaluate_plan(dir.path(), &BuiltinPackSource).expect("evaluate plan");
+    let cfg = plan.resolve_imports_config().expect("resolve imports");
+    assert!(cfg.organize.enabled);
+    assert_eq!(cfg.organize.group_strategy, ImportGroupStrategy::Rules);
+    assert_eq!(cfg.organize.sort_mode, ImportSortMode::LexSensitive);
+    assert_eq!(cfg.organize.default_sort_mode, ImportComparator::Natural);
+    assert_eq!(
+        cfg.organize.min_sort_confidence.to_bits(),
+        0.80_f64.to_bits()
+    );
+    assert!(cfg.organize.remove_unused);
+    assert_eq!(
+        cfg.auto_import.rank_weights.direct_over_barrel.to_bits(),
+        150.0_f64.to_bits()
+    );
+    assert_eq!(cfg.auto_import.preferred_paths, vec!["src/core/**"]);
+}
+
+#[test]
+fn luau_organize_imports_rejects_invalid_confidence_in_phase1() {
+    let dir = TestDir::new("imports-bad-conf");
+    let _ = dir.write(
+        "kiban.luau",
+        "organize_imports { min_sort_confidence = 0.25 }\n",
+    );
+
+    let err = evaluate_plan(dir.path(), &BuiltinPackSource)
+        .expect_err("out-of-range min_sort_confidence must fail in Phase 1");
+    assert!(
+        err.to_string().contains("min_sort_confidence"),
+        "error should name min_sort_confidence: {err}"
     );
 }

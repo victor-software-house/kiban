@@ -1,8 +1,8 @@
 use super::{
     LuauField, LuauTable,
     phase1::{
-        artifacts, check, compiler_json, compiler_json_mapping, component, ignore, overlay,
-        profile, repo, rule, sanity, size_budget, tool,
+        artifacts, check, compiler_json, compiler_json_mapping, component, ignore,
+        organize_imports, overlay, profile, repo, rule, sanity, size_budget, tool,
     },
     phase2::{
         cargo, check_ctx, diag_input, env, fs, git, json, proc, proc_result, syntax_node, toml,
@@ -385,6 +385,80 @@ pub const LUAU_TABLES: &[LuauTable] = &[
             LuauField {
                 name: artifacts::TRUST_UNVERIFIED_HASHES,
                 annotation: "boolean?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "AutoImportSpec",
+        fields: &[
+            LuauField {
+                name: organize_imports::PREFER_DIRECT_OVER_BARREL,
+                annotation: "boolean?",
+            },
+            LuauField {
+                name: organize_imports::AVOID_SCC_CYCLES,
+                annotation: "boolean?",
+            },
+            LuauField {
+                name: organize_imports::RANK_WEIGHTS,
+                annotation: "{ [string]: number }?",
+            },
+            LuauField {
+                name: organize_imports::PREFERRED_PATHS,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: organize_imports::AVOIDED_PATHS,
+                annotation: "{ string }?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "OrganizeImportsSpec",
+        fields: &[
+            LuauField {
+                name: organize_imports::ENABLED,
+                annotation: "boolean?",
+            },
+            LuauField {
+                name: organize_imports::GROUP_STRATEGY,
+                annotation: "ImportGroupStrategy?",
+            },
+            LuauField {
+                name: organize_imports::GROUPS,
+                annotation: "{ any }?",
+            },
+            LuauField {
+                name: organize_imports::SORT_MODE,
+                annotation: "ImportSortMode?",
+            },
+            LuauField {
+                name: organize_imports::DEFAULT_SORT_MODE,
+                annotation: "ImportComparator?",
+            },
+            LuauField {
+                name: organize_imports::MIN_SORT_CONFIDENCE,
+                annotation: "number?",
+            },
+            LuauField {
+                name: organize_imports::AUTO_SORT_TIEBREAK,
+                annotation: "{ ImportComparator }?",
+            },
+            LuauField {
+                name: organize_imports::SIDE_EFFECT_BOUNDARY,
+                annotation: "boolean?",
+            },
+            LuauField {
+                name: organize_imports::MERGE_DUPLICATES,
+                annotation: "boolean?",
+            },
+            LuauField {
+                name: organize_imports::REMOVE_UNUSED,
+                annotation: "boolean?",
+            },
+            LuauField {
+                name: organize_imports::AUTO_IMPORT,
+                annotation: "AutoImportSpec?",
             },
         ],
     },

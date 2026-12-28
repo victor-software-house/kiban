@@ -21,7 +21,9 @@ const INTERNAL_ERROR: i32 = -32603;
 impl LspSession {
     pub(super) fn handle_request(&mut self, req: Request) -> Response {
         match req.method.as_str() {
-            METHOD_CODE_ACTION => handle_code_action_request(&self.repo_root, &self.documents, req),
+            METHOD_CODE_ACTION => {
+                handle_code_action_request(&self.repo_root, &self.plan, &self.documents, req)
+            }
             METHOD_CODE_ACTION_RESOLVE => handle_code_action_resolve_request(
                 &self.repo_root,
                 &self.plan,

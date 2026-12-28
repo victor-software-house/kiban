@@ -8,8 +8,9 @@ use kiban::{
         },
         pack::{BUILTIN_PACKS, BuiltinPackSource},
         plan::{
-            AuditLevel, BoundaryEnforcement, CompilerJsonFormat, ReexportPolicy, Severity,
-            TargetOs, VisibilityPromotion,
+            AuditLevel, BoundaryEnforcement, CompilerJsonFormat, ImportComparator,
+            ImportGroupStrategy, ImportSortMode, ReexportPolicy, Severity, TargetOs,
+            VisibilityPromotion,
         },
     },
     engine::structure::BaselineFile,
@@ -55,97 +56,84 @@ fn baseline_schema_matches_baseline_file_serde_keys() {
     );
 }
 
+fn assert_luau_literals<T, E>(
+    defs: &str,
+    type_name: &str,
+    literals: &[&str],
+    parse: fn(&str) -> Result<T, E>,
+) {
+    for literal in literals {
+        assert!(
+            parse(literal).is_ok(),
+            "{type_name}::parse must accept {literal:?}"
+        );
+        assert!(
+            defs.contains(&format!(r#""{literal}""#)),
+            "std.d.luau must include {type_name} literal {literal:?}"
+        );
+    }
+}
+
 #[test]
 fn enum_luau_literals_round_trip_and_appear_in_std_defs() {
     let defs = render_std_luau_defs();
 
-    for literal in Severity::LUAU_LITERALS {
-        assert!(
-            Severity::parse(literal).is_ok(),
-            "Severity::parse must accept {literal:?}"
-        );
-        assert!(
-            defs.contains(&format!(r#""{literal}""#)),
-            "std.d.luau must include Severity literal {literal:?}"
-        );
-    }
-
-    for literal in TargetOs::LUAU_LITERALS {
-        assert!(
-            TargetOs::parse(literal).is_ok(),
-            "TargetOs::parse must accept {literal:?}"
-        );
-        assert!(
-            defs.contains(&format!(r#""{literal}""#)),
-            "std.d.luau must include TargetOs literal {literal:?}"
-        );
-    }
-
-    for literal in OutputFormat::LUAU_LITERALS {
-        assert!(
-            OutputFormat::parse(literal).is_ok(),
-            "OutputFormat::parse must accept {literal:?}"
-        );
-        assert!(
-            defs.contains(&format!(r#""{literal}""#)),
-            "std.d.luau must include OutputFormat literal {literal:?}"
-        );
-    }
-
-    for literal in AuditLevel::LUAU_LITERALS {
-        assert!(
-            AuditLevel::parse(literal).is_ok(),
-            "AuditLevel::parse must accept {literal:?}"
-        );
-        assert!(
-            defs.contains(&format!(r#""{literal}""#)),
-            "std.d.luau must include AuditLevel literal {literal:?}"
-        );
-    }
-
-    for literal in CompilerJsonFormat::LUAU_LITERALS {
-        assert!(
-            CompilerJsonFormat::parse(literal).is_ok(),
-            "CompilerJsonFormat::parse must accept {literal:?}"
-        );
-        assert!(
-            defs.contains(&format!(r#""{literal}""#)),
-            "std.d.luau must include CompilerJsonFormat literal {literal:?}"
-        );
-    }
-
-    for literal in ReexportPolicy::LUAU_LITERALS {
-        assert!(
-            ReexportPolicy::parse(literal).is_ok(),
-            "ReexportPolicy::parse must accept {literal:?}"
-        );
-        assert!(
-            defs.contains(&format!(r#""{literal}""#)),
-            "std.d.luau must include ReexportPolicy literal {literal:?}"
-        );
-    }
-
-    for literal in VisibilityPromotion::LUAU_LITERALS {
-        assert!(
-            VisibilityPromotion::parse(literal).is_ok(),
-            "VisibilityPromotion::parse must accept {literal:?}"
-        );
-        assert!(
-            defs.contains(&format!(r#""{literal}""#)),
-            "std.d.luau must include VisibilityPromotion literal {literal:?}"
-        );
-    }
-
-    for literal in BoundaryEnforcement::LUAU_LITERALS {
-        assert!(
-            BoundaryEnforcement::parse(literal).is_ok(),
-            "BoundaryEnforcement::parse must accept {literal:?}"
-        );
-        assert!(
-            defs.contains(&format!(r#""{literal}""#)),
-            "std.d.luau must include BoundaryEnforcement literal {literal:?}"
-        );
-    }
+    assert_luau_literals(&defs, "Severity", Severity::LUAU_LITERALS, Severity::parse);
+    assert_luau_literals(&defs, "TargetOs", TargetOs::LUAU_LITERALS, TargetOs::parse);
+    assert_luau_literals(
+        &defs,
+        "OutputFormat",
+        OutputFormat::LUAU_LITERALS,
+        OutputFormat::parse,
+    );
+    assert_luau_literals(
+        &defs,
+        "AuditLevel",
+        AuditLevel::LUAU_LITERALS,
+        AuditLevel::parse,
+    );
+    assert_luau_literals(
+        &defs,
+        "CompilerJsonFormat",
+        CompilerJsonFormat::LUAU_LITERALS,
+        CompilerJsonFormat::parse,
+    );
+    assert_luau_literals(
+        &defs,
+        "ReexportPolicy",
+        ReexportPolicy::LUAU_LITERALS,
+        ReexportPolicy::parse,
+    );
+    assert_luau_literals(
+        &defs,
+        "VisibilityPromotion",
+        VisibilityPromotion::LUAU_LITERALS,
+        VisibilityPromotion::parse,
+    );
+    assert_luau_literals(
+        &defs,
+        "BoundaryEnforcement",
+        BoundaryEnforcement::LUAU_LITERALS,
+        BoundaryEnforcement::parse,
+    );
+    assert_luau_literals(
+        &defs,
+        "ImportGroupStrategy",
+        ImportGroupStrategy::LUAU_LITERALS,
+        ImportGroupStrategy::parse,
+    );
+    assert_luau_literals(
+        &defs,
+        "ImportSortMode",
+        ImportSortMode::LUAU_LITERALS,
+        ImportSortMode::parse,
+    );
+    assert_luau_literals(
+        &defs,
+        "ImportComparator",
+        ImportComparator::LUAU_LITERALS,
+        ImportComparator::parse,
+    );
 }
 
 #[test]

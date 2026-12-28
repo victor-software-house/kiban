@@ -39,7 +39,11 @@ pub use self::{
         extract_call_site_bags,
     },
     dsm::{DsmMatrix, DsmOptions, build_dsm, render_dsm_ascii, render_dsm_html},
-    graph::{EvidenceSummary, ModuleEdge, ModuleGraph, ModuleNode, ModuleRole, StubEdgeCache},
+    graph::{
+        AutoImportRankResult, CanonicalExportIndex, CanonicalSymbolGroup, EvidenceSummary,
+        ExportCandidate, ModuleEdge, ModuleGraph, ModuleNode, ModuleRole, RankedImportCandidate,
+        SccReachability, StubEdgeCache, compute_import_specifier, rank_auto_imports,
+    },
     history::{
         CO_CHANGE_RULE_ID, CoChangeMap, CoChangeSource, FileCoChangeStat, HistoryReport,
         MIGRATION_HEURISTIC_RULE_ID, MIGRATION_RULE_ID, PairCoChangeStat, SHALLOW_HISTORY_RULE_ID,

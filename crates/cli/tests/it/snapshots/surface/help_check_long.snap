@@ -137,6 +137,19 @@ Options
 │  ┆                           ┆             ┆ the repo root for nested ignore │
 │  ┆                           ┆             ┆ walking [env:                   │
 │  ┆                           ┆             ┆ KIBAN_NESTED_IGNORE_MAX_DEPTH]  │
+│  ┆ --organize-imports        ┆             ┆ Organize imports using          │
+│  ┆                           ┆             ┆ style-preserving grouping and   │
+│  ┆                           ┆             ┆ sort detection [env:            │
+│  ┆                           ┆             ┆ KIBAN_ORGANIZE_IMPORTS]         │
+│  ┆ --import-groups           ┆ STRATEGY    ┆ Import grouping strategy        │
+│  ┆                           ┆             ┆ (`preserve_blank_lines` or      │
+│  ┆                           ┆             ┆ `rules`) [env:                  │
+│  ┆                           ┆             ┆ KIBAN_IMPORT_GROUPS]            │
+│  ┆ --import-sort             ┆ MODE        ┆ Import sort mode (`auto`,       │
+│  ┆                           ┆             ┆ `lex_sensitive`,                │
+│  ┆                           ┆             ┆ `lex_insensitive`, `natural`,   │
+│  ┆                           ┆             ┆ `path_depth`, or `none`) [env:  │
+│  ┆                           ┆             ┆ KIBAN_IMPORT_SORT]              │
 └──┴───────────────────────────┴─────────────┴─────────────────────────────────┘
 
 Output

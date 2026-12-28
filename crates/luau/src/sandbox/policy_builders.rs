@@ -1,13 +1,14 @@
 //! Phase 1 Luau builders for `ignore`, `sanity`, and legacy `exclude`
 //! rejection.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 use kiban_core::{
     error::KibanError,
     luau_api::phase1::{self, ignore, rule, sanity},
     plan::{
-        AuditLevel, IgnoreConfig, IgnoreEntry, validate_metadata_key, validate_nested_filename,
+        AuditLevel, IgnoreConfig, IgnoreEntry, ImportsOverride, validate_metadata_key,
+        validate_nested_filename,
     },
 };
 use mlua::{Error as LuaError, Lua, Table, Value};
@@ -15,7 +16,7 @@ use serde_json::Value as JsonValue;
 
 use super::{
     artifacts_builder::bind_artifacts,
-    builders::{read_luau_string_list, read_string_or_list},
+    builders::{lua_table_to_json, read_luau_string_list, read_string_or_list},
 };
 use crate::sandbox::PlanBuilder;
 
@@ -27,6 +28,7 @@ pub(super) fn bind_policy_builders(
     bind_legacy_exclude_rejection(lua)?;
     bind_sanity(lua, state)?;
     bind_artifacts(lua, state)?;
+    bind_organize_imports(lua, state)?;
     Ok(())
 }
 
@@ -184,6 +186,33 @@ fn bind_sanity(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
                             )
                         })?;
                 }
+                Ok(())
+            })
+            .map_err(|err| KibanError::luau(None, err.to_string()))?,
+        )
+        .map_err(|err| KibanError::luau(None, err.to_string()))
+}
+
+fn bind_organize_imports(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            phase1::ORGANIZE_IMPORTS,
+            lua.create_function(move |_, tbl: Table| {
+                let mut visited = BTreeSet::new();
+                let json = lua_table_to_json(&tbl, 0, &mut visited)?;
+                let parsed = ImportsOverride::from_flat_organize_json(&json)
+                    .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+                // Validate eagerly so bad confidence or rank weights fail in
+                // Phase 1.
+                let _ = parsed
+                    .resolve()
+                    .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+                st.borrow_mut()
+                    .plan
+                    .imports
+                    .get_or_insert_with(ImportsOverride::default)
+                    .merge_from(&parsed);
                 Ok(())
             })
             .map_err(|err| KibanError::luau(None, err.to_string()))?,

@@ -5,6 +5,7 @@ pub mod duplicates;
 pub mod extract_file;
 pub mod fix;
 pub mod ide;
+pub mod imports;
 mod options;
 mod remote_cache;
 
@@ -24,7 +25,7 @@ use kiban_core::{
     },
     diagnostic::{Diagnostic, sort_diagnostics},
     error::KibanError,
-    plan::{AuditLevel, DisableConfig, IgnoreConfig, Plan},
+    plan::{AuditLevel, DisableConfig, IgnoreConfig, OrganizeImportsConfig, Plan, Severity},
     private_io::ParentDirPolicy,
     trust::TrustLevel,
 };
@@ -41,6 +42,9 @@ pub use self::options::{CheckOptions, CheckOptionsBuilder, CheckReport};
 use self::{
     duplicates::{
         BaselineErrors, DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions,
+    },
+    imports::{
+        ORGANIZE_IMPORTS_RULE, maybe_organize_imports_diagnostic, supports_import_organization,
     },
     options::{CacheState, DuplicateMode, StructureMode},
     remote_cache::{load_eval_cache, open_remote_cache, save_cache_if_needed},
@@ -159,6 +163,8 @@ pub fn run_check(
 ) -> Result<CheckReport, KibanError> {
     let start = Instant::now();
     let rules = CompiledRules::from_plan(plan)?;
+    let organize_cfg = plan.resolve_imports_config()?.organize;
+    let organize_severity = if plan.is_strict() { Severity::Error } else { Severity::Warn };
     let structure_mode = resolve_structure_mode(plan, options);
     let duplicate_mode = if is_duplicates_enabled(plan) {
         DuplicateMode::Enabled
@@ -192,6 +198,8 @@ pub fn run_check(
         structure_mode,
         duplicate_mode,
         duplicate_runner: duplicate_runner.as_ref(),
+        organize_cfg: &organize_cfg,
+        organize_severity,
         cache: &cache,
         generated_cfg: &generated_cfg,
         disable_cfg: &disable_cfg,
@@ -577,6 +585,8 @@ struct FileEvalContext<'a> {
     structure_mode: StructureMode,
     duplicate_mode: DuplicateMode,
     duplicate_runner: Option<&'a DuplicateRunner>,
+    organize_cfg: &'a OrganizeImportsConfig,
+    organize_severity: Severity,
     cache: &'a EvalCache,
     generated_cfg: &'a GeneratedFilterConfig,
     disable_cfg: &'a DisableConfig,
@@ -640,7 +650,7 @@ fn try_cached_outcome(
     lang: Language,
     digest: &str,
 ) -> Option<FileOutcome> {
-    if ctx.timings {
+    if ctx.timings || ctx.organize_cfg.enabled {
         return None;
     }
     let cached = ctx.cache.lookup_full(&file.display_path, digest)?;
@@ -672,6 +682,7 @@ fn evaluate_one_file(
         ctx.selectors,
         ctx.structure_mode,
         ctx.duplicate_runner,
+        ctx.organize_cfg,
     )?
     .and_then(|lang| lang.try_grammar().map(|grammar| (lang, grammar))) else {
         return Ok(None);
@@ -716,7 +727,7 @@ fn evaluate_parsed_file(
     if ctx.duplicate_mode == DuplicateMode::Enabled {
         strip_duplicate_suppressions(&mut suppressions);
     }
-    let (raw_diags, timings) = if ctx.timings {
+    let (mut raw_diags, timings) = if ctx.timings {
         ctx.rules
             .evaluate_tree_timed(lang, &file.display_path, tree, source)
     } else {
@@ -726,6 +737,16 @@ fn evaluate_parsed_file(
             BTreeMap::new(),
         )
     };
+    if let Some(diag) = maybe_organize_imports_diagnostic(
+        lang,
+        &file.display_path,
+        tree,
+        source,
+        ctx.organize_cfg,
+        ctx.organize_severity,
+    ) {
+        raw_diags.push(diag);
+    }
     let diagnostics = apply_suppressions_with_config(
         &file.display_path,
         &suppressions,
@@ -750,11 +771,18 @@ fn detect_active_language(
     selectors: &[Selector],
     structure_mode: StructureMode,
     duplicate_runner: Option<&DuplicateRunner>,
+    organize_cfg: &OrganizeImportsConfig,
 ) -> Result<Option<Language>, KibanError> {
+    let organize_active = organize_cfg.enabled
+        && (selectors.is_empty()
+            || selectors
+                .iter()
+                .any(|sel| sel.matches_id(ORGANIZE_IMPORTS_RULE)));
     if let Some(lang) = Language::from_path(path) {
         let active = rules.may_match_selectors(lang, selectors)
             || (lang == Language::Rust && structure_mode == StructureMode::Enabled)
-            || duplicate_runner.is_some_and(|runner| runner.accepts(lang, display_path));
+            || duplicate_runner.is_some_and(|runner| runner.accepts(lang, display_path))
+            || (organize_active && supports_import_organization(lang));
         return Ok(active.then_some(lang));
     }
     let bash_needed = rules.may_match_selectors(Language::Bash, selectors)

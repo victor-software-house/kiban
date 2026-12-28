@@ -63,6 +63,8 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `dry-run`                 | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false                                         |
 | `fix`                     | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                                                          |
 | `generated`               | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false                                           |
+| `import-groups`           | `string`  | no       | Import grouping strategy (`preserve_blank_lines` or `rules`)                                                                 |
+| `import-sort`             | `string`  | no       | Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`)                            |
 | `lookup-table`            | `array`   | no       | Offline lookup table path or glob for symbols and subtypes (repeatable)                                                      |
 | `lsp`                     | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false                                               |
 | `migration-guard`         | `boolean` | no       | Enable declarative and heuristic unfinished-migration guards; default: false                                                 |
@@ -80,6 +82,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `on-stale-artifact`       | `string`  | no       | Override stale-artifact policy (`ignore`, `warn`, or `error`)                                                                |
 | `on-unused-disable`       | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                                                           |
 | `on-unused-ignore`        | `string`  | no       | Override unused-ignore audit level (`ignore`, `warn`, or `error`)                                                            |
+| `organize-imports`        | `boolean` | no       | Organize imports using style-preserving grouping and sort detection; default: false                                          |
 | `profile`                 | `string`  | no       | Named profile from `kiban.luau` or `.kiban/*.luau`                                                                           |
 | `prune-suppressions`      | `boolean` | no       | Lower saved counts in `.kiban/suppressions.toml` to match live hits; default: false                                          |
 | `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                                                            |
@@ -91,17 +94,20 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban fix`
 
-| Key                       | Type      | Required | Details                                                                                |
-| ------------------------- | --------- | -------- | -------------------------------------------------------------------------------------- |
-| `changed`                 | `boolean` | no       | Fix only files changed against the default branch; default: false                      |
-| `dir`                     | `string`  | no       | Repo root path (defaults to current dir)                                               |
-| `dry-run`                 | `boolean` | no       | Preview edits as unified diffs without writing files to disk; default: false           |
-| `min-confidence`          | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits                       |
-| `nested-ignore`           | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false  |
-| `nested-ignore-file`      | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)           |
-| `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                  |
-| `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false |
-| `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                      |
+| Key                       | Type      | Required | Details                                                                                           |
+| ------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `changed`                 | `boolean` | no       | Fix only files changed against the default branch; default: false                                 |
+| `dir`                     | `string`  | no       | Repo root path (defaults to current dir)                                                          |
+| `dry-run`                 | `boolean` | no       | Preview edits as unified diffs without writing files to disk; default: false                      |
+| `import-groups`           | `string`  | no       | Import grouping strategy (`preserve_blank_lines` or `rules`)                                      |
+| `import-sort`             | `string`  | no       | Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`) |
+| `min-confidence`          | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits                                  |
+| `nested-ignore`           | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false             |
+| `nested-ignore-file`      | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)                      |
+| `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                             |
+| `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false            |
+| `organize-imports`        | `boolean` | no       | Organize imports using style-preserving grouping and sort detection; default: false               |
+| `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                                 |
 
 #### `kiban commit-msg`
 
@@ -348,6 +354,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | Move top-level items into a new or existing file with import splitting | `kiban refactor extract-file --source src/lib.rs --symbol parse_header --target src/header.rs`       |
 | Dump a concrete syntax tree or test a Luau rule in the sandbox         | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
 | Print Luau API type definitions with runnable examples                 | `kiban luau-api --examples`                                                                          |
+| Preview style-preserving import organization diffs                     | `kiban fix --organize-imports --dry-run`                                                             |
 | Apply safe autofixes across changed files                              | `kiban fix --changed`                                                                                |
 | Regenerate merged Luau type declarations and JSON Schema               | `kiban ide setup --json`                                                                             |
 | Check a stripped release binary against size caps                      | `kiban check-size target/release/kiban --json`                                                       |
@@ -384,6 +391,7 @@ Built-in `@std/*` packs always take precedence over external packs with the same
 
 - `@std/rust` ships native Rust hygiene rules (path depth, literal and long branch chains, push and early-return ladders, field projection, passthrough wrappers, repeated use prefixes, stringly errors, and super::super climbs), each configurable via `configure "rust/<rule>" { ... }`.
 - `@std/swift` and `@std/strict-gates` add native Swift rules and strict error-promotion defaults.
+- Configure style-preserving import organization and cycle-safe auto-import ranking via `organize_imports { ... }` or `configure "imports" { organize = { ... }, auto_import = { ... } }`, with CLI and `KIBAN_*` overrides `--organize-imports`, `--import-groups`, `--import-sort`.
 - `.config/kiban/packs/` and `.kiban/packs/` inside the repository
 - `.pm/kiban/` and `$PM_STATE_DIR/env/<hash>/kiban/` (managed by `pm`)
 - `$KIBAN_PACKS_DIR`
@@ -398,7 +406,7 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 ### IDE setup and LSP server
 
 - Run `kiban ide setup --json` to regenerate merged Luau type declarations and the baseline JSON Schema.
-- Start the language server over stdio with `kiban lsp [--dir <path>]`. Editing a nested `.kibanignore` resets only that folder subtree and refreshes open buffers in place.
+- Start the language server over stdio with `kiban lsp [--dir <path>]` (supports `source.organizeImports` code actions matching `kiban check` and `kiban fix`). Editing a nested `.kibanignore` resets only that folder subtree and refreshes open buffers in place.
 - Manage trust for repository-local Phase 2 callbacks with `kiban trust`, `kiban trust --status`, `kiban trust --list`, and `kiban trust --revoke`.
 
 ### Git hooks and MCP

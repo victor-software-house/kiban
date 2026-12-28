@@ -25,9 +25,15 @@ pub(super) fn run_fix_cmd(args: FixArgs) -> Result<CliOutput> {
     }
 
     let nested_ignore = args.nested_ignore.resolve_override()?;
+    let import_override = args
+        .imports
+        .to_cli_override()
+        .map_err(|err| usage_error(err.to_string()))?;
+
     let pack_source = CompositePackSource::for_repo(&repo_root);
     let mut plan = evaluate_plan(&repo_root, &pack_source)?;
     plan.ignore.apply_nested_override(&nested_ignore);
+    plan.apply_organize_imports_cli_override(import_override);
     let scope = if args.changed {
         FileScope::Changed {
             base_branch: plan.repo.default_branch.clone(),

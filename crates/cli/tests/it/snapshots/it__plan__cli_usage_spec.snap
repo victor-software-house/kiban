@@ -120,6 +120,13 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
     flag --nested-ignore-max-depth help="Maximum directory depth below the repo root for nested ignore walking" {
         arg <N>
     }
+    flag --organize-imports help="Organize imports using style-preserving grouping and sort detection"
+    flag --import-groups help="Import grouping strategy (`preserve_blank_lines` or `rules`)" {
+        arg <STRATEGY>
+    }
+    flag --import-sort help="Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`)" {
+        arg <MODE>
+    }
     arg "[SELECTOR]…" help="Optional rule, check, or group selectors (for example `rust/*`)" required=#false var=#true var_min=1
     complete path type=path
 }
@@ -139,6 +146,13 @@ cmd fix display_order=7 args_override_self=#false help="Apply fixes and formatte
     }
     flag --nested-ignore-max-depth help="Maximum directory depth below the repo root for nested ignore walking" {
         arg <N>
+    }
+    flag --organize-imports help="Organize imports using style-preserving grouping and sort detection"
+    flag --import-groups help="Import grouping strategy (`preserve_blank_lines` or `rules`)" {
+        arg <STRATEGY>
+    }
+    flag --import-sort help="Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`)" {
+        arg <MODE>
     }
     complete path type=dir
 }

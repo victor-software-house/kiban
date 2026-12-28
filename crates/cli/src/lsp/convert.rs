@@ -10,13 +10,15 @@ use kiban_core::{
     diagnostic::{Diagnostic as KibanDiagnostic, Span, TextEdit as KibanTextEdit},
     error::KibanError,
     fs_path::percent_decode,
-    plan::{EditPlan, Severity},
+    plan::{EditPlan, OrganizeImportsConfig, Severity},
 };
+use kiban_engine::imports::organize_imports_for_buffer;
 
 use super::proto::{
-    CODE_ACTION_KIND_QUICKFIX, CodeAction, CodeActionResolveToken, DiagnosticRelatedInformation,
-    DocumentChange, InitializeParams, Location, LspDiagnostic, LspTextEdit, Position, Range,
-    SEVERITY_ERROR, SEVERITY_WARNING, Uri, WorkspaceEdit,
+    CODE_ACTION_KIND_ORGANIZE_IMPORTS, CODE_ACTION_KIND_QUICKFIX, CodeAction,
+    CodeActionResolveToken, DiagnosticRelatedInformation, DocumentChange, InitializeParams,
+    Location, LspDiagnostic, LspTextEdit, Position, Range, SEVERITY_ERROR, SEVERITY_WARNING, Uri,
+    WorkspaceEdit,
 };
 
 pub(super) fn resolve_workspace_root(
@@ -181,6 +183,7 @@ pub(super) fn quick_fix_actions(
                 uri: uri.clone(),
                 expected_content_hash: content_hash.clone(),
                 diagnostic_index: Some(idx),
+                action_category: None,
                 extract_rel_path: None,
                 extract_symbols: None,
                 extract_target_path: None,
@@ -190,29 +193,141 @@ pub(super) fn quick_fix_actions(
     actions
 }
 
+pub(super) struct CodeActionDoc<'a> {
+    pub(super) uri: &'a Uri,
+    pub(super) rel_path: &'a str,
+    pub(super) source: &'a str,
+    pub(super) diagnostics: &'a [KibanDiagnostic],
+}
+
+pub(super) fn build_code_actions(
+    repo_root: &Path,
+    doc: &CodeActionDoc<'_>,
+    requested_range: Range,
+    only: Option<&[String]>,
+    organize_cfg: &OrganizeImportsConfig,
+) -> Vec<CodeAction> {
+    let wants_quickfix = only.is_none_or(|kinds| {
+        kinds.is_empty()
+            || kinds.iter().any(|kind| {
+                kind == CODE_ACTION_KIND_QUICKFIX
+                    || kind.starts_with("quickfix.")
+                    || kind.is_empty()
+            })
+    });
+    let explicit_organize = only.is_some_and(|kinds| {
+        kinds
+            .iter()
+            .any(|kind| kind == CODE_ACTION_KIND_ORGANIZE_IMPORTS || kind == "source")
+    });
+    let mut actions = if wants_quickfix {
+        quick_fix_actions(
+            repo_root,
+            doc.uri,
+            doc.source,
+            doc.diagnostics,
+            requested_range,
+        )
+    } else {
+        Vec::new()
+    };
+    if explicit_organize || (wants_quickfix && organize_cfg.enabled) {
+        let effective = OrganizeImportsConfig {
+            enabled: true,
+            ..organize_cfg.clone()
+        };
+        if let Some(org_action) =
+            organize_imports_action(doc.uri, doc.rel_path, doc.source, &effective)
+        {
+            actions.push(org_action);
+        }
+    }
+    actions
+}
+
+pub(super) fn organize_imports_action(
+    uri: &Uri,
+    rel_path: &str,
+    source: &str,
+    config: &OrganizeImportsConfig,
+) -> Option<CodeAction> {
+    let outcome = organize_imports_for_buffer(rel_path, source, config).ok()??;
+    let edits: Vec<LspTextEdit> = outcome
+        .file_plan
+        .edits
+        .iter()
+        .map(|edit| LspTextEdit {
+            range: Range {
+                start: byte_offset_to_position(source, edit.start),
+                end: byte_offset_to_position(source, edit.end),
+            },
+            new_text: edit.replacement.clone(),
+        })
+        .collect();
+    if edits.is_empty() {
+        return None;
+    }
+    let content_hash = blake3::hash(source.as_bytes()).to_hex().to_string();
+    let mut changes = BTreeMap::new();
+    changes.insert(uri.clone(), edits);
+    Some(CodeAction {
+        title: "Organize imports".to_owned(),
+        action_category: Some(CODE_ACTION_KIND_ORGANIZE_IMPORTS.to_owned()),
+        diagnostics: None,
+        is_preferred: Some(true),
+        edit: Some(WorkspaceEdit {
+            changes: Some(changes),
+            document_changes: None,
+        }),
+        resolve_token: Some(CodeActionResolveToken {
+            uri: uri.clone(),
+            expected_content_hash: content_hash,
+            diagnostic_index: None,
+            action_category: Some(CODE_ACTION_KIND_ORGANIZE_IMPORTS.to_owned()),
+            extract_rel_path: None,
+            extract_symbols: None,
+            extract_target_path: None,
+        }),
+    })
+}
+
 pub(super) fn resolve_code_action(
     uri: &Uri,
+    rel_path: &str,
     source: &str,
     diagnostics: &[KibanDiagnostic],
+    organize_cfg: &OrganizeImportsConfig,
     mut action: CodeAction,
 ) -> CodeAction {
-    let Some(token) = action.resolve_token.as_ref() else {
-        return action;
-    };
-    let current_hash = blake3::hash(source.as_bytes()).to_hex();
-    action.edit = (current_hash.as_str() == token.expected_content_hash.as_str())
-        .then(|| token.diagnostic_index.and_then(|idx| diagnostics.get(idx)))
-        .flatten()
-        .and_then(|diag| diag.fix.as_ref())
-        .filter(|fix| source.get(fix.byte_start..fix.byte_end).is_some())
-        .map(|fix| {
-            let mut changes = BTreeMap::new();
-            changes.insert(uri.clone(), vec![text_edit_to_lsp(source, fix)]);
-            WorkspaceEdit {
-                changes: Some(changes),
-                document_changes: None,
-            }
-        });
+    if let Some(token) = action.resolve_token.as_ref() {
+        let current_hash = blake3::hash(source.as_bytes()).to_hex();
+        action.edit = if current_hash.as_str() != token.expected_content_hash.as_str() {
+            None
+        } else if token.action_category.as_deref() == Some(CODE_ACTION_KIND_ORGANIZE_IMPORTS) {
+            action.edit.or_else(|| {
+                let effective = OrganizeImportsConfig {
+                    enabled: true,
+                    ..organize_cfg.clone()
+                };
+                organize_imports_action(uri, rel_path, source, &effective)
+                    .and_then(|built| built.edit)
+            })
+        } else {
+            token
+                .diagnostic_index
+                .and_then(|idx| diagnostics.get(idx))
+                .and_then(|diag| diag.fix.as_ref())
+                .filter(|fix| source.get(fix.byte_start..fix.byte_end).is_some())
+                .map(|fix| {
+                    let mut changes = BTreeMap::new();
+                    changes.insert(uri.clone(), vec![text_edit_to_lsp(source, fix)]);
+                    WorkspaceEdit {
+                        changes: Some(changes),
+                        document_changes: None,
+                    }
+                })
+        };
+    }
     action
 }
 
@@ -397,36 +512,4 @@ fn canonical_or_parent(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::path_to_uri;
-
-    #[test]
-    fn path_to_uri_formats_posix_spaces_and_windows_drive_paths() {
-        let posix = path_to_uri(Path::new("/tmp/repo"), "src/my file.rs");
-        assert_eq!(
-            posix.as_str(),
-            "file:///tmp/repo/src/my%20file.rs",
-            "spaces percent-encoded on POSIX paths"
-        );
-        let win = path_to_uri(Path::new(r"C:\work\repo"), r"src\lib.rs");
-        assert_eq!(
-            win.as_str(),
-            "file:///C:/work/repo/src/lib.rs",
-            "Windows drive colon preserved with leading slash"
-        );
-        let verbatim = path_to_uri(Path::new(r"\\?\C:\work\repo"), r"src\lib.rs");
-        assert_eq!(
-            verbatim.as_str(),
-            "file:///C:/work/repo/src/lib.rs",
-            "canonicalized Windows verbatim prefix stripped"
-        );
-        let unc = path_to_uri(Path::new(r"\\?\UNC\server\share\repo"), r"src\lib.rs");
-        assert_eq!(
-            unc.as_str(),
-            "file://server/share/repo/src/lib.rs",
-            "canonicalized Windows UNC verbatim prefix normalized"
-        );
-    }
-}
+mod tests;

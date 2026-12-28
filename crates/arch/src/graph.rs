@@ -1,5 +1,7 @@
 //! Compressed sparse row (CSR) polyglot module graph with `stub_hash` caching.
 
+mod auto_import;
+mod exports;
 mod imports;
 mod resolve;
 #[cfg(test)]
@@ -16,6 +18,10 @@ use kiban_index::FileIndexEntry;
 use kiban_syntax::{Parser, lang::Language};
 use serde::{Deserialize, Serialize};
 
+pub use self::auto_import::{
+    AutoImportRankResult, CanonicalExportIndex, CanonicalSymbolGroup, ExportCandidate,
+    RankedImportCandidate, SccReachability, compute_import_specifier, rank_auto_imports,
+};
 use self::{
     imports::extract_raw_imports_from_source,
     resolve::{

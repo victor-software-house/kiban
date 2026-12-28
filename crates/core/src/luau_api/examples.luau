@@ -112,6 +112,21 @@ configure "history" {
   },
 }
 
+organize_imports {
+  enabled = true,
+  group_strategy = "preserve_blank_lines",
+  sort_mode = "auto",
+  default_sort_mode = "lex_insensitive",
+  min_sort_confidence = 0.75,
+  side_effect_boundary = true,
+  merge_duplicates = true,
+  remove_unused = false,
+  auto_import = {
+    prefer_direct_over_barrel = true,
+    avoid_scc_cycles = true,
+  },
+}
+
 rule "custom/no-raw-query" {
   lang = "rust",
   files = { "crates/**/*.rs" },

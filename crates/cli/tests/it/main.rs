@@ -22,6 +22,7 @@ mod luau_workers;
 mod map_and_preflight;
 mod mise_and_specs;
 mod nested_ignore;
+mod organize_imports;
 mod parity_coverage;
 mod plan;
 mod refactor_mcp_and_authoring;

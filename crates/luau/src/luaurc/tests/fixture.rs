@@ -7,12 +7,12 @@ use std::{
 
 static NONCE: AtomicU64 = AtomicU64::new(0);
 
-pub(super) struct TestDir {
+pub(crate) struct TestDir {
     root: PathBuf,
 }
 
 impl TestDir {
-    pub(super) fn new(label: &str) -> Self {
+    pub(crate) fn new(label: &str) -> Self {
         let id = NONCE.fetch_add(1, Ordering::Relaxed);
         let root = env::temp_dir().join(format!("kiban-luaurc-{label}-{}-{id}", process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -20,11 +20,11 @@ impl TestDir {
         Self { root }
     }
 
-    pub(super) fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.root
     }
 
-    pub(super) fn write(&self, rel: &str, content: &str) -> PathBuf {
+    pub(crate) fn write(&self, rel: &str, content: &str) -> PathBuf {
         let file = self.root.join(rel);
         if let Some(parent) = file.parent() {
             fs::create_dir_all(parent).expect("create parent dirs");

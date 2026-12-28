@@ -6,7 +6,7 @@ use kiban_core::{
     diagnostic::{Diagnostic, TextEdit, sort_diagnostics},
     error::KibanError,
     fs_path::is_executable_file,
-    plan::{DisableConfig, Plan},
+    plan::{DisableConfig, OrganizeImportsConfig, Plan, Severity},
     trust::TrustLevel,
 };
 use kiban_syntax::{
@@ -19,6 +19,10 @@ use kiban_syntax::{
 use super::{
     duplicates::{DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions},
     effective_disable_from_plan, effective_generated_from_plan,
+    imports::{
+        ORGANIZE_IMPORTS_RULE, organize_imports_diagnostic, organize_imports_for_buffer,
+        organize_imports_in_tree,
+    },
 };
 use crate::{
     adapters::{
@@ -53,6 +57,8 @@ pub fn evaluate_in_process_buffer(
     let strip_dup_ignores = is_duplicates_enabled(plan);
     let disable_cfg = effective_disable_from_plan(plan);
     let generated_cfg = effective_generated_from_plan(plan);
+    let organize_cfg = plan.resolve_imports_config()?.organize;
+    let organize_severity = if plan.is_strict() { Severity::Error } else { Severity::Warn };
     let mut diagnostics = evaluate_tree_sitter_buffer(
         rules,
         duplicate_runner.as_ref(),
@@ -63,6 +69,8 @@ pub fn evaluate_in_process_buffer(
         },
         &disable_cfg,
         &generated_cfg,
+        &organize_cfg,
+        organize_severity,
         rel_path,
         source,
         selectors,
@@ -135,12 +143,23 @@ pub fn format_buffer(
 
     let disable_cfg = effective_disable_from_plan(plan);
     let generated_cfg = effective_generated_from_plan(plan);
+    let organize_cfg = plan.resolve_imports_config()?.organize;
+    if organize_cfg.enabled
+        && let Some(outcome) = organize_imports_for_buffer(rel_path, &current, &organize_cfg)?
+    {
+        current = outcome.file_plan.apply_to_str(&current)?;
+        changed = true;
+    }
+
+    let disabled_organize = OrganizeImportsConfig::default();
     let diags = evaluate_tree_sitter_buffer(
         rules,
         None,
         DuplicateIgnoreMode::KeepAll,
         &disable_cfg,
         &generated_cfg,
+        &disabled_organize,
+        Severity::Warn,
         rel_path,
         &current,
         &[],
@@ -183,12 +202,23 @@ pub fn format_buffer_with_adapters(
 
     let disable_cfg = effective_disable_from_plan(plan);
     let generated_cfg = effective_generated_from_plan(plan);
+    let organize_cfg = plan.resolve_imports_config()?.organize;
+    if organize_cfg.enabled
+        && let Some(outcome) = organize_imports_for_buffer(rel_path, &current, &organize_cfg)?
+    {
+        current = outcome.file_plan.apply_to_str(&current)?;
+        changed = true;
+    }
+
+    let disabled_organize = OrganizeImportsConfig::default();
     let diags = evaluate_tree_sitter_buffer(
         rules,
         None,
         DuplicateIgnoreMode::KeepAll,
         &disable_cfg,
         &generated_cfg,
+        &disabled_organize,
+        Severity::Warn,
         rel_path,
         &current,
         &[],
@@ -226,6 +256,8 @@ fn evaluate_tree_sitter_buffer(
     dup_ignores: DuplicateIgnoreMode,
     disable_cfg: &DisableConfig,
     generated_cfg: &GeneratedFilterConfig,
+    organize_cfg: &OrganizeImportsConfig,
+    organize_severity: Severity,
     rel_path: &str,
     source: &str,
     selectors: &[Selector],
@@ -233,7 +265,16 @@ fn evaluate_tree_sitter_buffer(
     let bytes = source.as_bytes();
     let Some((lang, grammar)) = classify_generated(rel_path, bytes, generated_cfg)
         .is_none()
-        .then(|| detect_buffer_language(rel_path, source, rules, duplicate_runner, selectors))
+        .then(|| {
+            detect_buffer_language(
+                rel_path,
+                source,
+                rules,
+                duplicate_runner,
+                organize_cfg,
+                selectors,
+            )
+        })
         .flatten()
         .and_then(|lang| lang.try_grammar().map(|grammar| (lang, grammar)))
     else {
@@ -248,6 +289,17 @@ fn evaluate_tree_sitter_buffer(
         .ok_or_else(|| KibanError::operation("tree-sitter parse", rel_path))?;
     let mut suppressions = collect_suppressions_with_config(rel_path, &tree, bytes, disable_cfg);
     let mut raw_diags = rules.evaluate_tree(lang, rel_path, &tree, bytes);
+    if organize_cfg.enabled
+        && let Some(outcome) =
+            organize_imports_in_tree(lang, rel_path, &tree, source, organize_cfg)?
+    {
+        raw_diags.push(organize_imports_diagnostic(
+            rel_path,
+            source,
+            &outcome,
+            organize_severity,
+        ));
+    }
     if let Some(runner) = duplicate_runner {
         let mut dup_diags = runner.detect_buffer(rel_path, lang, &tree, bytes);
         dup_diags.retain(|diag| {
@@ -274,12 +326,28 @@ fn detect_buffer_language(
     source: &str,
     rules: &CompiledRules,
     duplicate_runner: Option<&DuplicateRunner>,
+    organize_cfg: &OrganizeImportsConfig,
     selectors: &[Selector],
 ) -> Option<Language> {
     let path = Path::new(rel_path);
+    let organize_active = organize_cfg.enabled
+        && (selectors.is_empty()
+            || selectors
+                .iter()
+                .any(|sel| sel.matches_id(ORGANIZE_IMPORTS_RULE)));
     if let Some(lang) = Language::from_path(path) {
         let active = rules.may_match_selectors(lang, selectors)
-            || duplicate_runner.is_some_and(|runner| runner.accepts(lang, rel_path));
+            || duplicate_runner.is_some_and(|runner| runner.accepts(lang, rel_path))
+            || (organize_active
+                && matches!(
+                    lang,
+                    Language::TypeScript
+                        | Language::Tsx
+                        | Language::Rust
+                        | Language::Go
+                        | Language::Swift
+                        | Language::Luau
+                ));
         return active.then_some(lang);
     }
     let bash_needed = rules.may_match_selectors(Language::Bash, selectors)

@@ -39,6 +39,7 @@ fn server_capabilities_match_lsp_317_json_schema() {
             save: SaveOptions { include_text: true },
         },
         code_action_provider: CodeActionOptions {
+            supported_categories: vec!["quickfix".to_owned(), "source.organizeImports".to_owned()],
             resolve_provider: true,
         },
         document_formatting_provider: true,
@@ -52,7 +53,10 @@ fn server_capabilities_match_lsp_317_json_schema() {
                 "change": 1,
                 "save": { "includeText": true }
             },
-            "codeActionProvider": { "resolveProvider": true },
+            "codeActionProvider": {
+                "codeActionKinds": ["quickfix", "source.organizeImports"],
+                "resolveProvider": true
+            },
             "documentFormattingProvider": true
         }),
         "server capabilities JSON must match LSP 3.17"
