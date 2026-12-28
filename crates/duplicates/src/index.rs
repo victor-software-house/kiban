@@ -138,15 +138,9 @@ fn collect_accepted_groups<'a>(
 
     let mut groups = Vec::new();
     for ((lang, digest), slot) in by_key {
-        let OccSlot::Many(mut occs) = slot else {
+        let OccSlot::Many(occs) = slot else {
             continue;
         };
-        occs.sort_unstable_by(|a, b| {
-            a.path
-                .cmp(b.path)
-                .then_with(|| a.fragment.span.byte_start.cmp(&b.fragment.span.byte_start))
-                .then_with(|| b.fragment.span.byte_end.cmp(&a.fragment.span.byte_end))
-        });
         let non_overlapping = drop_overlapping(occs);
         if non_overlapping.len() < config.warn_occurrences {
             continue;
@@ -210,9 +204,22 @@ fn accept_non_overlapping<'a>(
                 )
             })
         });
+        candidate.occurrences = drop_overlapping(candidate.occurrences);
         if candidate.occurrences.len() < config.warn_occurrences {
             continue;
         }
+        candidate.tokens = candidate
+            .occurrences
+            .iter()
+            .map(|o| o.fragment.tokens)
+            .max()
+            .unwrap_or(0);
+        candidate.lines = candidate
+            .occurrences
+            .iter()
+            .map(|o| o.fragment.lines)
+            .max()
+            .unwrap_or(0);
         for occ in &candidate.occurrences {
             covered_by_file
                 .entry(occ.path)
@@ -223,16 +230,46 @@ fn accept_non_overlapping<'a>(
     }
 }
 
-fn drop_overlapping(occs: Vec<CloneOccurrence<'_>>) -> Vec<CloneOccurrence<'_>> {
+pub(crate) fn drop_overlapping(mut occs: Vec<CloneOccurrence<'_>>) -> Vec<CloneOccurrence<'_>> {
+    // Select maximal non-overlapping spans per file (largest span first,
+    // tie-breaking by earliest byte offset) before restoring path/start order.
+    occs.sort_unstable_by(|a, b| {
+        let len_a = a
+            .fragment
+            .span
+            .byte_end
+            .saturating_sub(a.fragment.span.byte_start);
+        let len_b = b
+            .fragment
+            .span
+            .byte_end
+            .saturating_sub(b.fragment.span.byte_start);
+        a.path
+            .cmp(b.path)
+            .then_with(|| len_b.cmp(&len_a))
+            .then_with(|| a.fragment.span.byte_start.cmp(&b.fragment.span.byte_start))
+    });
     let mut kept: Vec<CloneOccurrence<'_>> = Vec::with_capacity(occs.len());
+    let mut kept_spans_for_file: Vec<(usize, usize)> = Vec::new();
+    let mut current_path: Option<&str> = None;
     for occ in occs {
-        let overlaps_prev = kept.last().is_some_and(|prev| {
-            prev.path == occ.path && occ.fragment.span.byte_start < prev.fragment.span.byte_end
-        });
-        if !overlaps_prev {
+        if current_path != Some(occ.path) {
+            kept_spans_for_file.clear();
+            current_path = Some(occ.path);
+        }
+        let start = occ.fragment.span.byte_start;
+        let end = occ.fragment.span.byte_end;
+        if !overlaps_any(start, end, &kept_spans_for_file) {
+            kept_spans_for_file.push((start, end));
             kept.push(occ);
         }
     }
+    kept.sort_unstable_by(|a, b| {
+        a.path
+            .cmp(b.path)
+            .then_with(|| a.fragment.span.byte_start.cmp(&b.fragment.span.byte_start))
+            .then_with(|| b.fragment.span.byte_end.cmp(&a.fragment.span.byte_end))
+    });
     kept
 }
 

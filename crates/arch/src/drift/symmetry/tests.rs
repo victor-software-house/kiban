@@ -158,3 +158,58 @@ fn cache_symmetry_and_paired_writes_flag_missing_invalidation_and_partner() {
         Some(RULE_PAIRED_WRITES)
     );
 }
+
+#[test]
+fn sibling_drift_skips_struct_update_syntax_and_recognizes_shorthand_fields() {
+    use indoc::indoc;
+    use kiban_syntax::lang::Language;
+
+    use super::{RULE_SIBLING_DRIFT, check_sibling_drift_sources};
+
+    let src = indoc! {"
+        pub fn build(a: u32, b: u32) -> [Cfg; 4] {
+            [
+                Cfg { a, b },
+                Cfg { a: 1, b: 2 },
+                Cfg { a: 3, ..Cfg::default() },
+                Cfg { a: 4, b: 5 },
+            ]
+        }
+    "};
+
+    let diags = check_sibling_drift_sources(
+        &[("src/cfg.rs", Language::Rust, src)],
+        &DriftConfig::default(),
+    );
+    assert!(
+        diags.iter().all(|d| d.rule_id != RULE_SIBLING_DRIFT),
+        "struct update syntax `..Cfg::default()` and shorthand `a, b` must not trigger sibling-omission: {diags:?}"
+    );
+
+    let real_omission = indoc! {"
+        pub fn build() -> [Cfg; 3] {
+            [
+                Cfg { a: 1, b: 2 },
+                Cfg { a: 3, b: 4 },
+                Cfg { a: 5 },
+            ]
+        }
+    "};
+    let prod_diags = check_sibling_drift_sources(
+        &[("src/cfg.rs", Language::Rust, real_omission)],
+        &DriftConfig::default(),
+    );
+    assert_eq!(
+        prod_diags.len(),
+        1,
+        "true field omission without ..base must still fire: {prod_diags:?}"
+    );
+    let test_diags = check_sibling_drift_sources(
+        &[("crates/cli/tests/it/cfg.rs", Language::Rust, real_omission)],
+        &DriftConfig::default(),
+    );
+    assert!(
+        test_diags.is_empty(),
+        "test files skipped by default when include_tests is false"
+    );
+}

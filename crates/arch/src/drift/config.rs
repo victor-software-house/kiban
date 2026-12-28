@@ -3,9 +3,13 @@
 #[cfg(test)]
 mod tests;
 
+use std::sync::LazyLock;
+
 use kiban_core::{define_overlay_struct, error::KibanError, plan::Severity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::assets::DEFAULT_IGNORE_CALLEES_TOML;
 
 /// Default minimum callers before outlier checks run on a symbol.
 pub const DEFAULT_MIN_SITES: usize = 5;
@@ -34,11 +38,37 @@ pub struct CustomResourceRule {
     pub default_name: Option<String>,
 }
 
+/// Default generic callee names excluded from `arch/drift/outlier-call`.
+#[derive(Debug, Deserialize)]
+struct DefaultIgnoreCalleesFile {
+    callees: Vec<String>,
+}
+
+static DEFAULT_IGNORE_CALLEES: LazyLock<Vec<String>> = LazyLock::new(|| {
+    toml::from_str::<DefaultIgnoreCalleesFile>(DEFAULT_IGNORE_CALLEES_TOML)
+        .map_or_default(|parsed| parsed.callees)
+});
+
+/// Returns the default generic stdlib/collection callees skipped by
+/// `arch/drift/outlier-call`.
+#[must_use]
+pub fn default_ignore_callees() -> Vec<String> {
+    DEFAULT_IGNORE_CALLEES.clone()
+}
+
 define_overlay_struct! {
     /// Configurable thresholds and rules for intent-drift checks.
     pub struct DriftConfig / DriftOverlay {
         /// Master toggle for intent-drift checks.
         pub enabled: bool => bool = true,
+        /// Include unit/integration test files in drift checks (`default = false`).
+        pub include_tests: bool => bool = false,
+        /// Include pure syntactic position tags (`USAGE:*`, non-`try` `CONTEXT:*`)
+        /// in `arch/drift/outlier-call` (`default = false`, safety/guard tags only).
+        pub include_usage_position: bool => bool = false,
+        /// Callee names ignored by `arch/drift/outlier-call` (defaults loaded from
+        /// `default_ignore_callees.toml`; set `{}` to disable).
+        pub ignore_callees: Vec<String> => Vec<String> = default_ignore_callees(),
         /// Minimum callers before outlier checks run (`default = 5`).
         pub min_sites: usize => usize = DEFAULT_MIN_SITES,
         /// Minimum share held by the dominant cluster (`default = 0.80`).

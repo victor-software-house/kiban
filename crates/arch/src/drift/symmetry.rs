@@ -12,7 +12,7 @@ use std::{
 
 use kiban_core::diagnostic::{Diagnostic, RelatedLocation, Span};
 use kiban_index::FileIndexEntry;
-use kiban_syntax::{Node, Parser};
+use kiban_syntax::{Node, Parser, lang::Language, path::is_test_path};
 
 use super::{
     config::DriftConfig,
@@ -100,6 +100,35 @@ pub fn check_axis_coverage(
 }
 
 /// Flags `n - 1` field omissions across sibling struct literals of the same
+/// type from in-memory `(path, language, source)` tuples.
+#[must_use]
+pub fn check_sibling_drift_sources(
+    sources: &[(&str, Language, &str)],
+    config: &DriftConfig,
+) -> Vec<Diagnostic> {
+    let mut parser = Parser::new();
+    let mut by_type: BTreeMap<String, Vec<StructInitSite>> = BTreeMap::new();
+
+    for &(path, lang, source) in sources {
+        if !config.include_tests && is_test_path(path) {
+            continue;
+        }
+        let Some(grammar) = lang.try_grammar() else {
+            continue;
+        };
+        if parser.set_language(&grammar).is_err() {
+            continue;
+        }
+        let Some(tree) = parser.parse(source, None) else {
+            continue;
+        };
+        collect_struct_inits(tree.root_node(), path, source.as_bytes(), &mut by_type);
+    }
+
+    evaluate_sibling_sites(by_type, config)
+}
+
+/// Flags `n - 1` field omissions across sibling struct literals of the same
 /// type.
 #[must_use]
 pub fn check_sibling_drift(
@@ -111,6 +140,9 @@ pub fn check_sibling_drift(
     let mut by_type: BTreeMap<String, Vec<StructInitSite>> = BTreeMap::new();
 
     for entry in entries {
+        if !config.include_tests && is_test_path(&entry.path) {
+            continue;
+        }
         let Ok(source) = fs::read_to_string(repo_root.join(&entry.path)) else {
             continue;
         };
@@ -131,6 +163,13 @@ pub fn check_sibling_drift(
         );
     }
 
+    evaluate_sibling_sites(by_type, config)
+}
+
+fn evaluate_sibling_sites(
+    by_type: BTreeMap<String, Vec<StructInitSite>>,
+    config: &DriftConfig,
+) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     for (type_name, sites) in by_type {
         let n = sites.len();
@@ -387,24 +426,23 @@ fn collect_struct_inits(
                 .child_by_field_name("name")
                 .or_else(|| node.child_by_field_name("type"))
             && let Some(type_name) = slice_text(type_node, bytes).map(|s| s.trim().to_owned())
+            && let Some(fields) = collect_init_fields(node, bytes)
+            && !fields.is_empty()
         {
-            let fields = collect_init_fields(node, bytes);
-            if !fields.is_empty() {
-                let s = node.start_position();
-                let e = node.end_position();
-                out.entry(type_name).or_default().push(StructInitSite {
-                    path: path.to_owned(),
-                    span: Span {
-                        line: s.row + 1,
-                        column: s.column + 1,
-                        end_line: e.row + 1,
-                        end_column: e.column + 1,
-                        byte_start: node.start_byte(),
-                        byte_end: node.end_byte(),
-                    },
-                    fields,
-                });
-            }
+            let s = node.start_position();
+            let e = node.end_position();
+            out.entry(type_name).or_default().push(StructInitSite {
+                path: path.to_owned(),
+                span: Span {
+                    line: s.row + 1,
+                    column: s.column + 1,
+                    end_line: e.row + 1,
+                    end_column: e.column + 1,
+                    byte_start: node.start_byte(),
+                    byte_end: node.end_byte(),
+                },
+                fields,
+            });
         }
         if cursor.goto_first_child() {
             continue;
@@ -417,31 +455,47 @@ fn collect_struct_inits(
     }
 }
 
-fn collect_init_fields(struct_node: Node<'_>, bytes: &[u8]) -> BTreeSet<String> {
+/// Extracts direct field names set by `struct_node`.
+///
+/// Returns `None` when a Rust `struct_expression` carries a
+/// `base_field_initializer` (`..base` / `..Default::default()`), because
+/// omitted fields are inherited from the base value rather than dropped.
+fn collect_init_fields(struct_node: Node<'_>, bytes: &[u8]) -> Option<BTreeSet<String>> {
+    let body = struct_node.child_by_field_name("body").or_else(|| {
+        let mut c = struct_node.walk();
+        struct_node
+            .named_children(&mut c)
+            .find(|n| matches!(n.kind(), "field_initializer_list" | "literal_value"))
+    })?;
     let mut fields = BTreeSet::new();
-    let mut cursor = struct_node.walk();
-    loop {
-        let node = cursor.node();
-        if matches!(node.kind(), "field_initializer" | "keyed_element")
-            && let Some(field_node) = node
-                .child_by_field_name("field")
-                .or_else(|| node.named_child(0))
-            && let Some(name) = slice_text(field_node, bytes)
-        {
-            let clean = name.trim();
-            if !clean.is_empty() {
-                fields.insert(clean.to_owned());
+    let mut cursor = body.walk();
+    for child in body.named_children(&mut cursor) {
+        match child.kind() {
+            "base_field_initializer" => return None,
+            "field_initializer" | "keyed_element" => {
+                if let Some(field_node) = child
+                    .child_by_field_name("field")
+                    .or_else(|| child.named_child(0))
+                    && let Some(name) = slice_text(field_node, bytes)
+                {
+                    let clean = name.trim();
+                    if !clean.is_empty() {
+                        fields.insert(clean.to_owned());
+                    }
+                }
             }
-        }
-        if cursor.goto_first_child() {
-            continue;
-        }
-        while !cursor.goto_next_sibling() {
-            if !cursor.goto_parent() {
-                return fields;
+            "shorthand_field_initializer" => {
+                if let Some(name) = slice_text(child, bytes) {
+                    let clean = name.trim();
+                    if !clean.is_empty() {
+                        fields.insert(clean.to_owned());
+                    }
+                }
             }
+            _ => {}
         }
     }
+    Some(fields)
 }
 
 fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {

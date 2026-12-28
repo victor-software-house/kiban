@@ -20,6 +20,7 @@ use kiban_core::{
     plan::EditPlan,
 };
 use kiban_index::{FileIndexEntry, IndexedSymbol, SymbolRole};
+use kiban_syntax::path::is_test_path;
 use serde::{Deserialize, Serialize};
 
 pub use self::{
@@ -488,16 +489,6 @@ fn compile_root_globs(globs: &[String]) -> Option<GlobSet> {
         }
     }
     builder.build().ok()
-}
-
-fn is_test_path(path: &str) -> bool {
-    path.contains("/tests/")
-        || path.starts_with("tests/")
-        || path.ends_with("/tests.rs")
-        || path.ends_with("_test.rs")
-        || path.ends_with("_test.go")
-        || path.ends_with(".test.ts")
-        || path.ends_with(".spec.ts")
 }
 
 fn is_entry_point_path(path: &str) -> bool {

@@ -133,6 +133,9 @@ pub struct ReferenceGraph<'a> {
     pub symbol_callers: HashMap<(usize, String), Vec<usize>>,
     /// Observed directed module edges `(from_module, to_module)`.
     pub module_edges: Vec<(String, String)>,
+    /// High-precision reverse adjacency (`definer -> callers`) for blast-radius
+    /// walks, filtered by language compatibility, visibility, and ambiguity.
+    blast_reverse: Vec<Vec<usize>>,
 }
 
 impl<'a> ReferenceGraph<'a> {
@@ -156,6 +159,7 @@ impl<'a> ReferenceGraph<'a> {
                 csr: CsrGraph::default(),
                 symbol_callers: HashMap::new(),
                 module_edges: Vec::new(),
+                blast_reverse: Vec::new(),
             };
         }
 
@@ -167,8 +171,13 @@ impl<'a> ReferenceGraph<'a> {
         mentioned_sorted.dedup();
 
         let mut edges: Vec<(usize, usize, f64)> = Vec::new();
-        let mut symbol_callers: HashMap<(usize, String), Vec<usize>> = HashMap::new();
-        let mut module_edges: Vec<(String, String)> = Vec::new();
+        let mut graph = Self {
+            files,
+            csr: CsrGraph::default(),
+            symbol_callers: HashMap::new(),
+            module_edges: Vec::new(),
+            blast_reverse: vec![Vec::new(); node_count],
+        };
 
         // Sort symbol names for deterministic edge construction.
         let mut sym_names: Vec<&str> = definers_by_name.keys().copied().collect();
@@ -183,58 +192,93 @@ impl<'a> ReferenceGraph<'a> {
             if callers.is_empty() {
                 continue;
             }
-
-            // Compute sqrt(num_refs) once per symbol outside the definer loop.
-            let ref_scale = usize_to_f64(callers.len()).sqrt();
-            let base_mult = symbol_base_multiplier(name, definers.len(), &mentioned_sorted, config);
-            let leading_private = name.starts_with('_');
-
-            for &(def_idx, is_public) in definers {
-                let sym_weight = if leading_private || !is_public {
-                    ref_scale * base_mult * config.weights.private
-                } else {
-                    ref_scale * base_mult
-                };
-                let def_mod = files
-                    .get(def_idx)
-                    .map_or_default(|e| file_module_key(&e.path));
-
-                let mut distinct_callers = Vec::new();
-                for &(caller_idx, is_explicit) in callers {
-                    if caller_idx == def_idx {
-                        continue;
-                    }
-                    distinct_callers.push(caller_idx);
-                    let edge_weight = if is_explicit {
-                        sym_weight * config.weights.explicit_edge
-                    } else {
-                        sym_weight
-                    };
-                    edges.push((caller_idx, def_idx, edge_weight));
-                    if let Some(caller_entry) = files.get(caller_idx) {
-                        let caller_mod = file_module_key(&caller_entry.path);
-                        if !caller_mod.is_empty() && !def_mod.is_empty() && caller_mod != def_mod {
-                            module_edges.push((caller_mod, def_mod.clone()));
-                        }
-                    }
-                }
-                if !distinct_callers.is_empty() {
-                    distinct_callers.sort_unstable();
-                    distinct_callers.dedup();
-                    symbol_callers.insert((def_idx, name.to_owned()), distinct_callers);
-                }
-            }
+            graph.record_symbol_edges(
+                &mut edges,
+                name,
+                definers,
+                callers,
+                &mentioned_sorted,
+                config,
+            );
         }
 
-        module_edges.sort_unstable();
-        module_edges.dedup();
+        for callers in &mut graph.blast_reverse {
+            callers.sort_unstable();
+            callers.dedup();
+        }
+        graph.module_edges.sort_unstable();
+        graph.module_edges.dedup();
+        graph.csr = CsrGraph::from_edges(node_count, &edges);
+        graph
+    }
 
-        let csr = CsrGraph::from_edges(node_count, &edges);
-        Self {
-            files,
-            csr,
-            symbol_callers,
-            module_edges,
+    fn record_symbol_edges(
+        &mut self,
+        edges: &mut Vec<(usize, usize, f64)>,
+        name: &str,
+        definers: &[(usize, bool)],
+        callers: &[(usize, bool)],
+        mentioned_sorted: &[&str],
+        config: &MapConfig,
+    ) {
+        // Compute sqrt(num_refs) once per symbol outside the definer loop.
+        let ref_scale = usize_to_f64(callers.len()).sqrt();
+        let base_mult = symbol_base_multiplier(name, definers.len(), mentioned_sorted, config);
+        let leading_private = name.starts_with('_');
+
+        for &(def_idx, is_public) in definers {
+            let Some(def_entry) = self.files.get(def_idx) else {
+                continue;
+            };
+            let def_family = language_family(def_entry.lang.as_key());
+            let def_mod = file_module_key(&def_entry.path);
+            let is_private_sym = leading_private || !is_public;
+            let sym_weight = if is_private_sym {
+                ref_scale * base_mult * config.weights.private
+            } else {
+                ref_scale * base_mult
+            };
+
+            let mut distinct_callers = Vec::new();
+            for &(caller_idx, is_explicit) in callers {
+                if caller_idx == def_idx {
+                    continue;
+                }
+                let Some(caller_entry) = self.files.get(caller_idx) else {
+                    continue;
+                };
+                if language_family(caller_entry.lang.as_key()) != def_family {
+                    continue;
+                }
+                let caller_mod = file_module_key(&caller_entry.path);
+                let same_module = !caller_mod.is_empty() && caller_mod == def_mod;
+                if is_private_sym && !same_module {
+                    continue;
+                }
+
+                distinct_callers.push(caller_idx);
+                let edge_weight = if is_explicit {
+                    sym_weight * config.weights.explicit_edge
+                } else {
+                    sym_weight
+                };
+                edges.push((caller_idx, def_idx, edge_weight));
+                if !caller_mod.is_empty() && !def_mod.is_empty() && caller_mod != def_mod {
+                    self.module_edges.push((caller_mod, def_mod.clone()));
+                }
+                let precise_for_blast = is_explicit
+                    || definers.len() == 1
+                    || (same_module && definers.len() <= config.overdefined_max_definers);
+                if precise_for_blast && let Some(rev) = self.blast_reverse.get_mut(def_idx) {
+                    rev.push(caller_idx);
+                }
+            }
+            if !distinct_callers.is_empty() {
+                distinct_callers.sort_unstable();
+                distinct_callers.dedup();
+                self.symbol_callers
+                    .insert((def_idx, name.to_owned()), distinct_callers);
+            }
         }
     }
 
@@ -330,17 +374,6 @@ impl<'a> ReferenceGraph<'a> {
             return BlastRadiusReport::default();
         };
 
-        // Build reverse graph (definer -> callers) for breadth-first walk.
-        let mut reverse: Vec<Vec<usize>> = vec![Vec::new(); self.files.len()];
-        for src in 0..self.files.len() {
-            let (cols, _) = self.csr.neighbors(src);
-            for &dst in cols {
-                if let Some(slot) = reverse.get_mut(dst) {
-                    slot.push(src);
-                }
-            }
-        }
-
         let initial_callers: Vec<usize> = self
             .symbol_callers
             .get(&(target_idx, symbol_name.to_owned()))
@@ -375,7 +408,7 @@ impl<'a> ReferenceGraph<'a> {
             if depth >= max_depth {
                 continue;
             }
-            for &next_caller in reverse.get(cur).map_or(&[][..], Vec::as_slice) {
+            for &next_caller in self.blast_reverse.get(cur).map_or(&[][..], Vec::as_slice) {
                 if visited.get(next_caller).copied().unwrap_or(true) {
                     continue;
                 }
@@ -654,6 +687,13 @@ fn symbol_base_multiplier(
         base_mult *= config.weights.overdefined;
     }
     base_mult
+}
+
+fn language_family(lang_key: &str) -> &str {
+    match lang_key {
+        "javascript" | "jsx" | "typescript" | "tsx" => "ecmascript",
+        other => other,
+    }
 }
 
 fn usize_to_f64(value: usize) -> f64 {
