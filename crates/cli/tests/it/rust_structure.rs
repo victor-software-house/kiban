@@ -1,13 +1,12 @@
-use std::fmt::Write as _;
-use std::process::ExitCode;
+use std::{fmt::Write as _, process::ExitCode};
 
 use indoc::indoc;
 use insta::assert_snapshot;
-use kiban::core::cache::CacheMode;
-use kiban::core::error::KibanError;
-use kiban::core::pack::BuiltinPackSource;
-use kiban::engine::engine::{CheckOptions, CheckReport, run_check};
-use kiban::luau::sandbox::evaluate_plan;
+use kiban::{
+    core::{cache::CacheMode, error::KibanError, pack::BuiltinPackSource},
+    engine::engine::{CheckOptions, CheckReport, run_check},
+    luau::sandbox::evaluate_plan,
+};
 
 use crate::common::{Scenario, Suite, check_dir, render_diagnostics, run_kiban_bin};
 

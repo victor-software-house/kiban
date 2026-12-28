@@ -15,22 +15,16 @@ mod swift;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::{Plan, SanityConfig, Severity};
-use kiban_syntax::Tree;
-use kiban_syntax::lang::Language;
+use kiban_core::{
+    diagnostic::Diagnostic,
+    error::KibanError,
+    plan::{Plan, SanityConfig, Severity},
+};
 #[cfg(any(feature = "rust", feature = "nix", feature = "swift"))]
 use kiban_syntax::{Node, node_span};
+use kiban_syntax::{Tree, lang::Language};
 use serde_json::Value;
 
-pub use self::comments::COMMENTS_NO_HISTORY_RULE;
-use self::comments::CommentHistoryRules;
-use self::dispatch::{
-    DeclarativeRulePayload, RuleEnum, apply_sanity_breakers, collect_tree_node_ids,
-    evaluate_rules_bucketed,
-};
-pub use self::dispatch::{DirOverrideCache, DirOverrideRule, SANITY_BREAKER_RULE};
 #[cfg(feature = "luau")]
 use self::luau::LuauRules;
 #[cfg(feature = "nix")]
@@ -44,8 +38,18 @@ use self::rust::{CargoCommentRules, RustRules};
 use self::shell::ShellRules;
 #[cfg(feature = "swift")]
 use self::swift::SwiftRules;
-use crate::checks::Selector;
-use crate::files::compile_glob_set;
+pub use self::{
+    comments::COMMENTS_NO_HISTORY_RULE,
+    dispatch::{DirOverrideCache, DirOverrideRule, SANITY_BREAKER_RULE},
+};
+use self::{
+    comments::CommentHistoryRules,
+    dispatch::{
+        DeclarativeRulePayload, DiagnosticTemplate, RuleEnum, apply_sanity_breakers,
+        collect_tree_node_ids, evaluate_rules_bucketed,
+    },
+};
+use crate::{checks::Selector, files::compile_glob_set};
 
 /// Active native rules compiled from a [`Plan`].
 #[derive(Debug)]
@@ -115,10 +119,10 @@ impl CompiledRules {
                 continue;
             };
             let lang = Language::from_key(lang_key).ok_or_else(|| {
-                KibanError::Eval(format!(
-                    "rule {:?} references unsupported language {lang_key:?}",
-                    spec.id
-                ))
+                KibanError::grammar(
+                    lang_key,
+                    format!("unsupported language referenced by rule `{}`", spec.id),
+                )
             })?;
             let Some(selector) = &spec.on else {
                 continue;
@@ -137,18 +141,17 @@ impl CompiledRules {
                 let raw_id = grammar.id_for_node_kind(selector, true);
                 (raw_id != 0).then_some(raw_id)
             });
+            let diagnostic = DiagnosticTemplate::new(spec.id.clone(), spec.severity, message);
             custom_by_lang
                 .entry(lang)
                 .or_default()
                 .push(RuleEnum::from_payload(DeclarativeRulePayload {
-                    id: spec.id.clone(),
+                    diagnostic,
                     files,
                     selector: selector.clone(),
                     selector_kind_id,
                     pattern: spec.pattern.clone(),
                     allow,
-                    severity: spec.severity,
-                    message,
                 }));
         }
 
@@ -190,30 +193,21 @@ impl CompiledRules {
         if selectors.is_empty() {
             return self.has_rules_for(lang);
         }
-        if self.comments.is_active()
+        (self.comments.is_active()
             && is_code_language(lang)
             && selectors.iter().any(|sel| {
                 sel.matches_namespace("comments") || sel.matches_id(COMMENTS_NO_HISTORY_RULE)
+            }))
+            || self.custom_by_lang.get(&lang).is_some_and(|list| {
+                list.iter().any(|rule| {
+                    selectors
+                        .iter()
+                        .any(|sel| sel.matches_id(rule.as_declarative().id()))
+                })
             })
-        {
-            return true;
-        }
-        if self.custom_by_lang.get(&lang).is_some_and(|list| {
-            list.iter().any(|rule| {
-                selectors
-                    .iter()
-                    .any(|sel| sel.matches_id(&rule.as_declarative().id))
-            })
-        }) {
-            return true;
-        }
-        if !self.has_builtin_for(lang) {
-            return false;
-        }
-        let Some(namespace) = builtin_namespace(lang) else {
-            return false;
-        };
-        selectors.iter().any(|sel| sel.matches_namespace(namespace))
+            || (self.has_builtin_for(lang)
+                && builtin_namespace(lang)
+                    .is_some_and(|ns| selectors.iter().any(|sel| sel.matches_namespace(ns))))
     }
 
     #[cfg_attr(

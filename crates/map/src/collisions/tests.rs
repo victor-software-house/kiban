@@ -1,11 +1,12 @@
 use indoc::indoc;
 use kiban_index::{IndexConfig, WorkspaceIndex, extract_file_entry};
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
 use super::{find_all_clashes, find_clashes_for_query, split_identifier_stems};
-use crate::config::{CollisionConfig, MapConfig};
-use crate::graph::ReferenceGraph;
+use crate::{
+    config::{CollisionConfig, MapConfig},
+    graph::ReferenceGraph,
+};
 
 fn insert_code(index: &mut WorkspaceIndex, path: &str, lang: Language, src: &str) {
     let mut parser = Parser::new();

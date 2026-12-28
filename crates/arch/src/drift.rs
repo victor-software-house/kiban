@@ -11,16 +11,19 @@ use kiban_core::diagnostic::Diagnostic;
 use kiban_index::FileIndexEntry;
 use serde::{Deserialize, Serialize};
 
-pub use self::config::{CustomResourceRule, DriftConfig};
-pub use self::footprints::{
-    FunctionFootprint, ResourceCluster, cluster_resource_footprints, extract_resource_footprints,
-};
-pub use self::outliers::{
-    CallSiteBag, OutlierFinding, compute_idf_weights, detect_call_site_outliers,
-    extract_call_site_bags,
-};
-pub use self::symmetry::{
-    check_axis_coverage, check_cache_symmetry, check_paired_writes, check_sibling_drift,
+pub use self::{
+    config::{CustomResourceRule, DriftConfig},
+    footprints::{
+        FunctionFootprint, ResourceCluster, cluster_resource_footprints,
+        extract_resource_footprints,
+    },
+    outliers::{
+        CallSiteBag, OutlierFinding, compute_idf_weights, detect_call_site_outliers,
+        extract_call_site_bags,
+    },
+    symmetry::{
+        check_axis_coverage, check_cache_symmetry, check_paired_writes, check_sibling_drift,
+    },
 };
 
 /// Summary returned by [`analyze_intent_drift`].

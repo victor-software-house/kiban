@@ -22,6 +22,7 @@ serde_json = { workspace = true }
 [dev-dependencies]
 indoc = { workspace = true }
 kiban-syntax = { workspace = true }
+rstest = { workspace = true }
 
 [lints]
 workspace = true

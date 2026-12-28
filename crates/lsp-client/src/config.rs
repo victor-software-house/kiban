@@ -5,10 +5,12 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use kiban_core::define_overlay_struct;
-use kiban_core::error::KibanError;
-use kiban_core::plan::{MergedMap, Plan};
-use kiban_core::trust::TrustLevel;
+use kiban_core::{
+    define_overlay_struct,
+    error::KibanError,
+    plan::{MergedMap, Plan},
+    trust::TrustLevel,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -257,7 +259,7 @@ impl LspBridgeConfig {
             ));
         }
         let mut cfg: Self = serde_json::from_value(val.clone())
-            .map_err(|err| KibanError::Plan(format!("invalid `lsp_clients` override: {err}")))?;
+            .map_err(|err| KibanError::parse("lsp_clients override", err))?;
         cfg.startup_timeout_ms = cfg.startup_timeout_ms.max(MIN_TIMEOUT_MS);
         cfg.request_timeout_ms = cfg.request_timeout_ms.max(MIN_TIMEOUT_MS);
         cfg.language_servers = cfg

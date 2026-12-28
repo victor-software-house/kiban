@@ -1,13 +1,14 @@
 //! Persisted workspace trust decisions for `kiban lsp`.
 
-use std::collections::BTreeSet;
-use std::env;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    env,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::KibanError;
-use crate::private_io;
+use crate::{error::KibanError, private_io};
 
 const TRUST_SCHEMA_VERSION: u32 = 1;
 const MAX_TRUST_BYTES: u64 = 4 * 1024 * 1024;
@@ -48,18 +49,12 @@ impl TrustStore {
     /// stay safe by default.
     #[must_use]
     pub fn load(state_file: &Path) -> Self {
-        let Some(raw) = private_io::read_private(state_file, MAX_TRUST_BYTES) else {
-            return Self::new();
-        };
-        let Ok(disk) = serde_json::from_slice::<TrustDisk>(&raw) else {
-            return Self::new();
-        };
-        if disk.version != TRUST_SCHEMA_VERSION {
-            return Self::new();
-        }
-        Self {
-            trusted_roots: disk.trusted_roots,
-        }
+        private_io::read_private(state_file, MAX_TRUST_BYTES)
+            .and_then(|raw| serde_json::from_slice::<TrustDisk>(&raw).ok())
+            .filter(|disk| disk.version == TRUST_SCHEMA_VERSION)
+            .map_or_else(Self::new, |disk| Self {
+                trusted_roots: disk.trusted_roots,
+            })
     }
 
     /// Loads trust state from the default path in user state when set.
@@ -111,15 +106,15 @@ impl TrustStore {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Io`] or [`KibanError::Eval`] if locking, writing,
-    /// or renaming fails.
+    /// Returns [`KibanError::Io`] or [`KibanError::Serialization`] if locking,
+    /// encoding, writing, or renaming fails.
     pub fn save(&self, state_file: &Path) -> Result<(), KibanError> {
         let disk = TrustDisk {
             version: TRUST_SCHEMA_VERSION,
             trusted_roots: self.trusted_roots.clone(),
         };
         let encoded = serde_json::to_vec_pretty(&disk)
-            .map_err(|err| KibanError::Eval(format!("failed to encode trust store: {err}")))?;
+            .map_err(|err| KibanError::serialization("trust store", err))?;
         private_io::write_private_atomic(state_file, &encoded)
     }
 }

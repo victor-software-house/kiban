@@ -4,14 +4,15 @@
 #[cfg(test)]
 mod tests;
 
-use std::cmp::Ordering;
-use std::collections::{HashMap, VecDeque};
+use std::{
+    cmp::Ordering,
+    collections::{HashMap, VecDeque},
+};
 
 use kiban_index::{FileIndexEntry, WorkspaceIndex};
 use serde::Serialize;
 
-use crate::collisions::split_identifier_stems;
-use crate::config::MapConfig;
+use crate::{collisions::split_identifier_stems, config::MapConfig};
 
 /// Compressed Sparse Row (CSR) directed weighted graph.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -495,16 +496,17 @@ pub fn file_module_key(path: &str) -> String {
     let Some(first) = parts.next() else {
         return String::new();
     };
-    let Some(second) = parts.next() else {
-        return first.to_owned();
-    };
-    if matches!(first, "crates" | "packages" | "apps" | "libs" | "services") {
-        return format!("{first}/{second}");
-    }
-    if parts.next().is_some() {
-        return format!("{first}/{second}");
-    }
-    first.to_owned()
+    let is_workspace_root = matches!(first, "crates" | "packages" | "apps" | "libs" | "services");
+    parts.next().map_or_else(
+        || first.to_owned(),
+        |second| {
+            if is_workspace_root || parts.next().is_some() {
+                format!("{first}/{second}")
+            } else {
+                first.to_owned()
+            }
+        },
+    )
 }
 
 /// Suggests the lowest shared non-cyclic module or crate that every module in

@@ -6,15 +6,29 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    mem,
+};
 
-use kiban_core::diagnostic::{Diagnostic, Span, TextEdit};
-use kiban_core::plan::{AuditLevel, DisableConfig, Severity};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span, TextEdit},
+    plan::{AuditLevel, DisableConfig, Severity},
+};
 use tree_sitter::Tree;
 
 use crate::node_span;
 
 const LEGACY_TOKEN: &str = "kiban-ignore";
+
+const EMPTY_SPAN: Span = Span {
+    line: 0,
+    column: 0,
+    end_line: 0,
+    end_column: 0,
+    byte_start: 0,
+    byte_end: 0,
+};
 
 /// Rule ID when a mute tag names no rule.
 pub const NO_BARE_IGNORE_RULE: &str = "kiban/no-bare-ignore";
@@ -107,7 +121,7 @@ pub fn is_ignore_directive_comment(comment_text: &str) -> bool {
 #[must_use]
 pub fn is_ignore_directive_comment_with_prefix(comment_text: &str, prefix: &str) -> bool {
     let effective = if prefix.is_empty() { "kiban-disable" } else { prefix };
-    parse_directive_text(comment_text, effective).is_some()
+    parse_directive_text(comment_text, effective, EMPTY_SPAN).is_some()
 }
 
 /// Scans comment nodes in `tree` using default suppression settings.
@@ -141,7 +155,7 @@ pub fn collect_suppressions_with_config(
         let node = cursor.node();
         if is_comment_node(node.kind())
             && let Ok(text) = node.utf8_text(source)
-            && let Some(parsed) = parse_directive_text(text, prefix)
+            && let Some(parsed) = parse_directive_text(text, prefix, node_span(node))
         {
             state.record(node, parsed);
         }
@@ -151,7 +165,7 @@ pub fn collect_suppressions_with_config(
         }
         while !cursor.goto_next_sibling() {
             if !cursor.goto_parent() {
-                finalize_stacked_targets(&state.raw_lines, &mut state.out.entries);
+                finalize_stacked_targets(state.raw_lines, &mut state.out.entries);
                 close_unmatched_blocks(state.open_blocks, total_lines, &mut state.out.entries);
                 return state.out;
             }
@@ -164,8 +178,8 @@ struct CollectorState<'a> {
     source: &'a [u8],
     prefix: &'a str,
     config: &'a DisableConfig,
-    raw_lines: Vec<RawLineDirective>,
-    open_blocks: BTreeMap<String, Vec<OpenBlockDirective>>,
+    raw_lines: Vec<Suppression>,
+    open_blocks: BTreeMap<String, Vec<Suppression>>,
     out: FileSuppressions,
 }
 
@@ -200,9 +214,9 @@ impl CollectorState<'_> {
             ParsedDirective::LegacyIds(rule_ids) => {
                 let inline = line_has_code_before(self.source, node.start_byte());
                 let initial_target = if inline { span.line } else { span.end_line + 1 };
-                self.raw_lines.push(RawLineDirective {
+                self.raw_lines.push(Suppression {
                     span,
-                    initial_target,
+                    scope: SuppressionScope::Line(initial_target),
                     rule_ids,
                     reason: None,
                     task: None,
@@ -210,53 +224,35 @@ impl CollectorState<'_> {
                     removal_edit,
                 });
             }
-            ParsedDirective::NextLine {
-                rule_ids,
-                reason,
-                task,
-            } => {
+            ParsedDirective::NextLine(mut entry) => {
                 maybe_push_missing_reason(
                     self.path,
-                    span,
-                    reason.as_deref(),
+                    entry.span,
+                    entry.reason.as_deref(),
                     self.config,
                     &mut self.out.errors,
                 );
-                let inline = line_has_code_before(self.source, node.start_byte());
-                let initial_target = if inline { span.line } else { span.end_line + 1 };
-                self.raw_lines.push(RawLineDirective {
-                    span,
-                    initial_target,
-                    rule_ids,
-                    reason,
-                    task,
-                    structured: true,
-                    removal_edit,
-                });
+                if line_has_code_before(self.source, node.start_byte()) {
+                    entry.scope = SuppressionScope::Line(entry.span.line);
+                }
+                entry.removal_edit = removal_edit;
+                self.raw_lines.push(entry);
             }
-            ParsedDirective::BlockDisable {
-                rule_ids,
-                reason,
-                task,
-            } => {
+            ParsedDirective::BlockDisable(mut entry) => {
                 maybe_push_missing_reason(
                     self.path,
-                    span,
-                    reason.as_deref(),
+                    entry.span,
+                    entry.reason.as_deref(),
                     self.config,
                     &mut self.out.errors,
                 );
-                let single_rule = rule_ids.len() == 1;
+                let single_rule = entry.rule_ids.len() == 1;
+                entry.removal_edit = removal_edit.filter(|_| single_rule);
+                let rule_ids = mem::take(&mut entry.rule_ids);
                 for rule_id in rule_ids {
-                    self.open_blocks
-                        .entry(rule_id)
-                        .or_default()
-                        .push(OpenBlockDirective {
-                            span,
-                            reason: reason.clone(),
-                            task: task.clone(),
-                            removal_edit: if single_rule { removal_edit.clone() } else { None },
-                        });
+                    let mut block = entry.clone();
+                    block.rule_ids = vec![rule_id.clone()];
+                    self.open_blocks.entry(rule_id).or_default().push(block);
                 }
             }
             ParsedDirective::BlockEnable { rule_ids } => self.record_block_enable(span, rule_ids),
@@ -266,44 +262,30 @@ impl CollectorState<'_> {
     fn record_block_enable(&mut self, span: Span, rule_ids: Vec<String>) {
         for rule_id in rule_ids {
             if let Some(stack) = self.open_blocks.get_mut(&rule_id)
-                && let Some(opened) = stack.pop()
+                && let Some(mut opened) = stack.pop()
             {
-                self.out.entries.push(Suppression {
-                    span: opened.span,
-                    scope: SuppressionScope::Block {
-                        start_line: opened.span.line,
-                        end_line: span.end_line,
-                    },
-                    rule_ids: vec![rule_id],
-                    reason: opened.reason,
-                    task: opened.task,
-                    structured: true,
-                    removal_edit: opened.removal_edit,
-                });
+                opened.scope = SuppressionScope::Block {
+                    start_line: opened.span.line,
+                    end_line: span.end_line,
+                };
+                self.out.entries.push(opened);
             }
         }
     }
 }
 
 fn close_unmatched_blocks(
-    open_blocks: BTreeMap<String, Vec<OpenBlockDirective>>,
+    open_blocks: BTreeMap<String, Vec<Suppression>>,
     total_lines: usize,
     entries: &mut Vec<Suppression>,
 ) {
-    for (rule_id, stack) in open_blocks {
-        for opened in stack {
-            entries.push(Suppression {
-                span: opened.span,
-                scope: SuppressionScope::Block {
-                    start_line: opened.span.line,
-                    end_line: total_lines.max(opened.span.end_line),
-                },
-                rule_ids: vec![rule_id.clone()],
-                reason: opened.reason,
-                task: opened.task,
-                structured: true,
-                removal_edit: opened.removal_edit,
-            });
+    for stack in open_blocks.into_values() {
+        for mut opened in stack {
+            opened.scope = SuppressionScope::Block {
+                start_line: opened.span.line,
+                end_line: total_lines.max(opened.span.end_line),
+            };
+            entries.push(opened);
         }
     }
 }
@@ -520,40 +502,13 @@ struct BlockInterval<'a> {
     entry_idx: usize,
 }
 
-struct RawLineDirective {
-    span: Span,
-    initial_target: usize,
-    rule_ids: Vec<String>,
-    reason: Option<String>,
-    task: Option<String>,
-    structured: bool,
-    removal_edit: Option<TextEdit>,
-}
-
-struct OpenBlockDirective {
-    span: Span,
-    reason: Option<String>,
-    task: Option<String>,
-    removal_edit: Option<TextEdit>,
-}
-
 enum ParsedDirective {
     BareLegacy,
     BareStructured,
     LegacyIds(Vec<String>),
-    NextLine {
-        rule_ids: Vec<String>,
-        reason: Option<String>,
-        task: Option<String>,
-    },
-    BlockDisable {
-        rule_ids: Vec<String>,
-        reason: Option<String>,
-        task: Option<String>,
-    },
-    BlockEnable {
-        rule_ids: Vec<String>,
-    },
+    NextLine(Suppression),
+    BlockDisable(Suppression),
+    BlockEnable { rule_ids: Vec<String> },
 }
 
 fn is_comment_node(syntax: &str) -> bool {
@@ -563,40 +518,36 @@ fn is_comment_node(syntax: &str) -> bool {
     )
 }
 
-fn parse_directive_text(comment_text: &str, prefix: &str) -> Option<ParsedDirective> {
+fn parse_directive_text(comment_text: &str, prefix: &str, span: Span) -> Option<ParsedDirective> {
     let trimmed_comment = comment_text.trim();
     if trimmed_comment.starts_with("///") || trimmed_comment.starts_with("//!") {
         return None;
     }
     let body = strip_comment_delimiter(trimmed_comment).trim_start();
+    body.strip_prefix(LEGACY_TOKEN).map_or_else(
+        || parse_structured_directive(body, prefix, span),
+        parse_legacy_directive,
+    )
+}
 
-    if let Some(after_legacy) = body.strip_prefix(LEGACY_TOKEN) {
-        return parse_legacy_directive(after_legacy);
-    }
-
+fn parse_structured_directive(body: &str, prefix: &str, span: Span) -> Option<ParsedDirective> {
     let next_line_tok = format!("{prefix}-next-line");
-    if let Some(rest) = strip_directive_keyword(body, &next_line_tok) {
-        return Some(parse_structured_body(rest, StructuredForm::NextLine));
-    }
-
     let enable_tok = format!("{prefix}-enable");
-    if let Some(rest) = strip_directive_keyword(body, &enable_tok) {
-        return Some(parse_structured_body(rest, StructuredForm::Enable));
-    }
-
-    if let Some(enable_alt) = prefix
+    let enable_alt = prefix
         .strip_suffix("-disable")
-        .map(|stem| format!("{stem}-enable"))
-        && let Some(rest) = strip_directive_keyword(body, &enable_alt)
-    {
-        return Some(parse_structured_body(rest, StructuredForm::Enable));
-    }
+        .map(|stem| format!("{stem}-enable"));
 
-    if let Some(rest) = strip_directive_keyword(body, prefix) {
-        return Some(parse_structured_body(rest, StructuredForm::BlockDisable));
-    }
-
-    None
+    [
+        (Some(next_line_tok.as_str()), StructuredForm::NextLine),
+        (Some(enable_tok.as_str()), StructuredForm::Enable),
+        (enable_alt.as_deref(), StructuredForm::Enable),
+        (Some(prefix), StructuredForm::BlockDisable),
+    ]
+    .into_iter()
+    .find_map(|(keyword, form)| {
+        let rest = strip_directive_keyword(body, keyword?)?;
+        Some(parse_structured_body(rest, form, span))
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -618,7 +569,7 @@ fn strip_directive_keyword<'a>(body: &'a str, keyword: &str) -> Option<&'a str> 
     Some(rest)
 }
 
-fn parse_structured_body(rest: &str, form: StructuredForm) -> ParsedDirective {
+fn parse_structured_body(rest: &str, form: StructuredForm, span: Span) -> ParsedDirective {
     let first_line = rest.lines().next().unwrap_or("");
     let cleaned = first_line.trim_end_matches("*/").trim();
     let trimmed = cleaned.strip_prefix(':').unwrap_or(cleaned).trim();
@@ -655,16 +606,27 @@ fn parse_structured_body(rest: &str, form: StructuredForm) -> ParsedDirective {
     }
 
     match form {
-        StructuredForm::NextLine => ParsedDirective::NextLine {
+        StructuredForm::NextLine => ParsedDirective::NextLine(Suppression {
+            span,
+            scope: SuppressionScope::Line(span.end_line + 1),
             rule_ids,
             reason,
             task,
-        },
-        StructuredForm::BlockDisable => ParsedDirective::BlockDisable {
+            structured: true,
+            removal_edit: None,
+        }),
+        StructuredForm::BlockDisable => ParsedDirective::BlockDisable(Suppression {
+            span,
+            scope: SuppressionScope::Block {
+                start_line: span.line,
+                end_line: span.end_line,
+            },
             rule_ids,
             reason,
             task,
-        },
+            structured: true,
+            removal_edit: None,
+        }),
         StructuredForm::Enable => ParsedDirective::BlockEnable { rule_ids },
     }
 }
@@ -729,23 +691,17 @@ fn line_has_code_before(source: &[u8], byte_start: usize) -> bool {
         .any(|b| !b.is_ascii_whitespace())
 }
 
-fn finalize_stacked_targets(raw: &[RawLineDirective], out: &mut Vec<Suppression>) {
+fn finalize_stacked_targets(raw: Vec<Suppression>, out: &mut Vec<Suppression>) {
     let directive_lines: BTreeSet<usize> = raw.iter().map(|entry| entry.span.line).collect();
-    for entry in raw {
-        let mut target = entry.initial_target;
-        if target > entry.span.line {
+    for mut entry in raw {
+        if let SuppressionScope::Line(mut target) = entry.scope
+            && target > entry.span.line
+        {
             while directive_lines.contains(&target) {
                 target += 1;
             }
+            entry.scope = SuppressionScope::Line(target);
         }
-        out.push(Suppression {
-            span: entry.span,
-            scope: SuppressionScope::Line(target),
-            rule_ids: entry.rule_ids.clone(),
-            reason: entry.reason.clone(),
-            task: entry.task.clone(),
-            structured: entry.structured,
-            removal_edit: entry.removal_edit.clone(),
-        });
+        out.push(entry);
     }
 }

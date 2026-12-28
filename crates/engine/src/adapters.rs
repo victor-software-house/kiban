@@ -5,27 +5,32 @@ mod linters;
 mod registry;
 mod run;
 
-use std::collections::BTreeSet;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use globset::GlobSet;
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::Plan;
-use kiban_core::trust::TrustLevel;
+use kiban_core::{diagnostic::Diagnostic, error::KibanError, plan::Plan, trust::TrustLevel};
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 
-pub use self::config::{default_cfg_cache_dir, materialize_adapter_config};
-use self::config::{shfmt_args, typos_excludes};
-use self::linters::{run_arbitre, run_hakkiri, run_rumdl_check, run_shellcheck, run_typos};
-pub use self::registry::{AdapterId, FIXED_ROOT_CONFIGS, is_fixed_root_config};
-use self::run::{
-    format_nixfmt, format_rumdl, format_shfmt, format_stylua, run_nixfmt_check, run_shfmt_check,
-    run_stylua_check,
+pub use self::{
+    config::{default_cfg_cache_dir, materialize_adapter_config},
+    registry::{AdapterId, FIXED_ROOT_CONFIGS, is_fixed_root_config},
 };
-use crate::checks::{Selector, is_disabled, lookup_override, normalize_id};
-use crate::files::{DiscoveredFile, compile_glob_set_labeled};
+use self::{
+    config::{shfmt_args, typos_excludes},
+    linters::{run_arbitre, run_hakkiri, run_rumdl_check, run_shellcheck, run_typos},
+    run::{
+        format_nixfmt, format_rumdl, format_shfmt, format_stylua, run_nixfmt_check,
+        run_shfmt_check, run_stylua_check,
+    },
+};
+use crate::{
+    checks::{Selector, is_disabled, lookup_override, normalize_id},
+    files::{DiscoveredFile, compile_glob_set_labeled},
+};
 
 /// One resolved Tier 3 adapter ready to run over buffers or files.
 #[derive(Debug, Clone)]
@@ -376,17 +381,13 @@ fn adapter_diag_selected(
             .collect(),
         None => vec![rule_id.to_owned()],
     };
-    if rule_aliases.iter().any(|id| is_disabled(plan, id)) {
-        return false;
-    }
-    if selectors.is_empty() {
-        return true;
-    }
-    selectors.iter().any(|sel| {
-        let normalized = normalize_id(sel.as_str());
-        rule_aliases.iter().any(|id| sel.matches_id(id))
-            || adapter_id.config_keys().contains(&normalized.as_str())
-    })
+    !rule_aliases.iter().any(|id| is_disabled(plan, id))
+        && (selectors.is_empty()
+            || selectors.iter().any(|sel| {
+                let normalized = normalize_id(sel.as_str());
+                rule_aliases.iter().any(|id| sel.matches_id(id))
+                    || adapter_id.config_keys().contains(&normalized.as_str())
+            }))
 }
 
 fn is_adapter_disabled(plan: &Plan, id: AdapterId) -> bool {

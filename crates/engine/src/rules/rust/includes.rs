@@ -2,10 +2,11 @@
 //! `include_bytes!`).
 
 use globset::GlobSet;
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::Severity;
-use kiban_syntax::rust_scope::{is_in_rust_test_code, split_top_level_args};
-use kiban_syntax::{Node, node_span};
+use kiban_core::{diagnostic::Diagnostic, plan::Severity};
+use kiban_syntax::{
+    Node, node_span,
+    rust_scope::{is_in_rust_test_code, split_top_level_args},
+};
 
 pub(super) fn check_include_placement(
     path: &str,
@@ -14,27 +15,23 @@ pub(super) fn check_include_placement(
     asset_modules: &GlobSet,
     out: &mut Vec<Diagnostic>,
 ) {
-    if !is_include_macro(node, source) {
-        return;
-    }
-    if asset_modules.is_match(path) || is_in_rust_test_code(path, node, source) {
-        return;
-    }
-    if let Some(tokens) = macro_token_tree_text(node, source)
-        && starts_with_concat_env(tokens, "OUT_DIR")
+    if is_include_macro(node, source)
+        && !asset_modules.is_match(path)
+        && !is_in_rust_test_code(path, node, source)
+        && !macro_token_tree_text(node, source)
+            .is_some_and(|tokens| starts_with_concat_env(tokens, "OUT_DIR"))
     {
-        return;
+        out.push(Diagnostic {
+            rule_id: "rust/include-placement".to_owned(),
+            path: path.to_owned(),
+            span: node_span(node),
+            severity: Severity::Error,
+            message: "File embed macro used outside an asset module or test code".to_owned(),
+            note: Some("Move static embeds into src/assets.rs as named constants.".to_owned()),
+            fix: None,
+            related: Vec::new(),
+        });
     }
-    out.push(Diagnostic {
-        rule_id: "rust/include-placement".to_owned(),
-        path: path.to_owned(),
-        span: node_span(node),
-        severity: Severity::Error,
-        message: "File embed macro used outside an asset module or test code".to_owned(),
-        note: Some("Move static embeds into src/assets.rs as named constants.".to_owned()),
-        fix: None,
-        related: Vec::new(),
-    });
 }
 
 pub(super) fn check_include_parent_path(
@@ -43,29 +40,25 @@ pub(super) fn check_include_parent_path(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if !is_include_macro(node, source) {
-        return;
-    }
-    let Some(tokens) = macro_token_tree_text(node, source) else {
-        return;
-    };
-    if is_safe_include_tokens(tokens) {
-        return;
-    }
-    out.push(Diagnostic {
-        rule_id: "rust/include-parent-path".to_owned(),
-        path: path.to_owned(),
-        span: node_span(node),
-        severity: Severity::Error,
-        message: "Include path climbs with .., uses backslashes, is absolute, or is computed"
-            .to_owned(),
-        note: Some(
-            r#"Pass a relative forward-slash literal or concat!(env!("OUT_DIR"), "...")."#
+    if is_include_macro(node, source)
+        && let Some(tokens) = macro_token_tree_text(node, source)
+        && !is_safe_include_tokens(tokens)
+    {
+        out.push(Diagnostic {
+            rule_id: "rust/include-parent-path".to_owned(),
+            path: path.to_owned(),
+            span: node_span(node),
+            severity: Severity::Error,
+            message: "Include path climbs with .., uses backslashes, is absolute, or is computed"
                 .to_owned(),
-        ),
-        fix: None,
-        related: Vec::new(),
-    });
+            note: Some(
+                r#"Pass a relative forward-slash literal or concat!(env!("OUT_DIR"), "...")."#
+                    .to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(),
+        });
+    }
 }
 
 pub(super) fn check_concat_manifest_dir(
@@ -134,64 +127,39 @@ fn strip_parens(text: &str) -> Option<&str> {
 }
 
 fn starts_with_concat_env(tokens: &str, env_var: &str) -> bool {
-    let Some(inner) = strip_parens(tokens) else {
-        return false;
-    };
-    let after_concat = strip_std_prefix(inner);
-    let Some(rest) = after_concat.strip_prefix("concat!") else {
-        return false;
-    };
-    let Some(concat_args) = strip_parens(rest) else {
-        return false;
-    };
-    let after_env = strip_std_prefix(concat_args);
-    let Some(after_env_bang) = after_env.strip_prefix("env!") else {
-        return false;
-    };
-    let after_open = after_env_bang.trim_start();
-    let Some(env_rest) = after_open.strip_prefix('(') else {
-        return false;
-    };
     let quoted = format!(r#""{env_var}""#);
-    env_rest
-        .trim_start()
-        .strip_prefix(&quoted)
+    strip_parens(tokens)
+        .and_then(|inner| strip_std_prefix(inner).strip_prefix("concat!"))
+        .and_then(strip_parens)
+        .and_then(|concat_args| strip_std_prefix(concat_args).strip_prefix("env!"))
+        .and_then(|after_env_bang| after_env_bang.trim_start().strip_prefix('('))
+        .and_then(|env_rest| env_rest.trim_start().strip_prefix(&quoted))
         .is_some_and(|tail| tail.trim_start().starts_with(')'))
 }
 
 fn is_safe_include_tokens(tokens: &str) -> bool {
-    let Some(raw_inner) = strip_parens(tokens) else {
+    let Some(inner) = strip_parens(tokens).map(|raw| raw.trim_end_matches(',').trim()) else {
         return false;
     };
-    let inner = raw_inner.trim_end_matches(',').trim();
-
-    if let Some(lit) = parse_plain_string_literal(inner) {
-        return is_safe_relative_path(lit);
-    }
-
-    let after_concat = strip_std_prefix(inner);
-    let Some(rest) = after_concat.strip_prefix("concat!") else {
-        return false;
-    };
-    let Some(raw_args) = strip_parens(rest) else {
-        return false;
-    };
-    let args = split_top_level_args(raw_args.trim_end_matches(',').trim());
-    let Some((first, tail)) = args.split_first() else {
-        return false;
-    };
-    if tail.is_empty() || !is_allowed_env_call(first) {
-        return false;
-    }
-
-    let mut joined = String::new();
-    for segment in tail {
-        let Some(lit) = parse_plain_string_literal(segment) else {
-            return false;
-        };
-        joined.push_str(lit);
-    }
-    !joined.split('/').any(|seg| seg == "..")
+    parse_plain_string_literal(inner).map_or_else(
+        || {
+            strip_std_prefix(inner)
+                .strip_prefix("concat!")
+                .and_then(strip_parens)
+                .is_some_and(|raw_args| {
+                    let args = split_top_level_args(raw_args.trim_end_matches(',').trim());
+                    args.split_first()
+                        .filter(|(first, tail)| !tail.is_empty() && is_allowed_env_call(first))
+                        .and_then(|(_, tail)| {
+                            tail.iter()
+                                .map(|seg| parse_plain_string_literal(seg))
+                                .collect::<Option<String>>()
+                        })
+                        .is_some_and(|joined| !joined.split('/').any(|seg| seg == ".."))
+                })
+        },
+        is_safe_relative_path,
+    )
 }
 
 fn is_allowed_env_call(arg: &str) -> bool {

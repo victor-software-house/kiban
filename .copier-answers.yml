@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; edit with `copier update --data`.
-_commit: v0.0.255
+_commit: v0.0.261
 _src_path: https://github.com/victor-software-house/templates.git
 build_os: linux
 cargo_min_publish_age: 3 days
@@ -113,6 +113,10 @@ merge_queue: true
 merge_queue_cancel_lower: true
 mise_experimental: true
 mise_project_tools_only: true
+mise_task_dirs:
+- .mise-tasks
+- mise-tasks
+mise_version_override: ''
 nightly_fmt: true
 pieces:
 - hooks

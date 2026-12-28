@@ -3,17 +3,19 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
-use kiban_core::error::KibanError;
-use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan};
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_core::{
+    error::KibanError,
+    plan::{ByteEdit, EditPlan, FileEditPlan},
+};
+use kiban_syntax::{Parser, lang::Language};
 
-use crate::config::StmConfig;
-use crate::matcher::{CaptureSpan, MatchResult, eval_luau_transform};
-use crate::template::wrap_snippet_for_lang;
+use crate::{
+    config::StmConfig,
+    matcher::{CaptureSpan, MatchResult, eval_luau_transform},
+    template::wrap_snippet_for_lang,
+};
 
 /// Parameters controlling rewrite plan generation for one file.
 #[derive(Debug, Clone)]
@@ -55,12 +57,22 @@ pub fn render_rewrite(
     config: &StmConfig,
     transform_luau: Option<&str>,
 ) -> Result<RenderedRewrite, KibanError> {
-    if let Some(luau_body) = transform_luau {
-        let text = eval_luau_transform(luau_body, captures, config.luau_predicate_timeout_ms)?;
-        let confidence = if parses_cleanly(lang, &text) { 0.95 } else { 0.50 };
-        return Ok(RenderedRewrite { text, confidence });
-    }
+    let text = match transform_luau {
+        Some(luau_body) => {
+            eval_luau_transform(luau_body, captures, config.luau_predicate_timeout_ms)?
+        }
+        None => render_template_text(lang, replacement_template, captures, config),
+    };
+    let confidence = if parses_cleanly(lang, &text) { 0.95 } else { 0.50 };
+    Ok(RenderedRewrite { text, confidence })
+}
 
+fn render_template_text(
+    lang: Language,
+    replacement_template: &str,
+    captures: &BTreeMap<String, CaptureSpan>,
+    config: &StmConfig,
+) -> String {
     let (single_sigil, variadic_sigil) = config.sigils_for(lang);
     let (plain, placements) = substitute_with_spans(
         replacement_template,
@@ -71,43 +83,31 @@ pub fn render_rewrite(
     );
 
     if !config.auto_parenthesize {
-        let confidence = if parses_cleanly(lang, &plain) { 0.95 } else { 0.50 };
-        return Ok(RenderedRewrite {
-            text: plain,
-            confidence,
-        });
+        return plain;
     }
 
-    let mut need_parens: Vec<usize> = Vec::new();
-    for (slot_idx, placement) in placements.iter().enumerate() {
-        if placement.is_variadic {
-            continue;
-        }
-        if !capture_stays_intact(lang, &plain, placement.start, placement.end) {
-            need_parens.push(slot_idx);
-        }
-    }
+    let need_parens: Vec<usize> = placements
+        .iter()
+        .enumerate()
+        .filter(|(_, placement)| {
+            !placement.is_variadic
+                && !capture_stays_intact(lang, &plain, placement.start, placement.end)
+        })
+        .map(|(slot_idx, _)| slot_idx)
+        .collect();
 
     if need_parens.is_empty() {
-        let confidence = if parses_cleanly(lang, &plain) { 0.95 } else { 0.50 };
-        return Ok(RenderedRewrite {
-            text: plain,
-            confidence,
-        });
+        plain
+    } else {
+        substitute_with_spans(
+            replacement_template,
+            single_sigil,
+            variadic_sigil,
+            captures,
+            &need_parens,
+        )
+        .0
     }
-
-    let (parenthesized, _) = substitute_with_spans(
-        replacement_template,
-        single_sigil,
-        variadic_sigil,
-        captures,
-        &need_parens,
-    );
-    let confidence = if parses_cleanly(lang, &parenthesized) { 0.95 } else { 0.50 };
-    Ok(RenderedRewrite {
-        text: parenthesized,
-        confidence,
-    })
 }
 
 /// Builds an [`EditPlan`] for non-overlapping matches in one file.
@@ -262,22 +262,24 @@ fn scan_upper_name(bytes: &[u8], start: usize) -> usize {
     len
 }
 
-fn parses_cleanly(lang: Language, snippet: &str) -> bool {
+fn parser_for_lang(lang: Language) -> Option<Parser> {
+    let grammar = lang.try_grammar()?;
     let mut parser = Parser::new();
-    let Some(grammar) = lang.try_grammar() else {
+    parser.set_language(&grammar).ok()?;
+    Some(parser)
+}
+
+fn parses_cleanly(lang: Language, snippet: &str) -> bool {
+    let Some(mut parser) = parser_for_lang(lang) else {
         return false;
     };
-    if parser.set_language(&grammar).is_err() {
-        return false;
-    }
-    for (wrapped, _, _) in wrap_snippet_for_lang(lang, snippet) {
-        if let Some(tree) = parser.parse(&wrapped, None)
-            && !tree.root_node().has_error()
-        {
-            return true;
-        }
-    }
-    false
+    wrap_snippet_for_lang(lang, snippet)
+        .into_iter()
+        .any(|(wrapped, _, _)| {
+            parser
+                .parse(&wrapped, None)
+                .is_some_and(|tree| !tree.root_node().has_error())
+        })
 }
 
 /// Checks if `[cap_start..cap_end]` in `rendered` still parses as one node.
@@ -285,30 +287,23 @@ fn capture_stays_intact(lang: Language, rendered: &str, cap_start: usize, cap_en
     if cap_start >= cap_end {
         return true;
     }
-    let mut parser = Parser::new();
-    let Some(grammar) = lang.try_grammar() else {
-        return true;
-    };
-    if parser.set_language(&grammar).is_err() {
-        return true;
-    }
-    for (wrapped, base_offset, _) in wrap_snippet_for_lang(lang, rendered) {
-        let Some(tree) = parser.parse(&wrapped, None) else {
-            continue;
-        };
-        if tree.root_node().has_error() {
-            continue;
-        }
-        let abs_start = base_offset + cap_start;
-        let abs_end = base_offset + cap_end;
-        let Some(node) = tree
-            .root_node()
-            .named_descendant_for_byte_range(abs_start, abs_end)
-        else {
-            return false;
-        };
-        // Exact node bounds mean precedence did not shift.
-        return node.start_byte() == abs_start && node.end_byte() == abs_end;
-    }
-    false
+    parser_for_lang(lang).is_none_or(|mut parser| {
+        wrap_snippet_for_lang(lang, rendered)
+            .into_iter()
+            .find_map(|(wrapped, base_offset, _)| {
+                let tree = parser
+                    .parse(&wrapped, None)
+                    .filter(|t| !t.root_node().has_error())?;
+                let abs_start = base_offset + cap_start;
+                let abs_end = base_offset + cap_end;
+                let intact = tree
+                    .root_node()
+                    .named_descendant_for_byte_range(abs_start, abs_end)
+                    .is_some_and(|node| {
+                        node.start_byte() == abs_start && node.end_byte() == abs_end
+                    });
+                Some(intact)
+            })
+            .unwrap_or(false)
+    })
 }

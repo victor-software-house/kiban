@@ -3,20 +3,25 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
-use std::{env, fs, thread};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::OnceLock,
+    thread,
+    time::{Duration, Instant},
+};
 
 use kiban_core::trust::TrustLevel;
 use serde::Deserialize;
 
-use crate::assets::BUILTIN_SERVERS_TOML;
-use crate::config::{
-    DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STARTUP_TIMEOUT_MS, LspBridgeConfig, ServerOverlay,
-    ServerSpec,
+use crate::{
+    assets::BUILTIN_SERVERS_TOML,
+    config::{
+        DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STARTUP_TIMEOUT_MS, LspBridgeConfig, ServerOverlay,
+        ServerSpec,
+    },
 };
 
 /// Resolved executable location and how it was discovered.

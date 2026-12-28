@@ -3,12 +3,16 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
-use kiban_core::diagnostic::{Diagnostic, RelatedLocation, Span};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, RelatedLocation, Span},
+    plan::Severity,
+};
 use kiban_index::FileIndexEntry;
 use kiban_syntax::{Node, Parser};
 use serde::{Deserialize, Serialize};
@@ -144,28 +148,28 @@ pub fn weighted_jaccard_distance(
     let c1 = usize_to_f64(a.len());
     let c2 = usize_to_f64(b.len());
     let max_c = c1.max(c2);
-    if max_c == 0.0 {
-        return Some(0.0);
-    }
-    // O(1) unweighted cardinality gate before scanning tags.
-    if c1.min(c2) + epsilon < max_c * min_sim * 0.5 {
-        return None;
-    }
-
-    let mut inter_w = 0.0f64;
-    let mut union_w = 0.0f64;
-    for tag in a.union(b) {
-        let w = idf.get(tag).copied().unwrap_or(1.0);
-        union_w += w;
-        if a.contains(tag) && b.contains(tag) {
-            inter_w += w;
+    if a.is_empty() && b.is_empty() {
+        Some(0.0)
+    } else if c1.min(c2) + epsilon < max_c * min_sim * 0.5 {
+        // O(1) unweighted cardinality gate before scanning tags.
+        None
+    } else {
+        let mut inter_w = 0.0f64;
+        let mut union_w = 0.0f64;
+        for tag in a.union(b) {
+            let w = idf.get(tag).copied().unwrap_or(1.0);
+            union_w += w;
+            if a.contains(tag) && b.contains(tag) {
+                inter_w += w;
+            }
+        }
+        if union_w <= 0.0 {
+            Some(0.0)
+        } else {
+            let dist = (1.0 - (inter_w / union_w)).clamp(0.0, 1.0);
+            (dist <= distance_threshold + epsilon).then_some(dist)
         }
     }
-    if union_w <= 0.0 {
-        return Some(0.0);
-    }
-    let dist = (1.0 - (inter_w / union_w)).clamp(0.0, 1.0);
-    (dist <= distance_threshold + epsilon).then_some(dist)
 }
 
 /// Groups call sites per callee with complete-linkage Jaccard distance and

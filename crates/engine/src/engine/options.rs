@@ -1,17 +1,16 @@
 //! Options and report types for `kiban check`.
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use bok::Builder;
-use kiban_core::cache::{CacheMode, CacheSource, RemoteCacheConfig};
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::{AuditLevel, Severity};
+use kiban_core::{
+    cache::{CacheMode, CacheSource, RemoteCacheConfig},
+    diagnostic::Diagnostic,
+    plan::{AuditLevel, Severity},
+};
 use serde::Serialize;
 
-use crate::checks::Selector;
-use crate::files::FileScope;
-use crate::suppressions::RatchetMode;
+use crate::{checks::Selector, files::FileScope, suppressions::RatchetMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum StructureMode {

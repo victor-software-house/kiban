@@ -5,12 +5,10 @@
 #[cfg(test)]
 mod tests;
 
-use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::{cmp::Ordering, collections::BTreeMap};
 
 use blake3::Hasher;
 use kiban_core::cache::DuplicateFragment;
-use kiban_core::diagnostic::Span;
 
 use crate::config::{CanonicalWeights, DuplicateConfig};
 
@@ -18,11 +16,7 @@ use crate::config::{CanonicalWeights, DuplicateConfig};
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CloneOccurrence<'a> {
     pub(crate) path: &'a str,
-    pub(crate) span: Span,
-    pub(crate) tokens: usize,
-    pub(crate) lines: usize,
-    pub(crate) scope: Option<&'a str>,
-    pub(crate) is_exported: bool,
+    pub(crate) fragment: &'a DuplicateFragment,
 }
 
 /// One clone group from Tier 1, Tier 2, or Tier 3.
@@ -407,9 +401,19 @@ pub fn is_boilerplate_unit(hashes: &[u64], config: &DuplicateConfig) -> bool {
     if hashes.is_empty() {
         return true;
     }
+    let mut counts = hash_run_counts(hashes);
+    let rnr = ratio_f64(counts.len(), hashes.len());
+    rnr < config.rnr_min
+        || (counts.len() >= 4
+            && config.boilerplate_z_max > 0.0
+            && rnr < (config.rnr_min * 1.5).min(0.6)
+            && is_z_score_outlier(&mut counts, config.boilerplate_z_max))
+}
+
+fn hash_run_counts(hashes: &[u64]) -> Vec<f64> {
     let mut sorted = hashes.to_vec();
     sorted.sort_unstable();
-    let mut counts: Vec<f64> = Vec::new();
+    let mut counts = Vec::new();
     let mut idx = 0usize;
     while idx < sorted.len() {
         let val = sorted.get(idx).copied();
@@ -420,16 +424,15 @@ pub fn is_boilerplate_unit(hashes: &[u64], config: &DuplicateConfig) -> bool {
         counts.push(f64::from(u32::try_from(end - idx).unwrap_or(u32::MAX)));
         idx = end;
     }
-    let rnr = ratio_f64(counts.len(), hashes.len());
-    if rnr < config.rnr_min {
-        return true;
-    }
-    if counts.len() < 4 || config.boilerplate_z_max <= 0.0 {
-        return false;
-    }
+    counts
+}
+
+fn is_z_score_outlier(counts: &mut [f64], z_max: f64) -> bool {
     counts.sort_unstable_by(f64::total_cmp);
     let max_c = counts.last().copied().unwrap_or(0.0);
-    let trimmed = counts.get(..counts.len() - 1).unwrap_or(&counts);
+    let trimmed = counts
+        .get(..counts.len().saturating_sub(1))
+        .unwrap_or(counts);
     let n = f64::from(u32::try_from(trimmed.len()).unwrap_or(1));
     let mean = trimmed.iter().sum::<f64>() / n;
     let var = trimmed
@@ -441,11 +444,7 @@ pub fn is_boilerplate_unit(hashes: &[u64], config: &DuplicateConfig) -> bool {
         .sum::<f64>()
         / n;
     let std_dev = var.sqrt();
-    if std_dev <= f64::EPSILON {
-        return false;
-    }
-    let z = (max_c - mean) / std_dev;
-    z > config.boilerplate_z_max && rnr < (config.rnr_min * 1.5).min(0.6)
+    std_dev > f64::EPSILON && (max_c - mean) / std_dev > z_max
 }
 
 fn ast_feature_verify(a: &DuplicateFragment, b: &DuplicateFragment) -> bool {
@@ -544,20 +543,16 @@ fn cluster_mst_edges<'a>(
             hasher.update(frag.digest.as_bytes());
             occs.push(CloneOccurrence {
                 path,
-                span: frag.span,
-                tokens: frag.tokens,
-                lines: frag.lines,
-                scope: frag.scope.as_deref(),
-                is_exported: frag.is_exported,
+                fragment: frag,
             });
         }
         occs.sort_unstable_by(|a, b| {
             a.path
                 .cmp(b.path)
-                .then_with(|| a.span.byte_start.cmp(&b.span.byte_start))
+                .then_with(|| a.fragment.span.byte_start.cmp(&b.fragment.span.byte_start))
         });
-        let max_tokens = occs.iter().map(|o| o.tokens).max().unwrap_or(0);
-        let max_lines = occs.iter().map(|o| o.lines).max().unwrap_or(0);
+        let max_tokens = occs.iter().map(|o| o.fragment.tokens).max().unwrap_or(0);
+        let max_lines = occs.iter().map(|o| o.fragment.lines).max().unwrap_or(0);
         let hex = hasher.finalize().to_hex();
         let short = hex.as_str().get(..16).unwrap_or(hex.as_str());
         groups.push(DetectedGroup {
@@ -582,13 +577,13 @@ pub(crate) fn rank_canonical_copy(
     let mut best_score = f64::NEG_INFINITY;
     for (idx, occ) in occurrences.iter().enumerate() {
         let mut score = 0.0;
-        if occ.is_exported {
+        if occ.fragment.is_exported {
             score += weights.exported;
         }
         if is_shared_module_path(occ.path, &weights.shared_paths) {
             score += weights.shared_module;
         }
-        if let Some(scope) = occ.scope
+        if let Some(scope) = occ.fragment.scope.as_deref()
             && let Some(&callers) = fan_in_by_symbol.get(scope)
         {
             let fan = f64::from(u32::try_from(callers).unwrap_or(u32::MAX));

@@ -56,15 +56,18 @@ impl AuditLevel {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] when `raw` is not a recognized audit level.
+    /// Returns [`KibanError::InvalidSetting`] when `raw` is not a recognized
+    /// audit level.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
         match raw {
             "ignore" | "off" => Ok(Self::Ignore),
             "warn" | "warning" => Ok(Self::Warn),
             "error" => Ok(Self::Error),
-            other => Err(KibanError::Plan(format!(
-                r#"unknown audit level {other:?}; expected "ignore", "warn", or "error""#
-            ))),
+            other => Err(KibanError::invalid_setting(
+                "audit level",
+                other,
+                r#""ignore", "warn", or "error""#,
+            )),
         }
     }
 }

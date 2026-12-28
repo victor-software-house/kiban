@@ -1,11 +1,15 @@
 //! External structured-JSON linter adapters (`typos`, `rumdl`, `hakkiri`,
 //! `shellcheck`, `arbitre`).
 
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+};
 
-use kiban_core::diagnostic::{Diagnostic, TextEdit};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, TextEdit},
+    plan::Severity,
+};
 use serde::Deserialize;
 
 use super::run::{StagedBuffer, line_offset_span, point_span, run_stdin};
@@ -222,28 +226,25 @@ pub(super) fn run_hakkiri(
     rel_path: &str,
     source: &str,
 ) -> Vec<Diagnostic> {
-    let Some(cfg) = config_path else {
-        return Vec::new();
-    };
-    let Some(stage) = StagedBuffer::create(cfg, rel_path, source) else {
-        return Vec::new();
-    };
-    let output = Command::new(bin)
-        .current_dir(stage.temp_dir.path())
-        .args([
-            "check",
-            "--config",
-            &stage.config.display().to_string(),
-            "--format",
-            "json",
-            &stage.file.display().to_string(),
-        ])
-        .stdin(Stdio::null())
-        .output();
-    let Ok(output) = output else {
-        return Vec::new();
-    };
-    let Ok(report) = serde_json::from_slice::<HakkiriReport>(&output.stdout) else {
+    let Some(report) = config_path
+        .and_then(|cfg| StagedBuffer::create(cfg, rel_path, source))
+        .and_then(|stage| {
+            Command::new(bin)
+                .current_dir(stage.temp_dir.path())
+                .args([
+                    "check",
+                    "--config",
+                    &stage.config.display().to_string(),
+                    "--format",
+                    "json",
+                    &stage.file.display().to_string(),
+                ])
+                .stdin(Stdio::null())
+                .output()
+                .ok()
+        })
+        .and_then(|output| serde_json::from_slice::<HakkiriReport>(&output.stdout).ok())
+    else {
         return Vec::new();
     };
     report

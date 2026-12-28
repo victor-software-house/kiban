@@ -1,24 +1,33 @@
-use std::fs;
-use std::io::{self, IsTerminal as _, Read as _};
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    io::{self, IsTerminal as _, Read as _},
+    path::{Path, PathBuf},
+};
 
 use anyhow::Result;
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::pack::{CompositePackSource, PackSource};
-use kiban_core::plan::Plan;
-use kiban_engine::checks::commit_msg::{
-    CommentHandling, CommitMsgConfig, validate_commit_message, validate_commit_message_with_mode,
+use kiban_core::{
+    diagnostic::Diagnostic,
+    error::KibanError,
+    pack::{CompositePackSource, PackSource},
+    plan::Plan,
 };
-use kiban_engine::hooks::{
-    LockfileCaller, SecretScan, git_raw_stdout, run_hook_head, run_hook_lockfile, run_hook_pushed,
+use kiban_engine::{
+    checks::commit_msg::{
+        CommentHandling, CommitMsgConfig, validate_commit_message,
+        validate_commit_message_with_mode,
+    },
+    hooks::{
+        LockfileCaller, SecretScan, git_raw_stdout, run_hook_head, run_hook_lockfile,
+        run_hook_pushed,
+    },
 };
-use kiban_luau::loader::has_config;
-use kiban_luau::sandbox::evaluate_plan;
+use kiban_luau::{loader::has_config, sandbox::evaluate_plan};
 
-use super::args::{CommitMsgArgs, HookArgs, HookCommand};
-use super::output::{CliOutput, DiagnosticsOutcome};
-use super::{resolve_root, usage_error};
+use super::{
+    args::{CommitMsgArgs, HookArgs, HookCommand},
+    output::{CliOutput, DiagnosticsOutcome},
+    resolve_root, usage_error,
+};
 
 enum CommitMsgSource {
     File(PathBuf),
@@ -103,7 +112,7 @@ fn evaluate_commit_source(
             let mut raw = String::new();
             io::stdin()
                 .read_to_string(&mut raw)
-                .map_err(|err| KibanError::Eval(format!("failed to read stdin: {err}")))?;
+                .map_err(|err| KibanError::io("<stdin>", err))?;
             Ok(validate_commit_message("<stdin>", &raw, config))
         }
         CommitMsgSource::Rev(rev) => validate_git_revs(repo_root, rev, config),

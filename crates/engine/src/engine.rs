@@ -7,44 +7,55 @@ pub mod ide;
 mod options;
 mod remote_cache;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use std::time::Instant;
-
-use kiban_core::cache::{
-    CacheMode, DuplicateFragment, EvalCache, FileStructureSummary, default_cache_file,
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::Read,
+    path::{Path, PathBuf},
+    time::Instant,
 };
-use kiban_core::diagnostic::{Diagnostic, sort_diagnostics};
-use kiban_core::error::KibanError;
-use kiban_core::plan::{AuditLevel, DisableConfig, IgnoreConfig, Plan};
-use kiban_core::private_io::ParentDirPolicy;
-use kiban_core::trust::TrustLevel;
-use kiban_syntax::Parser;
-use kiban_syntax::generated::{GeneratedFilterConfig, classify_generated};
-use kiban_syntax::ignore::{apply_suppressions_with_config, collect_suppressions_with_config};
-use kiban_syntax::lang::Language;
+
+use kiban_core::{
+    cache::{
+        CacheMode, CacheSource, DuplicateFragment, EvalCache, FileStructureSummary,
+        default_cache_file,
+    },
+    diagnostic::{Diagnostic, sort_diagnostics},
+    error::KibanError,
+    plan::{AuditLevel, DisableConfig, IgnoreConfig, Plan},
+    private_io::ParentDirPolicy,
+    trust::TrustLevel,
+};
+use kiban_syntax::{
+    Parser, Tree,
+    generated::{GeneratedFilterConfig, classify_generated},
+    ignore::{apply_suppressions_with_config, collect_suppressions_with_config},
+    lang::Language,
+};
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 use serde_json::Value;
 
-use self::duplicates::{
-    BaselineErrors, DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions,
-};
-use self::options::{CacheState, DuplicateMode, StructureMode};
 pub use self::options::{CheckOptions, CheckOptionsBuilder, CheckReport};
-use self::remote_cache::{load_eval_cache, open_remote_cache, save_cache_if_needed};
-use crate::adapters::run_adapters_on_files;
-use crate::baseline_ref::filter_diagnostics_against_ref;
-use crate::checks::{Selector, evaluate_native_checks, rule_selected};
-use crate::files::{DiscoveredFile, FileScope, discover_files};
-use crate::ignore_eval::filter_ignored_paths;
-use crate::rules::CompiledRules;
-use crate::structure::{
-    CODE_STRUCTURE_RULE, RUST_STRUCTURE_RULE, evaluate_polyglot_structure, evaluate_rust_structure,
-    is_structure_active, summarize_rust_file,
+use self::{
+    duplicates::{
+        BaselineErrors, DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions,
+    },
+    options::{CacheState, DuplicateMode, StructureMode},
+    remote_cache::{load_eval_cache, open_remote_cache, save_cache_if_needed},
 };
-use crate::suppressions::apply_count_ratchet;
+use crate::{
+    adapters::run_adapters_on_files,
+    baseline_ref::filter_diagnostics_against_ref,
+    checks::{Selector, evaluate_native_checks, rule_selected},
+    files::{DiscoveredFile, FileScope, discover_files},
+    ignore_eval::filter_ignored_paths,
+    rules::CompiledRules,
+    structure::{
+        CODE_STRUCTURE_RULE, RUST_STRUCTURE_RULE, evaluate_polyglot_structure,
+        evaluate_rust_structure, is_structure_active, summarize_rust_file,
+    },
+    suppressions::apply_count_ratchet,
+};
 
 const SHEBANG_PEEK_BYTES: usize = 256;
 
@@ -59,38 +70,40 @@ struct FileOutcome {
 }
 
 struct AggregatedPass {
-    files_scanned: usize,
-    cache_hits: usize,
+    report: CheckReport,
     cache_state: CacheState,
-    diagnostics: Vec<Diagnostic>,
     live_paths: BTreeSet<String>,
     rust_summaries: BTreeMap<String, FileStructureSummary>,
     duplicate_fragments: BTreeMap<String, Vec<DuplicateFragment>>,
-    rule_timings_micros: BTreeMap<String, u64>,
 }
 
 fn aggregate_outcomes(
     outcomes: Vec<Option<FileOutcome>>,
     plan: &Plan,
     selectors: &[Selector],
+    cache_source: CacheSource,
     cache: &mut EvalCache,
 ) -> AggregatedPass {
     let mut pass = AggregatedPass {
-        files_scanned: 0,
-        cache_hits: 0,
+        report: CheckReport {
+            files_scanned: 0,
+            cache_hits: 0,
+            cache_source,
+            elapsed_micros: 0,
+            diagnostics: Vec::new(),
+            rule_timings_micros: BTreeMap::new(),
+        },
         cache_state: CacheState::Clean,
-        diagnostics: Vec::new(),
         live_paths: BTreeSet::new(),
         rust_summaries: BTreeMap::new(),
         duplicate_fragments: BTreeMap::new(),
-        rule_timings_micros: BTreeMap::new(),
     };
 
     for outcome in outcomes.into_iter().flatten() {
-        pass.files_scanned += 1;
+        pass.report.files_scanned += 1;
         pass.live_paths.insert(outcome.display_path.clone());
         for (rule_id, micros) in outcome.timings {
-            *pass.rule_timings_micros.entry(rule_id).or_insert(0) += micros;
+            *pass.report.rule_timings_micros.entry(rule_id).or_insert(0) += micros;
         }
         if let Some(summary) = &outcome.structure {
             pass.rust_summaries
@@ -103,7 +116,7 @@ fn aggregate_outcomes(
                 .insert(outcome.display_path.clone(), frags.clone());
         }
         if outcome.hit_cache {
-            pass.cache_hits += 1;
+            pass.report.cache_hits += 1;
         } else {
             pass.cache_state = CacheState::Dirty;
             cache.record_full(
@@ -114,7 +127,12 @@ fn aggregate_outcomes(
                 outcome.duplicates,
             );
         }
-        collect_selected_diagnostics(&mut pass.diagnostics, outcome.diagnostics, plan, selectors);
+        collect_selected_diagnostics(
+            &mut pass.report.diagnostics,
+            outcome.diagnostics,
+            plan,
+            selectors,
+        );
     }
 
     pass
@@ -181,8 +199,8 @@ pub fn run_check(
         })
         .collect::<Result<Vec<_>, KibanError>>()?;
 
-    let mut pass = aggregate_outcomes(outcomes, plan, &options.selectors, &mut cache);
-    pass.diagnostics.extend(ignore_diags);
+    let mut pass = aggregate_outcomes(outcomes, plan, &options.selectors, cache_source, &mut cache);
+    pass.report.diagnostics.extend(ignore_diags);
     run_workspace_checks(
         repo_root,
         plan,
@@ -207,9 +225,9 @@ pub fn run_check(
     )?;
 
     let gated = if let Some(git_ref) = &options.baseline_from_ref {
-        filter_diagnostics_against_ref(repo_root, plan, options, git_ref, pass.diagnostics)?
+        filter_diagnostics_against_ref(repo_root, plan, options, git_ref, pass.report.diagnostics)?
     } else {
-        pass.diagnostics
+        pass.report.diagnostics
     };
 
     let scoped_paths = (!matches!(options.scope, FileScope::All)).then_some(&pass.live_paths);
@@ -222,15 +240,9 @@ pub fn run_check(
     )?;
     sort_diagnostics(&mut final_diagnostics);
 
-    let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
-    Ok(CheckReport {
-        files_scanned: pass.files_scanned,
-        cache_hits: pass.cache_hits,
-        cache_source,
-        elapsed_micros,
-        diagnostics: final_diagnostics,
-        rule_timings_micros: pass.rule_timings_micros,
-    })
+    pass.report.diagnostics = final_diagnostics;
+    pass.report.elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
+    Ok(pass.report)
 }
 
 fn discover_filtered_files(
@@ -273,7 +285,7 @@ fn run_workspace_checks(
     pass: &mut AggregatedPass,
 ) -> Result<(), KibanError> {
     if structure_mode == StructureMode::Enabled {
-        pass.diagnostics.extend(evaluate_rust_structure(
+        pass.report.diagnostics.extend(evaluate_rust_structure(
             repo_root,
             plan,
             discovered,
@@ -283,7 +295,8 @@ fn run_workspace_checks(
     if matches!(options.scope, FileScope::All)
         && rule_selected(plan, &options.selectors, CODE_STRUCTURE_RULE)
     {
-        pass.diagnostics
+        pass.report
+            .diagnostics
             .extend(evaluate_polyglot_structure(repo_root, plan, discovered)?);
     }
 
@@ -294,7 +307,7 @@ fn run_workspace_checks(
             BaselineErrors::Emit
         };
         if matches!(options.scope, FileScope::All) {
-            pass.diagnostics.extend(runner.detect_workspace(
+            pass.report.diagnostics.extend(runner.detect_workspace(
                 repo_root,
                 &pass.duplicate_fragments,
                 baseline_errors,
@@ -313,24 +326,26 @@ fn run_workspace_checks(
                 &changed_paths,
                 &mut full_fragments,
             )?;
-            pass.diagnostics.extend(runner.detect_workspace_filtered(
-                repo_root,
-                &full_fragments,
-                BaselineErrors::Skip,
-                &BTreeMap::new(),
-                Some(&changed_paths),
-            ));
+            pass.report
+                .diagnostics
+                .extend(runner.detect_workspace_filtered(
+                    repo_root,
+                    &full_fragments,
+                    BaselineErrors::Skip,
+                    &BTreeMap::new(),
+                    Some(&changed_paths),
+                ));
         }
     }
 
-    pass.diagnostics.extend(evaluate_native_checks(
+    pass.report.diagnostics.extend(evaluate_native_checks(
         repo_root,
         plan,
         discovered,
         &options.selectors,
     )?);
 
-    pass.diagnostics.extend(run_adapters_on_files(
+    pass.report.diagnostics.extend(run_adapters_on_files(
         repo_root,
         plan,
         discovered,
@@ -590,12 +605,38 @@ fn collect_selected_diagnostics(
     }
 }
 
+fn try_cached_outcome(
+    ctx: &FileEvalContext<'_>,
+    file: &DiscoveredFile,
+    lang: Language,
+    digest: &str,
+) -> Option<FileOutcome> {
+    if ctx.timings {
+        return None;
+    }
+    let cached = ctx.cache.lookup_full(&file.display_path, digest)?;
+    let needs_summary = lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled;
+    let needs_dups = ctx
+        .duplicate_runner
+        .is_some_and(|r| r.accepts(lang, &file.display_path));
+    ((!needs_summary || cached.structure.is_some()) && (!needs_dups || cached.duplicates.is_some()))
+        .then(|| FileOutcome {
+            display_path: file.display_path.clone(),
+            blake3: digest.to_owned(),
+            diagnostics: cached.diagnostics.to_vec(),
+            structure: cached.structure.cloned(),
+            duplicates: cached.duplicates.map(<[DuplicateFragment]>::to_vec),
+            timings: BTreeMap::new(),
+            hit_cache: true,
+        })
+}
+
 fn evaluate_one_file(
     parser: &mut Parser,
     file: &DiscoveredFile,
     ctx: &FileEvalContext<'_>,
 ) -> Result<Option<FileOutcome>, KibanError> {
-    let Some(lang) = detect_active_language(
+    let Some((lang, grammar)) = detect_active_language(
         &file.path,
         &file.display_path,
         ctx.rules,
@@ -603,7 +644,7 @@ fn evaluate_one_file(
         ctx.structure_mode,
         ctx.duplicate_runner,
     )?
-    else {
+    .and_then(|lang| lang.try_grammar().map(|grammar| (lang, grammar))) else {
         return Ok(None);
     };
 
@@ -612,60 +653,47 @@ fn evaluate_one_file(
         return Ok(None);
     }
     let digest = blake3::hash(&source).to_hex().to_string();
-
-    if !ctx.timings
-        && let Some(cached) = ctx.cache.lookup_full(&file.display_path, &digest)
-    {
-        let needs_summary = lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled;
-        let needs_dups = ctx
-            .duplicate_runner
-            .is_some_and(|r| r.accepts(lang, &file.display_path));
-        if (!needs_summary || cached.structure.is_some())
-            && (!needs_dups || cached.duplicates.is_some())
-        {
-            return Ok(Some(FileOutcome {
-                display_path: file.display_path.clone(),
-                blake3: digest,
-                diagnostics: cached.diagnostics.to_vec(),
-                structure: cached.structure.cloned(),
-                duplicates: cached.duplicates.map(<[DuplicateFragment]>::to_vec),
-                timings: BTreeMap::new(),
-                hit_cache: true,
-            }));
-        }
-    }
-
-    let Some(grammar) = lang.try_grammar() else {
-        return Ok(None);
-    };
-    parser.set_language(&grammar).map_err(|err| {
-        KibanError::Eval(format!("failed to load {} grammar: {err}", lang.as_key()))
-    })?;
-    let Some(tree) = parser.parse(&source, None) else {
-        return Err(KibanError::Eval(format!(
-            "tree-sitter failed to parse {}",
-            file.display_path
-        )));
+    let outcome = if let Some(cached) = try_cached_outcome(ctx, file, lang, &digest) {
+        cached
+    } else {
+        parser
+            .set_language(&grammar)
+            .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
+        let tree = parser
+            .parse(&source, None)
+            .ok_or_else(|| KibanError::operation("tree-sitter parse", &file.display_path))?;
+        evaluate_parsed_file(ctx, file, lang, &tree, &source, digest)
     };
 
+    Ok(Some(outcome))
+}
+
+fn evaluate_parsed_file(
+    ctx: &FileEvalContext<'_>,
+    file: &DiscoveredFile,
+    lang: Language,
+    tree: &Tree,
+    source: &[u8],
+    digest: String,
+) -> FileOutcome {
     let structure = (lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled)
-        .then(|| summarize_rust_file(&file.display_path, &tree, &source));
+        .then(|| summarize_rust_file(&file.display_path, tree, source));
     let mut suppressions =
-        collect_suppressions_with_config(&file.display_path, &tree, &source, ctx.disable_cfg);
+        collect_suppressions_with_config(&file.display_path, tree, source, ctx.disable_cfg);
     let duplicates = ctx
         .duplicate_runner
         .filter(|runner| runner.accepts(lang, &file.display_path))
-        .map(|runner| runner.extract(&file.display_path, lang, &tree, &source, &suppressions));
+        .map(|runner| runner.extract(&file.display_path, lang, tree, source, &suppressions));
     if ctx.duplicate_mode == DuplicateMode::Enabled {
         strip_duplicate_suppressions(&mut suppressions);
     }
     let (raw_diags, timings) = if ctx.timings {
         ctx.rules
-            .evaluate_tree_timed(lang, &file.display_path, &tree, &source)
+            .evaluate_tree_timed(lang, &file.display_path, tree, source)
     } else {
         (
             ctx.rules
-                .evaluate_tree(lang, &file.display_path, &tree, &source),
+                .evaluate_tree(lang, &file.display_path, tree, source),
             BTreeMap::new(),
         )
     };
@@ -675,8 +703,7 @@ fn evaluate_one_file(
         raw_diags,
         ctx.disable_cfg,
     );
-
-    Ok(Some(FileOutcome {
+    FileOutcome {
         display_path: file.display_path.clone(),
         blake3: digest,
         diagnostics,
@@ -684,7 +711,7 @@ fn evaluate_one_file(
         duplicates,
         timings,
         hit_cache: false,
-    }))
+    }
 }
 
 fn detect_active_language(

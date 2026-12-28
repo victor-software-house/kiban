@@ -1,7 +1,6 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, slice};
 
-use kiban_core::cache::DuplicateFragment;
-use kiban_core::diagnostic::Span;
+use kiban_core::{cache::DuplicateFragment, diagnostic::Span};
 
 use super::{
     CloneOccurrence, TriageVerdict, classify_triage, detect_tier2_gapped, detect_tier3_near_miss,
@@ -112,8 +111,8 @@ fn tier3_matches_reordered_units_prunes_boilerplate_and_ranks_canonical() {
     };
 
     let files = [
-        ("crates/leaf/src/local.rs", &[f2][..]),
-        ("crates/core/src/shared.rs", &[f1][..]),
+        ("crates/leaf/src/local.rs", slice::from_ref(&f2)),
+        ("crates/core/src/shared.rs", slice::from_ref(&f1)),
     ];
     let groups = detect_tier3_near_miss(&files, &cfg, &BTreeMap::new());
     assert_eq!(
@@ -129,19 +128,11 @@ fn tier3_matches_reordered_units_prunes_boilerplate_and_ranks_canonical() {
     let occs = [
         CloneOccurrence {
             path: "crates/leaf/src/local.rs",
-            span: fake_span(1, 10),
-            tokens: 55,
-            lines: 10,
-            scope: Some("local_parse"),
-            is_exported: false,
+            fragment: &f2,
         },
         CloneOccurrence {
             path: "crates/core/src/shared.rs",
-            span: fake_span(1, 10),
-            tokens: 55,
-            lines: 10,
-            scope: Some("shared_parse"),
-            is_exported: true,
+            fragment: &f1,
         },
     ];
     let best = rank_canonical_copy(&occs, &CanonicalWeights::default(), &fan_in);

@@ -4,15 +4,19 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
-use std::fs;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+    fs,
+    path::Path,
+};
 
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::error::KibanError;
-use kiban_core::plan::{Severity, SuppressionsConfig};
-use kiban_core::private_io::write_atomic;
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    plan::{Severity, SuppressionsConfig},
+    private_io::write_atomic,
+};
 use toml::Value as TomlValue;
 
 /// Rule ID emitted when a saved suppression count sits above the live finding
@@ -47,7 +51,7 @@ impl SuppressionRatchetFile {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Eval`] on I/O failure or malformed TOML.
+    /// Returns [`KibanError`] on I/O failure or malformed TOML.
     pub fn load(path: &Path) -> Result<Self, KibanError> {
         if !path.is_file() {
             return Ok(Self {
@@ -57,16 +61,14 @@ impl SuppressionRatchetFile {
         }
         let raw = fs::read_to_string(path).map_err(|err| KibanError::io(path, err))?;
         let doc: TomlValue = toml::from_str(&raw).map_err(|err| {
-            KibanError::Eval(format!(
-                "invalid suppressions file {}: {err}",
-                path.display()
-            ))
+            KibanError::parse(format!("suppressions file {}", path.display()), err)
         })?;
         let Some(root) = doc.as_table() else {
-            return Err(KibanError::Eval(format!(
-                "invalid suppressions file {}: expected TOML table",
-                path.display()
-            )));
+            return Err(KibanError::invalid_setting(
+                format!("suppressions file {}", path.display()),
+                doc.type_str(),
+                "TOML table",
+            ));
         };
         let mut version = 1u32;
         let mut counts: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
@@ -77,20 +79,29 @@ impl SuppressionRatchetFile {
                         .as_integer()
                         .and_then(|n| u32::try_from(n).ok())
                         .ok_or_else(|| {
-                            KibanError::Eval(format!("invalid `version` in {}", path.display()))
+                            KibanError::invalid_option(
+                                path.display().to_string(),
+                                "version",
+                                "expected non-negative u32 integer",
+                            )
                         })?;
                     version = parsed;
                 }
                 "counts" => {
                     let files_tbl = val.as_table().ok_or_else(|| {
-                        KibanError::Eval(format!("invalid `counts` table in {}", path.display()))
+                        KibanError::invalid_option(
+                            path.display().to_string(),
+                            "counts",
+                            "expected TOML table",
+                        )
                     })?;
                     for (file, rules_val) in files_tbl {
                         let rules_tbl = rules_val.as_table().ok_or_else(|| {
-                            KibanError::Eval(format!(
-                                "invalid counts entry for {file:?} in {}",
-                                path.display()
-                            ))
+                            KibanError::invalid_option(
+                                path.display().to_string(),
+                                format!("counts.{file}"),
+                                "expected TOML table",
+                            )
                         })?;
                         let mut rule_map = BTreeMap::new();
                         for (rule_id, cap_val) in rules_tbl {
@@ -98,10 +109,11 @@ impl SuppressionRatchetFile {
                                 .as_integer()
                                 .and_then(|n| usize::try_from(n).ok())
                                 .ok_or_else(|| {
-                                    KibanError::Eval(format!(
-                                        "invalid count for {file:?} / {rule_id:?} in {}",
-                                        path.display()
-                                    ))
+                                    KibanError::invalid_option(
+                                        path.display().to_string(),
+                                        format!("counts.{file}.{rule_id}"),
+                                        "expected non-negative integer",
+                                    )
                                 })?;
                             rule_map.insert(rule_id.clone(), cap);
                         }
@@ -109,10 +121,10 @@ impl SuppressionRatchetFile {
                     }
                 }
                 other => {
-                    return Err(KibanError::Eval(format!(
-                        "unknown key {other:?} in suppressions file {}",
-                        path.display()
-                    )));
+                    return Err(KibanError::unknown_option(
+                        format!("suppressions file {}", path.display()),
+                        other,
+                    ));
                 }
             }
         }

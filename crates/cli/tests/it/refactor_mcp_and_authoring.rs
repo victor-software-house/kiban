@@ -1,12 +1,16 @@
-use std::collections::BTreeMap;
-use std::io::{self, Write as _};
-use std::process::{Command, ExitCode, Stdio};
+use std::{
+    collections::BTreeMap,
+    io::{self, Write as _},
+    process::{Command, ExitCode, Stdio},
+};
 
 use indoc::indoc;
-use kiban::cli::{CliOutput, EmptyOutcome};
-use kiban::core::plan::{EditPlan, Plan};
-use kiban::lsp::edit_plan_to_workspace_edit_json;
-use kiban::{McpConfig, SymbolicMcpServer, ToolMask};
+use kiban::{
+    McpConfig, SymbolicMcpServer, ToolMask,
+    cli::{CliOutput, EmptyOutcome},
+    core::plan::{EditPlan, Plan},
+    lsp::edit_plan_to_workspace_edit_json,
+};
 use rstest::rstest;
 use serde_json::{Value, json};
 

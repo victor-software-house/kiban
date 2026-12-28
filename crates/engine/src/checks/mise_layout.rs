@@ -3,20 +3,19 @@
 mod script_rules;
 mod toml_rules;
 
-use std::fs;
-use std::path::Path;
-use std::sync::LazyLock;
+use std::{fs, path::Path, sync::LazyLock};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::fs_path::is_executable_file;
-use kiban_core::pack::MISE_PACKS;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::{
+    diagnostic::Diagnostic,
+    error::KibanError,
+    fs_path::is_executable_file,
+    pack::MISE_PACKS,
+    plan::{Plan, Severity},
+};
 use regex::Regex;
 
 pub use self::script_rules::ScriptMode;
-use self::script_rules::evaluate_script_file;
-use self::toml_rules::evaluate_toml_file;
+use self::{script_rules::evaluate_script_file, toml_rules::evaluate_toml_file};
 use super::{Selector, line_span, pack_or_selector_active};
 use crate::files::DiscoveredFile;
 
@@ -35,7 +34,7 @@ pub(super) struct MisePatterns {
 
 impl MisePatterns {
     fn compile() -> Result<Self, KibanError> {
-        let map_err = |err: regex::Error| KibanError::Eval(format!("mise regex error: {err}"));
+        let map_err = |err: regex::Error| KibanError::operation("mise regex", err);
         Ok(Self {
             nested_mise: Regex::new(
                 r#"(?:^|[\s;|&(^`'"{])mise(?:\s+-[A-Za-z]+(?:\s+\S+)?|\s+--\S+(?:\s+\S+)?)*\s+(?:run|r|x|exec)(?:\s|$)"#,

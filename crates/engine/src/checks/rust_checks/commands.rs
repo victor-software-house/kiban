@@ -1,18 +1,20 @@
 //! Subprocess-backed Rust checks (`rust/features`, `rust/versions`,
 //! `rust/semver`).
 
-use std::path::Path;
-use std::process::Command;
-use std::{env, fmt};
+use std::{env, fmt, path::Path, process::Command};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::{Plan, Severity};
-use serde::de::{self, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer};
+use kiban_core::{
+    diagnostic::Diagnostic,
+    error::KibanError,
+    plan::{Plan, Severity},
+};
+use serde::{
+    Deserialize, Deserializer,
+    de::{self, SeqAccess, Visitor},
+};
 
-use super::super::{file_diag, parse_rule_config};
 use super::{RUST_FEATURES_RULE, RUST_SEMVER_RULE, RUST_VERSIONS_RULE};
+use crate::checks::{file_diag, parse_rule_config};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,7 +104,7 @@ fn run_cargo_feature_check(
     }
     let output = cmd
         .output()
-        .map_err(|err| KibanError::Eval(format!("failed to execute cargo check: {err}")))?;
+        .map_err(|err| KibanError::subprocess("cargo check", err))?;
     if output.status.success() {
         return Ok(None);
     }
@@ -186,7 +188,7 @@ fn run_verctl_subcommand(
         .current_dir(repo_root)
         .args(args)
         .output()
-        .map_err(|err| KibanError::Eval(format!("failed to execute verctl: {err}")))?;
+        .map_err(|err| KibanError::subprocess("verctl", err))?;
     if output.status.success() {
         return Ok(Vec::new());
     }

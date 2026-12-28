@@ -1,6 +1,5 @@
 use kiban_index::{IndexConfig, extract_file_entry};
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 use rstest::rstest;
 
 use super::compile_template;

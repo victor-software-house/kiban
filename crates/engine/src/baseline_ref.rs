@@ -4,26 +4,34 @@
 //! Uses a detached `git worktree` with hooks off and Git Large File Storage
 //! smudge skipped when cross-file checks need the full tree.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::{self, Command};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::{env, fs};
+#[cfg(test)]
+mod tests;
 
-use kiban_core::cache::{CacheMode, default_cache_file};
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::{BaselineRow, Plan, StructuralBaseline};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+    process::{self, Command},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use kiban_core::{
+    cache::{CacheMode, default_cache_file},
+    diagnostic::Diagnostic,
+    error::KibanError,
+    plan::{BaselineRow, Plan, StructuralBaseline},
+};
 #[cfg(feature = "duplicates")]
 use kiban_duplicates::spst::{compute_ast_shape, enclosing_decl_name};
 #[cfg(feature = "duplicates")]
 use kiban_syntax::Point;
-use kiban_syntax::lang::Language;
-use kiban_syntax::{Parser, Tree};
+use kiban_syntax::{Parser, Tree, lang::Language};
 
-use crate::engine::{CheckOptions, run_check};
-use crate::files::FileScope;
-use crate::suppressions::RatchetMode;
+use crate::{
+    engine::{CheckOptions, run_check},
+    files::FileScope,
+    suppressions::RatchetMode,
+};
 
 static WORKTREE_NONCE: AtomicU64 = AtomicU64::new(0);
 
@@ -40,16 +48,19 @@ impl TempRefWorktree {
     ///
     /// # Errors
     ///
-    /// Fails with [`KibanError::Eval`] when `git worktree add` fails.
+    /// Fails with [`KibanError`] when `git_ref` is invalid or `git worktree
+    /// add` fails.
     pub fn create(repo_root: &Path, git_ref: &str) -> Result<Self, KibanError> {
         let base_dir = worktree_cache_root(repo_root);
         sweep_stale_worktrees(repo_root, &base_dir);
         fs::create_dir_all(&base_dir).map_err(|err| KibanError::io(&base_dir, err))?;
 
         if git_ref.is_empty() || git_ref.starts_with('-') {
-            return Err(KibanError::Eval(format!(
-                "invalid git ref {git_ref:?}: ref must be non-empty and must not start with '-'"
-            )));
+            return Err(KibanError::invalid_setting(
+                "git ref",
+                git_ref,
+                "a non-empty ref not starting with '-'",
+            ));
         }
 
         let pid = process::id();
@@ -71,14 +82,14 @@ impl TempRefWorktree {
             .arg(&worktree_dir)
             .arg(git_ref)
             .output()
-            .map_err(|err| KibanError::Eval(format!("failed to invoke git worktree add: {err}")))?;
+            .map_err(|err| KibanError::subprocess("git worktree add", err))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(KibanError::Eval(format!(
-                "git worktree add for {git_ref:?} failed: {}",
-                stderr.trim()
-            )));
+            return Err(KibanError::subprocess(
+                format!("git worktree add {git_ref}"),
+                stderr.trim(),
+            ));
         }
 
         Ok(Self {
@@ -155,14 +166,10 @@ pub fn filter_diagnostics_against_ref(
         cache_mode: CacheMode::Disabled,
         cache_file: None,
         remote_cache: None,
-        selectors: options.selectors.clone(),
-        include_generated: options.include_generated,
-        on_unused_ignore: options.on_unused_ignore,
-        on_missing_reason: options.on_missing_reason,
-        on_unused_disable: options.on_unused_disable,
         ratchet_mode: RatchetMode::Check,
         timings: false,
         baseline_from_ref: None,
+        ..options.clone()
     };
 
     let base_report = run_check(worktree.path(), plan, &base_opts)?;
@@ -295,8 +302,7 @@ fn process_alive(pid: u32, _path: &Path) -> bool {
 
 #[cfg(all(not(unix), not(windows)))]
 fn process_alive(_pid: u32, path: &Path) -> bool {
-    use std::io::Error;
-    use std::time::Duration;
+    use std::{io::Error, time::Duration};
 
     // Without an OS process probe, retain only worktrees touched within the
     // last hour so abandoned crash directories are swept on subsequent runs.

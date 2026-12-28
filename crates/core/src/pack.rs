@@ -2,13 +2,18 @@
 
 #[rustfmt::skip]
 mod generated;
+#[cfg(test)]
+mod tests;
 
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-use std::ffi::OsStr;
-use std::fmt::Debug;
-use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    env,
+    ffi::OsStr,
+    fmt::Debug,
+    fs,
+    path::{Path, PathBuf},
+};
 
 pub use self::generated::{
     BUILTIN_PACKS, CODE_PACKS, LUAU_PACKS, MISE_PACKS, NIX_PACKS, OPENSPEC_PACKS, RUST_PACKS,
@@ -285,18 +290,17 @@ pub fn pm_state_kiban_root(repo_root: &Path, pm_env: PmEnv<'_>) -> Option<PathBu
 }
 
 fn canonical_or_abs(path: &Path) -> Option<PathBuf> {
-    if let Ok(canon) = fs::canonicalize(path) {
-        return Some(canon);
-    }
-    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
-        && let Ok(canon_parent) = fs::canonicalize(parent)
-    {
-        return Some(canon_parent.join(name));
-    }
-    if path.is_absolute() {
-        return Some(path.to_path_buf());
-    }
-    env::current_dir().ok().map(|cwd| cwd.join(path))
+    fs::canonicalize(path)
+        .ok()
+        .or_else(|| {
+            let parent = path.parent()?;
+            let name = path.file_name()?;
+            fs::canonicalize(parent)
+                .ok()
+                .map(|canon_parent| canon_parent.join(name))
+        })
+        .or_else(|| path.is_absolute().then(|| path.to_path_buf()))
+        .or_else(|| env::current_dir().ok().map(|cwd| cwd.join(path)))
 }
 
 fn scan_pack_root(root: &Path, out: &mut BTreeMap<String, ExternalPack>) {

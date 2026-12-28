@@ -3,8 +3,10 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueHint};
-use ctl_core::completion::CompletionCommand;
-use ctl_core::prelude::{EnvPrefix as _, OutputArgs};
+use ctl_core::{
+    completion::CompletionCommand,
+    prelude::{EnvPrefix as _, OutputArgs},
+};
 use kiban_lsp_client::CliLspOverride;
 
 /// Single-pass repo rule runner, LSP server, and pack runtime.

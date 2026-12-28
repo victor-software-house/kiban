@@ -1,24 +1,34 @@
 //! Syntax-tree matcher, gain checks, placement, and [`EditPlan`] output.
 
+mod leaves;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
 
-use kiban_core::error::KibanError;
-use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan};
-use kiban_syntax::lang::Language;
-use kiban_syntax::{Node, Parser};
+use kiban_core::{
+    error::KibanError,
+    plan::{ByteEdit, EditPlan, FileEditPlan},
+};
+use kiban_syntax::{Parser, lang::Language};
 use serde::{Deserialize, Serialize};
 
-use super::config::RefactorConfig;
-use super::dataflow::{ExitPlan, OutputPresence, prune_overridden_outputs, synthesize_exits};
-use super::render::{
-    cross_file_import_line, import_insert_offset, render_call_site, render_shared_fn,
-    supports_helper_synthesis, wrap_for_parse,
+use self::leaves::{
+    TokenLeaf, collect_free_inputs, collect_range_leaves, infer_divergence_annotation,
+    is_parameterizable_at, mentions_ident, usize_to_f64,
 };
-use super::scope::{collect_ast_declared_locals, resolve_free_input_annotations};
+use super::{
+    config::RefactorConfig,
+    dataflow::{ExitPlan, OutputPresence, prune_overridden_outputs, synthesize_exits},
+    render::{
+        cross_file_import_line, import_insert_offset, render_call_site, render_shared_fn,
+        supports_helper_synthesis, wrap_for_parse,
+    },
+    scope::{collect_ast_declared_locals, resolve_free_input_annotations},
+};
 
 /// One clone site fed into [`plan_extract_refactor`].
 #[derive(Debug, Clone)]
@@ -89,6 +99,23 @@ pub struct RefactorOutcome {
     pub edit_plan: Option<EditPlan>,
 }
 
+enum ExtractFailure {
+    Rejected(Box<RefactorOutcome>),
+    Error(KibanError),
+}
+
+impl From<Box<RefactorOutcome>> for ExtractFailure {
+    fn from(outcome: Box<RefactorOutcome>) -> Self {
+        Self::Rejected(outcome)
+    }
+}
+
+impl From<KibanError> for ExtractFailure {
+    fn from(err: KibanError) -> Self {
+        Self::Error(err)
+    }
+}
+
 /// Builds a shared helper across `sites`, checks caps from `config`, picks a
 /// safe module, and returns a pure [`EditPlan`].
 ///
@@ -101,72 +128,61 @@ pub fn plan_extract_refactor(
     placements: &[PlacementCandidate],
     config: &RefactorConfig,
 ) -> Result<RefactorOutcome, KibanError> {
-    if sites.len() < 2 {
-        return Ok(reject(
+    match try_plan_extract_refactor(helper_name, sites, placements, config) {
+        Ok(outcome) => Ok(outcome),
+        Err(ExtractFailure::Rejected(outcome)) => Ok(*outcome),
+        Err(ExtractFailure::Error(err)) => Err(err),
+    }
+}
+
+fn validate_sites_lang(sites: &[CloneSite]) -> Result<Language, Box<RefactorOutcome>> {
+    match sites {
+        [first, _, ..] if supports_helper_synthesis(first.lang) => Ok(first.lang),
+        [first, _, ..] => Err(reject(
+            NotApplicableReason::IncompatibleStructure,
+            format!("helper synthesis is not implemented for {:?}", first.lang),
+            0,
+            0,
+        )),
+        _ => Err(reject(
             NotApplicableReason::TooFewSites,
             "need at least two clone sites to extract a shared function".to_owned(),
             0,
             0,
-        ));
+        )),
     }
+}
 
-    let Some(first) = sites.first() else {
-        return Ok(reject(
-            NotApplicableReason::TooFewSites,
-            "missing clone sites".to_owned(),
-            0,
-            0,
-        ));
-    };
-    let lang = first.lang;
-    if !supports_helper_synthesis(lang) {
-        return Ok(reject(
-            NotApplicableReason::IncompatibleStructure,
-            format!("helper synthesis is not implemented for {lang:?}"),
-            0,
-            0,
-        ));
-    }
-
+fn try_plan_extract_refactor(
+    helper_name: &str,
+    sites: &[CloneSite],
+    placements: &[PlacementCandidate],
+    config: &RefactorConfig,
+) -> Result<RefactorOutcome, ExtractFailure> {
+    let lang = validate_sites_lang(sites)?;
     let ParsedSites {
         slices,
         leaf_streams,
         declared_per_site,
-    } = match extract_and_parse_sites(lang, sites, config) {
-        Ok(parsed) => parsed,
-        Err(rejected) => return Ok(*rejected),
-    };
-
-    if let Some(rejected) = check_leaking_locals(sites, &declared_per_site, config) {
-        return Ok(rejected);
-    }
-
-    let unified = match anti_unify_leaves(lang, &leaf_streams, &declared_per_site) {
-        Ok(res) => res,
-        Err(rejected) => return Ok(*rejected),
-    };
+    } = extract_and_parse_sites(lang, sites, config)?;
+    check_leaking_locals(sites, &declared_per_site, config)?;
+    let unified = anti_unify_leaves(lang, &leaf_streams, &declared_per_site)?;
 
     let divergence_params = unified.param_tuples.len();
     let free_inputs =
         collect_free_inputs(&leaf_streams, &declared_per_site, &unified.param_positions);
-    let typed_free_inputs = match resolve_free_input_annotations(lang, sites, &free_inputs) {
-        Ok(typed) => typed,
-        Err(reason) => {
-            return Ok(reject(
+    let total_params = divergence_params + free_inputs.len();
+    let typed_free_inputs =
+        resolve_free_input_annotations(lang, sites, &free_inputs).map_err(|reason| {
+            reject(
                 NotApplicableReason::IncompatibleStructure,
                 reason,
-                divergence_params + free_inputs.len(),
+                total_params,
                 divergence_params,
-            ));
-        }
-    };
-    let total_params = divergence_params + free_inputs.len();
+            )
+        })?;
     let body_leaves = leaf_streams.first().map_or(0, Vec::len);
-
-    if let Some(rejected) = check_caps_and_roi(total_params, divergence_params, body_leaves, config)
-    {
-        return Ok(rejected);
-    }
+    check_caps_and_roi(total_params, divergence_params, body_leaves, config)?;
 
     let exit_plan = synthesize_exits(
         lang,
@@ -174,7 +190,7 @@ pub fn plan_extract_refactor(
         OutputPresence::None,
     );
     let target_module = pick_placement(sites, placements);
-    let patch_plan = match build_refactor_edit_plan(
+    let patch_plan = build_refactor_edit_plan(
         helper_name,
         lang,
         sites,
@@ -182,17 +198,15 @@ pub fn plan_extract_refactor(
         &unified,
         &exit_plan,
         &target_module,
-    )? {
-        Ok(plan) => plan,
-        Err(reason) => {
-            return Ok(reject(
-                NotApplicableReason::IncompatibleStructure,
-                reason,
-                total_params,
-                divergence_params,
-            ));
-        }
-    };
+    )?
+    .map_err(|reason| {
+        reject(
+            NotApplicableReason::IncompatibleStructure,
+            reason,
+            total_params,
+            divergence_params,
+        )
+    })?;
 
     Ok(RefactorOutcome {
         applicable: true,
@@ -212,61 +226,105 @@ struct ParsedSites<'a> {
     declared_per_site: Vec<BTreeSet<String>>,
 }
 
+fn init_refactor_parser(lang: Language) -> Result<Parser, Box<RefactorOutcome>> {
+    let mut parser = Parser::new();
+    let grammar = lang.try_grammar().ok_or_else(|| {
+        reject(
+            NotApplicableReason::SyntaxError,
+            format!("grammar unavailable for {lang:?}"),
+            0,
+            0,
+        )
+    })?;
+    parser.set_language(&grammar).map_err(|err| {
+        reject(
+            NotApplicableReason::SyntaxError,
+            format!("grammar unavailable for {lang:?}: {err}"),
+            0,
+            0,
+        )
+    })?;
+    Ok(parser)
+}
+
+fn validate_leaf_streams(
+    leaf_streams: &[Vec<TokenLeaf>],
+    config: &RefactorConfig,
+) -> Result<(), Box<RefactorOutcome>> {
+    match leaf_streams.first() {
+        None => Err(reject(
+            NotApplicableReason::TooFewSites,
+            "missing leaves".to_owned(),
+            0,
+            0,
+        )),
+        Some(base_leaves) if base_leaves.len() < config.min_body_leaves => Err(reject(
+            NotApplicableReason::LowRoi,
+            format!(
+                "body has {} leaves below min_body_leaves {}",
+                base_leaves.len(),
+                config.min_body_leaves
+            ),
+            0,
+            0,
+        )),
+        Some(base_leaves)
+            if leaf_streams
+                .iter()
+                .any(|stream| stream.len() != base_leaves.len()) =>
+        {
+            Err(reject(
+                NotApplicableReason::IncompatibleStructure,
+                "clone sites differ in token structure and cannot anti-unify".to_owned(),
+                0,
+                0,
+            ))
+        }
+        Some(_) => Ok(()),
+    }
+}
+
 fn extract_and_parse_sites<'a>(
     lang: Language,
     sites: &'a [CloneSite],
     config: &RefactorConfig,
 ) -> Result<ParsedSites<'a>, Box<RefactorOutcome>> {
-    let mut slices: Vec<&'a str> = Vec::with_capacity(sites.len());
-    for site in sites {
-        let Some(region) = site.source.get(site.byte_start..site.byte_end) else {
-            return Err(Box::new(reject(
-                NotApplicableReason::IncompatibleStructure,
-                format!("invalid byte range in {}", site.path),
-                0,
-                0,
-            )));
-        };
-        slices.push(region);
-    }
+    let slices: Vec<&'a str> = sites
+        .iter()
+        .map(|site| {
+            site.source
+                .get(site.byte_start..site.byte_end)
+                .ok_or_else(|| {
+                    reject(
+                        NotApplicableReason::IncompatibleStructure,
+                        format!("invalid byte range in {}", site.path),
+                        0,
+                        0,
+                    )
+                })
+        })
+        .collect::<Result<_, _>>()?;
 
-    let mut parser = Parser::new();
-    let Some(grammar) = lang.try_grammar() else {
-        return Err(Box::new(reject(
-            NotApplicableReason::SyntaxError,
-            format!("grammar unavailable for {lang:?}"),
-            0,
-            0,
-        )));
-    };
-    if parser.set_language(&grammar).is_err() {
-        return Err(Box::new(reject(
-            NotApplicableReason::SyntaxError,
-            format!("grammar unavailable for {lang:?}"),
-            0,
-            0,
-        )));
-    }
-
+    let mut parser = init_refactor_parser(lang)?;
     let mut leaf_streams: Vec<Vec<TokenLeaf>> = Vec::with_capacity(slices.len());
     let mut declared_per_site: Vec<BTreeSet<String>> = Vec::with_capacity(slices.len());
     for (idx, slice) in slices.iter().enumerate() {
         let wrapped = wrap_for_parse(lang, slice);
-        let Some(tree) = parser.parse(&wrapped.code, None) else {
-            return Err(Box::new(reject(
+        let tree = parser.parse(&wrapped.code, None).ok_or_else(|| {
+            reject(
                 NotApplicableReason::SyntaxError,
                 format!("failed to parse site {idx}"),
                 0,
                 0,
-            )));
-        };
+            )
+        })?;
         if tree.root_node().has_error() && !config.best_effort {
-            return Err(Box::new(reject(
+            return Err(reject(
                 NotApplicableReason::SyntaxError,
                 format!("syntax error in site {idx} under strict mode"),
                 0,
                 0,
-            )));
+            ));
         }
         leaf_streams.push(collect_range_leaves(
             tree.root_node(),
@@ -282,37 +340,7 @@ fn extract_and_parse_sites<'a>(
         ));
     }
 
-    let Some(base_leaves) = leaf_streams.first() else {
-        return Err(Box::new(reject(
-            NotApplicableReason::TooFewSites,
-            "missing leaves".to_owned(),
-            0,
-            0,
-        )));
-    };
-    if base_leaves.len() < config.min_body_leaves {
-        return Err(Box::new(reject(
-            NotApplicableReason::LowRoi,
-            format!(
-                "body has {} leaves below min_body_leaves {}",
-                base_leaves.len(),
-                config.min_body_leaves
-            ),
-            0,
-            0,
-        )));
-    }
-    if leaf_streams
-        .iter()
-        .any(|stream| stream.len() != base_leaves.len())
-    {
-        return Err(Box::new(reject(
-            NotApplicableReason::IncompatibleStructure,
-            "clone sites differ in token structure and cannot anti-unify".to_owned(),
-            0,
-            0,
-        )));
-    }
+    validate_leaf_streams(&leaf_streams, config)?;
     Ok(ParsedSites {
         slices,
         leaf_streams,
@@ -324,7 +352,7 @@ fn check_leaking_locals(
     sites: &[CloneSite],
     declared_per_site: &[BTreeSet<String>],
     config: &RefactorConfig,
-) -> Option<RefactorOutcome> {
+) -> Result<(), Box<RefactorOutcome>> {
     for (idx, site) in sites.iter().enumerate() {
         let Some(declared) = declared_per_site.get(idx) else {
             continue;
@@ -340,7 +368,7 @@ fn check_leaking_locals(
             leaked
         };
         if !surviving.is_empty() {
-            return Some(reject(
+            return Err(reject(
                 NotApplicableReason::LeakingInnerLocal,
                 format!(
                     "inner local(s) ({}) leak after region in {}",
@@ -352,7 +380,7 @@ fn check_leaking_locals(
             ));
         }
     }
-    None
+    Ok(())
 }
 
 struct AntiUnifyResult {
@@ -367,14 +395,14 @@ fn anti_unify_leaves(
     leaf_streams: &[Vec<TokenLeaf>],
     declared_per_site: &[BTreeSet<String>],
 ) -> Result<AntiUnifyResult, Box<RefactorOutcome>> {
-    let Some(base_leaves) = leaf_streams.first() else {
-        return Err(Box::new(reject(
+    let base_leaves = leaf_streams.first().ok_or_else(|| {
+        reject(
             NotApplicableReason::TooFewSites,
             "missing leaves".to_owned(),
             0,
             0,
-        )));
-    };
+        )
+    })?;
     let mut param_tuples: Vec<Vec<String>> = Vec::new();
     let mut param_annotations: Vec<String> = Vec::new();
     let mut param_positions: BTreeSet<usize> = BTreeSet::new();
@@ -406,7 +434,7 @@ fn anti_unify_leaves(
             .iter()
             .all(|stream| is_parameterizable_at(stream, pos));
         if !kinds_compatible {
-            return Err(Box::new(reject(
+            return Err(reject(
                 NotApplicableReason::IncompatibleStructure,
                 format!(
                     "incompatible syntax token {:?} at leaf position {pos}",
@@ -414,19 +442,20 @@ fn anti_unify_leaves(
                 ),
                 0,
                 0,
-            )));
+            ));
         }
-        let Some(inferred_ty) = infer_divergence_annotation(lang, leaf_streams, pos) else {
-            return Err(Box::new(reject(
-                NotApplicableReason::IncompatibleStructure,
-                format!(
-                    "cannot prove concrete parameter annotation for {:?} in {lang:?}",
-                    first_tok.text
-                ),
-                0,
-                0,
-            )));
-        };
+        let inferred_ty =
+            infer_divergence_annotation(lang, leaf_streams, pos).ok_or_else(|| {
+                reject(
+                    NotApplicableReason::IncompatibleStructure,
+                    format!(
+                        "cannot prove concrete parameter annotation for {:?} in {lang:?}",
+                        first_tok.text
+                    ),
+                    0,
+                    0,
+                )
+            })?;
         param_positions.insert(pos);
         let param_name = tuple_to_param
             .entry(texts.clone())
@@ -453,9 +482,15 @@ fn check_caps_and_roi(
     divergence_params: usize,
     body_leaves: usize,
     config: &RefactorConfig,
-) -> Option<RefactorOutcome> {
-    if divergence_params > config.max_divergence_params {
-        return Some(reject(
+) -> Result<(), Box<RefactorOutcome>> {
+    let call_leaves = 1 + total_params;
+    let call_weighted = config.roi_multiplier * usize_to_f64(call_leaves);
+    match (
+        divergence_params > config.max_divergence_params,
+        total_params > config.max_total_params,
+        call_weighted >= usize_to_f64(body_leaves),
+    ) {
+        (true, _, _) => Err(reject(
             NotApplicableReason::TooManyDivergences,
             format!(
                 "clone requires {divergence_params} divergence params above cap {}",
@@ -463,10 +498,8 @@ fn check_caps_and_roi(
             ),
             total_params,
             divergence_params,
-        ));
-    }
-    if total_params > config.max_total_params {
-        return Some(reject(
+        )),
+        (false, true, _) => Err(reject(
             NotApplicableReason::TooManyParameters,
             format!(
                 "clone requires {total_params} total params above cap {}",
@@ -474,12 +507,8 @@ fn check_caps_and_roi(
             ),
             total_params,
             divergence_params,
-        ));
-    }
-    let call_leaves = 1 + total_params;
-    let call_weighted = config.roi_multiplier * usize_to_f64(call_leaves);
-    if call_weighted >= usize_to_f64(body_leaves) {
-        return Some(reject(
+        )),
+        (false, false, true) => Err(reject(
             NotApplicableReason::LowRoi,
             format!(
                 "leaf ROI failed: {:.2} * {call_leaves} >= {body_leaves}",
@@ -487,9 +516,9 @@ fn check_caps_and_roi(
             ),
             total_params,
             divergence_params,
-        ));
+        )),
+        (false, false, false) => Ok(()),
     }
-    None
 }
 
 fn build_refactor_edit_plan(
@@ -589,8 +618,8 @@ fn reject(
     message: String,
     total_params: usize,
     divergence_params: usize,
-) -> RefactorOutcome {
-    RefactorOutcome {
+) -> Box<RefactorOutcome> {
+    Box::new(RefactorOutcome {
         applicable: false,
         not_applicable_reason: Some(reason),
         message,
@@ -599,7 +628,7 @@ fn reject(
         divergence_params,
         exit_plan: None,
         edit_plan: None,
-    }
+    })
 }
 
 fn pick_placement(sites: &[CloneSite], placements: &[PlacementCandidate]) -> String {
@@ -614,179 +643,4 @@ fn pick_placement(sites: &[CloneSite], placements: &[PlacementCandidate]) -> Str
     sites
         .first()
         .map_or_else(|| "shared.rs".to_owned(), |s| s.path.clone())
-}
-
-struct TokenLeaf {
-    node_name: String,
-    text: String,
-}
-
-fn collect_range_leaves(
-    root: Node<'_>,
-    source: &[u8],
-    range_start: usize,
-    range_end: usize,
-) -> Vec<TokenLeaf> {
-    let mut leaves = Vec::new();
-    let mut cursor = root.walk();
-    loop {
-        let node = cursor.node();
-        let atomic_literal = matches!(
-            node.kind(),
-            "string_literal" | "raw_string_literal" | "string" | "interpreted_string_literal"
-        );
-        if (node.child_count() == 0 || atomic_literal)
-            && !node.is_extra()
-            && node.start_byte() >= range_start
-            && node.end_byte() <= range_end
-            && let Some(text) = source
-                .get(node.start_byte()..node.end_byte())
-                .and_then(|b| str::from_utf8(b).ok())
-        {
-            leaves.push(TokenLeaf {
-                node_name: node.kind().to_owned(),
-                text: text.to_owned(),
-            });
-            if atomic_literal {
-                while !cursor.goto_next_sibling() {
-                    if !cursor.goto_parent() {
-                        return leaves;
-                    }
-                }
-                continue;
-            }
-        }
-        if cursor.goto_first_child() {
-            continue;
-        }
-        while !cursor.goto_next_sibling() {
-            if !cursor.goto_parent() {
-                return leaves;
-            }
-        }
-    }
-}
-
-fn is_parameterizable_at(stream: &[TokenLeaf], pos: usize) -> bool {
-    let Some(tok) = stream.get(pos) else {
-        return false;
-    };
-    let is_literal = matches!(
-        tok.node_name.as_str(),
-        "string_content"
-            | "string_literal"
-            | "raw_string_literal"
-            | "string"
-            | "string_fragment"
-            | "interpreted_string_literal"
-            | "integer_literal"
-            | "float_literal"
-            | "number"
-    );
-    if is_literal {
-        return true;
-    }
-    tok.node_name == "identifier" && is_value_ident_at(stream, pos)
-}
-
-fn is_value_ident_at(stream: &[TokenLeaf], pos: usize) -> bool {
-    let prev = pos
-        .checked_sub(1)
-        .and_then(|i| stream.get(i))
-        .map(|t| t.text.as_str());
-    let next = stream.get(pos + 1).map(|t| t.text.as_str());
-    if matches!(
-        prev,
-        Some("." | "::" | "let" | "mut" | "const" | "var" | "local" | "fn")
-    ) {
-        return false;
-    }
-    if matches!(next, Some("(" | "!" | "::" | ":")) {
-        return false;
-    }
-    true
-}
-
-fn infer_divergence_annotation(
-    lang: Language,
-    leaf_streams: &[Vec<TokenLeaf>],
-    pos: usize,
-) -> Option<String> {
-    let first_kind = leaf_streams.first()?.get(pos)?.node_name.as_str();
-    let all_same_kind = leaf_streams
-        .iter()
-        .all(|s| s.get(pos).is_some_and(|t| t.node_name == first_kind));
-    if !all_same_kind {
-        return None;
-    }
-    match lang {
-        Language::Rust => match first_kind {
-            "string_literal" | "raw_string_literal" => Some("&str".to_owned()),
-            _ => None,
-        },
-        Language::Go => match first_kind {
-            "interpreted_string_literal" | "raw_string_literal" => Some("string".to_owned()),
-            _ => None,
-        },
-        Language::TypeScript | Language::Tsx | Language::Luau => Some(String::new()),
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => None,
-    }
-}
-
-fn collect_free_inputs(
-    leaf_streams: &[Vec<TokenLeaf>],
-    declared_per_site: &[BTreeSet<String>],
-    param_positions: &BTreeSet<usize>,
-) -> Vec<String> {
-    let Some(base) = leaf_streams.first() else {
-        return Vec::new();
-    };
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    for (pos, tok) in base.iter().enumerate() {
-        if param_positions.contains(&pos)
-            || tok.node_name != "identifier"
-            || !is_value_ident_at(base, pos)
-            || is_builtin_ident(&tok.text)
-        {
-            continue;
-        }
-        let shared_free = leaf_streams.iter().enumerate().all(|(idx, stream)| {
-            let undeclared = declared_per_site
-                .get(idx)
-                .is_none_or(|set| !set.contains(&tok.text));
-            undeclared && stream.get(pos).is_some_and(|other| other.text == tok.text)
-        });
-        if shared_free && seen.insert(tok.text.clone()) {
-            out.push(tok.text.clone());
-        }
-    }
-    out
-}
-
-fn is_builtin_ident(name: &str) -> bool {
-    matches!(
-        name,
-        "true"
-            | "false"
-            | "self"
-            | "Self"
-            | "None"
-            | "Some"
-            | "Ok"
-            | "Err"
-            | "nil"
-            | "null"
-            | "undefined"
-            | "this"
-    )
-}
-
-fn mentions_ident(text: &str, ident: &str) -> bool {
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .any(|tok| tok == ident)
-}
-
-fn usize_to_f64(n: usize) -> f64 {
-    f64::from(u32::try_from(n).unwrap_or(u32::MAX))
 }

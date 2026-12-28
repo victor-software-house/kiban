@@ -1,9 +1,11 @@
 //! Tests for search, rewrite, dry-run diffs, and LSP resolve.
 
-use std::fs;
-use std::io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write};
-use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::{
+    fs,
+    io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write},
+    path::Path,
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+};
 
 use indoc::indoc;
 use kiban_core::plan::{DEFAULT_FIX_MIN_CONFIDENCE, EditPlan};

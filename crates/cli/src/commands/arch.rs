@@ -1,11 +1,13 @@
 //! Handlers for `kiban arch`, `kiban arch dsm`, and shared `kiban check`
 //! architecture integration.
 
-use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
-use std::process::{Command, Stdio};
-use std::thread;
+use std::{
+    collections::BTreeMap,
+    io::{BufRead, BufReader, Read, Write},
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+};
 
 use anyhow::Result;
 use kiban_arch::{
@@ -13,20 +15,27 @@ use kiban_arch::{
     ModuleGraph, StubEdgeCache, build_dsm, render_dsm_ascii, render_dsm_html,
     run_architecture_audit,
 };
-use kiban_core::diagnostic::{Diagnostic, Span, sort_diagnostics};
-use kiban_core::plan::{Plan, Severity};
-use kiban_engine::checks::{Selector, rule_selected};
-use kiban_engine::engine::CheckReport;
-use kiban_engine::files::{FileScope, discover_files};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span, sort_diagnostics},
+    plan::{Plan, Severity},
+};
+use kiban_engine::{
+    checks::{Selector, rule_selected},
+    engine::CheckReport,
+    files::{FileScope, discover_files},
+};
 use kiban_index::{IndexConfig, extract_file_entry};
 use kiban_lsp_client::ExecutionSurface;
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 use serde::Serialize;
 
-use crate::cli::{ArchArgs, ArchSubcommand, CliOutput, resolve_root, usage_error};
-use crate::commands::index_cache::{load_or_refresh_index, load_plan_or_default};
-use crate::commands::lsp_bridge::{enrich_arch_report, open_cli_bridge};
+use crate::{
+    cli::{ArchArgs, ArchSubcommand, CliOutput, resolve_root, usage_error},
+    commands::{
+        index_cache::{load_or_refresh_index, load_plan_or_default},
+        lsp_bridge::{enrich_arch_report, open_cli_bridge},
+    },
+};
 
 /// Output format for `kiban arch dsm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -70,11 +79,16 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
         let entries: Vec<_> = index.entries().cloned().collect();
         let mut cache = StubEdgeCache::default();
         let graph = ModuleGraph::build(&repo_root, &entries, &mut cache);
-        let opts = DsmOptions {
+        let mut opts = DsmOptions {
             depth: dsm_args.depth,
-            focus: dsm_args.focus,
-            cycles_only: dsm_args.cycles_only,
+            ..DsmOptions::default()
         };
+        if let Some(focus) = dsm_args.focus {
+            opts.focus = Some(focus);
+        }
+        if dsm_args.cycles_only {
+            opts.cycles_only = true;
+        }
         let matrix = build_dsm(&graph, &opts);
         let format = match dsm_args.render.as_str() {
             "json" => DsmFormat::Json,
@@ -328,18 +342,17 @@ fn read_git_diff(repo_root: &Path, base_ref: &str) -> Option<String> {
 }
 
 fn build_git_ref_graph(repo_root: &Path, base_ref: &str) -> Option<ModuleGraph> {
-    if base_ref.starts_with('-') {
-        return None;
-    }
-    let ls = Command::new("git")
-        .current_dir(repo_root)
-        .args(["ls-tree", "-r", "--name-only", base_ref])
-        .output()
-        .ok()?;
-    if !ls.status.success() {
-        return None;
-    }
-    let paths_text = String::from_utf8(ls.stdout).ok()?;
+    let paths_text = (!base_ref.starts_with('-'))
+        .then(|| {
+            Command::new("git")
+                .current_dir(repo_root)
+                .args(["ls-tree", "-r", "--name-only", base_ref])
+                .output()
+                .ok()
+        })
+        .flatten()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())?;
     let selected: Vec<(String, Option<Language>)> = paths_text
         .lines()
         .filter_map(|rel| {

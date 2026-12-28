@@ -1,8 +1,10 @@
 //! Repository file discovery via `git ls-files -z` with `ignore` fallback.
 
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
@@ -135,15 +137,13 @@ fn run_git_z(repo_root: &Path, args: &[&str]) -> Result<BTreeSet<String>, KibanE
         .arg(repo_root)
         .args(args)
         .output()
-        .map_err(|err| KibanError::Eval(format!("failed to run git {}: {err}", args.join(" "))))?;
+        .map_err(|err| KibanError::subprocess(format!("git {}", args.join(" ")), err))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KibanError::Eval(format!(
-            "git {} failed ({}): {}",
-            args.join(" "),
-            output.status,
-            stderr.trim()
-        )));
+        return Err(KibanError::subprocess(
+            format!("git {}", args.join(" ")),
+            format!("{}: {}", output.status, stderr.trim()),
+        ));
     }
     let mut paths = BTreeSet::new();
     for raw in output.stdout.split(|&b| b == 0) {

@@ -1,8 +1,6 @@
 //! Settings, five base scores, and 15 penalties for dead code.
 
-use kiban_core::define_overlay_struct;
-use kiban_core::error::KibanError;
-use kiban_core::plan::Severity;
+use kiban_core::{define_overlay_struct, error::KibanError, plan::Severity};
 use serde_json::Value;
 
 /// Default min score to report dead code.
@@ -112,11 +110,13 @@ impl ReachabilityConfig {
             ));
         }
         let overlay: ReachabilityOverlay = serde_json::from_value(val.clone())
-            .map_err(|err| KibanError::Plan(format!("invalid `reachability` override: {err}")))?;
+            .map_err(|err| KibanError::parse("reachability override", err))?;
         let cfg = self.with_overlay(overlay);
         if !(0..=100).contains(&cfg.min_confidence) {
-            return Err(KibanError::Plan(
-                "reachability.min_confidence must be an integer in 0..=100".to_owned(),
+            return Err(KibanError::out_of_range(
+                "reachability.min_confidence",
+                cfg.min_confidence,
+                "must be an integer in 0..=100",
             ));
         }
         Ok(cfg)

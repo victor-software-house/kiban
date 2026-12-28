@@ -5,8 +5,7 @@ mod tests;
 
 use kiban_core::error::KibanError;
 use kiban_index::{FileIndexEntry, IndexConfig};
-use kiban_syntax::lang::Language;
-use kiban_syntax::{Node, Parser};
+use kiban_syntax::{Node, Parser, lang::Language};
 
 use crate::config::{StmConfig, VariadicBounds};
 
@@ -92,7 +91,8 @@ impl CompiledTemplate {
 ///
 /// # Errors
 ///
-/// Returns [`KibanError::Plan`] when the pattern fails to parse in `lang`.
+/// Returns [`KibanError`] when the grammar is unavailable or the pattern fails
+/// to parse in `lang`.
 pub fn compile_template(
     lang: Language,
     pattern: &str,
@@ -105,10 +105,10 @@ pub fn compile_template(
     let mut parser = Parser::new();
     let grammar = lang
         .try_grammar()
-        .ok_or_else(|| KibanError::Plan(format!("grammar not enabled for {lang:?}")))?;
+        .ok_or_else(|| KibanError::grammar(lang.as_key(), "grammar not enabled"))?;
     parser
         .set_language(&grammar)
-        .map_err(|err| KibanError::Plan(format!("failed to load grammar for {lang:?}: {err}")))?;
+        .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
 
     let (wrapped_src, tree, root_node_range) =
         parse_template_snippet(&mut parser, lang, &rewritten)?;
@@ -225,9 +225,11 @@ fn parse_template_snippet(
         }
     }
 
-    Err(KibanError::Plan(format!(
-        "failed to parse {lang:?} template {rewritten:?}"
-    )))
+    Err(KibanError::invalid_pattern(
+        lang.as_key(),
+        rewritten,
+        "failed to parse template",
+    ))
 }
 
 fn locate_inner_root(root: Node<'_>, range: (usize, usize)) -> Node<'_> {
@@ -317,37 +319,37 @@ fn parse_placeholder_slot(
     variadic_overrides: &[(String, VariadicBounds)],
 ) -> Option<PatternNode> {
     let trimmed = raw.trim();
-    if trimmed == WILDCARD_IDENT {
-        return Some(PatternNode::Wildcard);
-    }
-    if let Some(rest) = trimmed.strip_prefix(VARIADIC_PREFIX)
-        && let Some(name) = rest.strip_suffix("__")
-        && is_valid_slot_name(name)
-    {
-        let bounds = variadic_overrides
-            .iter()
-            .find(|(n, _)| n == name)
-            .map_or_else(
-                || VariadicBounds {
-                    greedy: config.default_greedy,
-                    ..VariadicBounds::default()
-                },
-                |(_, b)| *b,
-            );
-        return Some(PatternNode::VariadicSlot {
-            name: name.to_owned(),
-            bounds,
-        });
-    }
-    if let Some(rest) = trimmed.strip_prefix(SINGLE_PREFIX)
-        && let Some(name) = rest.strip_suffix("__")
-        && is_valid_slot_name(name)
-    {
-        return Some(PatternNode::SingleSlot {
-            name: name.to_owned(),
-        });
-    }
-    None
+    (trimmed == WILDCARD_IDENT)
+        .then_some(PatternNode::Wildcard)
+        .or_else(|| {
+            let name = trimmed
+                .strip_prefix(VARIADIC_PREFIX)?
+                .strip_suffix("__")
+                .filter(|name| is_valid_slot_name(name))?;
+            let bounds = variadic_overrides
+                .iter()
+                .find(|(n, _)| n == name)
+                .map_or_else(
+                    || VariadicBounds {
+                        greedy: config.default_greedy,
+                        ..VariadicBounds::default()
+                    },
+                    |(_, b)| *b,
+                );
+            Some(PatternNode::VariadicSlot {
+                name: name.to_owned(),
+                bounds,
+            })
+        })
+        .or_else(|| {
+            let name = trimmed
+                .strip_prefix(SINGLE_PREFIX)?
+                .strip_suffix("__")
+                .filter(|name| is_valid_slot_name(name))?;
+            Some(PatternNode::SingleSlot {
+                name: name.to_owned(),
+            })
+        })
 }
 
 fn is_valid_slot_name(name: &str) -> bool {

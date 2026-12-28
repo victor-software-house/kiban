@@ -8,19 +8,25 @@ pub mod scoring;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    fs,
+    path::Path,
+};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::plan::EditPlan;
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    plan::EditPlan,
+};
 use kiban_index::{FileIndexEntry, IndexedSymbol, SymbolRole};
 use serde::{Deserialize, Serialize};
 
-pub use self::config::{BaseScores, PenaltyTable, ReachabilityConfig};
-pub use self::fixes::{DualParamFixes, build_unused_param_fixes};
-pub use self::scoring::{ConfidenceStep, DeadSymbolClass, PenaltySignal, score_dead_symbol};
+pub use self::{
+    config::{BaseScores, PenaltyTable, ReachabilityConfig},
+    fixes::{DualParamFixes, build_unused_param_fixes},
+    scoring::{ConfidenceStep, DeadSymbolClass, PenaltySignal, score_dead_symbol},
+};
 use crate::graph::{ModuleGraph, ModuleNode, ModuleRole};
 
 /// Rule ID for completely unreachable items.
@@ -128,7 +134,7 @@ pub fn analyze_reachability(
 
     // 2. Symbol-level reachability for non-orphaned production files.
     for (sym_id, node) in sym_graph.nodes.iter().enumerate() {
-        if node.is_test_file || orphaned_paths.contains(&node.path) {
+        if node.is_test_file || orphaned_paths.contains(node.path) {
             continue;
         }
         let in_all = reached_all.contains(&sym_id);
@@ -141,8 +147,8 @@ pub fn analyze_reachability(
         } else {
             ReachabilityClass::Unused
         };
-        let dead_class = match node.role {
-            SymbolRole::Function if node.is_public => DeadSymbolClass::InternalDecl,
+        let dead_class = match node.symbol.role {
+            SymbolRole::Function if node.symbol.is_public => DeadSymbolClass::InternalDecl,
             SymbolRole::Function => DeadSymbolClass::PrivateFunction,
             SymbolRole::TypeDecl | SymbolRole::Constant => DeadSymbolClass::PrivateTypeOrConst,
             SymbolRole::Impl | SymbolRole::Module => continue,
@@ -154,9 +160,13 @@ pub fn analyze_reachability(
         }
         findings.push(ReachabilityFinding {
             class,
-            path: node.path.clone(),
-            symbol: node.name.clone(),
-            span: node.span,
+            path: node.path.to_owned(),
+            symbol: node.symbol.name.clone(),
+            span: byte_span(
+                node.symbol.line,
+                node.symbol.byte_start,
+                node.symbol.byte_end,
+            ),
             confidence,
             explain,
         });
@@ -212,28 +222,36 @@ fn finding_to_diagnostic(f: &ReachabilityFinding, config: &ReachabilityConfig) -
     }
 }
 
-struct SymbolNode {
-    path: String,
-    name: String,
-    role: SymbolRole,
-    is_public: bool,
+const fn byte_span(line: usize, byte_start: usize, byte_end: usize) -> Span {
+    Span {
+        line,
+        column: 1,
+        end_line: line,
+        end_column: 1,
+        byte_start,
+        byte_end,
+    }
+}
+
+struct SymbolNode<'a> {
+    path: &'a str,
+    symbol: &'a IndexedSymbol,
     is_test_file: bool,
-    span: Span,
     penalties: Vec<PenaltySignal>,
 }
 
-struct SymbolGraph {
-    nodes: Vec<SymbolNode>,
+struct SymbolGraph<'a> {
+    nodes: Vec<SymbolNode<'a>>,
     adj: Vec<Vec<usize>>,
     roots_everything: Vec<usize>,
     roots_production: Vec<usize>,
     root_module_paths: BTreeSet<String>,
 }
 
-impl SymbolGraph {
+impl<'a> SymbolGraph<'a> {
     fn build(
         repo_root: &Path,
-        entries: &[FileIndexEntry],
+        entries: &'a [FileIndexEntry],
         mod_graph: &ModuleGraph,
         custom_roots: Option<&GlobSet>,
     ) -> Self {
@@ -284,19 +302,9 @@ impl SymbolGraph {
                 by_name.entry(sym.name.clone()).or_default().push(id);
                 by_path.entry(entry.path.clone()).or_default().push(id);
                 nodes.push(SymbolNode {
-                    path: entry.path.clone(),
-                    name: sym.name.clone(),
-                    role: sym.role,
-                    is_public: sym.is_public,
+                    path: &entry.path,
+                    symbol: sym,
                     is_test_file: is_test,
-                    span: Span {
-                        line: sym.line,
-                        column: 1,
-                        end_line: sym.line,
-                        end_column: 1,
-                        byte_start: sym.byte_start,
-                        byte_end: sym.byte_end,
-                    },
                     penalties,
                 });
             }
@@ -318,7 +326,7 @@ impl SymbolGraph {
 fn build_symbol_adj(
     entries: &[FileIndexEntry],
     file_sources: &BTreeMap<String, String>,
-    nodes: &[SymbolNode],
+    nodes: &[SymbolNode<'_>],
     by_name: &BTreeMap<String, Vec<usize>>,
     by_path: &BTreeMap<String, Vec<usize>>,
 ) -> Vec<Vec<usize>> {
@@ -331,7 +339,7 @@ fn build_symbol_adj(
             .filter_map(|&caller_id| {
                 let caller_node = nodes.get(caller_id)?;
                 let body = source
-                    .get(caller_node.span.byte_start..caller_node.span.byte_end)
+                    .get(caller_node.symbol.byte_start..caller_node.symbol.byte_end)
                     .unwrap_or(source);
                 let idents = body
                     .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))

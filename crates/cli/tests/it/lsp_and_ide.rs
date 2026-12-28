@@ -1,7 +1,9 @@
-use std::io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
-use std::{env, fs};
+use std::{
+    env, fs,
+    io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio},
+};
 
 use indoc::indoc;
 use serde_json::{Value, json};

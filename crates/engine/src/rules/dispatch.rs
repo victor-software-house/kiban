@@ -4,15 +4,14 @@
 #[cfg(test)]
 mod tests;
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::process::abort;
-use std::time::Instant;
+use std::{cell::RefCell, collections::BTreeMap, process::abort, time::Instant};
 
 use globset::GlobSet;
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::fs_path::parent_dir;
-use kiban_core::plan::{SanityConfig, Severity};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    fs_path::parent_dir,
+    plan::{SanityConfig, Severity},
+};
 use kiban_index::NodeKindsBitset;
 use kiban_syntax::{Node, Tree, node_span};
 
@@ -51,20 +50,50 @@ const _: () = assert!(
     "RuleEnum must remain 16 bytes for cache-dense rule dispatch"
 );
 
+/// Shared diagnostic metadata emitted when a declarative rule matches.
+#[derive(Debug)]
+pub(crate) struct DiagnosticTemplate {
+    rule_id: String,
+    severity: Severity,
+    message: String,
+}
+
+impl DiagnosticTemplate {
+    pub(crate) const fn new(rule_id: String, severity: Severity, message: String) -> Self {
+        Self {
+            rule_id,
+            severity,
+            message,
+        }
+    }
+
+    fn build(&self, path: &str, node: Node<'_>) -> Diagnostic {
+        Diagnostic::builder()
+            .rule_id(self.rule_id.clone())
+            .path(path)
+            .span(node_span(node))
+            .severity(self.severity)
+            .message(self.message.clone())
+            .build()
+    }
+}
+
 /// Heap-allocated payload for one declarative rule inside [`RuleEnum`].
 #[derive(Debug)]
 pub(crate) struct DeclarativeRulePayload {
-    pub(crate) id: String,
+    pub(crate) diagnostic: DiagnosticTemplate,
     pub(crate) files: Option<GlobSet>,
     pub(crate) selector: String,
     pub(crate) selector_kind_id: Option<u16>,
     pub(crate) pattern: Option<String>,
     pub(crate) allow: Vec<String>,
-    pub(crate) severity: Severity,
-    pub(crate) message: String,
 }
 
 impl DeclarativeRulePayload {
+    pub(crate) fn id(&self) -> &str {
+        &self.diagnostic.rule_id
+    }
+
     pub(crate) fn node_kinds_bitset(&self) -> NodeKindsBitset {
         let mut bits = NodeKindsBitset::default();
         if let Some(kind_id) = self.selector_kind_id {
@@ -101,16 +130,7 @@ impl DeclarativeRulePayload {
         if !self.allow.is_empty() && self.matches_allow(path, text.unwrap_or("")) {
             return;
         }
-        out.push(Diagnostic {
-            rule_id: self.id.clone(),
-            path: path.to_owned(),
-            span: node_span(node),
-            severity: self.severity,
-            message: self.message.clone(),
-            note: None,
-            fix: None,
-            related: Vec::new(),
-        });
+        out.push(self.diagnostic.build(path, node));
     }
 }
 
@@ -266,7 +286,7 @@ fn run_one<const TIMINGS: bool>(
         let start = Instant::now();
         payload.check_node(path, node, source, out);
         let micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
-        *timings.entry(payload.id.clone()).or_insert(0) += micros;
+        *timings.entry(payload.id().to_owned()).or_insert(0) += micros;
     } else {
         payload.check_node(path, node, source, out);
     }

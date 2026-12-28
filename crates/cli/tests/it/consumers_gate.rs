@@ -1,6 +1,8 @@
-use std::path::Path;
-use std::process::{Command, Output};
-use std::{fs, io};
+use std::{
+    fs, io,
+    path::Path,
+    process::{Command, Output},
+};
 
 use indoc::indoc;
 

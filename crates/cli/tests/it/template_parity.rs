@@ -1,10 +1,8 @@
-use std::collections::BTreeSet;
-use std::process::ExitCode;
+use std::{collections::BTreeSet, process::ExitCode};
 
 use indoc::indoc;
 use insta::assert_snapshot;
-use kiban::core::plan::Severity;
-use kiban::engine::engine::CheckReport;
+use kiban::{core::plan::Severity, engine::engine::CheckReport};
 use rstest::rstest;
 
 use crate::common::{Suite, check_dir, render_diagnostics, run_kiban_bin};

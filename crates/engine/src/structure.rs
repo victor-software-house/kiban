@@ -5,33 +5,36 @@ mod limits;
 mod manifest;
 mod polyglot;
 
-use std::collections::BTreeMap;
-use std::num::NonZeroUsize;
-use std::path::Path;
+use std::{collections::BTreeMap, mem, num::NonZeroUsize, path::Path};
 
-use kiban_core::cache::FileStructureSummary;
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::error::KibanError;
-use kiban_core::fs_path::parent_dir;
-use kiban_core::pack::RUST_PACKS;
-use kiban_core::plan::{Plan, Severity};
-use kiban_syntax::rust_scope::is_cfg_test_only_attribute;
-use kiban_syntax::{Node, Tree};
+use kiban_core::{
+    cache::FileStructureSummary,
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    fs_path::parent_dir,
+    pack::RUST_PACKS,
+    plan::{Plan, Severity},
+};
+use kiban_syntax::{Node, Tree, rust_scope::is_cfg_test_only_attribute};
 use serde::Deserialize;
 
-use self::cargo_guards::{
-    CargoParentPathOptions, FixtureSuffixOptions, MuslAllocatorOptions,
-    evaluate_cargo_parent_paths, evaluate_fixture_suffixes, evaluate_musl_allocator,
-};
-pub use self::limits::BaselineFile;
 pub(crate) use self::limits::load_baseline;
-use self::limits::{
-    LineLimitScope, classify_test_only_files, evaluate_dir_limits, evaluate_line_limits,
+use self::{
+    cargo_guards::{
+        CargoParentPathOptions, FixtureSuffixOptions, MuslAllocatorOptions,
+        evaluate_cargo_parent_paths, evaluate_fixture_suffixes, evaluate_musl_allocator,
+    },
+    limits::{LineLimitScope, classify_test_only_files, evaluate_dir_limits, evaluate_line_limits},
+    manifest::{evaluate_integration_binaries, manifest_crate_roots},
 };
-use self::manifest::{evaluate_integration_binaries, manifest_crate_roots};
-pub use self::polyglot::{CODE_STRUCTURE_RULE, evaluate_polyglot_structure};
-use crate::checks::{ThresholdPair, ThresholdSpec, parse_rule_config};
-use crate::files::DiscoveredFile;
+pub use self::{
+    limits::BaselineFile,
+    polyglot::{CODE_STRUCTURE_RULE, evaluate_polyglot_structure},
+};
+use crate::{
+    checks::{ThresholdPair, ThresholdSpec, parse_rule_config},
+    files::DiscoveredFile,
+};
 
 /// Rule ID emitted by native Rust structure checks.
 pub const RUST_STRUCTURE_RULE: &str = "rust/structure";
@@ -61,12 +64,9 @@ pub(in crate::structure) struct StructureConfig {
     pub(in crate::structure) test_fail_lines: usize,
     pub(in crate::structure) warn_dir_files: usize,
     pub(in crate::structure) max_dir_files: usize,
-    pub(in crate::structure) single_integration_binary: bool,
-    pub(in crate::structure) cargo_parent_paths: CargoParentPathOptions,
-    pub(in crate::structure) fixture_suffixes: FixtureSuffixOptions,
-    pub(in crate::structure) musl_allocator: MuslAllocatorOptions,
     pub(in crate::structure) allow: BTreeMap<String, AllowEntry>,
     pub(in crate::structure) missing_reason_paths: Vec<String>,
+    opts: StructureOptions,
 }
 
 /// Returns true when the Rust structure rule is active for `plan`.
@@ -221,18 +221,18 @@ pub fn evaluate_rust_structure(
     );
     evaluate_dir_limits(&dir_counts, &config, &baseline.directories, &mut out);
 
-    if config.single_integration_binary {
+    if config.opts.single_integration_binary {
         out.extend(evaluate_integration_binaries(repo_root, discovered)?);
     }
     evaluate_cargo_parent_paths(
         repo_root,
         discovered,
-        &config.cargo_parent_paths,
-        &config.fixture_suffixes.fixture_globs,
+        &config.opts.cargo_parent_paths,
+        &config.opts.fixture_suffixes.fixture_globs,
         &mut out,
     )?;
-    evaluate_fixture_suffixes(discovered, &config.fixture_suffixes, &mut out)?;
-    evaluate_musl_allocator(repo_root, discovered, &config.musl_allocator, &mut out)?;
+    evaluate_fixture_suffixes(discovered, &config.opts.fixture_suffixes, &mut out)?;
+    evaluate_musl_allocator(repo_root, discovered, &config.opts.musl_allocator, &mut out)?;
 
     Ok(out)
 }
@@ -313,7 +313,7 @@ impl Default for StructureOptions {
 }
 
 fn parse_structure_config(plan: &Plan) -> Result<StructureConfig, KibanError> {
-    let opts: StructureOptions = parse_rule_config(plan, RUST_STRUCTURE_RULE)?;
+    let mut opts: StructureOptions = parse_rule_config(plan, RUST_STRUCTURE_RULE)?;
     let lines = ThresholdPair::resolve(ThresholdSpec {
         rule: RUST_STRUCTURE_RULE,
         warn_key: "warn_lines",
@@ -347,7 +347,7 @@ fn parse_structure_config(plan: &Plan) -> Result<StructureConfig, KibanError> {
 
     let mut allow = BTreeMap::new();
     let mut missing_reason_paths = Vec::new();
-    for (path, entry) in opts.allow {
+    for (path, entry) in mem::take(&mut opts.allow) {
         let reason = entry.reason.trim();
         if reason.is_empty() {
             missing_reason_paths.push(path);
@@ -370,12 +370,9 @@ fn parse_structure_config(plan: &Plan) -> Result<StructureConfig, KibanError> {
         test_fail_lines: test_lines.fail.map_or(0, NonZeroUsize::get),
         warn_dir_files: dirs.warn.map_or(0, NonZeroUsize::get),
         max_dir_files: dirs.fail.map_or(0, NonZeroUsize::get),
-        single_integration_binary: opts.single_integration_binary,
-        cargo_parent_paths: opts.cargo_parent_paths,
-        fixture_suffixes: opts.fixture_suffixes,
-        musl_allocator: opts.musl_allocator,
         allow,
         missing_reason_paths,
+        opts,
     })
 }
 

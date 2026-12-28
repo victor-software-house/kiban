@@ -1,19 +1,19 @@
 //! Shared deterministic benchmark corpora for `kiban-bench`.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::hint::black_box;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, fs, hint::black_box, path::PathBuf};
 
 use indoc::{formatdoc, indoc};
-use kiban_core::cache::{CacheMode, DuplicateFragment, EvalCache};
-use kiban_core::diagnostic::Span;
-use kiban_core::plan::Plan;
+use kiban_core::{
+    cache::{CacheMode, DuplicateFragment, EvalCache},
+    diagnostic::Span,
+    plan::Plan,
+};
 use kiban_duplicates::{DuplicateConfig, detect_duplicates, extract_fragments};
-use kiban_engine::engine::{CheckOptions, run_check};
-use kiban_engine::files::FileScope;
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_engine::{
+    engine::{CheckOptions, run_check},
+    files::FileScope,
+};
+use kiban_syntax::{Parser, lang::Language};
 use tempfile::TempDir;
 
 fn parse_source(lang: Language, source: &[u8]) -> Option<kiban_syntax::Tree> {

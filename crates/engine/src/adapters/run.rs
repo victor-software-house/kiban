@@ -1,14 +1,18 @@
 //! Tool formatters, stdin runner, and span helpers.
 
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
-use std::{fs, thread};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
 
-use kiban_core::diagnostic::{Diagnostic, Span, TextEdit};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, Span, TextEdit},
+    plan::Severity,
+};
 use tempfile::{Builder, TempDir};
 
 const ADAPTER_TIMEOUT: Duration = Duration::from_secs(30);

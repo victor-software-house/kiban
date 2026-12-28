@@ -15,11 +15,11 @@ use std::collections::BTreeMap;
 use kiban_syntax::lang::Language;
 use serde::{Deserialize, Serialize};
 
-pub use self::entry::{
-    FileIndexEntry, IndexedSymbol, NodeKindsBitset, SymbolRole, extract_file_entry,
+pub use self::{
+    entry::{FileIndexEntry, IndexedSymbol, NodeKindsBitset, SymbolRole, extract_file_entry},
+    slab::{SearchSlab, SlabConfig},
+    tables::{UpsertDelta, WorkspaceIndex, default_index_file},
 };
-pub use self::slab::{SearchSlab, SlabConfig};
-pub use self::tables::{UpsertDelta, WorkspaceIndex, default_index_file};
 
 /// Tunable indexing settings overriding built-in defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

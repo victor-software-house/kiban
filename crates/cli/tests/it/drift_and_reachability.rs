@@ -1,6 +1,4 @@
-use std::collections::BTreeSet;
-use std::io;
-use std::process::ExitCode;
+use std::{collections::BTreeSet, io, process::ExitCode};
 
 use indoc::indoc;
 use kiban::{McpConfig, SymbolicMcpServer};

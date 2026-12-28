@@ -3,22 +3,23 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
+use std::{collections::BTreeMap, fs, path::Path};
 
 use globset::Glob;
-use kiban_core::cache::DuplicateFragment;
-use kiban_core::diagnostic::{Diagnostic, RelatedLocation};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    cache::DuplicateFragment,
+    diagnostic::{Diagnostic, RelatedLocation},
+    plan::Severity,
+};
 use kiban_duplicates::{DuplicateConfig, TestScope, detect_duplicates, extract_fragments};
 use kiban_index::FileIndexEntry;
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
-use crate::config::{ContainmentConfig, ContainmentRule};
-use crate::contracts::pattern_matches;
-use crate::line_span;
+use crate::{
+    config::{ContainmentConfig, ContainmentRule},
+    contracts::pattern_matches,
+    line_span,
+};
 
 /// Source snapshot for one target symbol or file being contained.
 #[derive(Debug, Clone)]
@@ -52,16 +53,10 @@ fn prepare_fragments(
     src: &str,
     dup_cfg: &DuplicateConfig,
 ) -> Vec<DuplicateFragment> {
-    let Some(grammar) = lang.try_grammar() else {
-        return Vec::new();
-    };
-    if parser.set_language(&grammar).is_err() {
-        return Vec::new();
-    }
-    let Some(tree) = parser.parse(src, None) else {
-        return Vec::new();
-    };
-    extract_fragments(path, lang, &tree, src.as_bytes(), dup_cfg)
+    lang.try_grammar()
+        .filter(|grammar| parser.set_language(grammar).is_ok())
+        .and_then(|_| parser.parse(src, None))
+        .map_or_default(|tree| extract_fragments(path, lang, &tree, src.as_bytes(), dup_cfg))
 }
 
 /// Runs all Plane B containment rules on indexed workspace files.

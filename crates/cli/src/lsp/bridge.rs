@@ -2,9 +2,7 @@
 
 use std::path::Path;
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::Plan;
-use kiban_core::trust::TrustLevel;
+use kiban_core::{diagnostic::Diagnostic, plan::Plan, trust::TrustLevel};
 use kiban_lsp_client::{CliLspOverride, ExecutionSurface, LspBridge, LspBridgeConfig};
 use kiban_syntax::lang::Language;
 

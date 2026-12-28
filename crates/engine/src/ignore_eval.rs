@@ -4,9 +4,11 @@
 mod tests;
 
 use globset::{Glob, GlobMatcher};
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::error::KibanError;
-use kiban_core::plan::{AuditLevel, IgnoreConfig, Severity};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    plan::{AuditLevel, IgnoreConfig, IgnoreEntry, Severity},
+};
 
 /// Rule ID when an `ignore` entry matches zero files.
 pub const UNUSED_IGNORE_RULE: &str = "kiban/unused-ignore";
@@ -19,11 +21,9 @@ struct CompiledPattern {
     matcher: GlobMatcher,
 }
 
-struct CompiledEntry {
-    raw_paths: Vec<String>,
+struct CompiledEntry<'a> {
+    entry: &'a IgnoreEntry,
     patterns: Vec<CompiledPattern>,
-    reason: Option<String>,
-    on_unused: Option<AuditLevel>,
     matched_count: usize,
 }
 
@@ -31,7 +31,7 @@ struct CompiledEntry {
 ///
 /// # Errors
 ///
-/// Fails with [`KibanError::Plan`] when an ignore glob is invalid.
+/// Fails with [`KibanError::InvalidPattern`] when an ignore glob is invalid.
 pub fn filter_ignored_paths(
     paths: &[String],
     config: &IgnoreConfig,
@@ -48,15 +48,13 @@ pub fn filter_ignored_paths(
                 .strip_prefix('!')
                 .map_or((false, raw.as_str()), |rest| (true, rest));
             let matcher = Glob::new(body)
-                .map_err(|err| KibanError::Plan(format!("invalid ignore glob {raw:?}: {err}")))?
+                .map_err(|err| KibanError::invalid_pattern("ignore glob", raw, err))?
                 .compile_matcher();
             patterns.push(CompiledPattern { negated, matcher });
         }
         compiled.push(CompiledEntry {
-            raw_paths: entry.paths.clone(),
+            entry,
             patterns,
-            reason: entry.reason.clone(),
-            on_unused: entry.on_unused,
             matched_count: 0,
         });
     }
@@ -64,11 +62,11 @@ pub fn filter_ignored_paths(
     let mut ignored_flags = vec![false; paths.len()];
     for (path_idx, rel_path) in paths.iter().enumerate() {
         let mut is_ignored = false;
-        for entry in &mut compiled {
-            for pat in &entry.patterns {
+        for compiled_entry in &mut compiled {
+            for pat in &compiled_entry.patterns {
                 if pat.matcher.is_match(rel_path) {
                     is_ignored = !pat.negated;
-                    entry.matched_count += 1;
+                    compiled_entry.matched_count += 1;
                 }
             }
         }
@@ -78,15 +76,16 @@ pub fn filter_ignored_paths(
     }
 
     let mut diagnostics = Vec::new();
-    for entry in &compiled {
+    for compiled_entry in &compiled {
+        let entry = compiled_entry.entry;
         let effective_unused = entry.on_unused.unwrap_or(config.on_unused_ignore);
-        if entry.matched_count == 0
+        if compiled_entry.matched_count == 0
             && let Some(severity) = audit_to_severity(effective_unused)
         {
             diagnostics.push(config_diag(
                 UNUSED_IGNORE_RULE,
                 severity,
-                format!("unused ignore entry {:?}", entry.raw_paths),
+                format!("unused ignore entry {:?}", entry.paths),
                 r#"Remove dead ignore globs or set `on_unused = "ignore"` for shared template globs."#,
             ));
         }
@@ -99,7 +98,7 @@ pub fn filter_ignored_paths(
             diagnostics.push(config_diag(
                 MISSING_IGNORE_REASON_RULE,
                 severity,
-                format!("ignore entry {:?} is missing `reason`", entry.raw_paths),
+                format!("ignore entry {:?} is missing `reason`", entry.paths),
                 r#"Add `reason = "..."` explaining why these paths are ignored."#,
             ));
         }

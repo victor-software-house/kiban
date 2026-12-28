@@ -1,8 +1,9 @@
 use rstest::rstest;
 
-use super::fixes::{CallerArgSite, build_unused_param_fixes};
 use super::{
-    DeadSymbolClass, PenaltySignal, ReachabilityConfig, is_symbol_address_taken, score_dead_symbol,
+    DeadSymbolClass, PenaltySignal, ReachabilityConfig,
+    fixes::{CallerArgSite, build_unused_param_fixes},
+    is_symbol_address_taken, score_dead_symbol,
 };
 
 #[rstest]

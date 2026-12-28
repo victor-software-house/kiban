@@ -1,8 +1,10 @@
 //! Tests for `kiban arch`, matrix output, containment, and `#L` links.
 
-use std::io::{self, Error as IoError};
-use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::{
+    io::{self, Error as IoError},
+    path::Path,
+    process::{Command, ExitCode},
+};
 
 use indoc::indoc;
 use rstest::rstest;

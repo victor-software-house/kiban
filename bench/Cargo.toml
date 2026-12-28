@@ -14,7 +14,7 @@ path = "src/lib.rs"
 bench = false
 
 [dependencies]
-indoc = "2.0.8"
+indoc = "2.0.9"
 kiban-core = { path = "../crates/core", features = ["yaml"] }
 kiban-duplicates = { path = "../crates/duplicates" }
 kiban-engine = { path = "../crates/engine", features = ["full"] }
@@ -22,7 +22,7 @@ kiban-syntax = { path = "../crates/syntax", features = ["full"] }
 tempfile = "3.27.0"
 
 [dev-dependencies]
-gungraun = "=0.20.1"
+gungraun = "=0.20.2"
 
 [[bench]]
 name = "kiban_perf"

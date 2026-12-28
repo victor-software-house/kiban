@@ -1,10 +1,11 @@
 //! Two fix plans for an unused param: local `_` prefix and cross-caller drop.
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
-use kiban_core::error::KibanError;
-use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan};
+use kiban_core::{
+    error::KibanError,
+    plan::{ByteEdit, EditPlan, FileEditPlan},
+};
 use serde::{Deserialize, Serialize};
 
 /// One caller argument span that can be dropped.

@@ -1,14 +1,11 @@
 use std::path::PathBuf;
 
 use indoc::indoc;
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 use rstest::rstest;
 
 use super::{RewriteRequest, build_edit_plan_for_file, render_rewrite};
-use crate::config::StmConfig;
-use crate::matcher::find_matches;
-use crate::template::compile_template;
+use crate::{config::StmConfig, matcher::find_matches, template::compile_template};
 
 fn parse(lang: Language, src: &str) -> kiban_syntax::Tree {
     let mut parser = Parser::new();

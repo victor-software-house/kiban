@@ -2,27 +2,31 @@
 
 #[cfg(feature = "duplicates")]
 mod impl_enabled {
-    use std::collections::{BTreeMap, BTreeSet};
-    use std::path::Path;
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        path::Path,
+    };
 
     use globset::GlobSet;
-    use kiban_core::cache::DuplicateFragment;
-    use kiban_core::diagnostic::Diagnostic;
-    use kiban_core::error::KibanError;
-    use kiban_core::pack::CODE_PACKS;
-    use kiban_core::plan::{Plan, Severity};
+    use kiban_core::{
+        cache::DuplicateFragment,
+        diagnostic::Diagnostic,
+        error::KibanError,
+        pack::CODE_PACKS,
+        plan::{Plan, Severity},
+    };
     use kiban_duplicates::{
         DUPLICATES_RULE, DuplicateConfig, detect_duplicates_with_fan_in, detect_in_buffer,
         extract_fragments, profile_for,
     };
-    use kiban_syntax::ignore::FileSuppressions;
-    use kiban_syntax::lang::Language;
-    use kiban_syntax::{Parser, Tree};
+    use kiban_syntax::{Parser, Tree, ignore::FileSuppressions, lang::Language};
 
     use super::BaselineErrors;
-    use crate::checks::{Selector, pack_or_selector_active, rule_selected};
-    use crate::files::compile_glob_set;
-    use crate::structure::load_baseline;
+    use crate::{
+        checks::{Selector, pack_or_selector_active, rule_selected},
+        files::compile_glob_set,
+        structure::load_baseline,
+    };
 
     /// Compiled `duplicates` rule settings and exclusion globs.
     #[derive(Debug)]
@@ -203,26 +207,24 @@ mod impl_enabled {
             workspace_files: &[(String, Language, Vec<u8>)],
         ) -> Vec<Diagnostic> {
             let mut parser = Parser::new();
-            let Some(grammar) = lang.try_grammar() else {
-                return Vec::new();
-            };
-            if parser.set_language(&grammar).is_err() {
-                return Vec::new();
-            }
-            let Some(snippet_tree) = parser.parse(snippet, None) else {
-                return Vec::new();
-            };
             let virtual_path = format!("__preflight__/{target_rel}");
-            let snippet_frags = extract_fragments(
-                &virtual_path,
-                lang,
-                &snippet_tree,
-                snippet.as_bytes(),
-                &self.config,
-            );
-            if snippet_frags.is_empty() {
+            let Some(snippet_frags) = lang
+                .try_grammar()
+                .filter(|grammar| parser.set_language(grammar).is_ok())
+                .and_then(|_| parser.parse(snippet, None))
+                .map(|snippet_tree| {
+                    extract_fragments(
+                        &virtual_path,
+                        lang,
+                        &snippet_tree,
+                        snippet.as_bytes(),
+                        &self.config,
+                    )
+                })
+                .filter(|frags| !frags.is_empty())
+            else {
                 return Vec::new();
-            }
+            };
 
             let mut per_file: BTreeMap<String, Vec<DuplicateFragment>> = BTreeMap::new();
             per_file.insert(virtual_path.clone(), snippet_frags);
@@ -274,16 +276,15 @@ mod impl_enabled {
 
 #[cfg(not(feature = "duplicates"))]
 mod impl_disabled {
-    use std::collections::{BTreeMap, BTreeSet};
-    use std::path::Path;
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        path::Path,
+    };
 
-    use kiban_core::cache::DuplicateFragment;
-    use kiban_core::diagnostic::Diagnostic;
-    use kiban_core::error::KibanError;
-    use kiban_core::plan::Plan;
-    use kiban_syntax::Tree;
-    use kiban_syntax::ignore::FileSuppressions;
-    use kiban_syntax::lang::Language;
+    use kiban_core::{
+        cache::DuplicateFragment, diagnostic::Diagnostic, error::KibanError, plan::Plan,
+    };
+    use kiban_syntax::{Tree, ignore::FileSuppressions, lang::Language};
 
     use super::BaselineErrors;
     use crate::checks::Selector;

@@ -3,13 +3,12 @@
 
 use std::fmt::Write as _;
 
-use ctl_core::document::Document;
-use ctl_core::shell::Script;
-use ctl_core::view::Present;
-use kiban_core::diagnostic::{Diagnostic, OutputFormat, write_diagnostics};
-use kiban_core::plan::{EditPlan, Plan, Severity};
-use kiban_engine::engine::CheckReport;
-use kiban_engine::ide::IdeSetupReport;
+use ctl_core::{document::Document, shell::Script, view::Present};
+use kiban_core::{
+    diagnostic::{Diagnostic, OutputFormat, write_diagnostics},
+    plan::{EditPlan, Plan, Severity},
+};
+use kiban_engine::{engine::CheckReport, ide::IdeSetupReport};
 use kiban_map::{MapReport, PreflightReport, render_map_text, render_preflight_text};
 use serde::Serialize;
 
@@ -417,10 +416,11 @@ fn present_test_rule(outcome: &TestRuleOutcome) -> Document {
             case.hits.len()
         );
         for hit in &case.hits {
+            let (line, column, byte_start, byte_end) = hit.location();
             let _ = writeln!(
                 text,
-                "    {}:{} [{}..{}] {} {}",
-                hit.line, hit.column, hit.byte_start, hit.byte_end, hit.rule_id, hit.message
+                "    {line}:{column} [{byte_start}..{byte_end}] {} {}",
+                hit.rule_id, hit.message
             );
         }
     }

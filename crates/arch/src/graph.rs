@@ -5,19 +5,23 @@ mod resolve;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 use kiban_index::FileIndexEntry;
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 use serde::{Deserialize, Serialize};
 
-use self::imports::extract_raw_imports_from_source;
-use self::resolve::{
-    CrateMeta, add_cargo_manifest_edges_with, build_dir_index, discover_cargo_crates_with,
-    expand_rust_group_specifiers, module_key_for_path, owner_for_path, resolve_or_create_target,
+use self::{
+    imports::extract_raw_imports_from_source,
+    resolve::{
+        CrateMeta, add_cargo_manifest_edges_with, build_dir_index, discover_cargo_crates_with,
+        expand_rust_group_specifiers, module_key_for_path, owner_for_path,
+        resolve_or_create_target,
+    },
 };
 
 /// Role of a node in the workspace module graph.
@@ -417,12 +421,9 @@ fn expand_barrel_reexports(
                 for &nxt in nexts {
                     if nxt != edge.from && nxt != edge.to {
                         indirect_edges.push(ModuleEdge {
-                            from: edge.from,
                             to: nxt,
-                            raw_specifier: edge.raw_specifier.clone(),
-                            line: edge.line,
                             is_indirect: true,
-                            is_dev: edge.is_dev,
+                            ..edge.clone()
                         });
                     }
                     if !visited.contains(&nxt) {

@@ -6,12 +6,14 @@ mod tests;
 
 use std::fmt::Write as _;
 
-use kiban_index::{FileIndexEntry, SymbolRole, WorkspaceIndex};
+use kiban_index::{FileIndexEntry, IndexedSymbol, SymbolRole, WorkspaceIndex};
 use serde::Serialize;
 
-use crate::collisions::{SymbolClash, find_all_clashes};
-use crate::config::{CollisionConfig, MapConfig, TokenCounterMode};
-use crate::graph::{RankedFile, ReferenceGraph, file_module_key, is_test_path};
+use crate::{
+    collisions::{SymbolClash, find_all_clashes},
+    config::{CollisionConfig, MapConfig, TokenCounterMode},
+    graph::{RankedFile, ReferenceGraph, file_module_key, is_test_path},
+};
 
 /// Selected `kiban map` view mode.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -51,14 +53,9 @@ pub struct MapQuery {
 /// One symbol line rendered inside a [`FileSkeleton`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SkeletonSymbol {
-    /// Declared symbol name.
-    pub name: String,
-    /// 1-based line number.
-    pub line: usize,
-    /// Normalized signature text.
-    pub signature: String,
-    /// True when the symbol is public or exported.
-    pub is_public: bool,
+    /// Indexed symbol declaration metadata.
+    #[serde(flatten)]
+    pub symbol: IndexedSymbol,
     /// Distinct calling files referencing this symbol.
     pub fan_in: usize,
 }
@@ -81,12 +78,9 @@ pub struct HotspotEntry {
     pub path: String,
     /// Module or crate key.
     pub module: String,
-    /// 1-based line number.
-    pub line: usize,
-    /// Declared symbol name.
-    pub name: String,
-    /// Normalized signature.
-    pub signature: String,
+    /// Indexed symbol declaration metadata.
+    #[serde(flatten)]
+    pub symbol: IndexedSymbol,
     /// Distinct calling files.
     pub callers: usize,
 }
@@ -264,12 +258,12 @@ fn render_sections(
         out.push('\n');
         let _ = writeln!(out, "{}", file.path);
         for sym in &file.symbols {
-            let sig = if sym.signature.is_empty() {
-                sym.name.as_str()
+            let sig = if sym.symbol.signature.is_empty() {
+                sym.symbol.name.as_str()
             } else {
-                sym.signature.as_str()
+                sym.symbol.signature.as_str()
             };
-            let _ = writeln!(out, "  L{}: {sig}", sym.line);
+            let _ = writeln!(out, "  L{}: {sig}", sym.symbol.line);
         }
     }
 
@@ -280,7 +274,11 @@ fn render_sections(
             let _ = writeln!(
                 out,
                 "  {} ({} callers, {} L{}): {}",
-                entry.name, entry.callers, entry.path, entry.line, entry.signature
+                entry.symbol.name,
+                entry.callers,
+                entry.path,
+                entry.symbol.line,
+                entry.symbol.signature
             );
         }
     }
@@ -419,10 +417,7 @@ fn collect_file_symbols(
         }
         let fan_in = graph.caller_count_for(&entry.path, &sym.name);
         syms.push(SkeletonSymbol {
-            name: sym.name.clone(),
-            line: sym.line,
-            signature: sym.signature.clone(),
-            is_public: sym.is_public,
+            symbol: sym.clone(),
             fan_in,
         });
     }
@@ -448,9 +443,7 @@ fn collect_hotspots(graph: &ReferenceGraph<'_>, map_cfg: &MapConfig) -> Vec<Hots
                 hotspots.push(HotspotEntry {
                     path: entry.path.clone(),
                     module: module.clone(),
-                    line: sym.line,
-                    name: sym.name.clone(),
-                    signature: sym.signature.clone(),
+                    symbol: sym.clone(),
                     callers,
                 });
             }
@@ -460,7 +453,7 @@ fn collect_hotspots(graph: &ReferenceGraph<'_>, map_cfg: &MapConfig) -> Vec<Hots
         b.callers
             .cmp(&a.callers)
             .then_with(|| a.path.cmp(&b.path))
-            .then_with(|| a.line.cmp(&b.line))
+            .then_with(|| a.symbol.line.cmp(&b.symbol.line))
     });
     hotspots.truncate(map_cfg.hotspots_limit);
     hotspots

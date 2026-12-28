@@ -4,16 +4,20 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 use kiban_core::diagnostic::{Diagnostic, RelatedLocation, Span};
 use kiban_index::FileIndexEntry;
 use kiban_syntax::{Node, Parser};
 
-use super::config::DriftConfig;
-use super::footprints::{FunctionFootprint, ResourceCluster};
+use super::{
+    config::DriftConfig,
+    footprints::{FunctionFootprint, ResourceCluster},
+};
 
 /// Rule ID for `(k - 1) / k` axis coverage omissions.
 pub const RULE_AXIS_COVERAGE: &str = "arch/drift/axis-coverage";

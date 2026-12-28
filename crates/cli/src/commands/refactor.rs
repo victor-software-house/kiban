@@ -3,31 +3,38 @@
 //! Builds pure [`EditPlan`] diffs for clones and syntax templates. Dry-run is
 //! the default; `--apply` writes files.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Result;
 use kiban_arch::{ModuleGraph, StubEdgeCache};
-use kiban_core::cache::DuplicateFragment;
-use kiban_core::plan::{ByteEdit, DEFAULT_FIX_MIN_CONFIDENCE, EditPlan, FileEditPlan, Plan};
-use kiban_duplicates::refactor::{
-    CloneSite, PlacementCandidate, RefactorConfig, RefactorOutcome, plan_extract_refactor,
+use kiban_core::{
+    cache::DuplicateFragment,
+    plan::{ByteEdit, DEFAULT_FIX_MIN_CONFIDENCE, EditPlan, FileEditPlan, Plan},
 };
 use kiban_duplicates::{
     ClusterSite, DUPLICATES_RULE, DuplicateConfig, detect_clone_clusters, extract_fragments,
+    refactor::{
+        CloneSite, PlacementCandidate, RefactorConfig, RefactorOutcome, plan_extract_refactor,
+    },
 };
 use kiban_index::WorkspaceIndex;
 use kiban_lsp_client::ExecutionSurface;
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cli::{CliOutput, RefactorArgs, RewriteArgs, resolve_root, usage_error};
-use crate::commands::index_cache::{load_or_refresh_index, load_plan_or_default};
-use crate::commands::lsp_bridge::{enrich_refactor_outcome, open_cli_bridge};
-use crate::commands::stm::run_rewrite_cmd;
+use crate::{
+    cli::{CliOutput, RefactorArgs, RewriteArgs, resolve_root, usage_error},
+    commands::{
+        index_cache::{load_or_refresh_index, load_plan_or_default},
+        lsp_bridge::{enrich_refactor_outcome, open_cli_bridge},
+        stm::run_rewrite_cmd,
+    },
+};
 
 /// Structured output returned by `kiban refactor`.
 #[derive(Debug, Clone, Serialize)]

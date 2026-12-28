@@ -1,10 +1,9 @@
 //! Script-file task checks under `mise-tasks/` for `mise/*`.
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::Plan;
+use kiban_core::{diagnostic::Diagnostic, plan::Plan};
 
-use super::super::{Selector, rule_selected};
 use super::{MisePatterns, mise_diag};
+use crate::checks::{Selector, rule_selected};
 
 /// Whether a discovered or open `mise-tasks/` file is treated as an
 /// executable script task.

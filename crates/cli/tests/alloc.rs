@@ -10,16 +10,22 @@
     reason = "harness = false allocation gate prints concise pass/fail diagnostics"
 )]
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-use std::collections::BTreeMap;
-use std::env;
-use std::hint::black_box;
-use std::process::ExitCode;
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
+    collections::BTreeMap,
+    env,
+    hint::black_box,
+    process::ExitCode,
+};
 
-use kiban::core::cache::{DuplicateFragment, EvalCache};
-use kiban::core::diagnostic::Span;
-use kiban::syntax::lang::Language;
+use kiban::{
+    core::{
+        cache::{DuplicateFragment, EvalCache},
+        diagnostic::Span,
+    },
+    syntax::lang::Language,
+};
 use kiban_duplicates::{DuplicateConfig, detect_duplicates, profile_for};
 
 struct CountingAllocator;

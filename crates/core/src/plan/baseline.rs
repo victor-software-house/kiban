@@ -4,8 +4,10 @@
 #[cfg(test)]
 mod tests;
 
-use std::cmp::Ordering;
-use std::mem;
+use std::{
+    cmp::{Ordering, Reverse},
+    mem,
+};
 
 use blake3::Hasher;
 use serde::{Deserialize, Serialize};
@@ -106,10 +108,6 @@ pub enum BaselineMatchTier {
 /// Three-tier fingerprint row recorded for one baseline finding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaselineRow {
-    /// Rule identifier.
-    pub rule_id: String,
-    /// Repository-relative POSIX path.
-    pub path: String,
     /// Source span of the baselined finding.
     pub span: Span,
     /// Optional enclosing function or type name.
@@ -179,8 +177,6 @@ impl BaselineRow {
         ]);
 
         Self {
-            rule_id: diag.rule_id.clone(),
-            path: diag.path.clone(),
             span: diag.span,
             scope,
             problem_line,
@@ -415,20 +411,17 @@ impl TiebreakKey {
         }
     }
 
-    const fn is_better_than(&self, other: &Self) -> bool {
-        if self.quantized_score != other.quantized_score {
-            return self.quantized_score > other.quantized_score;
-        }
-        if self.snippet_match != other.snippet_match {
-            return self.snippet_match > other.snippet_match;
-        }
-        if self.scope_match != other.scope_match {
-            return self.scope_match > other.scope_match;
-        }
-        if self.col_delta != other.col_delta {
-            return self.col_delta < other.col_delta;
-        }
-        self.line_delta < other.line_delta
+    fn is_better_than(&self, other: &Self) -> bool {
+        let key = |k: &Self| {
+            (
+                k.quantized_score,
+                k.snippet_match,
+                k.scope_match,
+                Reverse(k.col_delta),
+                Reverse(k.line_delta),
+            )
+        };
+        key(self) > key(other)
     }
 }
 

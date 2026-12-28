@@ -37,25 +37,17 @@ pub fn is_class_member_container(kind: &str) -> bool {
 pub fn is_exported_node(node: Node<'_>, source: &[u8]) -> bool {
     let text = node_bytes(node, source);
     let prefix = str::from_utf8(text.get(..text.len().min(64)).unwrap_or(&[])).unwrap_or("");
-    if prefix.starts_with("pub ")
-        || prefix.starts_with("pub(")
-        || prefix.starts_with("public ")
-        || prefix.starts_with("open ")
-        || prefix.starts_with("export ")
-    {
-        return true;
-    }
-    if let Some(parent) = node.parent()
-        && parent.kind() == "export_statement"
-    {
-        return true;
-    }
-    if matches!(node.kind(), "function_declaration" | "method_declaration")
-        && let Some(name) = enclosing_decl_name(node, source)
-    {
-        return name.first().is_some_and(u8::is_ascii_uppercase);
-    }
-    false
+    let has_keyword = ["pub ", "pub(", "public ", "open ", "export "]
+        .iter()
+        .any(|kw| prefix.starts_with(kw));
+    has_keyword
+        || node
+            .parent()
+            .is_some_and(|parent| parent.kind() == "export_statement")
+        || (matches!(node.kind(), "function_declaration" | "method_declaration")
+            && enclosing_decl_name(node, source)
+                .and_then(|name| name.first())
+                .is_some_and(u8::is_ascii_uppercase))
 }
 
 /// Returns the name of the outer func, method, or type node.
@@ -223,47 +215,32 @@ pub(super) fn is_member_syntax(node: Node<'_>, kind: &str) -> bool {
     false
 }
 
+fn is_indirect_call_target(parent: Node<'_>) -> bool {
+    parent.parent().is_some_and(|grand| {
+        matches!(grand.kind(), "call_expression" | "function_call" | "call")
+            && grand
+                .child_by_field_name("function")
+                .or_else(|| grand.child(0))
+                .is_some_and(|func| func.id() == parent.id())
+    })
+}
+
 pub(super) fn is_callee_position(node: Node<'_>) -> bool {
-    let Some(parent) = node.parent() else {
-        return false;
-    };
-    if matches!(
-        parent.kind(),
-        "call_expression" | "function_call" | "call" | "command_name"
-    ) && parent
-        .child_by_field_name("function")
-        .or_else(|| parent.child(0))
-        .is_some_and(|func| func.id() == node.id())
-    {
-        return true;
-    }
-    if matches!(
-        parent.kind(),
-        "field_expression" | "member_expression" | "selector_expression"
-    ) && parent
-        .child_by_field_name("field")
-        .or_else(|| parent.child_by_field_name("property"))
-        .is_some_and(|field| field.id() == node.id())
-        && let Some(grand) = parent.parent()
-        && matches!(grand.kind(), "call_expression" | "function_call" | "call")
-        && grand
+    node.parent().is_some_and(|parent| match parent.kind() {
+        "call_expression" | "function_call" | "call" | "command_name" => parent
             .child_by_field_name("function")
-            .or_else(|| grand.child(0))
-            .is_some_and(|func| func.id() == parent.id())
-    {
-        return true;
-    }
-    if parent.kind() == "scoped_identifier"
-        && let Some(grand) = parent.parent()
-        && matches!(grand.kind(), "call_expression" | "function_call" | "call")
-        && grand
-            .child_by_field_name("function")
-            .or_else(|| grand.child(0))
-            .is_some_and(|func| func.id() == parent.id())
-    {
-        return true;
-    }
-    false
+            .or_else(|| parent.child(0))
+            .is_some_and(|func| func.id() == node.id()),
+        "field_expression" | "member_expression" | "selector_expression" => {
+            parent
+                .child_by_field_name("field")
+                .or_else(|| parent.child_by_field_name("property"))
+                .is_some_and(|field| field.id() == node.id())
+                && is_indirect_call_target(parent)
+        }
+        "scoped_identifier" => is_indirect_call_target(parent),
+        _ => false,
+    })
 }
 
 pub(super) fn is_decl_name_position(node: Node<'_>) -> bool {

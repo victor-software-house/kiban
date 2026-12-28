@@ -1,13 +1,14 @@
 use indoc::indoc;
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::plan::{AuditLevel, DisableConfig, Severity};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    plan::{AuditLevel, DisableConfig, Severity},
+};
 
 use super::{
     MISSING_REASON_RULE, UNUSED_SUPPRESSION_RULE, apply_suppressions_with_config,
     collect_suppressions_with_config,
 };
-use crate::Parser;
-use crate::lang::Language;
+use crate::{Parser, lang::Language};
 
 fn parse_rust(src: &str) -> crate::Tree {
     let mut parser = Parser::new();

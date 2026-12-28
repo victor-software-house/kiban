@@ -1,14 +1,16 @@
 //! Native `OpenSpec` word-budget checks (`specs/budget`).
 
-use std::collections::BTreeSet;
-use std::num::NonZeroUsize;
-use std::path::Path;
-use std::{env, fs};
+#[cfg(test)]
+mod tests;
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::pack::OPENSPEC_PACKS;
-use kiban_core::plan::{Plan, Severity};
+use std::{collections::BTreeSet, env, fs, num::NonZeroUsize, path::Path};
+
+use kiban_core::{
+    diagnostic::Diagnostic,
+    error::KibanError,
+    pack::OPENSPEC_PACKS,
+    plan::{Plan, Severity},
+};
 use regex::Regex;
 use serde::Deserialize;
 
@@ -56,7 +58,7 @@ impl SpecsBudgets {
     ///
     /// # Errors
     ///
-    /// Fails with [`KibanError::Plan`] when a pair is malformed, unknown,
+    /// Fails with [`KibanError`] when a pair is malformed, unknown,
     /// duplicated, non-positive, or missing any required budget name.
     pub fn parse_env_spec(raw: &str) -> Result<Self, KibanError> {
         let pairs: Vec<&str> = raw.split_whitespace().collect();
@@ -70,33 +72,7 @@ impl SpecsBudgets {
         let mut seen = BTreeSet::new();
         let mut budgets = Self::default();
         for pair in pairs {
-            let Some((name, words_raw)) = pair.split_once('=') else {
-                return Err(KibanError::Plan(format!(
-                    r#"OPENSPEC_BUDGETS has "{pair}", which needs =words after the name"#
-                )));
-            };
-            if !BUDGET_NAMES.contains(&name) {
-                return Err(KibanError::Plan(format!(
-                    r#"OPENSPEC_BUDGETS has the unknown budget "{name}"; the budgets are {}"#,
-                    BUDGET_NAMES.join(" ")
-                )));
-            }
-            if !seen.insert(name) {
-                return Err(KibanError::Plan(format!(
-                    "OPENSPEC_BUDGETS has more than one budget for {name}"
-                )));
-            }
-            if words_raw.is_empty()
-                || words_raw.starts_with('0')
-                || !words_raw.bytes().all(|b| b.is_ascii_digit())
-            {
-                return Err(KibanError::Plan(format!(
-                    r#"OPENSPEC_BUDGETS has "{pair}"; words must be a positive whole number"#
-                )));
-            }
-            let words = words_raw.parse::<usize>().map_err(|err| {
-                KibanError::Plan(format!(r#"OPENSPEC_BUDGETS has invalid "{pair}": {err}"#))
-            })?;
+            let (name, words) = parse_budget_pair(pair, &mut seen)?;
             match name {
                 "proposal" => budgets.proposal = words,
                 "design" => budgets.design = words,
@@ -110,9 +86,11 @@ impl SpecsBudgets {
 
         for required in BUDGET_NAMES {
             if !seen.contains(required) {
-                return Err(KibanError::Plan(format!(
-                    "OPENSPEC_BUDGETS has no budget for {required}"
-                )));
+                return Err(KibanError::invalid_option(
+                    "OPENSPEC_BUDGETS",
+                    *required,
+                    "missing required budget",
+                ));
             }
         }
         Ok(budgets)
@@ -248,7 +226,7 @@ struct BudgetPatterns {
 
 impl BudgetPatterns {
     fn compile() -> Result<Self, KibanError> {
-        let map_err = |err: regex::Error| KibanError::Eval(format!("specs regex error: {err}"));
+        let map_err = |err: regex::Error| KibanError::operation("specs regex", err);
         Ok(Self {
             evidence_note_start: Regex::new(r"^[ \t]+[-*+][ \t]+\[?[0-9]{4}-[0-9]{2}-[0-9]{2}")
                 .map_err(map_err)?,
@@ -256,33 +234,68 @@ impl BudgetPatterns {
     }
 }
 
+fn parse_budget_pair<'a>(
+    pair: &'a str,
+    seen: &mut BTreeSet<&'a str>,
+) -> Result<(&'a str, usize), KibanError> {
+    let (name, words_raw) = pair.split_once('=').ok_or_else(|| {
+        KibanError::invalid_setting(
+            "OPENSPEC_BUDGETS",
+            pair,
+            "name=words pair with '=words' after the name",
+        )
+    })?;
+    if !BUDGET_NAMES.contains(&name) {
+        return Err(KibanError::unknown_reference(
+            "OPENSPEC_BUDGETS budget",
+            name,
+        ));
+    }
+    seen.insert(name)
+        .then_some(())
+        .ok_or_else(|| KibanError::duplicate_id("OPENSPEC_BUDGETS budget", name))?;
+    let valid_digits = !words_raw.is_empty()
+        && !words_raw.starts_with('0')
+        && words_raw.bytes().all(|b| b.is_ascii_digit());
+    let words = valid_digits
+        .then(|| {
+            words_raw
+                .parse::<usize>()
+                .map_err(|err| KibanError::parse(format!("OPENSPEC_BUDGETS `{pair}`"), err))
+        })
+        .transpose()?
+        .ok_or_else(|| {
+            KibanError::invalid_setting(
+                "OPENSPEC_BUDGETS",
+                pair,
+                "a positive whole number for words",
+            )
+        })?;
+    Ok((name, words))
+}
+
 fn is_ref_link_definition(line: &str) -> bool {
-    let trimmed = line.trim_matches([' ', '\t']);
-    let Some(after_open) = trimmed.strip_prefix('[') else {
+    let Some(rest) = line
+        .trim_matches([' ', '\t'])
+        .strip_prefix('[')
+        .and_then(|after_open| after_open.split_once("]:"))
+        .filter(|(label, _)| !label.is_empty() && !label.starts_with('^') && !label.contains(']'))
+        .map(|(_, after_colon)| after_colon.trim_start_matches([' ', '\t']))
+        .filter(|rest| !rest.is_empty())
+    else {
         return false;
     };
-    let Some((label, after_colon)) = after_open.split_once("]:") else {
-        return false;
-    };
-    if label.is_empty() || label.starts_with('^') || label.contains(']') {
-        return false;
-    }
-    let rest = after_colon.trim_start_matches([' ', '\t']);
-    if rest.is_empty() {
-        return false;
-    }
-    let Some((_, tail)) = rest.split_once([' ', '\t']) else {
-        return true;
-    };
-    let title = tail.trim_start_matches([' ', '\t']);
-    title
-        .strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .is_some_and(|inner| !inner.contains('"'))
-        || title
-            .strip_prefix('(')
-            .and_then(|s| s.strip_suffix(')'))
-            .is_some_and(|inner| !inner.contains(')'))
+    rest.split_once([' ', '\t']).is_none_or(|(_, tail)| {
+        let title = tail.trim_start_matches([' ', '\t']);
+        title
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .is_some_and(|inner| !inner.contains('"'))
+            || title
+                .strip_prefix('(')
+                .and_then(|s| s.strip_suffix(')'))
+                .is_some_and(|inner| !inner.contains(')'))
+    })
 }
 
 fn check_one_budget_file(

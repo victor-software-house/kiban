@@ -1,17 +1,17 @@
 //! Comment rule (`comments/no-history`) blocking history and phase notes.
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::pack::CODE_PACKS;
-use kiban_core::plan::{Plan, Severity};
-use kiban_syntax::ignore::is_ignore_directive_comment_with_prefix;
-use kiban_syntax::{Node, node_span};
+use kiban_core::{
+    diagnostic::Diagnostic,
+    error::KibanError,
+    pack::CODE_PACKS,
+    plan::{Plan, Severity},
+};
+use kiban_syntax::{Node, ignore::is_ignore_directive_comment_with_prefix, node_span};
 use regex::Regex;
 use serde::Deserialize;
 
 use super::{pack_enabled, rule_enabled};
-use crate::checks::parse_rule_config;
-use crate::engine::effective_disable_from_plan;
+use crate::{checks::parse_rule_config, engine::effective_disable_from_plan};
 
 /// Rule ID for historical, postmortem, and plan-phase comments.
 pub const COMMENTS_NO_HISTORY_RULE: &str = "comments/no-history";
@@ -88,9 +88,11 @@ impl CommentHistoryRules {
         let mut allow_patterns = Vec::with_capacity(opts.allow_patterns.len());
         for raw in opts.allow_patterns {
             let re = Regex::new(&raw).map_err(|err| {
-                KibanError::Plan(format!(
-                    "{COMMENTS_NO_HISTORY_RULE}: invalid allow_patterns regex {raw:?}: {err}"
-                ))
+                KibanError::invalid_pattern(
+                    format!("{COMMENTS_NO_HISTORY_RULE} allow_patterns regex"),
+                    &raw,
+                    err,
+                )
             })?;
             allow_patterns.push(re);
         }
@@ -101,12 +103,12 @@ impl CommentHistoryRules {
                 Regex::new(r"(?i)\b(?:phase|step|stage|wave)\s+[0-9]+[a-z]?\b|\btrack\s+[a-z]\b")
             })
             .transpose()
-            .map_err(|err| KibanError::Eval(format!("comment regex error: {err}")))?;
+            .map_err(|err| KibanError::operation("comment regex", err))?;
         let pr_ref_re = opts
             .ban_pr_refs
             .then(|| Regex::new(r"(?i)\b(?:pr|pull\s+request)\s*#[0-9]+\b"))
             .transpose()
-            .map_err(|err| KibanError::Eval(format!("comment regex error: {err}")))?;
+            .map_err(|err| KibanError::operation("comment regex", err))?;
 
         if plan_phase_re.is_none() && pr_ref_re.is_none() && !opts.ban_history_phrases {
             return Ok(Self(None));
@@ -132,24 +134,19 @@ impl CommentHistoryRules {
         source: &[u8],
         out: &mut Vec<Diagnostic>,
     ) {
-        let Some(cfg) = &self.0 else {
-            return;
-        };
-        if !is_comment_node(node.kind()) {
-            return;
-        }
-        let Ok(raw) = node.utf8_text(source) else {
-            return;
-        };
-        let body = strip_comment_prefix(raw);
-        if body.is_empty() || is_ignore_directive_comment_with_prefix(body, &cfg.disable_prefix) {
-            return;
-        }
-        if cfg.allow_patterns.iter().any(|re| re.is_match(body)) {
-            return;
-        }
-
-        let Some(detail) = find_violation(body, cfg) else {
+        let Some(detail) = self
+            .0
+            .as_ref()
+            .filter(|_| is_comment_node(node.kind()))
+            .and_then(|cfg| {
+                let body = strip_comment_prefix(node.utf8_text(source).ok()?);
+                (!body.is_empty()
+                    && !is_ignore_directive_comment_with_prefix(body, &cfg.disable_prefix)
+                    && !cfg.allow_patterns.iter().any(|re| re.is_match(body)))
+                .then(|| find_violation(body, cfg))
+                .flatten()
+            })
+        else {
             return;
         };
 
@@ -197,23 +194,11 @@ fn is_comment_node(kind: &str) -> bool {
 
 fn strip_comment_prefix(raw: &str) -> &str {
     let trimmed = raw.trim();
-    if let Some(rest) = trimmed.strip_prefix("///") {
-        return rest.trim();
-    }
-    if let Some(rest) = trimmed.strip_prefix("//!") {
-        return rest.trim();
-    }
-    if let Some(rest) = trimmed.strip_prefix("//") {
-        return rest.trim();
-    }
-    if let Some(rest) = trimmed.strip_prefix("--") {
-        return rest.trim();
-    }
-    if let Some(rest) = trimmed.strip_prefix('#') {
-        return rest.trim();
-    }
     if let Some(rest) = trimmed.strip_prefix("/*") {
         return rest.strip_suffix("*/").unwrap_or(rest).trim();
     }
-    trimmed
+    ["///", "//!", "//", "--", "#"]
+        .into_iter()
+        .find_map(|prefix| trimmed.strip_prefix(prefix))
+        .map_or(trimmed, str::trim)
 }

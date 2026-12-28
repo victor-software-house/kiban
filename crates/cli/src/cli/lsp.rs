@@ -1,7 +1,9 @@
 use anyhow::Result;
 
-use super::args::LspArgs;
-use super::output::{CliOutput, EmptyOutcome};
+use super::{
+    args::LspArgs,
+    output::{CliOutput, EmptyOutcome},
+};
 use crate::lsp::{LspOptions, run_stdio};
 
 pub(super) fn run_lsp_cmd(args: LspArgs) -> Result<CliOutput> {

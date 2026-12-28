@@ -1,10 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
-use kiban_core::cache::FileStructureSummary;
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::Severity;
+use kiban_core::{cache::FileStructureSummary, diagnostic::Diagnostic, plan::Severity};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 

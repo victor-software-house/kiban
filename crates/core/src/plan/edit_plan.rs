@@ -4,14 +4,15 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt::Write as _;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::KibanError;
-use crate::private_io::write_atomic;
+use crate::{error::KibanError, private_io::write_atomic};
 
 /// Default minimum confidence required before `kiban fix` writes edits.
 pub const DEFAULT_FIX_MIN_CONFIDENCE: f32 = 0.85;
@@ -46,7 +47,7 @@ impl FileEditPlan {
     ///
     /// # Errors
     ///
-    /// Fails with [`KibanError::Plan`] when any edit is out of bounds, splits
+    /// Fails with [`KibanError`] when any edit is out of bounds, splits
     /// a multi-byte UTF-8 character, or overlaps another edit.
     pub fn new(
         file_path: PathBuf,
@@ -57,31 +58,7 @@ impl FileEditPlan {
 
         let mut cursor = 0usize;
         for edit in &edits {
-            if edit.start > edit.end || edit.end > original.len() {
-                return Err(KibanError::Plan(format!(
-                    "edit span {}..{} is out of bounds for {} (len {})",
-                    edit.start,
-                    edit.end,
-                    file_path.display(),
-                    original.len()
-                )));
-            }
-            if !original.is_char_boundary(edit.start) || !original.is_char_boundary(edit.end) {
-                return Err(KibanError::Plan(format!(
-                    "edit span {}..{} splits a UTF-8 character in {}",
-                    edit.start,
-                    edit.end,
-                    file_path.display()
-                )));
-            }
-            if edit.start < cursor {
-                return Err(KibanError::Plan(format!(
-                    "overlapping byte edit at {}..{} in {} (previous ended at {cursor})",
-                    edit.start,
-                    edit.end,
-                    file_path.display()
-                )));
-            }
+            validate_byte_edit(&file_path, original, edit, cursor)?;
             cursor = edit.end;
         }
 
@@ -101,15 +78,15 @@ impl FileEditPlan {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Eval`] when `original` does not match
+    /// Returns [`KibanError::Operation`] when `original` does not match
     /// `expected_content_hash`.
     pub fn apply_to_str(&self, original: &str) -> Result<String, KibanError> {
         let actual_hash = *blake3::hash(original.as_bytes()).as_bytes();
         if actual_hash != self.expected_content_hash {
-            return Err(KibanError::Eval(format!(
-                "content hash mismatch for {}: file changed before edit plan applied",
-                self.file_path.display()
-            )));
+            return Err(KibanError::operation(
+                self.file_path.display().to_string(),
+                "content hash mismatch: file changed before edit plan applied",
+            ));
         }
         Ok(apply_verified_edits(original, &self.edits))
     }
@@ -183,10 +160,10 @@ impl EditPlan {
             let resolved =
                 fs::canonicalize(&full).map_err(|err| KibanError::io(&file_plan.file_path, err))?;
             if !resolved.starts_with(&canonical_root) {
-                return Err(KibanError::Eval(format!(
-                    "edit target escapes repository root: {}",
-                    file_plan.file_path.display()
-                )));
+                return Err(KibanError::operation(
+                    file_plan.file_path.display().to_string(),
+                    "edit target escapes repository root",
+                ));
             }
             let raw = fs::read_to_string(&resolved)
                 .map_err(|err| KibanError::io(&file_plan.file_path, err))?;
@@ -207,6 +184,45 @@ impl EditPlan {
             edits_applied,
             skipped_low_confidence: false,
         })
+    }
+}
+
+fn validate_byte_edit(
+    file_path: &Path,
+    original: &str,
+    edit: &ByteEdit,
+    cursor: usize,
+) -> Result<(), KibanError> {
+    let invalid_bounds = edit.start > edit.end || edit.end > original.len();
+    let invalid_utf8 = !invalid_bounds
+        && (!original.is_char_boundary(edit.start) || !original.is_char_boundary(edit.end));
+    let overlaps = !invalid_bounds && edit.start < cursor;
+
+    match (invalid_bounds, invalid_utf8, overlaps) {
+        (true, _, _) => Err(KibanError::out_of_range(
+            "edit span",
+            format!("{}..{}", edit.start, edit.end),
+            format!(
+                "must lie within 0..={} for {}",
+                original.len(),
+                file_path.display()
+            ),
+        )),
+        (false, true, _) => Err(KibanError::operation(
+            file_path.display().to_string(),
+            format!(
+                "edit span {}..{} splits a UTF-8 character",
+                edit.start, edit.end
+            ),
+        )),
+        (false, false, true) => Err(KibanError::operation(
+            file_path.display().to_string(),
+            format!(
+                "overlapping byte edit at {}..{} (previous ended at {cursor})",
+                edit.start, edit.end
+            ),
+        )),
+        (false, false, false) => Ok(()),
     }
 }
 

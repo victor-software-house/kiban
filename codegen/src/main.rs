@@ -1,9 +1,11 @@
 //! Writes Rust pack tables from `catalog/packs.toml` with Askama.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-use std::{env, fs};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 use askama::Template;
 use serde::Deserialize;

@@ -1,6 +1,8 @@
 use super::{detect_module_cycles, kosaraju_scc};
-use crate::config::ArchConfig;
-use crate::graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole};
+use crate::{
+    config::ArchConfig,
+    graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole},
+};
 
 #[test]
 fn iterative_kosaraju_handles_deep_chain_without_stack_overflow() {

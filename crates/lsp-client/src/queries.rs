@@ -2,14 +2,18 @@
 
 use std::path::Path;
 
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::error::KibanError;
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    plan::Severity,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::encoding::{OffsetEncoding, position_to_byte_offset};
-use crate::transport::{LspConnection, file_uri_to_rel_path};
+use crate::{
+    encoding::{OffsetEncoding, position_to_byte_offset},
+    transport::{LspConnection, file_uri_to_rel_path},
+};
 
 /// One decoded relative semantic token from `textDocument/semanticTokens/full`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -462,21 +466,20 @@ fn decode_one_location(val: &Value, repo_root: &Path) -> Option<LocationHit> {
 }
 
 fn extract_hover_text(val: &Value) -> String {
-    if let Some(s) = val.as_str() {
-        return s.to_owned();
-    }
-    if let Some(s) = val.get("value").and_then(Value::as_str) {
-        return s.to_owned();
-    }
-    if let Some(arr) = val.as_array() {
-        return arr
+    match val {
+        Value::String(s) => s.clone(),
+        Value::Object(map) => map
+            .get("value")
+            .and_then(Value::as_str)
+            .map_or_default(str::to_owned),
+        Value::Array(arr) => arr
             .iter()
             .map(extract_hover_text)
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
-            .join("\n");
+            .join("\n"),
+        Value::Null | Value::Bool(_) | Value::Number(_) => String::new(),
     }
-    String::new()
 }
 
 fn clean_type_snippet(raw: &str) -> String {

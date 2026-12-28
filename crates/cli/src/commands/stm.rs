@@ -1,7 +1,6 @@
 //! Handlers for `kiban search` and `kiban rewrite` powered by `kiban-stm`.
 
-use std::fs;
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use anyhow::{Result, anyhow};
 use kiban_core::plan::{EditPlan, FileEditPlan, Plan};
@@ -10,12 +9,13 @@ use kiban_stm::{
     MatchResult, RewriteRequest, StmConfig, build_edit_plan_for_file, compile_template,
     find_matches_with_hooks,
 };
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 use serde::Serialize;
 
-use crate::cli::{CliOutput, RewriteArgs, SearchArgs, resolve_root, usage_error};
-use crate::commands::index_cache::{load_or_refresh_index, load_plan_or_default};
+use crate::{
+    cli::{CliOutput, RewriteArgs, SearchArgs, resolve_root, usage_error},
+    commands::index_cache::{load_or_refresh_index, load_plan_or_default},
+};
 
 /// One file's template matches returned by `kiban search`.
 #[derive(Debug, Clone, Serialize)]

@@ -1,10 +1,11 @@
-use super::phase1::{
-    check, component, ignore, overlay, profile, repo, rule, sanity, size_budget, tool,
+use super::{
+    LuauField, LuauTable,
+    phase1::{check, component, ignore, overlay, profile, repo, rule, sanity, size_budget, tool},
+    phase2::{
+        cargo, check_ctx, diag_input, env, fs, git, json, proc, proc_result, syntax_node, toml,
+        yaml,
+    },
 };
-use super::phase2::{
-    cargo, check_ctx, diag_input, env, fs, git, json, proc, proc_result, syntax_node, toml, yaml,
-};
-use super::{LuauField, LuauTable};
 
 /// Luau tables written to `std.d.luau`.
 pub const LUAU_TABLES: &[LuauTable] = &[

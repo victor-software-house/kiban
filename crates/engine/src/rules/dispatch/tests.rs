@@ -1,11 +1,12 @@
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::plan::{SanityConfig, Severity};
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    plan::{SanityConfig, Severity},
+};
+use kiban_syntax::{Parser, lang::Language};
 
 use super::{
-    DeclarativeRulePayload, DirOverrideCache, DirOverrideRule, RuleEnum, SANITY_BREAKER_RULE,
-    apply_sanity_breakers, collect_tree_node_ids, evaluate_rules_bucketed,
+    DeclarativeRulePayload, DiagnosticTemplate, DirOverrideCache, DirOverrideRule, RuleEnum,
+    SANITY_BREAKER_RULE, apply_sanity_breakers, collect_tree_node_ids, evaluate_rules_bucketed,
 };
 use crate::files::compile_glob_set;
 
@@ -20,14 +21,16 @@ fn bucketed_dispatch_and_dir_cache_match_oracle() {
     let kind_id = grammar.id_for_node_kind("string_literal", true);
 
     let rules = vec![RuleEnum::from_payload(DeclarativeRulePayload {
-        id: "custom/str".to_owned(),
+        diagnostic: DiagnosticTemplate::new(
+            "custom/str".to_owned(),
+            Severity::Error,
+            "string found".to_owned(),
+        ),
         files: None,
         selector: "string_literal".to_owned(),
         selector_kind_id: (kind_id != 0).then_some(kind_id),
         pattern: None,
         allow: vec!["b".to_owned()],
-        severity: Severity::Error,
-        message: "string found".to_owned(),
     })];
 
     let (diags, timings) = evaluate_rules_bucketed::<true>(

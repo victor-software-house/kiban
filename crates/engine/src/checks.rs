@@ -5,13 +5,13 @@ pub mod mise_layout;
 pub mod rust_checks;
 pub mod specs;
 
-use std::collections::BTreeSet;
-use std::num::NonZeroUsize;
-use std::path::Path;
+use std::{collections::BTreeSet, num::NonZeroUsize, path::Path};
 
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::error::KibanError;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    plan::{Plan, Severity},
+};
 use serde::de::DeserializeOwned;
 
 use crate::files::DiscoveredFile;
@@ -21,6 +21,13 @@ use crate::files::DiscoveredFile;
 pub struct Selector {
     raw: String,
     normalized: String,
+}
+
+enum SelectorPattern<'a> {
+    All,
+    Namespace(&'a str),
+    Prefix(&'a str),
+    Exact(&'a str),
 }
 
 impl Selector {
@@ -42,43 +49,51 @@ impl Selector {
         &self.raw
     }
 
+    fn pattern(&self) -> SelectorPattern<'_> {
+        match self.normalized.as_str() {
+            "all" | "*" => SelectorPattern::All,
+            norm => norm
+                .strip_suffix("/*")
+                .map(SelectorPattern::Namespace)
+                .or_else(|| norm.strip_suffix('*').map(SelectorPattern::Prefix))
+                .unwrap_or(SelectorPattern::Exact(norm)),
+        }
+    }
+
     /// Returns true when `rule_id` matches this selector.
     #[must_use]
     pub fn matches_id(&self, rule_id: &str) -> bool {
         let candidate = normalize_id(rule_id);
-        if self.normalized == "all" || self.normalized == "*" {
-            return true;
+        match self.pattern() {
+            SelectorPattern::All => true,
+            SelectorPattern::Namespace(prefix) => {
+                candidate == prefix
+                    || candidate
+                        .strip_prefix(prefix)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            }
+            SelectorPattern::Prefix(prefix) => candidate.starts_with(prefix),
+            SelectorPattern::Exact(exact) => candidate == exact,
         }
-        if let Some(prefix) = self.normalized.strip_suffix("/*") {
-            return candidate == prefix
-                || candidate
-                    .strip_prefix(prefix)
-                    .is_some_and(|rest| rest.starts_with('/'));
-        }
-        if let Some(prefix) = self.normalized.strip_suffix('*') {
-            return candidate.starts_with(prefix);
-        }
-        candidate == self.normalized
     }
 
     /// Returns true when any rule starting with `namespace/` could match.
     #[must_use]
     pub fn matches_namespace(&self, namespace: &str) -> bool {
         let ns = normalize_id(namespace);
-        if self.normalized == "all" || self.normalized == "*" {
-            return true;
+        match self.pattern() {
+            SelectorPattern::All => true,
+            SelectorPattern::Namespace(prefix) => prefix == ns,
+            SelectorPattern::Prefix(prefix) => {
+                ns.starts_with(prefix) || prefix.starts_with(&format!("{ns}/"))
+            }
+            SelectorPattern::Exact(exact) => {
+                exact == ns
+                    || exact
+                        .strip_prefix(&ns)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            }
         }
-        if let Some(prefix) = self.normalized.strip_suffix("/*") {
-            return prefix == ns;
-        }
-        if let Some(prefix) = self.normalized.strip_suffix('*') {
-            return ns.starts_with(prefix) || prefix.starts_with(&format!("{ns}/"));
-        }
-        self.normalized == ns
-            || self
-                .normalized
-                .strip_prefix(&ns)
-                .is_some_and(|rest| rest.starts_with('/'))
     }
 }
 
@@ -249,8 +264,8 @@ pub fn lookup_override<'a>(plan: &'a Plan, rule_id: &str) -> Option<&'a serde_js
 ///
 /// # Errors
 ///
-/// Fails with [`KibanError::Plan`] when the override contains unknown fields or
-/// values that do not match `T`.
+/// Fails with [`KibanError::Parse`] when the override contains unknown fields
+/// or values that do not match `T`.
 pub fn parse_rule_config<T: DeserializeOwned + Default>(
     plan: &Plan,
     rule_id: &str,
@@ -259,7 +274,7 @@ pub fn parse_rule_config<T: DeserializeOwned + Default>(
         return Ok(T::default());
     };
     serde_json::from_value(raw.clone())
-        .map_err(|err| KibanError::Plan(format!("invalid configuration for {rule_id}: {err}")))
+        .map_err(|err| KibanError::parse(format!("configuration for {rule_id}"), err))
 }
 
 /// Validated warning and failure threshold pair where `0` disables a limit.
@@ -295,18 +310,20 @@ impl ThresholdPair {
             if let Some(warn) = spec.warn
                 && warn > bound
             {
-                return Err(KibanError::Plan(format!(
-                    "{}: {} ({warn}) must be at most {bound}",
-                    spec.rule, spec.warn_key
-                )));
+                return Err(KibanError::out_of_range(
+                    format!("{}.{}", spec.rule, spec.warn_key),
+                    warn,
+                    format!("must be at most {bound}"),
+                ));
             }
             if let Some(fail) = spec.fail
                 && fail > bound
             {
-                return Err(KibanError::Plan(format!(
-                    "{}: {} ({fail}) must be at most {bound}",
-                    spec.rule, spec.fail_key
-                )));
+                return Err(KibanError::out_of_range(
+                    format!("{}.{}", spec.rule, spec.fail_key),
+                    fail,
+                    format!("must be at most {bound}"),
+                ));
             }
         }
 
@@ -322,10 +339,11 @@ impl ThresholdPair {
         if let (Some(warn_limit), Some(fail_limit)) = (warn, fail)
             && fail_limit < warn_limit
         {
-            return Err(KibanError::Plan(format!(
-                "{}: {} ({fail_limit}) must be at least {} ({warn_limit})",
-                spec.rule, spec.fail_key, spec.warn_key
-            )));
+            return Err(KibanError::out_of_range(
+                format!("{}.{}", spec.rule, spec.fail_key),
+                fail_limit,
+                format!("must be at least {} ({warn_limit})", spec.warn_key),
+            ));
         }
 
         Ok(Self { warn, fail })

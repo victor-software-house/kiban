@@ -1,7 +1,6 @@
 //! JSON parsers for `kiban-arch` config sections.
 
-use kiban_core::error::KibanError;
-use kiban_core::plan::Severity;
+use kiban_core::{error::KibanError, plan::Severity};
 use serde_json::{Map, Value};
 
 use super::{
@@ -11,29 +10,30 @@ use super::{
 
 pub(super) fn as_obj<'a>(raw: &'a Value, ctx: &str) -> Result<&'a Map<String, Value>, KibanError> {
     raw.as_object()
-        .ok_or_else(|| KibanError::Plan(format!("{ctx} must be a table")))
+        .ok_or_else(|| KibanError::invalid_option("architecture", ctx, "must be a table"))
 }
 
 pub(super) fn parse_bool(raw: &Value, key: &str) -> Result<bool, KibanError> {
     raw.as_bool()
-        .ok_or_else(|| KibanError::Plan(format!("{key} must be a boolean")))
+        .ok_or_else(|| KibanError::invalid_option("architecture", key, "must be a boolean"))
 }
 
 pub(super) fn parse_pos_f64(raw: &Value, key: &str) -> Result<f64, KibanError> {
     let val = raw
         .as_f64()
-        .ok_or_else(|| KibanError::Plan(format!("{key} must be a number")))?;
+        .ok_or_else(|| KibanError::invalid_option("architecture", key, "must be a number"))?;
     if !val.is_finite() || val <= 0.0 {
-        return Err(KibanError::Plan(format!("{key} must be > 0")));
+        return Err(KibanError::out_of_range(key, val, "must be > 0"));
     }
     Ok(val)
 }
 
 fn parse_usize(raw: &Value, key: &str) -> Result<usize, KibanError> {
-    let n = raw
-        .as_u64()
-        .ok_or_else(|| KibanError::Plan(format!("{key} must be a non-negative integer")))?;
-    usize::try_from(n).map_err(|err| KibanError::Plan(format!("{key} overflows usize: {err}")))
+    let n = raw.as_u64().ok_or_else(|| {
+        KibanError::invalid_option("architecture", key, "must be a non-negative integer")
+    })?;
+    usize::try_from(n)
+        .map_err(|err| KibanError::invalid_option("architecture", key, err.to_string()))
 }
 
 pub(super) fn parse_opt_usize(raw: &Value, key: &str) -> Result<Option<usize>, KibanError> {
@@ -44,28 +44,30 @@ pub(super) fn parse_opt_usize(raw: &Value, key: &str) -> Result<Option<usize>, K
 }
 
 pub(super) fn parse_severity(raw: &Value, key: &str) -> Result<Severity, KibanError> {
-    let text = raw
-        .as_str()
-        .ok_or_else(|| KibanError::Plan(format!("{key} must be a severity string")))?;
+    let text = raw.as_str().ok_or_else(|| {
+        KibanError::invalid_option("architecture", key, "must be a severity string")
+    })?;
     match text {
         "error" => Ok(Severity::Error),
         "warn" | "warning" => Ok(Severity::Warn),
         "off" | "ignore" => Ok(Severity::Off),
-        other => Err(KibanError::Plan(format!(
-            "{key} has invalid severity {other:?}"
-        ))),
+        other => Err(KibanError::invalid_setting(
+            key,
+            other,
+            "error, warn, or off",
+        )),
     }
 }
 
 pub(super) fn parse_str_list(raw: &Value, key: &str) -> Result<Vec<String>, KibanError> {
     let arr = raw
         .as_array()
-        .ok_or_else(|| KibanError::Plan(format!("{key} must be a string list")))?;
+        .ok_or_else(|| KibanError::invalid_option("architecture", key, "must be a string list"))?;
     let mut out = Vec::with_capacity(arr.len());
     for entry in arr {
-        let s = entry
-            .as_str()
-            .ok_or_else(|| KibanError::Plan(format!("{key} entries must be strings")))?;
+        let s = entry.as_str().ok_or_else(|| {
+            KibanError::invalid_option("architecture", key, "entries must be strings")
+        })?;
         out.push(s.to_owned());
     }
     Ok(out)
@@ -86,15 +88,17 @@ fn parse_edge_pair(raw: &Value, key: &str) -> Result<(String, String), KibanErro
     {
         return Ok((a.to_owned(), b.to_owned()));
     }
-    Err(KibanError::Plan(format!(
-        r#"{key} entry must be "src -> dst" or {{ src, dst }}"#
-    )))
+    Err(KibanError::invalid_option(
+        "architecture",
+        key,
+        r#"entry must be "src -> dst" or { src, dst }"#,
+    ))
 }
 
 fn parse_edge_pairs(raw: &Value, key: &str) -> Result<Vec<(String, String)>, KibanError> {
-    let arr = raw
-        .as_array()
-        .ok_or_else(|| KibanError::Plan(format!("{key} must be a list of edge pairs")))?;
+    let arr = raw.as_array().ok_or_else(|| {
+        KibanError::invalid_option("architecture", key, "must be a list of edge pairs")
+    })?;
     arr.iter()
         .map(|entry| parse_edge_pair(entry, key))
         .collect()
@@ -375,9 +379,7 @@ pub(super) fn apply_cargo_features(
             "test_feature_patterns" => cfg.test_feature_patterns = parse_str_list(val, key)?,
             "severity" => cfg.severity = parse_severity(val, key)?,
             other => {
-                return Err(KibanError::Plan(format!(
-                    "unknown cargo_features key {other:?}"
-                )));
+                return Err(KibanError::unknown_option("cargo_features", other));
             }
         }
     }
@@ -392,7 +394,7 @@ pub(super) fn apply_observed(cfg: &mut ObservedConfig, raw: &Value) -> Result<()
             "depth" => cfg.depth = parse_usize(val, key)?.max(1),
             "severity" => cfg.severity = parse_severity(val, key)?,
             other => {
-                return Err(KibanError::Plan(format!("unknown observed key {other:?}")));
+                return Err(KibanError::unknown_option("observed", other));
             }
         }
     }
@@ -409,9 +411,7 @@ pub(super) fn apply_diff_guard(cfg: &mut DiffGuardConfig, raw: &Value) -> Result
             "guard_config_weakening" => cfg.guard_config_weakening = parse_bool(val, key)?,
             "severity" => cfg.severity = parse_severity(val, key)?,
             other => {
-                return Err(KibanError::Plan(format!(
-                    "unknown diff_guard key {other:?}"
-                )));
+                return Err(KibanError::unknown_option("diff_guard", other));
             }
         }
     }
@@ -451,7 +451,11 @@ pub(super) fn parse_containment_rules(raw: &Value) -> Result<Vec<ContainmentRule
                     .as_u64()
                     .ok_or_else(|| KibanError::Plan("tier must be 1, 2, or 3".to_owned()))?;
                 if !(1..=3).contains(&n) {
-                    return Err(KibanError::Plan(format!("invalid tier {n}")));
+                    return Err(KibanError::out_of_range(
+                        "containment.rules[].tiers",
+                        n,
+                        "must be 1, 2, or 3",
+                    ));
                 }
                 parsed.push(u8::try_from(n).unwrap_or(1));
             }

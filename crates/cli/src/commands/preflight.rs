@@ -1,11 +1,13 @@
 //! `kiban preflight` subcommand handler.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
-use std::fs;
-use std::io::{self, Read as _};
-use std::path::Path;
-use std::time::Instant;
+use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    fs,
+    io::{self, Read as _},
+    path::Path,
+    time::Instant,
+};
 
 use anyhow::Result;
 use kiban_core::plan::Plan;
@@ -16,8 +18,10 @@ use kiban_map::{
 };
 use kiban_syntax::lang::Language;
 
-use crate::cli::{CliOutput, PreflightArgs, is_mcp_server_active, resolve_root, usage_error};
-use crate::commands::index_cache::{load_or_refresh_index, load_plan_or_default};
+use crate::{
+    cli::{CliOutput, PreflightArgs, is_mcp_server_active, resolve_root, usage_error},
+    commands::index_cache::{load_or_refresh_index, load_plan_or_default},
+};
 
 const MAX_CANDIDATES: usize = 64;
 
@@ -73,24 +77,28 @@ pub(crate) fn run_preflight_cmd(args: PreflightArgs) -> Result<CliOutput> {
     let started = Instant::now();
     let (index, warmth) = load_or_refresh_index(&repo_root, &plan)?;
 
+    let target = args.target;
     let snippet_clones = match snippet.as_deref() {
         Some(code) => preview_snippet_clones_for_target(
             &repo_root,
             &plan,
             &index,
-            &args.target,
+            &target,
             code,
             pre_cfg.max_results,
         ),
         None => Vec::new(),
     };
 
-    let query = PreflightQuery {
-        target: args.target,
+    let mut query = PreflightQuery {
+        target,
         name: args.name,
-        signature: args.signature,
+        signature: None,
         snippet,
     };
+    if let Some(signature) = args.signature {
+        query.signature = Some(signature);
+    }
 
     let mut report = run_preflight(
         &index,

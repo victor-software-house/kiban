@@ -1,8 +1,10 @@
 mod parity;
 
-use kiban_core::diagnostic::{Diagnostic, TextEdit};
-use kiban_core::pack::NIX_PACKS;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::{
+    diagnostic::{Diagnostic, TextEdit},
+    pack::NIX_PACKS,
+    plan::{Plan, Severity},
+};
 use kiban_syntax::{Node, node_span};
 
 use self::parity::{
@@ -303,43 +305,42 @@ fn append_unescaped_fragment(
 }
 
 fn check_inline_shell_apply(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    let Some(func) = node.child_by_field_name("function") else {
-        return;
-    };
-    let Some(arg) = node.child_by_field_name("argument") else {
+    let (Some(func), Some(arg)) = (
+        node.child_by_field_name("function"),
+        node.child_by_field_name("argument"),
+    ) else {
         return;
     };
 
-    if is_multiline_nix_string(arg, source)
+    let is_write_shell_script = is_multiline_nix_string(arg, source)
         && func.kind() == "apply_expression"
-        && let Some(inner_fn) = func.child_by_field_name("function")
-        && let Ok(name) = inner_fn.utf8_text(source)
-        && (ends_with_word(name, "writeShellScript") || ends_with_word(name, "writeShellScriptBin"))
-    {
-        push_inline_shell_diag(path, node, out);
-        return;
-    }
-
-    if let Ok(name) = func.utf8_text(source)
-        && ends_with_word(name, "writeShellApplication")
+        && func
+            .child_by_field_name("function")
+            .and_then(|inner_fn| inner_fn.utf8_text(source).ok())
+            .is_some_and(|name| {
+                ends_with_word(name, "writeShellScript")
+                    || ends_with_word(name, "writeShellScriptBin")
+            });
+    let is_write_shell_app = func
+        .utf8_text(source)
+        .is_ok_and(|name| ends_with_word(name, "writeShellApplication"))
         && arg.kind() == "attrset_expression"
-        && attrset_has_multiline_text_binding(arg, source)
-    {
-        push_inline_shell_diag(path, node, out);
-        return;
-    }
-
-    if is_multiline_nix_string(arg, source)
+        && attrset_has_multiline_text_binding(arg, source);
+    let is_run_command = is_multiline_nix_string(arg, source)
         && func.kind() == "apply_expression"
-        && let Some(mid_fn) = func.child_by_field_name("function")
-        && mid_fn.kind() == "apply_expression"
-        && let Some(base_fn) = mid_fn.child_by_field_name("function")
-        && let Ok(name) = base_fn.utf8_text(source)
-        && (ends_with_word(name, "runCommand")
-            || ends_with_word(name, "runCommandLocal")
-            || ends_with_word(name, "runCommandCC")
-            || ends_with_word(name, "runCommandNoCC"))
-    {
+        && func
+            .child_by_field_name("function")
+            .filter(|mid_fn| mid_fn.kind() == "apply_expression")
+            .and_then(|mid_fn| mid_fn.child_by_field_name("function"))
+            .and_then(|base_fn| base_fn.utf8_text(source).ok())
+            .is_some_and(|name| {
+                ends_with_word(name, "runCommand")
+                    || ends_with_word(name, "runCommandLocal")
+                    || ends_with_word(name, "runCommandCC")
+                    || ends_with_word(name, "runCommandNoCC")
+            });
+
+    if is_write_shell_script || is_write_shell_app || is_run_command {
         push_inline_shell_diag(path, node, out);
     }
 }
@@ -350,16 +351,13 @@ fn check_inline_shell_binding(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(attrpath) = node.child_by_field_name("attrpath") else {
-        return;
-    };
-    let Some(expr) = node.child_by_field_name("expression") else {
-        return;
-    };
-    let Ok(name) = attrpath.utf8_text(source) else {
-        return;
-    };
-    if SHELL_PHASE_ATTRS.contains(&name) && is_multiline_nix_string(expr, source) {
+    if let (Some(attrpath), Some(expr)) = (
+        node.child_by_field_name("attrpath"),
+        node.child_by_field_name("expression"),
+    ) && let Ok(name) = attrpath.utf8_text(source)
+        && SHELL_PHASE_ATTRS.contains(&name)
+        && is_multiline_nix_string(expr, source)
+    {
         push_inline_shell_diag(path, node, out);
     }
 }

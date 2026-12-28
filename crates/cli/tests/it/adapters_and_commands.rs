@@ -2,20 +2,25 @@
 
 #[cfg(unix)]
 use std::io;
-use std::path::Path;
-use std::process::Command;
+use std::{path::Path, process::Command};
 
 use indoc::indoc;
-use kiban::core::plan::{Plan, Severity, ToolAdapterSpec};
-use kiban::core::trust::TrustLevel;
-use kiban::engine::adapters::{
-    AdapterId, FIXED_ROOT_CONFIGS, default_cfg_cache_dir, format_with_adapters,
-    is_fixed_root_config, materialize_adapter_config, resolve_active_adapters,
-    run_adapters_on_buffer, run_adapters_on_files,
+use kiban::{
+    core::{
+        plan::{Plan, Severity, ToolAdapterSpec},
+        trust::TrustLevel,
+    },
+    engine::{
+        adapters::{
+            AdapterId, FIXED_ROOT_CONFIGS, default_cfg_cache_dir, format_with_adapters,
+            is_fixed_root_config, materialize_adapter_config, resolve_active_adapters,
+            run_adapters_on_buffer, run_adapters_on_files,
+        },
+        checks::Selector,
+        files::{DiscoveredFile, FileScope, discover_files},
+    },
+    syntax::lang::Language,
 };
-use kiban::engine::checks::Selector;
-use kiban::engine::files::{DiscoveredFile, FileScope, discover_files};
-use kiban::syntax::lang::Language;
 use rstest::rstest;
 use serde_json::json;
 

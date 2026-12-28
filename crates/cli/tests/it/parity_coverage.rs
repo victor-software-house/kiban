@@ -1,9 +1,7 @@
-use std::collections::BTreeSet;
-use std::process::ExitCode;
+use std::{collections::BTreeSet, process::ExitCode};
 
 use indoc::indoc;
-use kiban::core::plan::Plan;
-use kiban::engine::engine::CheckReport;
+use kiban::{core::plan::Plan, engine::engine::CheckReport};
 use rstest::rstest;
 use serde_json::json;
 

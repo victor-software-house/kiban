@@ -1,15 +1,19 @@
-use std::io::BufReader;
-use std::os::unix::net::UnixListener;
-use std::path::PathBuf;
-use std::thread::{self, JoinHandle};
+use std::{
+    io::BufReader,
+    os::unix::net::UnixListener,
+    path::PathBuf,
+    thread::{self, JoinHandle},
+};
 
 use ctl_core::fixture::Suite;
 use indoc::indoc;
-use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan};
-use kiban_core::trust::TrustLevel;
-use kiban_lsp_client::transport::{read_framed_json, write_framed_json};
+use kiban_core::{
+    plan::{ByteEdit, EditPlan, FileEditPlan},
+    trust::TrustLevel,
+};
 use kiban_lsp_client::{
     CliLspOverride, ExecutionSurface, LspBridge, LspBridgeConfig, ServerOverlay,
+    transport::{read_framed_json, write_framed_json},
 };
 use serde_json::{Value, json};
 

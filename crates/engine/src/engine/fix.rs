@@ -1,19 +1,23 @@
 //! File edits for `kiban check --fix`.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
-use kiban_core::diagnostic::{Diagnostic, TextEdit};
-use kiban_core::error::KibanError;
-use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan, Plan};
-use kiban_core::private_io::write_atomic;
-use kiban_core::trust::TrustLevel;
+use kiban_core::{
+    diagnostic::{Diagnostic, TextEdit},
+    error::KibanError,
+    plan::{ByteEdit, EditPlan, FileEditPlan, Plan},
+    private_io::write_atomic,
+    trust::TrustLevel,
+};
 
-use crate::adapters::resolve_active_adapters;
-use crate::buffer::format_buffer_with_adapters;
-use crate::files::DiscoveredFile;
-use crate::rules::CompiledRules;
+use crate::{
+    adapters::resolve_active_adapters, buffer::format_buffer_with_adapters, files::DiscoveredFile,
+    rules::CompiledRules,
+};
 
 /// Count of files and edits written by [`apply_fixes`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -87,14 +91,14 @@ pub fn build_edit_plan_from_diagnostics(
     })
 }
 
-fn select_non_overlapping_byte_edits(source: &str, edits: &[&TextEdit]) -> Vec<ByteEdit> {
+fn select_non_overlapping_edits<'a>(source: &str, edits: &[&'a TextEdit]) -> Vec<&'a TextEdit> {
     let mut sorted = edits.to_vec();
     sorted.sort_by(|a, b| {
         a.byte_start
             .cmp(&b.byte_start)
             .then_with(|| a.byte_end.cmp(&b.byte_end))
     });
-    let mut out = Vec::with_capacity(sorted.len());
+    let mut selected = Vec::with_capacity(sorted.len());
     let mut cursor = 0usize;
     for edit in sorted {
         if edit.byte_start > edit.byte_end || edit.byte_end > source.len() {
@@ -106,14 +110,25 @@ fn select_non_overlapping_byte_edits(source: &str, edits: &[&TextEdit]) -> Vec<B
         if edit.byte_start < cursor {
             continue;
         }
-        out.push(ByteEdit {
-            start: edit.byte_start,
-            end: edit.byte_end,
-            replacement: edit.replacement.clone(),
-        });
+        selected.push(edit);
         cursor = edit.byte_end;
     }
-    out
+    selected
+}
+
+fn byte_edit(start: usize, end: usize, replacement: &str) -> ByteEdit {
+    ByteEdit {
+        start,
+        end,
+        replacement: replacement.to_owned(),
+    }
+}
+
+fn select_non_overlapping_byte_edits(source: &str, edits: &[&TextEdit]) -> Vec<ByteEdit> {
+    select_non_overlapping_edits(source, edits)
+        .into_iter()
+        .map(|edit| byte_edit(edit.byte_start, edit.byte_end, &edit.replacement))
+        .collect()
 }
 
 /// Writes [`TextEdit`] fixes to disk for each file.
@@ -161,11 +176,10 @@ fn apply_file_edits(
         return Ok(FileFixOutcome::SkippedOutsideRepo);
     };
     let original = fs::read(&resolved).map_err(|err| KibanError::io(path, err))?;
-    let Ok(text) = String::from_utf8(original) else {
-        return Ok(FileFixOutcome::Applied(0));
-    };
-
-    let Some((updated, count)) = apply_text_edits_counted(&text, edits) else {
+    let Some((updated, count)) = String::from_utf8(original)
+        .ok()
+        .and_then(|text| apply_text_edits_counted(&text, edits))
+    else {
         return Ok(FileFixOutcome::Applied(0));
     };
 
@@ -294,29 +308,7 @@ pub fn format_repo_files(
 }
 
 fn apply_text_edits_counted(source: &str, edits: &[&TextEdit]) -> Option<(String, usize)> {
-    let mut sorted = edits.to_vec();
-    sorted.sort_by(|a, b| {
-        a.byte_start
-            .cmp(&b.byte_start)
-            .then_with(|| a.byte_end.cmp(&b.byte_end))
-    });
-
-    let mut selected: Vec<&TextEdit> = Vec::with_capacity(sorted.len());
-    let mut cursor = 0usize;
-    for edit in sorted {
-        if edit.byte_start > edit.byte_end || edit.byte_end > source.len() {
-            continue;
-        }
-        if !source.is_char_boundary(edit.byte_start) || !source.is_char_boundary(edit.byte_end) {
-            continue;
-        }
-        if edit.byte_start < cursor {
-            continue;
-        }
-        selected.push(edit);
-        cursor = edit.byte_end;
-    }
-
+    let selected = select_non_overlapping_edits(source, edits);
     if selected.is_empty() {
         return None;
     }

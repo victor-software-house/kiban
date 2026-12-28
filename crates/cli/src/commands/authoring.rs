@@ -1,20 +1,24 @@
 //! Sandboxed Luau rule-authoring loop: `kiban ast`, `kiban test-rule`, and
 //! `kiban luau-api`.
 
-use std::fmt::Write as _;
-use std::fs;
-use std::io::{self, Read as _};
-use std::path::Path;
-use std::time::Instant;
+use std::{
+    fmt::Write as _,
+    fs,
+    io::{self, Read as _},
+    path::Path,
+    result::Result as StdResult,
+    time::Instant,
+};
 
 use anyhow::{Result, anyhow};
-use kiban_core::luau_api::{render_luau_examples, render_std_luau_defs};
-use kiban_core::plan::RuleSpec;
+use kiban_core::{
+    luau_api::{render_luau_examples, render_std_luau_defs},
+    plan::RuleSpec,
+};
 use kiban_luau::sandbox::evaluate_rule_source;
-use kiban_stm::{StmConfig, compile_template, find_matches};
-use kiban_syntax::lang::Language;
-use kiban_syntax::{Node, Parser};
-use serde::Serialize;
+use kiban_stm::{MatchResult, StmConfig, compile_template, find_matches};
+use kiban_syntax::{Node, Parser, lang::Language};
+use serde::{Serialize, Serializer, ser::SerializeStruct as _};
 
 use crate::cli::{AstArgs, CliOutput, LuauApiArgs, TestRuleArgs, usage_error};
 
@@ -31,21 +35,66 @@ pub struct AstOutcome {
     pub tree_text: String,
 }
 
+#[derive(Debug, Clone)]
+enum RuleHitSite {
+    Template(MatchResult),
+    Node {
+        line: usize,
+        column: usize,
+        byte_start: usize,
+        byte_end: usize,
+    },
+}
+
+impl RuleHitSite {
+    const fn coords(&self) -> (usize, usize, usize, usize) {
+        match self {
+            Self::Template(matched) => (
+                matched.line,
+                matched.column,
+                matched.byte_start,
+                matched.byte_end,
+            ),
+            Self::Node {
+                line,
+                column,
+                byte_start,
+                byte_end,
+            } => (*line, *column, *byte_start, *byte_end),
+        }
+    }
+}
+
 /// One matched span produced while running `kiban test-rule`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct RuleHit {
     /// Rule ID that matched.
     pub rule_id: String,
     /// Diagnostic message emitted by the rule.
     pub message: String,
-    /// 1-indexed start line.
-    pub line: usize,
-    /// 1-indexed start column.
-    pub column: usize,
-    /// Start byte offset.
-    pub byte_start: usize,
-    /// End byte offset.
-    pub byte_end: usize,
+    site: RuleHitSite,
+}
+
+impl RuleHit {
+    /// Returns `(line, column, byte_start, byte_end)` for this hit.
+    #[must_use]
+    pub(crate) const fn location(&self) -> (usize, usize, usize, usize) {
+        self.site.coords()
+    }
+}
+
+impl Serialize for RuleHit {
+    fn serialize<S: Serializer>(&self, serializer: S) -> StdResult<S::Ok, S::Error> {
+        let (line, column, byte_start, byte_end) = self.site.coords();
+        let mut state = serializer.serialize_struct("RuleHit", 6)?;
+        state.serialize_field("rule_id", &self.rule_id)?;
+        state.serialize_field("message", &self.message)?;
+        state.serialize_field("line", &line)?;
+        state.serialize_field("column", &column)?;
+        state.serialize_field("byte_start", &byte_start)?;
+        state.serialize_field("byte_end", &byte_end)?;
+        state.end()
+    }
 }
 
 /// One fixture case evaluated by `kiban test-rule`.
@@ -299,10 +348,7 @@ fn evaluate_rules_on_text(
                 hits.push(RuleHit {
                     rule_id: rule.id.clone(),
                     message: message.clone(),
-                    line: matched.line,
-                    column: matched.column,
-                    byte_start: matched.byte_start,
-                    byte_end: matched.byte_end,
+                    site: RuleHitSite::Template(matched),
                 });
             }
         } else if let Some(node_kind) = rule.on.as_deref() {
@@ -327,10 +373,12 @@ fn collect_matching_nodes(
             hits.push(RuleHit {
                 rule_id: rule_id.to_owned(),
                 message: message.to_owned(),
-                line: pos.row + 1,
-                column: pos.column + 1,
-                byte_start: node.start_byte(),
-                byte_end: node.end_byte(),
+                site: RuleHitSite::Node {
+                    line: pos.row + 1,
+                    column: pos.column + 1,
+                    byte_start: node.start_byte(),
+                    byte_end: node.end_byte(),
+                },
             });
         }
         if cursor.goto_first_child() {

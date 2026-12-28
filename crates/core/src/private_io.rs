@@ -1,9 +1,12 @@
 //! Private file IO, file locks, and server hardening via [`unixd_os`].
 
-use std::io::{Error, ErrorKind};
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::{fs, process};
+use std::{
+    fs,
+    io::{Error, ErrorKind},
+    path::Path,
+    process,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 #[cfg(unix)]
 use unixd_os::hardening;

@@ -6,8 +6,10 @@ use super::{
     RULE_AXIS_COVERAGE, RULE_CACHE_SYMMETRY, RULE_PAIRED_WRITES, cache_segment_prefix,
     check_axis_coverage, check_cache_symmetry, check_paired_writes,
 };
-use crate::drift::DriftConfig;
-use crate::drift::footprints::{FunctionFootprint, cluster_resource_footprints};
+use crate::drift::{
+    DriftConfig,
+    footprints::{FunctionFootprint, cluster_resource_footprints},
+};
 
 fn fp(
     path: &str,

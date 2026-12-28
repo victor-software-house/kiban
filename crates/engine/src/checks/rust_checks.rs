@@ -7,14 +7,13 @@ mod toolchain;
 
 use std::path::Path;
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::pack::RUST_PACKS;
-use kiban_core::plan::Plan;
+use kiban_core::{diagnostic::Diagnostic, error::KibanError, pack::RUST_PACKS, plan::Plan};
 
-pub use self::commands::{run_rust_features, run_rust_semver, run_rust_versions};
-pub use self::docs::check_rust_docs;
-pub use self::toolchain::check_rust_toolchain;
+pub use self::{
+    commands::{run_rust_features, run_rust_semver, run_rust_versions},
+    docs::check_rust_docs,
+    toolchain::check_rust_toolchain,
+};
 use super::{Selector, normalize_id, pack_or_selector_active, rule_selected};
 use crate::files::DiscoveredFile;
 

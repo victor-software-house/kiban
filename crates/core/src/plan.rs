@@ -10,31 +10,28 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-pub use self::baseline::{
-    BaselineMatchTier, BaselineRow, DEFAULT_CONTEXT_WEIGHT, DEFAULT_DICE_LCS_FLOOR,
-    DEFAULT_LINE_WEIGHT, ShapeTraits, StructuralBaseline, TiebreakConfig, weighted_dice_lcs,
+pub use self::{
+    baseline::{
+        BaselineMatchTier, BaselineRow, DEFAULT_CONTEXT_WEIGHT, DEFAULT_DICE_LCS_FLOOR,
+        DEFAULT_LINE_WEIGHT, ShapeTraits, StructuralBaseline, TiebreakConfig, weighted_dice_lcs,
+    },
+    edit_plan::{ByteEdit, DEFAULT_FIX_MIN_CONFIDENCE, EditApplyOutcome, EditPlan, FileEditPlan},
+    health::{
+        DEFAULT_HALF_LIFE_DENSITY, DEFAULT_PRIOR_LINES, DEFAULT_PRIOR_RATE, HealthConfig,
+        HealthReport, PillarEvidence, PillarScore, compute_health_score,
+    },
+    overlay::{MergeField, MergedMap},
+    policy::{
+        AuditLevel, DEFAULT_DISABLE_PREFIX, DEFAULT_LSP_DEBOUNCE_MS,
+        DEFAULT_SANITY_MAX_PER_RULE_PER_FILE, DEFAULT_SANITY_MAX_TOTAL_PER_FILE,
+        DEFAULT_SUPPRESSIONS_PATH, DisableConfig, IgnoreConfig, IgnoreEntry, LspPolicyConfig,
+        SanityConfig, SuppressionsConfig,
+    },
 };
-pub use self::edit_plan::{
-    ByteEdit, DEFAULT_FIX_MIN_CONFIDENCE, EditApplyOutcome, EditPlan, FileEditPlan,
-};
-pub use self::health::{
-    DEFAULT_HALF_LIFE_DENSITY, DEFAULT_PRIOR_LINES, DEFAULT_PRIOR_RATE, HealthConfig, HealthReport,
-    PillarEvidence, PillarScore, compute_health_score,
-};
-pub use self::overlay::{MergeField, MergedMap};
-pub use self::policy::{
-    AuditLevel, DEFAULT_DISABLE_PREFIX, DEFAULT_LSP_DEBOUNCE_MS,
-    DEFAULT_SANITY_MAX_PER_RULE_PER_FILE, DEFAULT_SANITY_MAX_TOTAL_PER_FILE,
-    DEFAULT_SUPPRESSIONS_PATH, DisableConfig, IgnoreConfig, IgnoreEntry, LspPolicyConfig,
-    SanityConfig, SuppressionsConfig,
-};
-use crate::define_overlay_struct;
-use crate::error::KibanError;
-use crate::pack::STRICT_PACKS;
+use crate::{define_overlay_struct, error::KibanError, pack::STRICT_PACKS};
 
 /// Diagnostic severity for a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,16 +53,18 @@ impl Severity {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] when the string is not a recognized
-    /// severity.
+    /// Returns [`KibanError::InvalidSetting`] when the string is not a
+    /// recognized severity.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
         match raw {
             "error" => Ok(Self::Error),
             "warn" | "warning" => Ok(Self::Warn),
             "off" => Ok(Self::Off),
-            other => Err(KibanError::Plan(format!(
-                r#"unknown severity {other:?}; expected "error", "warn", or "off""#
-            ))),
+            other => Err(KibanError::invalid_setting(
+                "severity",
+                other,
+                r#""error", "warn", or "off""#,
+            )),
         }
     }
 }
@@ -88,14 +87,16 @@ impl TargetOs {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] for unsupported OS names.
+    /// Returns [`KibanError::InvalidSetting`] for unsupported OS names.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
         match raw {
             "macos" => Ok(Self::Macos),
             "linux" => Ok(Self::Linux),
-            other => Err(KibanError::Plan(format!(
-                r#"unknown os {other:?}; expected "macos" or "linux""#
-            ))),
+            other => Err(KibanError::invalid_setting(
+                "os",
+                other,
+                r#""macos" or "linux""#,
+            )),
         }
     }
 }
@@ -347,7 +348,7 @@ impl Plan {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] when a `configure "size-budget"` override
+    /// Returns [`KibanError::Parse`] when a `configure "size-budget"` override
     /// contains invalid types or unknown fields.
     pub fn resolve_size_budget(&self) -> Result<SizeBudgetConfig, KibanError> {
         let mut merged = SizeBudgetOverride::default();
@@ -357,7 +358,7 @@ impl Plan {
             .or_else(|| self.overrides.get("size_budget"))
         {
             let cfg: SizeBudgetOverride = serde_json::from_value(val.clone())
-                .map_err(|err| KibanError::Plan(format!("invalid size-budget override: {err}")))?;
+                .map_err(|err| KibanError::parse("size-budget override", err))?;
             merged.merge_from(&cfg);
         }
         if let Some(direct) = &self.size_budget {
@@ -386,8 +387,8 @@ impl Plan {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] if `filter` names an unknown profile,
-    /// component, or overlay.
+    /// Returns [`KibanError::UnknownReference`] if `filter` names an unknown
+    /// profile, component, or overlay.
     pub fn required_tools(&self, filter: &PlanFilter) -> Result<Vec<String>, KibanError> {
         let mut disabled = self.disabled.clone();
         let overlay = filter
@@ -396,7 +397,7 @@ impl Plan {
             .map(|name| {
                 self.overlays
                     .get(name)
-                    .ok_or_else(|| KibanError::Plan(format!("unknown overlay {name:?}")))
+                    .ok_or_else(|| KibanError::unknown_reference("overlay", name))
             })
             .transpose()?;
         if let Some(ov) = overlay {
@@ -410,7 +411,7 @@ impl Plan {
                 self.components
                     .iter()
                     .find(|c| c.name == name)
-                    .ok_or_else(|| KibanError::Plan(format!("unknown component {name:?}")))
+                    .ok_or_else(|| KibanError::unknown_reference("component", name))
             })
             .transpose()?;
 
@@ -419,7 +420,7 @@ impl Plan {
                 let profile = self
                     .profiles
                     .get(name)
-                    .ok_or_else(|| KibanError::Plan(format!("unknown profile {name:?}")))?;
+                    .ok_or_else(|| KibanError::unknown_reference("profile", name.as_str()))?;
                 if let (Some(profile_os), Some(host_os)) = (profile.os, filter.host_os)
                     && profile_os != host_os
                 {
@@ -488,22 +489,19 @@ fn matches_component(
     defined_in: &str,
     component: Option<&ComponentSpec>,
 ) -> bool {
-    let Some(comp) = component else {
-        return true;
-    };
-    let prefix = comp.path.trim_start_matches("./").trim_matches('/');
-    if prefix.is_empty() || prefix == "." || globs.is_empty() {
-        return true;
-    }
-    let defined = defined_in.trim_start_matches("./");
-    if path_under_prefix(defined, prefix) {
-        return true;
-    }
-    globs.iter().any(|glob| {
-        let normalized = glob.trim_start_matches("./");
-        normalized.starts_with("**")
-            || normalized.starts_with('*')
-            || path_under_prefix(normalized, prefix)
+    component.is_none_or(|comp| {
+        let prefix = comp.path.trim_start_matches("./").trim_matches('/');
+        let defined = defined_in.trim_start_matches("./");
+        prefix.is_empty()
+            || prefix == "."
+            || globs.is_empty()
+            || path_under_prefix(defined, prefix)
+            || globs.iter().any(|glob| {
+                let normalized = glob.trim_start_matches("./");
+                normalized.starts_with("**")
+                    || normalized.starts_with('*')
+                    || path_under_prefix(normalized, prefix)
+            })
     })
 }
 
@@ -518,23 +516,20 @@ fn deserialize_fields_best_effort<T>(val: &Value) -> T
 where
     T: Default + Serialize + DeserializeOwned,
 {
-    if let Ok(parsed) = serde_json::from_value::<T>(val.clone()) {
-        return parsed;
-    }
-    let Some(map) = val.as_object() else {
-        return T::default();
-    };
-    let Ok(mut base) = serde_json::to_value(T::default()) else {
-        return T::default();
-    };
-    for (key, field_val) in map {
-        let mut candidate = base.clone();
-        if let Some(obj) = candidate.as_object_mut() {
-            obj.insert(key.clone(), field_val.clone());
+    serde_json::from_value::<T>(val.clone()).unwrap_or_else(|_| {
+        let (Some(map), Ok(mut base)) = (val.as_object(), serde_json::to_value(T::default()))
+        else {
+            return T::default();
+        };
+        for (key, field_val) in map {
+            let mut candidate = base.clone();
+            if let Some(obj) = candidate.as_object_mut() {
+                obj.insert(key.clone(), field_val.clone());
+            }
+            if serde_json::from_value::<T>(candidate.clone()).is_ok() {
+                base = candidate;
+            }
         }
-        if serde_json::from_value::<T>(candidate.clone()).is_ok() {
-            base = candidate;
-        }
-    }
-    serde_json::from_value(base).unwrap_or_default()
+        serde_json::from_value(base).unwrap_or_default()
+    })
 }

@@ -1,16 +1,25 @@
-use std::collections::BTreeSet;
-use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
-use std::{env, fs};
-
-use kiban_core::error::KibanError;
-use kiban_core::luau_api::PHASE2_GLOBALS;
-use kiban_core::luau_api::phase2::{
-    self, cargo, env as env_api, fs as fs_api, git, json, proc, proc_result, toml as toml_api, yaml,
+use std::{
+    collections::BTreeSet,
+    env, fs,
+    path::{Component, Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Instant,
 };
-use kiban_core::yaml::parse_yaml_to_json_strict;
+
+use kiban_core::{
+    error::KibanError,
+    luau_api::{
+        PHASE2_GLOBALS,
+        phase2::{
+            self, cargo, env as env_api, fs as fs_api, git, json, proc, proc_result,
+            toml as toml_api, yaml,
+        },
+    },
+    yaml::parse_yaml_to_json_strict,
+};
 use mlua::{Error as LuaError, Lua, Table, Value};
 use serde_json::Value as JsonValue;
 
@@ -73,7 +82,7 @@ fn bind_fs(lua: &Lua, canonical_root: &Path) -> Result<(), KibanError> {
         lua.create_function(move |_, rel: String| {
             let target = resolve_confined_path(&root_read, &rel)?;
             fs::read_to_string(&target)
-                .map_err(|err| LuaError::RuntimeError(format!("{rel}: {err}")))
+                .map_err(|err| LuaError::external(KibanError::io(rel.as_str(), err)))
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
     )
@@ -102,7 +111,7 @@ fn bind_json(lua: &Lua) -> Result<(), KibanError> {
         json::PARSE,
         lua.create_function(|lua, text: String| {
             let parsed: JsonValue = serde_json::from_str(&text)
-                .map_err(|err| LuaError::RuntimeError(format!("invalid JSON: {err}")))?;
+                .map_err(|err| LuaError::external(KibanError::parse("JSON", err)))?;
             json_to_lua(lua, &parsed)
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -115,7 +124,7 @@ fn bind_json(lua: &Lua) -> Result<(), KibanError> {
             let mut visited = BTreeSet::new();
             let json = lua_value_to_json(val, 0, &mut visited)?;
             serde_json::to_string(&json)
-                .map_err(|err| LuaError::RuntimeError(format!("JSON encode failed: {err}")))
+                .map_err(|err| LuaError::external(KibanError::serialization("JSON", err)))
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
     )
@@ -134,7 +143,7 @@ fn bind_toml(lua: &Lua) -> Result<(), KibanError> {
         toml_api::PARSE,
         lua.create_function(|lua, text: String| {
             let parsed: JsonValue = toml::from_str(&text)
-                .map_err(|err| LuaError::RuntimeError(format!("invalid TOML: {err}")))?;
+                .map_err(|err| LuaError::external(KibanError::parse("TOML", err)))?;
             json_to_lua(lua, &parsed)
         })
         .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -279,17 +288,21 @@ fn resolve_confined_path(canonical_root: &Path, rel: &str) -> mlua::Result<PathB
             .components()
             .any(|part| matches!(part, Component::ParentDir))
     {
-        return Err(LuaError::RuntimeError(format!(
-            "path {rel:?} must stay inside repository root"
+        return Err(LuaError::external(KibanError::invalid_setting(
+            "path",
+            rel,
+            "a relative path inside repository root",
         )));
     }
     let joined = canonical_root.join(candidate);
     let canonical = joined
         .canonicalize()
-        .map_err(|err| LuaError::RuntimeError(format!("{rel}: {err}")))?;
+        .map_err(|err| LuaError::external(KibanError::io(rel, err)))?;
     if !canonical.starts_with(canonical_root) {
-        return Err(LuaError::RuntimeError(format!(
-            "path {rel:?} escapes repository root"
+        return Err(LuaError::external(KibanError::invalid_setting(
+            "path",
+            rel,
+            "a path inside repository root",
         )));
     }
     Ok(canonical)

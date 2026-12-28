@@ -6,103 +6,86 @@ use super::{
     compile_slice_regex, independence_violates, layer_edge_violates, matches_any_pattern,
     matches_waiver, protected_violates,
 };
-use crate::config::ArchConfig;
+use crate::config::{ArchConfig, RuleExamples};
+
+fn check_examples(
+    section: &str,
+    rule_name: &str,
+    examples: &RuleExamples,
+    is_violation: impl Fn(&str, &str) -> bool,
+) -> Result<(), KibanError> {
+    for (src, dst) in &examples.allow {
+        if is_violation(src, dst) {
+            return Err(KibanError::invalid_option(
+                section,
+                rule_name,
+                format!("allow example rejected: {src} -> {dst}"),
+            ));
+        }
+    }
+    for (src, dst) in &examples.deny {
+        if !is_violation(src, dst) {
+            return Err(KibanError::invalid_option(
+                section,
+                rule_name,
+                format!("deny example passed: {src} -> {dst}"),
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// Checks if each `examples` allow/deny edge matches its rule.
 ///
 /// # Errors
 ///
-/// Fails with [`KibanError::Plan`] when an example does not match.
+/// Fails with [`KibanError::InvalidOption`] when an example does not match.
 pub fn validate_policy_examples(config: &ArchConfig) -> Result<(), KibanError> {
     for spec in &config.layers {
-        for (src, dst) in &spec.examples.allow {
-            if layer_edge_violates(spec, src, dst) {
-                return Err(KibanError::Plan(format!(
-                    "architecture.layers {:?} allow example rejected: {src} -> {dst}",
-                    spec.name
-                )));
-            }
-        }
-        for (src, dst) in &spec.examples.deny {
-            if !layer_edge_violates(spec, src, dst) {
-                return Err(KibanError::Plan(format!(
-                    "architecture.layers {:?} deny example passed: {src} -> {dst}",
-                    spec.name
-                )));
-            }
-        }
+        check_examples(
+            "architecture.layers",
+            &spec.name,
+            &spec.examples,
+            |src, dst| layer_edge_violates(spec, src, dst),
+        )?;
     }
 
     for rule in &config.forbidden {
-        for (src, dst) in &rule.examples.allow {
-            if matches_any_pattern(&rule.from, src)
-                && matches_any_pattern(&rule.to, dst)
-                && matches_waiver(&rule.ignore_imports, src, dst).is_none()
-            {
-                return Err(KibanError::Plan(format!(
-                    "architecture.forbidden {:?} allow example rejected: {src} -> {dst}",
-                    rule.name
-                )));
-            }
-        }
-        for (src, dst) in &rule.examples.deny {
-            if !(matches_any_pattern(&rule.from, src)
-                && matches_any_pattern(&rule.to, dst)
-                && matches_waiver(&rule.ignore_imports, src, dst).is_none())
-            {
-                return Err(KibanError::Plan(format!(
-                    "architecture.forbidden {:?} deny example passed: {src} -> {dst}",
-                    rule.name
-                )));
-            }
-        }
+        check_examples(
+            "architecture.forbidden",
+            &rule.name,
+            &rule.examples,
+            |src, dst| {
+                matches_any_pattern(&rule.from, src)
+                    && matches_any_pattern(&rule.to, dst)
+                    && matches_waiver(&rule.ignore_imports, src, dst).is_none()
+            },
+        )?;
     }
 
     for rule in &config.independence {
         let slice_re = compile_slice_regex(rule)?;
-        for (src, dst) in &rule.examples.allow {
-            if independence_violates(rule, slice_re.as_ref(), src, dst)
-                && matches_waiver(&rule.ignore_imports, src, dst).is_none()
-            {
-                return Err(KibanError::Plan(format!(
-                    "architecture.independence {:?} allow example rejected: {src} -> {dst}",
-                    rule.name
-                )));
-            }
-        }
-        for (src, dst) in &rule.examples.deny {
-            if !independence_violates(rule, slice_re.as_ref(), src, dst)
-                || matches_waiver(&rule.ignore_imports, src, dst).is_some()
-            {
-                return Err(KibanError::Plan(format!(
-                    "architecture.independence {:?} deny example passed: {src} -> {dst}",
-                    rule.name
-                )));
-            }
-        }
+        check_examples(
+            "architecture.independence",
+            &rule.name,
+            &rule.examples,
+            |src, dst| {
+                independence_violates(rule, slice_re.as_ref(), src, dst)
+                    && matches_waiver(&rule.ignore_imports, src, dst).is_none()
+            },
+        )?;
     }
 
     for rule in &config.protected {
-        for (src, dst) in &rule.examples.allow {
-            if protected_violates(rule, src, dst)
-                && matches_waiver(&rule.ignore_imports, src, dst).is_none()
-            {
-                return Err(KibanError::Plan(format!(
-                    "architecture.protected {:?} allow example rejected: {src} -> {dst}",
-                    rule.name
-                )));
-            }
-        }
-        for (src, dst) in &rule.examples.deny {
-            if !protected_violates(rule, src, dst)
-                || matches_waiver(&rule.ignore_imports, src, dst).is_some()
-            {
-                return Err(KibanError::Plan(format!(
-                    "architecture.protected {:?} deny example passed: {src} -> {dst}",
-                    rule.name
-                )));
-            }
-        }
+        check_examples(
+            "architecture.protected",
+            &rule.name,
+            &rule.examples,
+            |src, dst| {
+                protected_violates(rule, src, dst)
+                    && matches_waiver(&rule.ignore_imports, src, dst).is_none()
+            },
+        )?;
     }
 
     Ok(())

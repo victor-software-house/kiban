@@ -1,7 +1,9 @@
 //! Skill doc and command metadata for `kiban`.
 
-use ctl_core::catalog::{CommandHints, CommandMeta, ErrorKindDoc, Exposure};
-use ctl_core::prelude::*;
+use ctl_core::{
+    catalog::{CommandHints, CommandMeta, ErrorKindDoc, Exposure},
+    prelude::*,
+};
 
 /// Builds the skill doc for `kiban skill`.
 pub(super) fn skill_doc() -> SkillDoc {

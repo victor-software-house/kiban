@@ -3,17 +3,19 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
 
-use kiban_core::cache::default_cache_file;
-use kiban_core::error::KibanError;
-use kiban_core::private_io::{read_private, write_private_atomic};
+use kiban_core::{
+    cache::default_cache_file,
+    error::KibanError,
+    private_io::{read_private, write_private_atomic},
+};
 use serde::{Deserialize, Serialize};
 
-use crate::IndexConfig;
-use crate::entry::FileIndexEntry;
-use crate::slab::fnv1a_64;
+use crate::{IndexConfig, entry::FileIndexEntry, slab::fnv1a_64};
 
 const INDEX_SCHEMA_VERSION: u32 = 2;
 const MAX_INDEX_CACHE_BYTES: u64 = 128 * 1024 * 1024;
@@ -177,15 +179,12 @@ impl WorkspaceIndex {
     /// Loads a saved index from disk, or returns an empty one on error.
     #[must_use]
     pub fn load_cache(path: &Path) -> Self {
-        let Some(bytes) = read_private(path, MAX_INDEX_CACHE_BYTES) else {
+        let Some(persisted) = read_private(path, MAX_INDEX_CACHE_BYTES)
+            .and_then(|bytes| serde_json::from_slice::<PersistedIndex>(&bytes).ok())
+            .filter(|persisted| persisted.schema_version == INDEX_SCHEMA_VERSION)
+        else {
             return Self::new();
         };
-        let Ok(persisted) = serde_json::from_slice::<PersistedIndex>(&bytes) else {
-            return Self::new();
-        };
-        if persisted.schema_version != INDEX_SCHEMA_VERSION {
-            return Self::new();
-        }
         let mut index = Self::new();
         for entry in persisted.entries {
             let _ = index.upsert_entry(entry);
@@ -203,9 +202,8 @@ impl WorkspaceIndex {
             schema_version: INDEX_SCHEMA_VERSION,
             entries: self.entries.values().cloned().collect(),
         };
-        let bytes = serde_json::to_vec(&persisted).map_err(|err| {
-            KibanError::Eval(format!("failed to serialize workspace index: {err}"))
-        })?;
+        let bytes = serde_json::to_vec(&persisted)
+            .map_err(|err| KibanError::serialization("workspace index", err))?;
         write_private_atomic(path, &bytes)
     }
 

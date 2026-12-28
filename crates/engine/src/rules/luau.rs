@@ -1,6 +1,8 @@
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::pack::LUAU_PACKS;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::{
+    diagnostic::Diagnostic,
+    pack::LUAU_PACKS,
+    plan::{Plan, Severity},
+};
 use kiban_syntax::{Node, node_span};
 
 use super::{pack_enabled, rule_enabled};
@@ -29,16 +31,12 @@ impl LuauRules {
         source: &[u8],
         out: &mut Vec<Diagnostic>,
     ) {
-        if !self.no_parent_require || node.kind() != "function_call" {
-            return;
-        }
-        let Ok(text) = node.utf8_text(source) else {
-            return;
-        };
-        let Some(after) = text.strip_prefix("require").map(str::trim_start) else {
-            return;
-        };
-        let Some(specifier) = extract_require_specifier(after) else {
+        let Some(specifier) = (self.no_parent_require && node.kind() == "function_call")
+            .then(|| node.utf8_text(source).ok())
+            .flatten()
+            .and_then(|text| text.strip_prefix("require").map(str::trim_start))
+            .and_then(extract_require_specifier)
+        else {
             return;
         };
         if specifier.split(['/', '\\']).any(|segment| segment == "..") {

@@ -3,19 +3,25 @@
 mod host;
 mod proc;
 
-use std::cell::RefCell;
-use std::path::Path;
-use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::{
+    cell::RefCell,
+    path::Path,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
-use kiban_core::diagnostic::{Diagnostic, Span, sort_diagnostics};
-use kiban_core::error::KibanError;
-use kiban_core::luau_api::phase2::{check_ctx, diag_input};
-use kiban_core::pack::PackSource;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span, sort_diagnostics},
+    error::KibanError,
+    luau_api::phase2::{check_ctx, diag_input},
+    pack::PackSource,
+    plan::{Plan, Severity},
+};
 use mlua::{Error as LuaError, Function, Lua, Table, VmState};
 
 use self::host::{bind_phase2_globals, strip_phase2_globals};
@@ -132,16 +138,18 @@ fn verify_no_plan_drift(expected: &Plan, actual: &Plan) -> Result<(), KibanError
     let expected_checks: Vec<&str> = expected.checks.iter().map(|c| c.id.as_str()).collect();
     let actual_checks: Vec<&str> = actual.checks.iter().map(|c| c.id.as_str()).collect();
     if expected_checks != actual_checks {
-        return Err(KibanError::Eval(format!(
-            "Phase 2 Plan drift detected: check IDs changed from {expected_checks:?} to {actual_checks:?}"
-        )));
+        return Err(KibanError::operation(
+            "Phase 2 Plan drift detected",
+            format!("check IDs changed from {expected_checks:?} to {actual_checks:?}"),
+        ));
     }
     let expected_rules: Vec<&str> = expected.rules.iter().map(|r| r.id.as_str()).collect();
     let actual_rules: Vec<&str> = actual.rules.iter().map(|r| r.id.as_str()).collect();
     if expected_rules != actual_rules {
-        return Err(KibanError::Eval(format!(
-            "Phase 2 Plan drift detected: rule IDs changed from {expected_rules:?} to {actual_rules:?}"
-        )));
+        return Err(KibanError::operation(
+            "Phase 2 Plan drift detected",
+            format!("rule IDs changed from {expected_rules:?} to {actual_rules:?}"),
+        ));
     }
     Ok(())
 }
@@ -185,9 +193,9 @@ fn invoke_check_callback(
     lua.set_interrupt(move |_| {
         let now = Instant::now();
         if now > deadline {
-            return Err(LuaError::RuntimeError(format!(
-                "Phase 2 wall-time budget exceeded ({} ms)",
-                wall_timeout.as_millis()
+            return Err(LuaError::external(KibanError::operation(
+                "Phase 2 wall-time budget exceeded",
+                format!("{} ms", wall_timeout.as_millis()),
             )));
         }
         let excluded = Duration::from_nanos(wait_for_interrupt.load(Ordering::Relaxed));
@@ -195,9 +203,9 @@ fn invoke_check_callback(
             .saturating_duration_since(cpu_start)
             .saturating_sub(excluded);
         if vm_elapsed > cpu_cap {
-            Err(LuaError::RuntimeError(format!(
-                "Phase 2 CPU budget exceeded ({} ms)",
-                cpu_cap.as_millis()
+            Err(LuaError::external(KibanError::operation(
+                "Phase 2 CPU budget exceeded",
+                format!("{} ms", cpu_cap.as_millis()),
             )))
         } else {
             Ok(VmState::Continue)

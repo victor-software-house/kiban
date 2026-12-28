@@ -1,27 +1,38 @@
-use std::collections::BTreeSet;
-use std::env;
-use std::io::{self, Write as _};
-use std::path::Path;
+use std::{
+    collections::BTreeSet,
+    env,
+    io::{self, Write as _},
+    path::Path,
+};
 
 use anyhow::Result;
 use ctl_core::format::FormatName;
-use kiban_core::cache::{CacheMode, RemoteCacheConfig, RemoteCacheWrite};
-use kiban_core::diagnostic::{OutputFormat, sort_diagnostics};
-use kiban_core::error::KibanError;
-use kiban_core::pack::{CompositePackSource, PackSource};
-use kiban_core::plan::{AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, Plan, TargetOs};
-use kiban_engine::checks::{Selector, rule_selected};
-use kiban_engine::engine::{CheckOptions, CheckReport, run_check};
-use kiban_engine::files::{FileScope, discover_files};
-use kiban_engine::fix::{apply_fixes, build_edit_plan_from_diagnostics};
-use kiban_engine::suppressions::RatchetMode;
-use kiban_luau::sandbox::evaluate_plan;
-use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
+use kiban_core::{
+    cache::{CacheMode, RemoteCacheConfig, RemoteCacheWrite},
+    diagnostic::{OutputFormat, sort_diagnostics},
+    error::KibanError,
+    pack::{CompositePackSource, PackSource},
+    plan::{AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, Plan, TargetOs},
+};
+use kiban_engine::{
+    checks::{Selector, rule_selected},
+    engine::{CheckOptions, CheckReport, run_check},
+    files::{FileScope, discover_files},
+    fix::{apply_fixes, build_edit_plan_from_diagnostics},
+    suppressions::RatchetMode,
+};
+use kiban_luau::{
+    sandbox::evaluate_plan,
+    worker::{LuauCheckRequest, Phase2Budget, run_luau_checks},
+};
 
-use super::args::CheckArgs;
-use super::hooks::load_optional_plan;
-use super::output::{CheckOutcome, CliOutput};
-use super::{current_host_os, resolve_root, usage_error};
+use super::{
+    args::CheckArgs,
+    current_host_os,
+    hooks::load_optional_plan,
+    output::{CheckOutcome, CliOutput},
+    resolve_root, usage_error,
+};
 use crate::commands::{CheckDiffTarget, enrich_check_report, run_arch_for_check};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,20 +97,24 @@ pub(super) fn run_check_cmd(
         RatchetMode::Check
     };
 
-    let options = CheckOptions {
-        scope: scope.clone(),
-        cache_mode,
-        cache_file: args.cache_file,
-        remote_cache,
-        selectors: selectors.clone(),
-        include_generated: args.generated,
-        on_unused_ignore,
-        on_missing_reason,
-        on_unused_disable,
-        ratchet_mode,
-        timings: args.timings,
-        baseline_from_ref: args.baseline_from_ref,
+    let options = CheckOptions::builder()
+        .scope(scope.clone())
+        .cache_mode(cache_mode)
+        .maybe_cache_file(args.cache_file)
+        .maybe_remote_cache(remote_cache)
+        .selectors(selectors.clone())
+        .maybe_on_unused_ignore(on_unused_ignore)
+        .maybe_on_missing_reason(on_missing_reason)
+        .maybe_on_unused_disable(on_unused_disable)
+        .ratchet_mode(ratchet_mode)
+        .maybe_baseline_from_ref(args.baseline_from_ref);
+    let options = if args.generated {
+        options.include_generated()
+    } else {
+        options.without_include_generated()
     };
+    let options = if args.timings { options.timings() } else { options.without_timings() };
+    let options = options.build();
 
     let mut report = run_check(&repo_root, &plan, &options)?;
 

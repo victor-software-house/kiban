@@ -1,5 +1,8 @@
 //! Rust test-scope, dedenting-macro, and inline-snapshot classification.
 
+#[cfg(test)]
+mod tests;
+
 use tree_sitter::Node;
 
 use crate::path::is_test_path;
@@ -32,66 +35,66 @@ pub fn is_in_rust_test_code(path: &str, node: Node<'_>, source: &[u8]) -> bool {
 /// calls nested in outer macros such as `assert_eq!` or `bail!`.
 #[must_use]
 pub fn is_inside_dedent_macro(node: Node<'_>, source: &[u8]) -> bool {
-    let Some(token_tree) = node.parent() else {
-        return false;
-    };
-    if token_tree.kind() != "token_tree" {
-        return false;
-    }
-    if let Some(mac) = token_tree.parent()
-        && mac.kind() == "macro_invocation"
-        && let Some(name_node) = mac.child_by_field_name("macro")
-        && let Ok(name) = name_node.utf8_text(source)
-    {
-        let leaf = name.rsplit("::").next().unwrap_or(name);
-        return is_dedent_macro_leaf(leaf);
-    }
-    if is_ctl_code_block_body(token_tree, source) {
-        return true;
-    }
+    node.parent()
+        .filter(|p| p.kind() == "token_tree")
+        .is_some_and(|token_tree| {
+            direct_macro_name(token_tree, source).map_or_else(
+                || {
+                    is_ctl_code_block_body(token_tree, source)
+                        || is_nested_dedent_macro_call(token_tree, source)
+                },
+                |name| {
+                    let leaf = name.rsplit("::").next().unwrap_or(name);
+                    is_dedent_macro_leaf(leaf)
+                },
+            )
+        })
+}
+
+fn direct_macro_name<'a>(token_tree: Node<'_>, source: &'a [u8]) -> Option<&'a str> {
+    let mac = token_tree
+        .parent()
+        .filter(|parent| parent.kind() == "macro_invocation")?;
+    mac.child_by_field_name("macro")?.utf8_text(source).ok()
+}
+
+fn is_nested_dedent_macro_call(token_tree: Node<'_>, source: &[u8]) -> bool {
     // Inside an outer macro's token tree, tree-sitter-rust represents a nested
     // macro call as sibling tokens: `identifier`, `!`, `token_tree`.
-    let Some(bang) = token_tree.prev_sibling() else {
-        return false;
-    };
-    if bang.utf8_text(source).ok() != Some("!") {
-        return false;
-    }
-    let Some(ident) = bang.prev_sibling() else {
-        return false;
-    };
-    ident.kind() == "identifier" && ident.utf8_text(source).is_ok_and(is_dedent_macro_leaf)
+    token_tree
+        .prev_sibling()
+        .filter(|bang| bang.utf8_text(source).ok() == Some("!"))
+        .and_then(|bang| bang.prev_sibling())
+        .is_some_and(|ident| {
+            ident.kind() == "identifier" && ident.utf8_text(source).is_ok_and(is_dedent_macro_leaf)
+        })
 }
 
 fn is_ctl_code_block_body(body_tree: Node<'_>, source: &[u8]) -> bool {
-    if !body_tree
+    let starts_brace = body_tree
         .utf8_text(source)
-        .is_ok_and(|text| text.starts_with('{'))
-    {
+        .is_ok_and(|text| text.starts_with('{'));
+    if !starts_brace {
         return false;
     }
-    let Some(prev) = body_tree.prev_sibling() else {
-        return false;
-    };
-    let kw_node = if prev.kind() == "token_tree"
-        && prev
-            .utf8_text(source)
-            .is_ok_and(|text| text.starts_with('('))
-    {
-        if has_leading_verbatim_arg(prev, source) {
-            return false;
+    let kw_node = body_tree.prev_sibling().and_then(|prev| {
+        let is_arg_group = prev.kind() == "token_tree"
+            && prev
+                .utf8_text(source)
+                .is_ok_and(|text| text.starts_with('('));
+        if is_arg_group {
+            (!has_leading_verbatim_arg(prev, source))
+                .then(|| prev.prev_sibling())
+                .flatten()
+        } else {
+            Some(prev)
         }
-        let Some(before_args) = prev.prev_sibling() else {
-            return false;
-        };
-        before_args
-    } else {
-        prev
-    };
-    if kw_node.kind() != "identifier" || kw_node.utf8_text(source).ok() != Some("code_block") {
-        return false;
-    }
-    is_inside_ctl_doc_macro(body_tree, source)
+    });
+    kw_node.is_some_and(|node| {
+        node.kind() == "identifier"
+            && node.utf8_text(source).ok() == Some("code_block")
+            && is_inside_ctl_doc_macro(body_tree, source)
+    })
 }
 
 fn has_leading_verbatim_arg(arg_tree: Node<'_>, source: &[u8]) -> bool {
@@ -321,22 +324,19 @@ fn cfg_expr_requires(raw: &str, target: TestTarget) -> bool {
         TestTarget::TestOrDoctest => expr == "test" || expr == "doctest",
         TestTarget::TestOnly => expr == "test",
     };
-    if direct {
-        return true;
-    }
-    if let Some(inner) = strip_call(expr, "all") {
-        return split_top_level_args(inner)
-            .into_iter()
-            .any(|part| cfg_expr_requires(part, target));
-    }
-    if let Some(inner) = strip_call(expr, "any") {
-        let parts = split_top_level_args(inner);
-        return !parts.is_empty()
-            && parts
+    direct
+        || strip_call(expr, "all").is_some_and(|inner| {
+            split_top_level_args(inner)
                 .into_iter()
-                .all(|part| cfg_expr_requires(part, target));
-    }
-    false
+                .any(|part| cfg_expr_requires(part, target))
+        })
+        || strip_call(expr, "any").is_some_and(|inner| {
+            let parts = split_top_level_args(inner);
+            !parts.is_empty()
+                && parts
+                    .into_iter()
+                    .all(|part| cfg_expr_requires(part, target))
+        })
 }
 
 fn strip_call<'a>(expr: &'a str, name: &str) -> Option<&'a str> {

@@ -166,16 +166,13 @@ pub fn classify_generated(
 }
 
 fn is_minified_bytes(bytes: &[u8], cfg: &MinifiedConfig) -> bool {
-    if bytes.len() < cfg.min_size || cfg.sample_bytes == 0 {
-        return false;
-    }
     let sample_end = bytes.len().min(cfg.sample_bytes);
-    let Some(sample) = bytes.get(..sample_end) else {
+    let Some(sample) = bytes
+        .get(..sample_end)
+        .filter(|s| bytes.len() >= cfg.min_size && !s.is_empty())
+    else {
         return false;
     };
-    if sample.is_empty() {
-        return false;
-    }
 
     let mut max_line_len = 0usize;
     let mut cur_line_len = 0usize;
@@ -194,32 +191,28 @@ fn is_minified_bytes(bytes: &[u8], cfg: &MinifiedConfig) -> bool {
         }
     }
     max_line_len = max_line_len.max(cur_line_len);
-    if max_line_len < cfg.min_max_line_len {
-        return false;
+    max_line_len >= cfg.min_max_line_len && {
+        let max_ws_bps = (cfg.max_whitespace_ratio * 10_000.0).floor();
+        let ws_bps = u128::try_from(ws_count).unwrap_or(0).saturating_mul(10_000)
+            / u128::try_from(sample.len()).unwrap_or(1).max(1);
+        let cap_bps = if max_ws_bps <= 0.0 {
+            0u128
+        } else if max_ws_bps >= 10_000.0 {
+            10_000u128
+        } else {
+            format!("{max_ws_bps:.0}").parse::<u128>().unwrap_or(2_000)
+        };
+        ws_bps <= cap_bps
     }
-
-    let max_ws_bps = (cfg.max_whitespace_ratio * 10_000.0).floor();
-    let ws_bps = u128::try_from(ws_count).unwrap_or(0).saturating_mul(10_000)
-        / u128::try_from(sample.len()).unwrap_or(1).max(1);
-    let cap_bps = if max_ws_bps <= 0.0 {
-        0u128
-    } else if max_ws_bps >= 10_000.0 {
-        10_000u128
-    } else {
-        format!("{max_ws_bps:.0}").parse::<u128>().unwrap_or(2_000)
-    };
-    ws_bps <= cap_bps
 }
 
 fn matches_simple_pattern(text: &str, pattern: &str) -> bool {
-    if let Some(inner) = pattern.strip_prefix('*').and_then(|s| s.strip_suffix('*')) {
-        return text.contains(inner);
+    match (pattern.strip_prefix('*'), pattern.strip_suffix('*')) {
+        (Some(after_star), Some(_)) => after_star
+            .strip_suffix('*')
+            .map_or_else(|| text.ends_with(after_star), |inner| text.contains(inner)),
+        (Some(suffix), None) => text.ends_with(suffix),
+        (None, Some(prefix)) => text.starts_with(prefix),
+        (None, None) => text == pattern,
     }
-    if let Some(suffix) = pattern.strip_prefix('*') {
-        return text.ends_with(suffix);
-    }
-    if let Some(prefix) = pattern.strip_suffix('*') {
-        return text.starts_with(prefix);
-    }
-    text == pattern
 }

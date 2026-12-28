@@ -4,11 +4,13 @@ use kiban_core::plan::Severity;
 use rstest::rstest;
 
 use super::{evaluate_contracts, validate_policy_examples};
-use crate::config::{
-    ArchConfig, FanCapOverride, ForbiddenRule, IndependenceRule, LayerSpec, ProtectedRule,
-    RequiredRule, RuleExamples,
+use crate::{
+    config::{
+        ArchConfig, FanCapOverride, ForbiddenRule, IndependenceRule, LayerSpec, ProtectedRule,
+        RequiredRule, RuleExamples,
+    },
+    graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole},
 };
-use crate::graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole};
 
 fn node(id: usize, path: &str, owner: &str) -> ModuleNode {
     ModuleNode {

@@ -1,15 +1,25 @@
-use std::io::{self, Error, Write as _};
-use std::path::Path;
-use std::process::{Command, ExitCode, Output, Stdio};
-use std::{env, fs};
+use std::{
+    env, fs,
+    io::{self, Error, Write as _},
+    path::Path,
+    process::{Command, ExitCode, Output, Stdio},
+};
 
 use indoc::{formatdoc, indoc};
-use kiban::core::plan::Plan;
-use kiban::engine::checks::commit_msg::{
-    CommentHandling, CommitMsgConfig, validate_commit_message, validate_commit_message_with_mode,
+use kiban::{
+    core::plan::Plan,
+    engine::{
+        checks::{
+            Selector,
+            commit_msg::{
+                CommentHandling, CommitMsgConfig, validate_commit_message,
+                validate_commit_message_with_mode,
+            },
+            line_span,
+        },
+        hooks::{SecretScan, run_hook_head, run_hook_pushed},
+    },
 };
-use kiban::engine::checks::{Selector, line_span};
-use kiban::engine::hooks::{SecretScan, run_hook_head, run_hook_pushed};
 use rstest::rstest;
 
 use crate::common::{Suite, check_dir_with_selectors, render_diagnostics, run_kiban_bin};

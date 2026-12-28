@@ -1,15 +1,14 @@
 //! Layer-2 bridge calls for CLI commands.
 
-use std::collections::BTreeSet;
-use std::fmt::Write as _;
-use std::fs;
-use std::path::Path;
+use std::{collections::BTreeSet, fmt::Write as _, fs, path::Path};
 
 use anyhow::Result;
 use kiban_arch::{ArchitectureReport, ConfidenceStep};
-use kiban_core::diagnostic::sort_diagnostics;
-use kiban_core::plan::{EditPlan, FileEditPlan, Plan};
-use kiban_core::trust::TrustLevel;
+use kiban_core::{
+    diagnostic::sort_diagnostics,
+    plan::{FileEditPlan, Plan},
+    trust::TrustLevel,
+};
 use kiban_engine::engine::CheckReport;
 use kiban_index::FileIndexEntry;
 use kiban_lsp_client::{
@@ -17,8 +16,7 @@ use kiban_lsp_client::{
 };
 use kiban_syntax::lang::Language;
 
-use crate::cli::LspBridgeArgs;
-use crate::commands::refactor::RefactorCliOutcome;
+use crate::{cli::LspBridgeArgs, commands::refactor::RefactorCliOutcome};
 
 /// Builds a lazy [`LspBridge`] for a manual CLI command.
 ///
@@ -98,12 +96,7 @@ pub(crate) fn enrich_refactor_outcome(
         }
     }
 
-    *edit_plan = EditPlan {
-        id: edit_plan.id.clone(),
-        summary: edit_plan.summary.clone(),
-        confidence: edit_plan.confidence,
-        files: updated_files,
-    };
+    edit_plan.files = updated_files;
 }
 
 fn query_candidate_signature(

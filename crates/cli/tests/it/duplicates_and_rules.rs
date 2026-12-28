@@ -396,7 +396,7 @@ fn duplicates_honors_baseline_caps_and_flags_stale_or_grown_entries() {
         use { "@std/core" }
         configure "duplicates" { bad_key = 1 }
     "#},
-    "unknown field",
+    "unknown duplicates option",
 )]
 #[case::inverted_tokens(
     indoc! {r#"

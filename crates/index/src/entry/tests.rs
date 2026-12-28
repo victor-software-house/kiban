@@ -1,5 +1,4 @@
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
 use super::extract_file_entry;
 use crate::IndexConfig;

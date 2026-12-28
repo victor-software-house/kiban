@@ -2,12 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use kiban_core::error::KibanError;
-use kiban_core::plan::Plan;
+use kiban_core::{error::KibanError, plan::Plan};
 use serde::{Deserialize, Deserializer};
 
-use super::super::parse_rule_config;
 use super::COMMIT_MSG_RULE;
+use crate::checks::parse_rule_config;
 
 const DEFAULT_TYPES: &[&str] = &[
     "feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert",

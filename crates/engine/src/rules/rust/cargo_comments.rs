@@ -6,17 +6,20 @@
 
 use std::collections::BTreeSet;
 
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::error::KibanError;
-use kiban_core::pack::RUST_PACKS;
-use kiban_core::plan::{Plan, Severity};
-use kiban_syntax::ignore::is_ignore_directive_comment_with_prefix;
-use kiban_syntax::{Node, Tree, node_span};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    pack::RUST_PACKS,
+    plan::{Plan, Severity},
+};
+use kiban_syntax::{Node, Tree, ignore::is_ignore_directive_comment_with_prefix, node_span};
 use serde::Deserialize;
 
-use super::super::{pack_enabled, rule_enabled};
-use crate::checks::{ThresholdPair, ThresholdSpec, parse_rule_config};
-use crate::engine::effective_disable_from_plan;
+use crate::{
+    checks::{ThresholdPair, ThresholdSpec, parse_rule_config},
+    engine::effective_disable_from_plan,
+    rules::{pack_enabled, rule_enabled},
+};
 
 /// Rule ID for long comment blocks or high comment share in `Cargo.toml`.
 pub const RUST_CARGO_COMMENTS_RULE: &str = "rust/cargo-comments";

@@ -5,18 +5,19 @@
 
 use std::collections::BTreeSet;
 
-use kiban_core::cache::DuplicateFragment;
-use kiban_core::diagnostic::Span;
-use kiban_syntax::lang::Language;
-use kiban_syntax::path::is_test_path;
-use kiban_syntax::rust_scope::has_test_attribute;
-use kiban_syntax::{Node, Tree, node_line_count, node_span};
+use kiban_core::{cache::DuplicateFragment, diagnostic::Span};
+use kiban_syntax::{
+    Node, Tree, lang::Language, node_line_count, node_span, path::is_test_path,
+    rust_scope::has_test_attribute,
+};
 
-use crate::config::{DuplicateConfig, TestScope};
-use crate::profile::{LanguageProfile, profile_for};
-use crate::spst::{
-    SpstToken, collect_spst_tokens, compute_ast_shape, enclosing_decl_name, hash_spst_tokens,
-    hash_spst_u64, is_class_member_container, is_exported_node, weighted_token_len,
+use crate::{
+    config::{DuplicateConfig, TestScope},
+    profile::{LanguageProfile, profile_for},
+    spst::{
+        SpstToken, collect_spst_tokens, compute_ast_shape, enclosing_decl_name, hash_spst_tokens,
+        hash_spst_u64, is_class_member_container, is_exported_node, weighted_token_len,
+    },
 };
 
 struct StatementEntry<'a> {
@@ -35,30 +36,24 @@ pub fn extract_fragments(
     source: &[u8],
     config: &DuplicateConfig,
 ) -> Vec<DuplicateFragment> {
-    let Some(profile) = profile_for(lang) else {
-        return Vec::new();
-    };
-    if lang == Language::Swift
+    let skip_file = (lang == Language::Swift
         && config.noise_guards.skip_swift_interfaces
-        && rel_path.ends_with(".swiftinterface")
-    {
-        return Vec::new();
-    }
-    if config.test_scope == TestScope::SkipTests && is_test_path(rel_path) {
-        return Vec::new();
-    }
+        && rel_path.ends_with(".swiftinterface"))
+        || (config.test_scope == TestScope::SkipTests && is_test_path(rel_path));
 
     let mut out = Vec::new();
-    let mut seen_spans = BTreeSet::new();
-    let mut ctx = ExtractCtx {
-        lang,
-        profile,
-        source,
-        config,
-        seen_spans: &mut seen_spans,
-        out: &mut out,
-    };
-    walk_node(tree.root_node(), &mut ctx);
+    if !skip_file && let Some(profile) = profile_for(lang) {
+        let mut seen_spans = BTreeSet::new();
+        let mut ctx = ExtractCtx {
+            lang,
+            profile,
+            source,
+            config,
+            seen_spans: &mut seen_spans,
+            out: &mut out,
+        };
+        walk_node(tree.root_node(), &mut ctx);
+    }
     out
 }
 
@@ -227,6 +222,13 @@ struct ContainerMeta<'a> {
     ast_shape: u64,
 }
 
+const fn merge_span_range(mut first: Span, last: Span) -> Span {
+    first.end_line = last.end_line;
+    first.end_column = last.end_column;
+    first.byte_end = last.byte_end;
+    first
+}
+
 fn emit_full_container_fragment(
     stmts: &[StatementEntry<'_>],
     prefix_w: &[usize],
@@ -238,20 +240,12 @@ fn emit_full_container_fragment(
     };
     let total_w = prefix_w.last().copied().unwrap_or(0);
     let total_lines = last.span.end_line.saturating_sub(first.span.line) + 1;
-    if total_w < ctx.config.warn_tokens || total_lines < ctx.config.warn_lines {
-        return;
-    }
-    let full_span = Span {
-        line: first.span.line,
-        column: first.span.column,
-        end_line: last.span.end_line,
-        end_column: last.span.end_column,
-        byte_start: first.span.byte_start,
-        byte_end: last.span.byte_end,
-    };
-    if !ctx
-        .seen_spans
-        .insert((full_span.byte_start, full_span.byte_end))
+    let full_span = merge_span_range(first.span, last.span);
+    if total_w < ctx.config.warn_tokens
+        || total_lines < ctx.config.warn_lines
+        || !ctx
+            .seen_spans
+            .insert((full_span.byte_start, full_span.byte_end))
     {
         return;
     }
@@ -330,14 +324,7 @@ fn emit_two_pointer_windows(
             if w < ctx.config.warn_tokens || lines < ctx.config.warn_lines {
                 continue;
             }
-            let span = Span {
-                line: first_stmt.span.line,
-                column: first_stmt.span.column,
-                end_line: last_stmt.span.end_line,
-                end_column: last_stmt.span.end_column,
-                byte_start: first_stmt.span.byte_start,
-                byte_end: last_stmt.span.byte_end,
-            };
+            let span = merge_span_range(first_stmt.span, last_stmt.span);
             if !ctx.seen_spans.insert((span.byte_start, span.byte_end)) {
                 continue;
             }

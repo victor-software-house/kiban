@@ -14,32 +14,35 @@ pub mod reachability;
 
 use std::path::Path;
 
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::error::KibanError;
-use kiban_core::plan::{HealthReport, PillarEvidence, compute_health_score};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    plan::{HealthReport, PillarEvidence, compute_health_score},
+};
 use kiban_index::FileIndexEntry;
 use serde::{Deserialize, Serialize};
 
-pub use self::config::ArchConfig;
-pub use self::containment::evaluate_containment;
-pub use self::contracts::{evaluate_contracts, validate_policy_examples};
-pub use self::cycles::{
-    CycleReport, check_cargo_features, cycle_diagnostics, detect_module_cycles, kosaraju_scc,
-};
-pub use self::drift::{
-    CallSiteBag, CustomResourceRule, DriftConfig, DriftReport, FunctionFootprint, OutlierFinding,
-    ResourceCluster, analyze_intent_drift, detect_call_site_outliers, extract_call_site_bags,
-};
-pub use self::dsm::{DsmMatrix, DsmOptions, build_dsm, render_dsm_ascii, render_dsm_html};
-pub use self::graph::{
-    EvidenceSummary, ModuleEdge, ModuleGraph, ModuleNode, ModuleRole, StubEdgeCache,
-};
-pub use self::line_anchor::check_line_anchors;
-pub use self::observed::{diff_observed_boundaries, scan_unified_diff_regressions};
-pub use self::reachability::{
-    BaseScores, ConfidenceStep, DeadSymbolClass, DualParamFixes, PenaltySignal, PenaltyTable,
-    ReachabilityClass, ReachabilityConfig, ReachabilityFinding, ReachabilityReport,
-    analyze_reachability,
+pub use self::{
+    config::ArchConfig,
+    containment::evaluate_containment,
+    contracts::{evaluate_contracts, validate_policy_examples},
+    cycles::{
+        CycleReport, check_cargo_features, cycle_diagnostics, detect_module_cycles, kosaraju_scc,
+    },
+    drift::{
+        CallSiteBag, CustomResourceRule, DriftConfig, DriftReport, FunctionFootprint,
+        OutlierFinding, ResourceCluster, analyze_intent_drift, detect_call_site_outliers,
+        extract_call_site_bags,
+    },
+    dsm::{DsmMatrix, DsmOptions, build_dsm, render_dsm_ascii, render_dsm_html},
+    graph::{EvidenceSummary, ModuleEdge, ModuleGraph, ModuleNode, ModuleRole, StubEdgeCache},
+    line_anchor::check_line_anchors,
+    observed::{diff_observed_boundaries, scan_unified_diff_regressions},
+    reachability::{
+        BaseScores, ConfidenceStep, DeadSymbolClass, DualParamFixes, PenaltySignal, PenaltyTable,
+        ReachabilityClass, ReachabilityConfig, ReachabilityFinding, ReachabilityReport,
+        analyze_reachability,
+    },
 };
 
 /// Output returned by [`run_architecture_audit`].

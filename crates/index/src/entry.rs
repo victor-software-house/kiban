@@ -5,12 +5,13 @@
 mod tests;
 
 use blake3::Hasher;
-use kiban_syntax::lang::Language;
-use kiban_syntax::{Node, Tree};
+use kiban_syntax::{Node, Tree, lang::Language};
 use serde::{Deserialize, Serialize};
 
-use crate::IndexConfig;
-use crate::slab::{SearchSlab, fnv1a_64};
+use crate::{
+    IndexConfig,
+    slab::{SearchSlab, fnv1a_64},
+};
 
 const BITSET_WORDS: usize = 8;
 

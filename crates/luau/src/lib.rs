@@ -11,8 +11,7 @@
 //! ```no_run
 //! use std::path::Path;
 //!
-//! use kiban_core::error::KibanError;
-//! use kiban_core::pack::BuiltinPackSource;
+//! use kiban_core::{error::KibanError, pack::BuiltinPackSource};
 //! use kiban_luau::sandbox::evaluate_plan;
 //!
 //! let plan = evaluate_plan(Path::new("."), &BuiltinPackSource)?;

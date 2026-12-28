@@ -1,12 +1,12 @@
-use std::collections::BTreeMap;
-use std::thread;
+use std::{collections::BTreeMap, thread};
 
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
 use super::{eval_luau_predicate, find_matches, find_matches_with_hooks};
-use crate::config::{StmConfig, VariadicBounds};
-use crate::template::compile_template;
+use crate::{
+    config::{StmConfig, VariadicBounds},
+    template::compile_template,
+};
 
 fn parse(lang: Language, src: &str) -> kiban_syntax::Tree {
     let mut parser = Parser::new();
