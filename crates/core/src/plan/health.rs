@@ -5,6 +5,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+use bok::{Defaults, With};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{error::KibanError, plan::Plan};
@@ -17,8 +18,9 @@ pub const DEFAULT_PRIOR_RATE: f64 = 0.005;
 pub const DEFAULT_HALF_LIFE_DENSITY: f64 = 0.02;
 
 /// Configurable parameters for the Bayesian shrinkage health score.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Defaults, With)]
 #[serde(default, deny_unknown_fields)]
+#[bok(defaults(file = "src/assets/defaults.toml", section = "health"))]
 pub struct HealthConfig {
     /// Bayesian prior strength in source lines (default `2000.0`).
     pub prior_lines: f64,
@@ -35,13 +37,7 @@ pub struct HealthConfig {
 }
 
 fn default_pillar_weights() -> BTreeMap<String, f64> {
-    BTreeMap::from([
-        ("lint".to_owned(), 1.0),
-        ("clones".to_owned(), 1.0),
-        ("arch".to_owned(), 1.0),
-        ("drift".to_owned(), 0.8),
-        ("reachability".to_owned(), 0.8),
-    ])
+    HealthConfig::default().pillar_weights
 }
 
 fn deserialize_pillar_weights<'de, D>(deserializer: D) -> Result<BTreeMap<String, f64>, D::Error>
@@ -51,17 +47,6 @@ where
     let mut weights = default_pillar_weights();
     weights.extend(BTreeMap::<String, f64>::deserialize(deserializer)?);
     Ok(weights)
-}
-
-impl Default for HealthConfig {
-    fn default() -> Self {
-        Self {
-            prior_lines: DEFAULT_PRIOR_LINES,
-            prior_rate: DEFAULT_PRIOR_RATE,
-            half_life_density: DEFAULT_HALF_LIFE_DENSITY,
-            pillar_weights: default_pillar_weights(),
-        }
-    }
 }
 
 impl HealthConfig {

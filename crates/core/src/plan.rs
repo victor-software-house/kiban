@@ -16,6 +16,7 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bok::EnumStr;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -77,12 +78,14 @@ pub use self::{
 use crate::{define_overlay_struct, error::KibanError, pack::STRICT_PACKS};
 
 /// Diagnostic severity for a rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
 #[serde(rename_all = "lowercase")]
+#[bok(rename_all = "lowercase", copy)]
 pub enum Severity {
     /// Fails `kiban check`.
     Error,
     /// Reported without failing `kiban check`.
+    #[bok(alias = "warning")]
     Warn,
     /// Disabled rule.
     Off,
@@ -90,7 +93,7 @@ pub enum Severity {
 
 impl Severity {
     /// Accepted Luau string literals for `Severity`.
-    pub const LUAU_LITERALS: &[&str] = &["error", "warn", "warning", "off"];
+    pub const LUAU_LITERALS: &[&str] = Self::ALL_NAMES;
 
     /// Parses a Luau severity string (`error`, `warn`, `warning`, or `off`).
     ///
@@ -99,22 +102,16 @@ impl Severity {
     /// Returns [`KibanError::InvalidSetting`] when the string is not a
     /// recognized severity.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw {
-            "error" => Ok(Self::Error),
-            "warn" | "warning" => Ok(Self::Warn),
-            "off" => Ok(Self::Off),
-            other => Err(KibanError::invalid_setting(
-                "severity",
-                other,
-                r#""error", "warn", or "off""#,
-            )),
-        }
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting("severity", raw, r#""error", "warn", or "off""#)
+        })
     }
 }
 
 /// Operating system filter on a check or profile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
 #[serde(rename_all = "lowercase")]
+#[bok(rename_all = "lowercase", copy)]
 pub enum TargetOs {
     /// macOS (`darwin`).
     Macos,
@@ -124,7 +121,7 @@ pub enum TargetOs {
 
 impl TargetOs {
     /// Accepted Luau string literals for `TargetOs`.
-    pub const LUAU_LITERALS: &[&str] = &["macos", "linux"];
+    pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
     /// Parses a Luau OS filter (`macos` or `linux`).
     ///
@@ -132,15 +129,8 @@ impl TargetOs {
     ///
     /// Returns [`KibanError::InvalidSetting`] for unsupported OS names.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw {
-            "macos" => Ok(Self::Macos),
-            "linux" => Ok(Self::Linux),
-            other => Err(KibanError::invalid_setting(
-                "os",
-                other,
-                r#""macos" or "linux""#,
-            )),
-        }
+        Self::parse_str(raw)
+            .ok_or_else(|| KibanError::invalid_setting("os", raw, r#""macos" or "linux""#))
     }
 }
 

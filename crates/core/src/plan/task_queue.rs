@@ -1,7 +1,7 @@
 //! Config types for suppression task-queue validation and Phase-2 task
 //! resolvers.
 
-use bok::Partial;
+use bok::{Defaults, Partial, With};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -66,17 +66,21 @@ fn default_resolver_source() -> String {
 }
 
 /// Configurable field and status mapping for YAML and JSON task manifests.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Partial)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Defaults, Partial, With)]
 #[serde(default, deny_unknown_fields)]
-#[bok(partial(
-    name = "TaskQueueSchemaPatch",
-    vis = pub(crate),
-    derive(Debug, Deserialize),
-    attr(serde(default, deny_unknown_fields))
-))]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "task_queue.schema"),
+    partial(
+        name = "TaskQueueSchemaPatch",
+        vis = pub(crate),
+        derive(Debug, Deserialize),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 pub struct TaskQueueSchema {
     /// Dot-path to the task array (`None` reads `"tasks"` or a root list).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[bok(defaults(skip))]
     pub items_path: Option<String>,
     /// Field name or dot-path for the task ID (default `"id"`).
     pub id_field: String,
@@ -93,19 +97,6 @@ pub struct TaskQueueSchema {
     #[serde(deserialize_with = "deserialize_luau_vec")]
     #[bok(partial(attr(serde(default, deserialize_with = "deserialize_optional_luau_vec"))))]
     pub closed_statuses: Vec<String>,
-}
-
-impl Default for TaskQueueSchema {
-    fn default() -> Self {
-        Self {
-            items_path: None,
-            id_field: DEFAULT_TASK_ID_FIELD.to_owned(),
-            status_field: DEFAULT_TASK_STATUS_FIELD.to_owned(),
-            criteria_field: DEFAULT_TASK_CRITERIA_FIELD.to_owned(),
-            open_statuses: default_open_statuses(),
-            closed_statuses: default_closed_statuses(),
-        }
-    }
 }
 
 impl TaskQueueSchema {
@@ -151,20 +142,6 @@ impl TaskQueueSchema {
         }
         Ok(())
     }
-}
-
-fn default_open_statuses() -> Vec<String> {
-    DEFAULT_TASK_OPEN_STATUSES
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect()
-}
-
-fn default_closed_statuses() -> Vec<String> {
-    DEFAULT_TASK_CLOSED_STATUSES
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect()
 }
 
 /// CLI overrides layered onto [`TaskQueueConfig`].
@@ -336,11 +313,12 @@ impl TaskQueueConfig {
         let flat_schema: TaskQueueSchemaPatch =
             serde_json::from_value(Value::Object(flat_schema_map))
                 .map_err(|err| KibanError::parse("task_queue schema override", err))?;
-        if let Some(pattern) = patch.removal_criteria_pattern.take() {
-            self.removal_criteria_pattern = (!pattern.trim().is_empty()).then_some(pattern);
-        }
+        let pattern = patch.removal_criteria_pattern.take();
         patch.apply_to(self);
         flat_schema.apply_to(&mut self.schema);
+        if let Some(pattern) = pattern {
+            self.removal_criteria_pattern = (!pattern.trim().is_empty()).then_some(pattern);
+        }
         self.validate()
     }
 

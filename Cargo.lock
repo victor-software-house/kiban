@@ -531,6 +531,7 @@ name = "kiban-arch"
 version = "0.1.0-rc.5"
 dependencies = [
  "blake3",
+ "bok",
  "globset",
  "indoc",
  "insta",
@@ -616,6 +617,7 @@ dependencies = [
 name = "kiban-lsp-client"
 version = "0.1.0-rc.5"
 dependencies = [
+ "bok",
  "ctl-core",
  "indoc",
  "kiban-core",
@@ -644,6 +646,7 @@ dependencies = [
 name = "kiban-map"
 version = "0.1.0-rc.5"
 dependencies = [
+ "bok",
  "indoc",
  "kiban-core",
  "kiban-index",
@@ -671,6 +674,7 @@ dependencies = [
 name = "kiban-syntax"
 version = "0.1.0-rc.5"
 dependencies = [
+ "bok",
  "indoc",
  "kiban-core",
  "rstest",

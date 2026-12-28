@@ -1,20 +1,25 @@
 //! Protocol character offset encoding (`utf-8`, `utf-16`, `utf-32`) and span
 //! math.
 
+use bok::EnumStr;
 use serde::{Deserialize, Serialize};
 
 /// Character offset encoding negotiated during server initialization.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
+#[bok(trim, case_insensitive, copy)]
 pub enum OffsetEncoding {
     /// Raw byte offsets on each line.
     #[serde(rename = "utf-8", alias = "utf8")]
+    #[bok(rename = "utf-8", alias = "utf8")]
     Utf8,
     /// Standard 16-bit code units (default protocol fallback).
     #[default]
     #[serde(rename = "utf-16", alias = "utf16")]
+    #[bok(rename = "utf-16", alias = "utf16")]
     Utf16,
     /// Unicode scalar value offsets on each line.
     #[serde(rename = "utf-32", alias = "utf32")]
+    #[bok(rename = "utf-32", alias = "utf32")]
     Utf32,
 }
 
@@ -22,22 +27,13 @@ impl OffsetEncoding {
     /// Parses a protocol encoding label (`utf-8`, `utf-16`, or `utf-32`).
     #[must_use]
     pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "utf-8" | "utf8" => Some(Self::Utf8),
-            "utf-16" | "utf16" => Some(Self::Utf16),
-            "utf-32" | "utf32" => Some(Self::Utf32),
-            _ => None,
-        }
+        Self::parse_str(raw)
     }
 
     /// Returns the wire string sent in `general.positionEncodings`.
     #[must_use]
     pub const fn as_wire(self) -> &'static str {
-        match self {
-            Self::Utf8 => "utf-8",
-            Self::Utf16 => "utf-16",
-            Self::Utf32 => "utf-32",
-        }
+        self.as_str()
     }
 }
 

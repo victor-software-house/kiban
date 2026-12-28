@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod tests;
 
+use bok::{Defaults, With};
+
 /// Default byte prefix scanned for generated-file headers.
 pub const DEFAULT_HEADER_SCAN_BYTES: usize = 4096;
 /// Default byte window inspected for minified-text checks.
@@ -36,7 +38,8 @@ pub const DEFAULT_GENERATED_PATTERNS: &[&str] = &[
 ];
 
 /// Limits that spot minified files.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Defaults, With)]
+#[bok(defaults(file = "src/assets/generated.toml", section = "generated.minified"))]
 pub struct MinifiedConfig {
     /// Turn minified file skips on or off.
     pub enabled: bool,
@@ -50,20 +53,9 @@ pub struct MinifiedConfig {
     pub max_whitespace_ratio: f64,
 }
 
-impl Default for MinifiedConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            sample_bytes: DEFAULT_MINIFIED_SAMPLE_BYTES,
-            min_size: DEFAULT_MINIFIED_MIN_SIZE,
-            min_max_line_len: DEFAULT_MINIFIED_MIN_LINE_LEN,
-            max_whitespace_ratio: DEFAULT_MINIFIED_MAX_WS_RATIO,
-        }
-    }
-}
-
 /// Skip rules for generated and minified files.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Defaults, With)]
+#[bok(defaults(file = "src/assets/generated.toml", section = "generated"))]
 pub struct GeneratedFilterConfig {
     /// Turn automatic skips on or off (`false` with `--generated`).
     pub skip_generated: bool,
@@ -74,25 +66,8 @@ pub struct GeneratedFilterConfig {
     /// File names or globs such as `Cargo.lock`, `*.pb.go`, and `*.min.*`.
     pub patterns: Vec<String>,
     /// Limits for minified file skips.
+    #[bok(nested)]
     pub minified: MinifiedConfig,
-}
-
-impl Default for GeneratedFilterConfig {
-    fn default() -> Self {
-        Self {
-            skip_generated: true,
-            header_scan_bytes: DEFAULT_HEADER_SCAN_BYTES,
-            markers: DEFAULT_GENERATED_MARKERS
-                .iter()
-                .map(|entry| (*entry).to_owned())
-                .collect(),
-            patterns: DEFAULT_GENERATED_PATTERNS
-                .iter()
-                .map(|entry| (*entry).to_owned())
-                .collect(),
-            minified: MinifiedConfig::default(),
-        }
-    }
 }
 
 /// Reason why a file was skipped by [`classify_generated`].

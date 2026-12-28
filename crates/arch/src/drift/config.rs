@@ -3,13 +3,10 @@
 #[cfg(test)]
 mod tests;
 
-use std::sync::LazyLock;
-
+use bok::Defaults;
 use kiban_core::{define_overlay_struct, error::KibanError, plan::Severity};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-
-use crate::assets::DEFAULT_IGNORE_CALLEES_TOML;
 
 /// Default minimum callers before outlier checks run on a symbol.
 pub const DEFAULT_MIN_SITES: usize = 5;
@@ -39,21 +36,17 @@ pub struct CustomResourceRule {
 }
 
 /// Default generic callee names excluded from `arch/drift/outlier-call`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Defaults)]
+#[bok(defaults(file = "src/drift/default_ignore_callees.toml"))]
 struct DefaultIgnoreCalleesFile {
     callees: Vec<String>,
 }
-
-static DEFAULT_IGNORE_CALLEES: LazyLock<Vec<String>> = LazyLock::new(|| {
-    toml::from_str::<DefaultIgnoreCalleesFile>(DEFAULT_IGNORE_CALLEES_TOML)
-        .map_or_default(|parsed| parsed.callees)
-});
 
 /// Returns the default generic stdlib/collection callees skipped by
 /// `arch/drift/outlier-call`.
 #[must_use]
 pub fn default_ignore_callees() -> Vec<String> {
-    DEFAULT_IGNORE_CALLEES.clone()
+    DefaultIgnoreCalleesFile::default().callees
 }
 
 define_overlay_struct! {

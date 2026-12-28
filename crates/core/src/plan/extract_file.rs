@@ -5,14 +5,16 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+use bok::EnumStr;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::KibanError;
 
 /// Controls if moved items are re-exported from the source file.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
 #[serde(rename_all = "snake_case")]
+#[bok(rename_all = "snake_case", copy)]
 pub enum ReexportPolicy {
     /// Emit no re-exports in the source file.
     #[default]
@@ -25,7 +27,7 @@ pub enum ReexportPolicy {
 
 impl ReexportPolicy {
     /// Valid Luau and CLI names for [`ReexportPolicy`].
-    pub const LUAU_LITERALS: &[&str] = &["never", "public_only", "always"];
+    pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
     /// Parses `"never"`, `"public_only"`, or `"always"`.
     ///
@@ -33,22 +35,20 @@ impl ReexportPolicy {
     ///
     /// Returns [`KibanError::InvalidSetting`] on an unknown value.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw {
-            "never" => Ok(Self::Never),
-            "public_only" => Ok(Self::PublicOnly),
-            "always" => Ok(Self::Always),
-            other => Err(KibanError::invalid_setting(
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting(
                 "reexport_at_origin",
-                other,
+                raw,
                 r#""never", "public_only", or "always""#,
-            )),
-        }
+            )
+        })
     }
 }
 
 /// Controls access widening for shared private items.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
 #[serde(rename_all = "snake_case")]
+#[bok(rename_all = "snake_case", copy)]
 pub enum VisibilityPromotion {
     /// Widen private items as little as needed (`pub(super)`/`pub(crate)` or
     /// `export`).
@@ -60,7 +60,7 @@ pub enum VisibilityPromotion {
 
 impl VisibilityPromotion {
     /// Valid Luau and CLI names for [`VisibilityPromotion`].
-    pub const LUAU_LITERALS: &[&str] = &["minimal", "none"];
+    pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
     /// Parses `"minimal"` or `"none"`.
     ///
@@ -68,34 +68,31 @@ impl VisibilityPromotion {
     ///
     /// Returns [`KibanError::InvalidSetting`] on an unknown value.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw {
-            "minimal" => Ok(Self::Minimal),
-            "none" => Ok(Self::None),
-            other => Err(KibanError::invalid_setting(
-                "visibility_promotion",
-                other,
-                r#""minimal" or "none""#,
-            )),
-        }
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting("visibility_promotion", raw, r#""minimal" or "none""#)
+        })
     }
 }
 
 /// Mode when a move breaks a layer rule or adds a cycle.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
 #[serde(rename_all = "snake_case")]
+#[bok(rename_all = "snake_case", copy)]
 pub enum BoundaryEnforcement {
     /// Block the move and list the broken rules.
     #[default]
     Error,
     /// Emit the edit plan with warnings.
+    #[bok(alias = "warning")]
     Warn,
     /// Skip layer and cycle checks.
+    #[bok(alias = "off")]
     Ignore,
 }
 
 impl BoundaryEnforcement {
     /// Valid Luau and CLI names for [`BoundaryEnforcement`].
-    pub const LUAU_LITERALS: &[&str] = &["error", "warn", "ignore"];
+    pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
     /// Parses `"error"`, `"warn"`/`"warning"`, or `"ignore"`/`"off"`.
     ///
@@ -103,16 +100,13 @@ impl BoundaryEnforcement {
     ///
     /// Returns [`KibanError::InvalidSetting`] on an unknown value.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw {
-            "error" => Ok(Self::Error),
-            "warn" | "warning" => Ok(Self::Warn),
-            "ignore" | "off" => Ok(Self::Ignore),
-            other => Err(KibanError::invalid_setting(
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting(
                 "enforce_boundaries",
-                other,
+                raw,
                 r#""error", "warn", or "ignore""#,
-            )),
-        }
+            )
+        })
     }
 }
 

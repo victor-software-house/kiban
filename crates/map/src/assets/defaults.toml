@@ -1,0 +1,106 @@
+# Default values for `kiban-map` rank, clash, and preflight settings.
+# Override any field in `.kiban/init.luau` or with CLI flags.
+
+[weights]
+mentioned = 10.0
+compound = 10.0
+private = 0.1
+overdefined = 0.1
+focus = 50.0
+explicit_edge = 2.0
+
+[map]
+damping = 0.85
+epsilon = 1e-6
+max_iters = 50
+default_tokens = 2048
+compound_min_len = 8
+overdefined_max_definers = 5
+hotspots_limit = 10
+hotspots_min_callers = 2
+
+[collisions]
+min_score = 0.72
+strip_affixes = [
+  "is_",
+  "get_",
+  "set_",
+  "to_",
+  "from_",
+  "has_",
+  "_file",
+  "_text",
+  "_str",
+  "_fn",
+  "_impl",
+]
+stopwords = [
+  "new",
+  "default",
+  "parse",
+  "run",
+  "build",
+  "init",
+  "from",
+  "into",
+  "get",
+  "set",
+  "check",
+  "test",
+  "main",
+  "fmt",
+  "len",
+  "empty",
+  "clone",
+  "drop",
+  "read",
+  "write",
+  "load",
+  "save",
+  "open",
+  "close",
+  "start",
+  "stop",
+  "next",
+  "push",
+  "pop",
+  "add",
+  "remove",
+  "clear",
+  "reset",
+  "update",
+  "handle",
+  "process",
+  "execute",
+  "create",
+  "delete",
+  "find",
+  "list",
+  "show",
+  "print",
+  "render",
+  "format",
+  "encode",
+  "decode",
+  "apply",
+  "resolve",
+  "collect",
+  "extract",
+  "merge",
+  "split",
+  "filter",
+  "sort",
+  "map",
+  "eval",
+  "visit",
+  "walk",
+]
+include_tests = false
+allow = []
+max_edits = 2
+min_stems = 2
+
+[preflight]
+max_results = 10
+observed_boundaries = true
+blast_radius_max_depth = 4
