@@ -219,7 +219,8 @@ fn require_pos_usize(val: &JsonValue, section: &str, key: &str) -> Result<usize,
         .as_u64()
         .filter(|&v| v > 0)
         .ok_or_else(|| KibanError::invalid_option(section, key, "must be a positive integer"))?;
-    usize::try_from(raw).map_err(|err| KibanError::out_of_range(key, raw, err.to_string()))
+    usize::try_from(raw)
+        .map_err(|err| KibanError::out_of_range(format!("{section}.{key}"), raw, err.to_string()))
 }
 
 fn require_bool(val: &JsonValue, section: &str, key: &str) -> Result<bool, KibanError> {

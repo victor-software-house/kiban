@@ -669,7 +669,7 @@ fn evaluate_one_file(
 }
 
 fn evaluate_parsed_file(
-    ctx: &EvalContext<'_>,
+    ctx: &FileEvalContext<'_>,
     file: &DiscoveredFile,
     lang: Language,
     tree: &Tree,
