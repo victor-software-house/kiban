@@ -6,12 +6,17 @@ mod extract_action;
 mod ignore;
 mod proto;
 mod session;
+mod task_queue;
 mod trust;
 mod workspace;
 
 use std::path::PathBuf;
 
-use kiban_core::{error::KibanError, plan::NestedIgnoreOverride, private_io};
+use kiban_core::{
+    error::KibanError,
+    plan::{NestedIgnoreOverride, TaskQueueOverride},
+    private_io,
+};
 use lsp_server::Connection;
 
 pub use self::convert::edit_plan_to_workspace_edit_json;
@@ -40,6 +45,8 @@ pub struct LspOptions {
     pub skip_peers_on_syntax_error: Option<bool>,
     /// Optional CLI overrides for nested ignore file walking.
     pub nested_ignore: NestedIgnoreOverride,
+    /// Optional CLI overrides for task-queue suppression validation.
+    pub task_queue: TaskQueueOverride,
 }
 
 /// Starts `kiban lsp` over standard input and output.

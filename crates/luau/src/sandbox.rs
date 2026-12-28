@@ -3,6 +3,7 @@
 mod artifacts_builder;
 pub(crate) mod builders;
 mod policy_builders;
+mod task_queue;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +27,7 @@ use mlua::{Error as LuaError, Lua, RegistryKey, Value, VmState};
 use self::{
     builders::bind_phase1_builders,
     policy_builders::{apply_configure_ignore_override, bind_policy_builders},
+    task_queue::{apply_configure_task_queue_override, bind_task_queue},
 };
 use crate::{
     loader::{ConfigSource, discover_config_sources},
@@ -51,6 +53,7 @@ pub(crate) struct EvaluatedSandbox {
     pub(crate) lua: Lua,
     pub(crate) plan: Plan,
     pub(crate) check_callbacks: BTreeMap<String, CheckCallbacks>,
+    pub(crate) task_resolvers: Vec<RegistryKey>,
 }
 
 /// Optional explicit audit-level overrides collected during Phase 1.
@@ -63,12 +66,13 @@ pub(super) struct AuditLevelOverrides {
 }
 
 impl PlanBuilder {
-    fn build_plan(
+    fn build_sandbox(
         &mut self,
+        lua: Lua,
         sources: Vec<ConfigSource>,
         config_digest: String,
         elapsed_micros: u64,
-    ) -> Result<(Plan, BTreeMap<String, CheckCallbacks>), KibanError> {
+    ) -> Result<EvaluatedSandbox, KibanError> {
         let mut plan = mem::take(&mut self.plan);
         let default_audit = if plan.is_strict() { AuditLevel::Error } else { AuditLevel::Warn };
         plan.sources = sources.into_iter().map(|s| s.display_path).collect();
@@ -82,8 +86,20 @@ impl PlanBuilder {
         if let Some(ignore_ov) = plan.overrides.get("ignore").cloned() {
             apply_configure_ignore_override(&mut plan.ignore, &ignore_ov)?;
         }
-        let callbacks = mem::take(&mut self.check_callbacks);
-        Ok((plan, callbacks))
+        if let Some(task_ov) = plan
+            .overrides
+            .get("task_queue")
+            .or_else(|| plan.overrides.get("task-queue"))
+            .cloned()
+        {
+            apply_configure_task_queue_override(&mut plan.task_queue, &task_ov)?;
+        }
+        Ok(EvaluatedSandbox {
+            lua,
+            plan,
+            check_callbacks: mem::take(&mut self.check_callbacks),
+            task_resolvers: mem::take(&mut self.task_resolvers),
+        })
     }
 }
 
@@ -94,6 +110,7 @@ pub(super) struct PlanBuilder {
     pub(super) seen_rule_ids: BTreeSet<String>,
     pub(super) seen_check_ids: BTreeSet<String>,
     pub(super) check_callbacks: BTreeMap<String, CheckCallbacks>,
+    pub(super) task_resolvers: Vec<RegistryKey>,
     pub(super) current_source: String,
 }
 
@@ -143,6 +160,7 @@ pub fn evaluate_rule_source(source: &str, display_name: &str) -> Result<Vec<Rule
     strip_impure_globals(&lua)?;
     bind_phase1_builders(&lua, &state, CaptureMode::PlanOnly)?;
     bind_policy_builders(&lua, &state)?;
+    bind_task_queue(&lua, &state, CaptureMode::PlanOnly)?;
 
     lua.sandbox(true)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
@@ -201,6 +219,7 @@ pub(crate) fn evaluate_sandbox(
     bind_require(&lua, &state, &req_state)?;
     bind_phase1_builders(&lua, &state, capture_mode)?;
     bind_policy_builders(&lua, &state)?;
+    bind_task_queue(&lua, &state, capture_mode)?;
 
     lua.sandbox(true)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
@@ -234,20 +253,15 @@ pub(crate) fn evaluate_sandbox(
     );
 
     let elapsed_micros = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
-    let (plan, check_callbacks) =
-        state
-            .borrow_mut()
-            .build_plan(sources, config_digest, elapsed_micros)?;
-
     req_state.borrow_mut().cached.clear();
     drop(req_state);
+    let evaluated =
+        state
+            .borrow_mut()
+            .build_sandbox(lua, sources, config_digest, elapsed_micros)?;
     drop(state);
 
-    Ok(EvaluatedSandbox {
-        lua,
-        plan,
-        check_callbacks,
-    })
+    Ok(evaluated)
 }
 
 fn evaluate_referenced_packs(

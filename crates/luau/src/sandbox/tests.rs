@@ -288,3 +288,86 @@ fn luau_organize_imports_rejects_invalid_confidence_in_phase1() {
         "error should name min_sort_confidence: {err}"
     );
 }
+
+#[test]
+fn task_queue_block_and_phase2_resolver_parse_and_execute() {
+    use crate::worker::{Phase2Budget, TaskResolverRequest, run_task_queue_resolvers};
+
+    let dir = SandboxDir::new("task-queue");
+    dir.stage_fixture("task_queue_init.luau", ".kiban/init.luau");
+    dir.write(
+        "snapshot.json",
+        r#"{"rows":[{"id":"T-7","status":"active","criteria":["remove skip for arch/layers"]}]}"#,
+    );
+
+    let plan = evaluate_plan(dir.path(), &BuiltinPackSource).expect("task_queue plan");
+    assert!(plan.task_queue.is_enabled());
+    assert!(plan.task_queue.has_resolver);
+    assert_eq!(plan.task_queue.effective_sources(), vec!["queue.json"]);
+    assert_eq!(
+        plan.task_queue.schema.items_path.as_deref(),
+        Some("data.items")
+    );
+    assert_eq!(plan.task_queue.schema.id_field, "key");
+    assert_eq!(plan.task_queue.schema.status_field, "state");
+    assert_eq!(plan.task_queue.schema.criteria_field, "notes");
+    assert_eq!(plan.task_queue.on_closed_task, AuditLevel::Warn);
+    assert_eq!(
+        plan.task_queue.on_missing_removal_criteria,
+        AuditLevel::Warn
+    );
+    assert_eq!(plan.task_queue.require_task_for_rules, vec!["arch/*"]);
+    assert!(plan.task_queue.require_task_on_ignore);
+    assert_eq!(plan.task_queue.on_missing_source, AuditLevel::Warn);
+
+    let rows = run_task_queue_resolvers(&TaskResolverRequest {
+        repo_root: dir.path(),
+        plan: &plan,
+        pack_source: &BuiltinPackSource,
+        sources: &plan.task_queue.effective_sources(),
+        budget: Phase2Budget::default(),
+    })
+    .expect("run task resolver");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, "T-7");
+    assert_eq!(rows[0].status, "active");
+    assert_eq!(rows[0].criteria_text, "remove skip for arch/layers");
+}
+
+#[test]
+fn configure_task_queue_accepts_flat_schema_and_empty_tables() {
+    let dir = temp_repo(
+        "configure-task-queue",
+        indoc! {r#"
+            configure "task_queue" {
+              sources = { "queue.json" },
+              id_field = "key",
+              status_field = "state",
+              open_statuses = { "active" },
+              require_task_for_rules = {},
+            }
+        "#},
+    );
+    let plan = evaluate_plan(&dir, &BuiltinPackSource).expect("configure task_queue plan");
+    assert!(plan.task_queue.is_enabled());
+    assert_eq!(plan.task_queue.schema.id_field, "key");
+    assert_eq!(plan.task_queue.schema.status_field, "state");
+    assert!(plan.task_queue.schema.is_open_status("active"));
+    assert_eq!(plan.task_queue.require_task_for_rules, Vec::<String>::new());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[rstest]
+#[case::unknown_key("task_queue { nope = true }")]
+#[case::unknown_schema_key(r#"task_queue { schema = { bogus = "x" } }"#)]
+#[case::bad_audit(r#"task_queue { on_closed_task = "fatal" }"#)]
+#[case::empty_source(r#"task_queue { sources = { "" } }"#)]
+fn task_queue_block_rejects_invalid_settings(#[case] luau: &str) {
+    let dir = temp_repo("invalid-tq", luau);
+    let result = evaluate_plan(&dir, &BuiltinPackSource);
+    let _ = fs::remove_dir_all(&dir);
+    assert!(
+        result.is_err(),
+        "invalid task_queue config must fail: {luau}"
+    );
+}

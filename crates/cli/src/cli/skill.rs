@@ -52,6 +52,7 @@ pub(super) fn skill_doc() -> SkillDoc {
             "Evaluate active rules and Luau checks as JSON" => "kiban check --format json",
             "Run check with root ignore rules only, skipping nested ignore files" => "kiban check --no-nested-ignore",
             "Ingest offline SCIP and compiler JSON logs with SARIF output" => "kiban check --scip index.scip --compiler-json cargo:target/check.json --format sarif",
+            "Validate suppression task links against a local task manifest" => "kiban check --task-queue --task-source tasks.yaml",
             "Seed or prune count-ratchet suppressions" => "kiban check --suppress-all && kiban check --prune-suppressions",
             "Gate new findings against a git ref" => "kiban check --baseline-from-ref origin/main",
             "Run bounded git co-change and migration guards in strict CI" => "kiban check --changed --co-change --migration-guard --require-evidence",
@@ -139,7 +140,7 @@ pub(super) fn skill_doc() -> SkillDoc {
                         code("kiban fix")
                         "). Editing a nested "
                         code(".kibanignore")
-                        " resets only that folder subtree and refreshes open buffers in place."
+                        " resets only that folder subtree, and editing a task manifest rebuilds only that file's index and refreshes open buffers in place."
                     }
                     li {
                         "Manage trust for repository-local Phase 2 callbacks with "
@@ -280,6 +281,41 @@ pub(super) fn skill_doc() -> SkillDoc {
                         code("--on-missing-artifact") ", and "
                         code("--require-evidence")
                         " enforce BLAKE3 hash, mtime, and line-bound freshness checks."
+                    }
+                }
+            }
+        }
+
+        topic("task-queue") {
+            summary: "Suppression task-link validation against local manifests and Phase-2 resolvers",
+            aliases: ["tasks"],
+            keywords: ["suppression", "manifest", "trust"],
+
+            section("Local task manifests and audit gates") {
+                p {
+                    "Enable " code("task_queue { ... }")
+                    " to check every " code("task")
+                    " ID across root " code(".kiban/init.luau")
+                    " ignores, nested " code(".kibanignore")
+                    " files, and inline " code("kiban-disable")
+                    " comments against local YAML or JSON manifests."
+                }
+                ul {
+                    li {
+                        "Set " code(["sources", "schema", "on_unknown_task", "on_closed_task", "on_missing_removal_criteria", "removal_criteria_pattern", "require_task_for_rules", "require_task_on_ignore", "on_missing_source"])
+                        " in " code("task_queue { ... }") " or "
+                        code(r#"configure "task_queue" { ... }"#) "."
+                    }
+                    li {
+                        "Override from the CLI or environment with "
+                        code(["--task-queue", "--no-task-queue", "--task-source"])
+                        " (" code(["KIBAN_TASK_QUEUE", "KIBAN_TASK_SOURCE"]) ")."
+                    }
+                    li {
+                        "Optional Phase-2 " code("resolve = function(ctx) ... end")
+                        " hooks run in " code("kiban check")
+                        " and stay blocked in " code("kiban lsp")
+                        " until " code("kiban trust") " runs."
                     }
                 }
             }

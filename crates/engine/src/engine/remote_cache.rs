@@ -9,17 +9,81 @@ use std::{
 };
 
 use kiban_core::{
-    cache::{CacheSource, EvalCache, RemoteCache, RemoteCacheConfig, RemoteCacheWrite},
+    cache::{
+        CacheMode, CacheSource, EvalCache, RemoteCache, RemoteCacheConfig, RemoteCacheWrite,
+        default_cache_file,
+    },
     error::KibanError,
     fs_path::percent_decode,
+    plan::Plan,
+    private_io::ParentDirPolicy,
 };
 use tempfile::NamedTempFile;
 
-use super::{CacheState, CacheTarget, CheckOptions};
+use super::{CacheState, CheckOptions};
 use crate::files::FileScope;
 
 const MAX_REMOTE_CACHE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_REMOTE_CACHE_BYTES_STR: &str = "67108864";
+
+pub(super) struct CacheTarget {
+    pub path: PathBuf,
+    pub policy: ParentDirPolicy,
+}
+
+pub(super) struct CheckCacheHandles {
+    pub target: Option<CacheTarget>,
+    pub remote: Option<Box<dyn RemoteCache>>,
+    pub cache: EvalCache,
+    pub source: CacheSource,
+}
+
+pub(super) fn open_check_cache(
+    repo_root: &Path,
+    plan: &Plan,
+    options: &CheckOptions,
+) -> CheckCacheHandles {
+    let target = resolve_cache_target(repo_root, options);
+    let remote = (options.cache_mode == CacheMode::Enabled)
+        .then(|| options.remote_cache.as_ref().and_then(open_remote_cache))
+        .flatten();
+    let signing_key = options
+        .remote_cache
+        .as_ref()
+        .map(|cfg| cfg.signing_key.as_str())
+        .filter(|key| !key.trim().is_empty());
+    let (cache, source) = load_eval_cache(
+        target.as_ref().map(|entry| entry.path.as_path()),
+        remote.as_deref(),
+        &plan.config_digest,
+        signing_key,
+    );
+    CheckCacheHandles {
+        target,
+        remote,
+        cache,
+        source,
+    }
+}
+
+fn resolve_cache_target(repo_root: &Path, options: &CheckOptions) -> Option<CacheTarget> {
+    match options.cache_mode {
+        CacheMode::Enabled => options
+            .cache_file
+            .clone()
+            .map(|path| CacheTarget {
+                path,
+                policy: ParentDirPolicy::PreserveExisting,
+            })
+            .or_else(|| {
+                default_cache_file(repo_root).map(|path| CacheTarget {
+                    path,
+                    policy: ParentDirPolicy::EnforcePrivate,
+                })
+            }),
+        CacheMode::Disabled => None,
+    }
+}
 
 pub(super) fn load_eval_cache(
     cache_path: Option<&Path>,

@@ -14,7 +14,7 @@ use kiban_arch::{
 };
 use kiban_core::{
     cache::CacheMode,
-    plan::{EditPlan, HistoryCliOverrides, NestedIgnoreOverride, Plan},
+    plan::{EditPlan, HistoryCliOverrides, NestedIgnoreOverride, Plan, TaskQueueOverride},
 };
 use kiban_duplicates::refactor::RefactorConfig;
 use kiban_engine::{
@@ -109,6 +109,8 @@ fn run_tool_check(
         on_missing_reason: None,
         on_unused_disable: None,
         nested_ignore: NestedIgnoreOverride::default(),
+        task_queue: TaskQueueOverride::default(),
+        extra_task_rows: Vec::new(),
         ratchet_mode: RatchetMode::Check,
         timings: false,
         baseline_from_ref: baseline_from_ref.clone(),

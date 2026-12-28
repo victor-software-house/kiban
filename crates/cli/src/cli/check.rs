@@ -15,7 +15,7 @@ use kiban_core::{
     pack::{CompositePackSource, PackSource},
     plan::{
         ArtifactsCliOverrides, AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, HistoryCliOverrides,
-        NestedIgnoreOverride, Plan, TargetOs,
+        NestedIgnoreOverride, Plan, ResolvedTaskRow, TargetOs, TaskQueueOverride,
     },
 };
 use kiban_engine::{
@@ -28,7 +28,10 @@ use kiban_engine::{
 };
 use kiban_luau::{
     sandbox::evaluate_plan,
-    worker::{LuauCheckRequest, Phase2Budget, run_luau_checks},
+    worker::{
+        LuauCheckRequest, Phase2Budget, TaskResolverRequest, run_luau_checks,
+        run_task_queue_resolvers,
+    },
 };
 
 use super::{
@@ -95,22 +98,22 @@ pub(super) fn run_check_cmd(
     };
 
     let nested_ignore = args.nested_ignore.resolve_override()?;
+    let task_queue = args.task_queue.resolve_override()?;
+    let extra_task_rows = resolve_cli_task_rows(&repo_root, &plan, &pack_source, &task_queue)?;
     if args.history.co_change_window == Some(0) {
         return Err(usage_error("--co-change-window must be an integer >= 1"));
     }
     let options = build_check_options(
         args,
-        scope.clone(),
-        selectors.clone(),
-        nested_ignore.clone(),
-        artifacts_override.clone(),
+        CheckRuntimeInputs {
+            scope: scope.clone(),
+            selectors: selectors.clone(),
+            nested_ignore: nested_ignore.clone(),
+            artifacts_override: artifacts_override.clone(),
+            task_queue,
+            extra_task_rows,
+        },
     )?;
-    let history_overrides = HistoryCliOverrides::from(args.history);
-    let evidence_policy = if args.require_evidence {
-        EvidencePolicy::RequireStrict
-    } else {
-        EvidencePolicy::FromConfig
-    };
 
     let mut report = run_check(&repo_root, &plan, &options)?;
 
@@ -146,10 +149,14 @@ pub(super) fn run_check_cmd(
     let preloaded_artifacts = report.loaded_artifacts.take();
     let arch_opts = ArchCheckOptions {
         diff_target,
-        history: history_overrides,
+        history: HistoryCliOverrides::from(args.history),
         artifacts_override: artifacts_override.as_ref(),
         preloaded_artifacts: preloaded_artifacts.as_deref(),
-        evidence_policy,
+        evidence_policy: if args.require_evidence {
+            EvidencePolicy::RequireStrict
+        } else {
+            EvidencePolicy::FromConfig
+        },
     };
     run_arch_for_check(&repo_root, &plan, &selectors, &arch_opts, &mut report)?;
     report.loaded_artifacts = preloaded_artifacts;
@@ -162,13 +169,38 @@ pub(super) fn run_check_cmd(
     }))
 }
 
-fn build_check_options(
-    args: &CheckArgs,
+fn resolve_cli_task_rows(
+    repo_root: &Path,
+    plan: &Plan,
+    pack_source: &dyn PackSource,
+    task_override: &TaskQueueOverride,
+) -> Result<Vec<ResolvedTaskRow>> {
+    let mut effective = plan.task_queue.clone();
+    effective.apply_cli_override(task_override)?;
+    if !effective.is_enabled() || !effective.has_resolver {
+        return Ok(Vec::new());
+    }
+    let sources = effective.effective_sources();
+    let rows = run_task_queue_resolvers(&TaskResolverRequest {
+        repo_root,
+        plan,
+        pack_source,
+        sources: &sources,
+        budget: Phase2Budget::default(),
+    })?;
+    Ok(rows)
+}
+
+struct CheckRuntimeInputs {
     scope: FileScope,
     selectors: Vec<Selector>,
     nested_ignore: NestedIgnoreOverride,
     artifacts_override: Option<ArtifactsCliOverrides>,
-) -> Result<CheckOptions> {
+    task_queue: TaskQueueOverride,
+    extra_task_rows: Vec<ResolvedTaskRow>,
+}
+
+fn build_check_options(args: &CheckArgs, inputs: CheckRuntimeInputs) -> Result<CheckOptions> {
     let cache_mode = if args.no_cache { CacheMode::Disabled } else { CacheMode::Enabled };
     let cache_write = if args.cache_write {
         RemoteCacheWrite::ReadWrite
@@ -190,18 +222,20 @@ fn build_check_options(
     };
 
     let options = CheckOptions::builder()
-        .scope(scope)
+        .scope(inputs.scope)
         .cache_mode(cache_mode)
         .maybe_cache_file(args.cache_file.clone())
         .maybe_remote_cache(remote_cache)
-        .selectors(selectors)
+        .selectors(inputs.selectors)
         .maybe_on_unused_ignore(on_unused_ignore)
         .maybe_on_missing_reason(on_missing_reason)
         .maybe_on_unused_disable(on_unused_disable)
-        .nested_ignore(nested_ignore)
+        .nested_ignore(inputs.nested_ignore)
+        .task_queue(inputs.task_queue)
+        .extra_task_rows(inputs.extra_task_rows)
         .ratchet_mode(ratchet_mode)
         .maybe_baseline_from_ref(args.baseline_from_ref.clone())
-        .maybe_artifacts_override(artifacts_override);
+        .maybe_artifacts_override(inputs.artifacts_override);
     let options = if args.generated {
         options.include_generated()
     } else {

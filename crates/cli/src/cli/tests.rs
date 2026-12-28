@@ -303,3 +303,72 @@ fn check_artifact_flags_repeat_and_override_config_order() {
         "CLI --on-missing-artifact overrides Luau error"
     );
 }
+
+#[test]
+fn task_queue_cli_flags_and_env_bindings_validate_properly() {
+    let parsed = Cli::try_parse_from([
+        "kiban",
+        "check",
+        "--task-queue",
+        "--task-source",
+        "tasks.yaml",
+        "--task-source",
+        "queue.json",
+    ])
+    .expect("parse task-queue flags");
+    let Command::Check(args) = parsed.command else {
+        panic!("expected check subcommand");
+    };
+    let ov = args.task_queue.resolve_override().expect("valid override");
+    assert_eq!(ov.toggle, GuardToggle::ForceOn);
+    assert_eq!(ov.sources, vec!["tasks.yaml", "queue.json"]);
+
+    let disabled =
+        Cli::try_parse_from(["kiban", "check", "--no-task-queue"]).expect("parse --no-task-queue");
+    let Command::Check(dis_args) = disabled.command else {
+        panic!("expected check subcommand");
+    };
+    assert_eq!(
+        dis_args
+            .task_queue
+            .resolve_override()
+            .expect("valid disable")
+            .toggle,
+        GuardToggle::ForceOff
+    );
+
+    assert!(
+        Cli::try_parse_from(["kiban", "check", "--task-queue", "--no-task-queue"]).is_err(),
+        "--task-queue and --no-task-queue must conflict"
+    );
+
+    let bad = Cli::try_parse_from(["kiban", "check", "--task-source", "  "])
+        .expect("clap parses string before validation");
+    let Command::Check(bad_args) = bad.command else {
+        panic!("expected check subcommand");
+    };
+    assert!(
+        bad_args.task_queue.resolve_override().is_err(),
+        "blank --task-source must fail validation"
+    );
+
+    let cmd = Cli::command();
+    let check_cmd = cmd.find_subcommand("check").expect("check subcommand");
+    let enable_env = check_cmd
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("task-queue"))
+        .and_then(|arg| arg.get_env())
+        .and_then(|val| val.to_str());
+    let source_env = check_cmd
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("task-source"))
+        .and_then(|arg| arg.get_env())
+        .and_then(|val| val.to_str());
+    let disable_env = check_cmd
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("no-task-queue"))
+        .and_then(|arg| arg.get_env());
+    assert_eq!(enable_env, Some("KIBAN_TASK_QUEUE"));
+    assert_eq!(source_env, Some("KIBAN_TASK_SOURCE"));
+    assert_eq!(disable_env, None, "--no-task-queue stays unbound from env");
+}

@@ -77,6 +77,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `no-lsp`                  | `boolean` | no       | Disable external language server attachment; default: false                                                                  |
 | `no-migration-guard`      | `boolean` | no       | Disable unfinished-migration guards; default: false                                                                          |
 | `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false                                       |
+| `no-task-queue`           | `boolean` | no       | Skip task-link checks even when enabled in config; default: false                                                            |
 | `on-missing-artifact`     | `string`  | no       | Override missing-artifact policy (`ignore`, `warn`, or `error`)                                                              |
 | `on-missing-reason`       | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                                                           |
 | `on-stale-artifact`       | `string`  | no       | Override stale-artifact policy (`ignore`, `warn`, or `error`)                                                                |
@@ -90,24 +91,29 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `scip`                    | `array`   | no       | Offline `index.scip` path or glob (repeatable)                                                                               |
 | `selectors`               | `array`   | no       | Optional rule, check, or group selectors (for example `rust/*`)                                                              |
 | `suppress-all`            | `boolean` | no       | Record current finding counts into `.kiban/suppressions.toml`; default: false                                                |
+| `task-queue`              | `boolean` | no       | Check task links against local task files; default: false                                                                    |
+| `task-source`             | `array`   | no       | Local YAML or JSON task file path.<br><br>Pass this flag more than once to override `task_queue.sources`.                    |
 | `timings`                 | `boolean` | no       | Include per-rule timing totals in microseconds; default: false                                                               |
 
 #### `kiban fix`
 
-| Key                       | Type      | Required | Details                                                                                           |
-| ------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- |
-| `changed`                 | `boolean` | no       | Fix only files changed against the default branch; default: false                                 |
-| `dir`                     | `string`  | no       | Repo root path (defaults to current dir)                                                          |
-| `dry-run`                 | `boolean` | no       | Preview edits as unified diffs without writing files to disk; default: false                      |
-| `import-groups`           | `string`  | no       | Import grouping strategy (`preserve_blank_lines` or `rules`)                                      |
-| `import-sort`             | `string`  | no       | Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`) |
-| `min-confidence`          | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits                                  |
-| `nested-ignore`           | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false             |
-| `nested-ignore-file`      | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)                      |
-| `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                             |
-| `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false            |
-| `organize-imports`        | `boolean` | no       | Organize imports using style-preserving grouping and sort detection; default: false               |
-| `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                                 |
+| Key                       | Type      | Required | Details                                                                                                   |
+| ------------------------- | --------- | -------- | --------------------------------------------------------------------------------------------------------- |
+| `changed`                 | `boolean` | no       | Fix only files changed against the default branch; default: false                                         |
+| `dir`                     | `string`  | no       | Repo root path (defaults to current dir)                                                                  |
+| `dry-run`                 | `boolean` | no       | Preview edits as unified diffs without writing files to disk; default: false                              |
+| `import-groups`           | `string`  | no       | Import grouping strategy (`preserve_blank_lines` or `rules`)                                              |
+| `import-sort`             | `string`  | no       | Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`)         |
+| `min-confidence`          | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits                                          |
+| `nested-ignore`           | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false                     |
+| `nested-ignore-file`      | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)                              |
+| `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                                     |
+| `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false                    |
+| `no-task-queue`           | `boolean` | no       | Skip task-link checks even when enabled in config; default: false                                         |
+| `organize-imports`        | `boolean` | no       | Organize imports using style-preserving grouping and sort detection; default: false                       |
+| `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                                         |
+| `task-queue`              | `boolean` | no       | Check task links against local task files; default: false                                                 |
+| `task-source`             | `array`   | no       | Local YAML or JSON task file path.<br><br>Pass this flag more than once to override `task_queue.sources`. |
 
 #### `kiban commit-msg`
 
@@ -151,16 +157,19 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban lsp`
 
-| Key                             | Type      | Required | Details                                                                                   |
-| ------------------------------- | --------- | -------- | ----------------------------------------------------------------------------------------- |
-| `debounce-ms`                   | `integer` | no       | Debounce delay in milliseconds before cross-file peer refresh runs                        |
-| `dir`                           | `string`  | no       | Repo root overriding LSP `workspaceFolders` or `rootUri`                                  |
-| `nested-ignore`                 | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false     |
-| `nested-ignore-file`            | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)              |
-| `nested-ignore-max-depth`       | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                     |
-| `no-nested-ignore`              | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false    |
-| `no-skip-peers-on-syntax-error` | `boolean` | no       | Run cross-file peer checks even while the active buffer has syntax errors; default: false |
-| `quiet`                         | `boolean` | no       | Suppress successful pretty output; default: false                                         |
+| Key                             | Type      | Required | Details                                                                                                   |
+| ------------------------------- | --------- | -------- | --------------------------------------------------------------------------------------------------------- |
+| `debounce-ms`                   | `integer` | no       | Debounce delay in milliseconds before cross-file peer refresh runs                                        |
+| `dir`                           | `string`  | no       | Repo root overriding LSP `workspaceFolders` or `rootUri`                                                  |
+| `nested-ignore`                 | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false                     |
+| `nested-ignore-file`            | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)                              |
+| `nested-ignore-max-depth`       | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                                     |
+| `no-nested-ignore`              | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false                    |
+| `no-skip-peers-on-syntax-error` | `boolean` | no       | Run cross-file peer checks even while the active buffer has syntax errors; default: false                 |
+| `no-task-queue`                 | `boolean` | no       | Skip task-link checks even when enabled in config; default: false                                         |
+| `quiet`                         | `boolean` | no       | Suppress successful pretty output; default: false                                                         |
+| `task-queue`                    | `boolean` | no       | Check task links against local task files; default: false                                                 |
+| `task-source`                   | `array`   | no       | Local YAML or JSON task file path.<br><br>Pass this flag more than once to override `task_queue.sources`. |
 
 #### `kiban mcp`
 
@@ -344,6 +353,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | Evaluate active rules and Luau checks as JSON                          | `kiban check --format json`                                                                          |
 | Run check with root ignore rules only, skipping nested ignore files    | `kiban check --no-nested-ignore`                                                                     |
 | Ingest offline SCIP and compiler JSON logs with SARIF output           | `kiban check --scip index.scip --compiler-json cargo:target/check.json --format sarif`               |
+| Validate suppression task links against a local task manifest          | `kiban check --task-queue --task-source tasks.yaml`                                                  |
 | Seed or prune count-ratchet suppressions                               | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
 | Gate new findings against a git ref                                    | `kiban check --baseline-from-ref origin/main`                                                        |
 | Run bounded git co-change and migration guards in strict CI            | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
@@ -374,12 +384,13 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Topics
 
-| Topic       | Command                 | Summary                                                                       |
-| ----------- | ----------------------- | ----------------------------------------------------------------------------- |
-| `packs`     | `kiban skill packs`     | External pack search paths, @std precedence, and plan inspection              |
-| `ide`       | `kiban skill ide`       | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
-| `ignore`    | `kiban skill ignore`    | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
-| `artifacts` | `kiban skill artifacts` | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates  |
+| Topic        | Command                  | Summary                                                                        |
+| ------------ | ------------------------ | ------------------------------------------------------------------------------ |
+| `packs`      | `kiban skill packs`      | External pack search paths, @std precedence, and plan inspection               |
+| `ide`        | `kiban skill ide`        | IDE setup, LSP server, callback trust, Git hooks, and MCP                      |
+| `ignore`     | `kiban skill ignore`     | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates  |
+| `artifacts`  | `kiban skill artifacts`  | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates   |
+| `task-queue` | `kiban skill task-queue` | Suppression task-link validation against local manifests and Phase-2 resolvers |
 
 ## Topic: packs
 
@@ -406,7 +417,7 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 ### IDE setup and LSP server
 
 - Run `kiban ide setup --json` to regenerate merged Luau type declarations and the baseline JSON Schema.
-- Start the language server over stdio with `kiban lsp [--dir <path>]` (supports `source.organizeImports` code actions matching `kiban check` and `kiban fix`). Editing a nested `.kibanignore` resets only that folder subtree and refreshes open buffers in place.
+- Start the language server over stdio with `kiban lsp [--dir <path>]` (supports `source.organizeImports` code actions matching `kiban check` and `kiban fix`). Editing a nested `.kibanignore` resets only that folder subtree, and editing a task manifest rebuilds only that file's index and refreshes open buffers in place.
 - Manage trust for repository-local Phase 2 callbacks with `kiban trust`, `kiban trust --status`, `kiban trust --list`, and `kiban trust --revoke`.
 
 ### Git hooks and MCP
@@ -444,5 +455,17 @@ Configure offline artifact ingestion in `.kiban/init.luau` under `artifacts { ..
 - `--lookup-table <path>` and `artifacts.lookup_tables` load compact JSON symbol and subtype lookup tables.
 - `--compiler-json <format>:<path>` and `artifacts.compiler_json` ingest `cargo`, `tsc`, `go`, `custom` JSON diagnostic logs through ignores, inline disables, `.kiban/baseline.toml` (`[diagnostics]`), and `--format sarif`.
 - `--on-stale-artifact`, `--on-missing-artifact`, and `--require-evidence` enforce BLAKE3 hash, mtime, and line-bound freshness checks.
+
+## Topic: task-queue
+
+Suppression task-link validation against local manifests and Phase-2 resolvers
+
+### Local task manifests and audit gates
+
+Enable `task_queue { ... }` to check every `task` ID across root `.kiban/init.luau` ignores, nested `.kibanignore` files, and inline `kiban-disable` comments against local YAML or JSON manifests.
+
+- Set `sources`, `schema`, `on_unknown_task`, `on_closed_task`, `on_missing_removal_criteria`, `removal_criteria_pattern`, `require_task_for_rules`, `require_task_on_ignore`, `on_missing_source` in `task_queue { ... }` or `configure "task_queue" { ... }`.
+- Override from the CLI or environment with `--task-queue`, `--no-task-queue`, `--task-source` (`KIBAN_TASK_QUEUE`, `KIBAN_TASK_SOURCE`).
+- Optional Phase-2 `resolve = function(ctx) ... end` hooks run in `kiban check` and stay blocked in `kiban lsp` until `kiban trust` runs.
 
 [kiban:skill] end of guide v<VERSION>

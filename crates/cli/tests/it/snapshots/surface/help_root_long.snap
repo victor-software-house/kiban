@@ -94,6 +94,8 @@ Examples
 │ logs with SARIF output                ┆ --compiler-json                      │
 │                                       ┆ cargo:target/check.json --format     │
 │                                       ┆ sarif                                │
+│ Validate suppression task links       ┆ kiban check --task-queue             │
+│ against a local task manifest         ┆ --task-source tasks.yaml             │
 │ Seed or prune count-ratchet           ┆ kiban check --suppress-all && kiban  │
 │ suppressions                          ┆ check --prune-suppressions           │
 │ Gate new findings against a git ref   ┆ kiban check --baseline-from-ref      │

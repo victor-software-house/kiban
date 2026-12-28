@@ -1,6 +1,7 @@
 //! Count-ratchet suppressions stored in `.kiban/suppressions.toml` keyed by
 //! `(file, rule, count)`.
 
+pub mod task_queue;
 #[cfg(test)]
 mod tests;
 

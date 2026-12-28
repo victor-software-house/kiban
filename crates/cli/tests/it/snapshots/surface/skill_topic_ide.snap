@@ -9,7 +9,7 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 ## IDE setup and LSP server
 
 - Run `kiban ide setup --json` to regenerate merged Luau type declarations and the baseline JSON Schema.
-- Start the language server over stdio with `kiban lsp [--dir <path>]` (supports `source.organizeImports` code actions matching `kiban check` and `kiban fix`). Editing a nested `.kibanignore` resets only that folder subtree and refreshes open buffers in place.
+- Start the language server over stdio with `kiban lsp [--dir <path>]` (supports `source.organizeImports` code actions matching `kiban check` and `kiban fix`). Editing a nested `.kibanignore` resets only that folder subtree, and editing a task manifest rebuilds only that file's index and refreshes open buffers in place.
 - Manage trust for repository-local Phase 2 callbacks with `kiban trust`, `kiban trust --status`, `kiban trust --list`, and `kiban trust --revoke`.
 
 ## Git hooks and MCP

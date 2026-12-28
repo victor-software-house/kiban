@@ -5,10 +5,11 @@ use super::{
     AuditLevel, CheckSpec, CoChangeAllowPair, ComponentSpec, DEFAULT_CO_CHANGE_WINDOW_COMMITS,
     DEFAULT_HEURISTIC_WINDOW_COMMITS, DEFAULT_MAX_FILES_PER_COMMIT, DEFAULT_MAX_REMAINING_REPORT,
     DEFAULT_MIN_CO_CHANGE_CONFIDENCE, DEFAULT_MIN_CO_CHANGE_COUNT, DEFAULT_MIN_HISTORY_COMMITS,
-    DEFAULT_MIN_MIGRATED_SITES, DEFAULT_NESTED_IGNORE_FILENAME, GuardToggle, HistoryCliOverrides,
-    HistoryConfig, IgnoreConfig, LspPolicyConfig, MigrationRule, NestedIgnoreOverride, OverlaySpec,
-    Plan, PlanFilter, ProfileSpec, Severity, SizeBudgetOverride, TargetOs, ToolAdapterSpec,
-    validate_metadata_key, validate_nested_filename,
+    DEFAULT_MIN_MIGRATED_SITES, DEFAULT_NESTED_IGNORE_FILENAME, DEFAULT_TASK_QUEUE_SOURCE,
+    GuardToggle, HistoryCliOverrides, HistoryConfig, IgnoreConfig, LspPolicyConfig, MigrationRule,
+    NestedIgnoreOverride, OverlaySpec, Plan, PlanFilter, ProfileSpec, Severity, SizeBudgetOverride,
+    TargetOs, TaskQueueConfig, TaskQueueOverride, ToolAdapterSpec, validate_metadata_key,
+    validate_nested_filename,
 };
 use crate::error::KibanError;
 
@@ -626,5 +627,79 @@ fn metadata_key_validation(#[case] raw: &str, #[case] expected: Option<&str>) {
         validate_metadata_key(raw).ok().as_deref(),
         expected,
         "metadata key validation for {raw:?}"
+    );
+}
+
+#[test]
+fn task_queue_config_defaults_custom_schema_and_empty_luau_tables() {
+    let defaults = TaskQueueConfig::default();
+    assert!(!defaults.is_enabled(), "disabled by default");
+    assert_eq!(
+        defaults.effective_sources(),
+        vec![DEFAULT_TASK_QUEUE_SOURCE],
+        "default source path"
+    );
+    assert_eq!(defaults.on_unknown_task, AuditLevel::Error);
+    assert_eq!(defaults.on_closed_task, AuditLevel::Error);
+    assert_eq!(defaults.on_missing_removal_criteria, AuditLevel::Ignore);
+    assert_eq!(defaults.on_missing_source, AuditLevel::Error);
+    assert!(defaults.schema.is_open_status("open"));
+    assert!(defaults.schema.is_open_status("IN_PROGRESS"));
+    assert!(!defaults.schema.is_open_status("done"));
+    assert!(!defaults.schema.is_open_status("unknown_state"));
+
+    let mut cfg = TaskQueueConfig::default();
+    cfg.apply_json_override(&json!({
+        "sources": ["queue.json"],
+        "schema": {
+            "items_path": "sprint.items",
+            "id_field": "key",
+            "status_field": "state",
+            "criteria_field": "removal",
+            "open_statuses": ["active"],
+            "closed_statuses": {},
+        },
+        "on_missing_removal_criteria": "warn",
+        "require_task_for_rules": {},
+        "require_task_on_ignore": true,
+    }))
+    .expect("valid custom task_queue override with empty Luau tables");
+
+    assert!(
+        cfg.is_enabled(),
+        "setting sources auto-enables task_queue when enabled is unset"
+    );
+    assert_eq!(cfg.effective_sources(), vec!["queue.json"]);
+    assert_eq!(cfg.schema.items_path.as_deref(), Some("sprint.items"));
+    assert_eq!(cfg.schema.id_field, "key");
+    assert_eq!(cfg.schema.status_field, "state");
+    assert_eq!(cfg.schema.criteria_field, "removal");
+    assert!(cfg.schema.is_open_status("active"));
+    assert!(!cfg.schema.is_open_status("open"));
+    assert_eq!(cfg.schema.closed_statuses, Vec::<String>::new());
+    assert_eq!(cfg.require_task_for_rules, Vec::<String>::new());
+    assert!(cfg.require_task_on_ignore);
+
+    cfg.apply_cli_override(&TaskQueueOverride {
+        toggle: GuardToggle::ForceOff,
+        sources: vec!["override.yaml".to_owned()],
+    })
+    .expect("CLI ForceOff override");
+    assert!(!cfg.is_enabled(), "--no-task-queue disables task_queue");
+    assert_eq!(cfg.effective_sources(), vec!["override.yaml"]);
+}
+
+#[rstest]
+#[case::unknown_key(json!({"unknown_field": true}))]
+#[case::non_empty_table_as_vec(json!({"sources": {"bad": "map"}}))]
+#[case::empty_source(json!({"sources": ["  "]}))]
+#[case::empty_id_field(json!({"schema": {"id_field": ""}}))]
+#[case::empty_rule_glob(json!({"require_task_for_rules": [""]}))]
+#[case::non_object(json!("bad"))]
+fn task_queue_config_rejects_invalid_overrides(#[case] payload: serde_json::Value) {
+    let mut cfg = TaskQueueConfig::default();
+    assert!(
+        cfg.apply_json_override(&payload).is_err(),
+        "invalid task_queue override must fail: {payload}"
     );
 }

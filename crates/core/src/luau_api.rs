@@ -87,6 +87,8 @@ pub mod phase1 {
     pub const ARTIFACTS: &str = "artifacts";
     /// Global `organize_imports { ... }`.
     pub const ORGANIZE_IMPORTS: &str = "organize_imports";
+    /// Global `task_queue { ... }`.
+    pub const TASK_QUEUE: &str = "task_queue";
 
     /// Keys accepted by `RepoSpec`.
     pub mod repo {
@@ -298,6 +300,44 @@ pub mod phase1 {
         /// Ordered avoided path globs.
         pub const AVOIDED_PATHS: &str = "avoided_paths";
     }
+
+    /// Keys accepted by `TaskQueueSpec` and `TaskQueueSchemaSpec`.
+    pub mod task_queue {
+        /// Explicit enable toggle.
+        pub const ENABLED: &str = "enabled";
+        /// Local YAML or JSON task manifest paths.
+        pub const SOURCES: &str = "sources";
+        /// Nested field and status mapping schema.
+        pub const SCHEMA: &str = "schema";
+        /// Dot-path to the task array inside a manifest.
+        pub const ITEMS_PATH: &str = "items_path";
+        /// Field name for each task ID.
+        pub const ID_FIELD: &str = "id_field";
+        /// Field name for each task status.
+        pub const STATUS_FIELD: &str = "status_field";
+        /// Field name for removal or acceptance notes.
+        pub const CRITERIA_FIELD: &str = "criteria_field";
+        /// Status labels considered open.
+        pub const OPEN_STATUSES: &str = "open_statuses";
+        /// Status labels considered closed.
+        pub const CLOSED_STATUSES: &str = "closed_statuses";
+        /// Audit level when a cited task ID is missing from all sources.
+        pub const ON_UNKNOWN_TASK: &str = "on_unknown_task";
+        /// Audit level when a cited task is closed.
+        pub const ON_CLOSED_TASK: &str = "on_closed_task";
+        /// Audit level when an open task lacks removal criteria.
+        pub const ON_MISSING_REMOVAL_CRITERIA: &str = "on_missing_removal_criteria";
+        /// Optional regex checked against task criteria text.
+        pub const REMOVAL_CRITERIA_PATTERN: &str = "removal_criteria_pattern";
+        /// Rule IDs or globs requiring a task link on inline disables.
+        pub const REQUIRE_TASK_FOR_RULES: &str = "require_task_for_rules";
+        /// Require a task link on root and nested ignore entries.
+        pub const REQUIRE_TASK_ON_IGNORE: &str = "require_task_on_ignore";
+        /// Audit level when a configured manifest file is missing.
+        pub const ON_MISSING_SOURCE: &str = "on_missing_source";
+        /// Optional Phase-2 Luau resolver callback returning task rows.
+        pub const RESOLVE: &str = "resolve";
+    }
 }
 
 /// Phase 2 host globals, methods, and payload keys.
@@ -417,6 +457,30 @@ pub mod phase2 {
         pub const NOTE: &str = "note";
     }
 
+    /// Keys passed in `TaskResolverContext`.
+    pub mod task_resolver_ctx {
+        /// Repo root folder path.
+        pub const ROOT: &str = "root";
+        /// Configured local manifest paths.
+        pub const SOURCES: &str = "sources";
+    }
+
+    /// Keys returned in `TaskRow`.
+    pub mod task_row {
+        /// Task identifier.
+        pub const ID: &str = "id";
+        /// Task status label.
+        pub const STATUS: &str = "status";
+        /// Removal or acceptance criteria text.
+        pub const CRITERIA: &str = "criteria";
+        /// Alternate criteria key matching manifest default.
+        pub const ACCEPTANCE_CRITERIA: &str = "acceptance_criteria";
+        /// Optional source label shown in diagnostics.
+        pub const SOURCE: &str = "source";
+        /// Optional 1-indexed line number in the backing snapshot.
+        pub const LINE: &str = "line";
+    }
+
     /// Methods on `SyntaxNode`.
     pub mod syntax_node {
         /// Returns UTF-8 text for the node.
@@ -507,6 +571,11 @@ pub const PHASE1_FUNCTIONS: &[LuauFunctionDecl] = &[
     LuauFunctionDecl {
         name: phase1::ORGANIZE_IMPORTS,
         params: "spec: OrganizeImportsSpec",
+        returns: "()",
+    },
+    LuauFunctionDecl {
+        name: phase1::TASK_QUEUE,
+        params: "spec: TaskQueueSpec",
         returns: "()",
     },
 ];

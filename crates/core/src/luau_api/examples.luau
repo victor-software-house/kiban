@@ -19,6 +19,25 @@ sanity {
   max_total_per_file = 50,
 }
 
+task_queue {
+  enabled = true,
+  sources = { "tasks.yaml" },
+  schema = {
+    items_path = "tasks",
+    id_field = "id",
+    status_field = "status",
+    criteria_field = "acceptance_criteria",
+    open_statuses = { "open", "queued", "in_progress", "blocked" },
+    closed_statuses = { "done", "closed", "cancelled", "wontfix" },
+  },
+  on_unknown_task = "error",
+  on_closed_task = "error",
+  on_missing_removal_criteria = "warn",
+  require_task_for_rules = { "arch/*" },
+  require_task_on_ignore = false,
+  on_missing_source = "error",
+}
+
 size_budget {
   compressed_max_bytes = 3950000,
   unpacked_max_bytes = 12000000,

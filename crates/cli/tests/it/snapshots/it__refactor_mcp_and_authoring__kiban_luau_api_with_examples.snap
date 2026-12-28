@@ -161,6 +161,48 @@ export type OrganizeImportsSpec = {
         auto_import: AutoImportSpec?,
 }
 
+export type TaskQueueSchemaSpec = {
+        items_path: string?,
+        id_field: string?,
+        status_field: string?,
+        criteria_field: string?,
+        open_statuses: { string }?,
+        closed_statuses: { string }?,
+}
+
+export type TaskResolverContext = {
+        root: string,
+        sources: { string },
+}
+
+export type TaskRow = {
+        id: string,
+        status: string,
+        criteria: StringOrList?,
+        source: string?,
+        line: number?,
+}
+
+export type TaskQueueSpec = {
+        enabled: boolean?,
+        sources: StringOrList?,
+        schema: TaskQueueSchemaSpec?,
+        items_path: string?,
+        id_field: string?,
+        status_field: string?,
+        criteria_field: string?,
+        open_statuses: { string }?,
+        closed_statuses: { string }?,
+        on_unknown_task: AuditLevel?,
+        on_closed_task: AuditLevel?,
+        on_missing_removal_criteria: AuditLevel?,
+        removal_criteria_pattern: string?,
+        require_task_for_rules: StringOrList?,
+        require_task_on_ignore: boolean?,
+        on_missing_source: AuditLevel?,
+        resolve: ((ctx: TaskResolverContext) -> { TaskRow })?,
+}
+
 export type SyntaxNode = {
         text: (self: SyntaxNode) -> string,
         line_count: (self: SyntaxNode) -> number,
@@ -225,6 +267,7 @@ declare function ignore(entries: { string | IgnoreSpec } & IgnoreOptions): ()
 declare function sanity(spec: SanitySpec): ()
 declare function artifacts(spec: ArtifactsSpec): ()
 declare function organize_imports(spec: OrganizeImportsSpec): ()
+declare function task_queue(spec: TaskQueueSpec): ()
 
 declare git: GitApi
 declare fs: FsApi
@@ -254,6 +297,25 @@ ignore {
 sanity {
   max_per_rule_per_file = 20,
   max_total_per_file = 50,
+}
+
+task_queue {
+  enabled = true,
+  sources = { "tasks.yaml" },
+  schema = {
+    items_path = "tasks",
+    id_field = "id",
+    status_field = "status",
+    criteria_field = "acceptance_criteria",
+    open_statuses = { "open", "queued", "in_progress", "blocked" },
+    closed_statuses = { "done", "closed", "cancelled", "wontfix" },
+  },
+  on_unknown_task = "error",
+  on_closed_task = "error",
+  on_missing_removal_criteria = "warn",
+  require_task_for_rules = { "arch/*" },
+  require_task_on_ignore = false,
+  on_missing_source = "error",
 }
 
 size_budget {

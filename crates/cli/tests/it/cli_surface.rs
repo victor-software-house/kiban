@@ -316,6 +316,7 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
             "ctl://kiban/skill/ide",
             "ctl://kiban/skill/ignore",
             "ctl://kiban/skill/packs",
+            "ctl://kiban/skill/task-queue",
         ],
         "MCP resources must expose catalog, plan, skill, and skill topics"
     );

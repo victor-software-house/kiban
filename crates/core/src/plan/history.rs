@@ -1,15 +1,10 @@
 //! Config types for git co-change checks, migration guards, and shallow
 //! clones.
 
-use std::{fmt, marker::PhantomData};
-
-use serde::{
-    Deserialize, Deserializer, Serialize,
-    de::{Error as DeError, IgnoredAny, MapAccess, SeqAccess, Visitor},
-};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{AuditLevel, Plan};
+use super::{AuditLevel, Plan, overlay::deserialize_luau_vec};
 use crate::error::KibanError;
 
 /// Default commit cap for co-change mining (`500`).
@@ -381,39 +376,4 @@ impl HistoryConfig {
 
         Ok(())
     }
-}
-
-fn deserialize_luau_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    struct LuauVecVisitor<T>(PhantomData<T>);
-
-    impl<'de, T: Deserialize<'de>> Visitor<'de> for LuauVecVisitor<T> {
-        type Value = Vec<T>;
-
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a sequence or empty Luau table")
-        }
-
-        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-            let mut items = Vec::new();
-            while let Some(entry) = seq.next_element()? {
-                items.push(entry);
-            }
-            Ok(items)
-        }
-
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            if let Some((key, _)) = map.next_entry::<String, IgnoredAny>()? {
-                return Err(DeError::custom(format!(
-                    "expected list, found table with key `{key}`"
-                )));
-            }
-            Ok(Vec::new())
-        }
-    }
-
-    deserializer.deserialize_any(LuauVecVisitor(PhantomData))
 }
