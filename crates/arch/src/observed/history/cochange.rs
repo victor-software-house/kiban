@@ -292,7 +292,7 @@ pub fn parse_git_log_stream<R: BufRead>(
 }
 
 fn parse_git_log_stream_checked<R: BufRead>(
-    reader: R,
+    mut reader: R,
     config: &CoChangeConfig,
     repo_ignore_patterns: &[String],
 ) -> io::Result<CoChangeMap> {
@@ -308,19 +308,20 @@ fn parse_git_log_stream_checked<R: BufRead>(
 
     let mut current_sha: Option<String> = None;
     let mut current_files: BTreeSet<String> = BTreeSet::new();
+    let mut buf = Vec::new();
 
-    for line_res in reader.lines() {
-        let raw_line = line_res?;
+    while reader.read_until(b'\n', &mut buf)? > 0 {
+        let raw_line = String::from_utf8_lossy(&buf);
         let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
+        if !line.is_empty() {
+            if let Some(sha) = line.strip_prefix("COMMIT:") {
+                acc.flush(&mut current_sha, &mut current_files);
+                current_sha = Some(sha.trim().to_owned());
+            } else if current_sha.is_some() {
+                current_files.insert(line.to_owned());
+            }
         }
-        if let Some(sha) = line.strip_prefix("COMMIT:") {
-            acc.flush(&mut current_sha, &mut current_files);
-            current_sha = Some(sha.trim().to_owned());
-        } else if current_sha.is_some() {
-            current_files.insert(line.to_owned());
-        }
+        buf.clear();
     }
 
     acc.flush(&mut current_sha, &mut current_files);

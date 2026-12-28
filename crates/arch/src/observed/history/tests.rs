@@ -78,6 +78,36 @@ fn parse_git_log_stream_skips_bulk_commits_applies_decay_and_ignores_paths() {
 }
 
 #[test]
+fn parse_git_log_stream_survives_non_utf8_paths() {
+    let head = indoc! {"
+        COMMIT:aaaa00001111
+        src/schema.rs
+        legacy/"};
+    let tail = indoc! {"
+        .rs
+        COMMIT:bbbb00002222
+        src/schema.rs
+        docs/schema.md
+    "};
+    let mut raw = Vec::from(head.as_bytes());
+    raw.push(0xff);
+    raw.extend_from_slice(tail.as_bytes());
+
+    let map = parse_git_log_stream(Cursor::new(raw), &CoChangeConfig::default(), &[]);
+    assert_eq!(map.total_commits_seen, 2, "both commits observed");
+    assert_eq!(map.kept_commits, 2, "both commits kept");
+    assert_eq!(
+        map.files.get("src/schema.rs").map(|f| f.count),
+        Some(2),
+        "valid UTF-8 paths before and after non-UTF-8 line remain intact"
+    );
+    assert!(
+        map.files.contains_key("docs/schema.md"),
+        "later commits still parsed after non-UTF-8 path bytes"
+    );
+}
+
+#[test]
 fn cochange_flags_missing_partner_caches_map_and_prunes_deleted_files() {
     let repo = TempGitRepo::init("cochange-cache");
     for idx in 0..8 {

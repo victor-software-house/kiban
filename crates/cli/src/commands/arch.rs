@@ -240,7 +240,7 @@ pub(crate) fn run_arch_for_check(
         // and #L line-anchor checks.
         arch_cfg.detect_cycles = false;
         arch_cfg.cargo_features.severity = Severity::Off;
-        if arch_cfg.history.is_active() && !has_diff_ref {
+        if arch_cfg.history.is_active() && !has_diff_ref && md_paths.is_empty() {
             arch_cfg.drift.enabled = false;
             arch_cfg.reachability.enabled = false;
         }
