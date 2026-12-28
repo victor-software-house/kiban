@@ -13,13 +13,17 @@ use kiban_core::{
     diagnostic::{OutputFormat, sort_diagnostics},
     error::KibanError,
     pack::{CompositePackSource, PackSource},
-    plan::{AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, HistoryCliOverrides, Plan, TargetOs},
+    plan::{
+        AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, HistoryCliOverrides, NestedIgnoreOverride, Plan,
+        TargetOs,
+    },
 };
 use kiban_engine::{
     checks::{Selector, rule_selected},
     engine::{CheckOptions, CheckReport, run_check},
-    files::{FileScope, discover_files},
+    files::FileScope,
     fix::{apply_fixes, build_edit_plan_from_diagnostics},
+    ignore_eval::discover_and_filter_files,
     suppressions::RatchetMode,
 };
 use kiban_luau::{
@@ -48,10 +52,10 @@ fn parse_audit_level_arg(raw: Option<&str>) -> Result<Option<AuditLevel>> {
 }
 
 pub(super) fn run_check_cmd(
-    args: CheckArgs,
+    mut args: CheckArgs,
     explicit_format: Option<FormatName>,
 ) -> Result<CliOutput> {
-    let repo_root = resolve_root(args.dir)?;
+    let repo_root = resolve_root(args.dir.take())?;
     let selectors: Vec<Selector> = args
         .selectors
         .iter()
@@ -71,51 +75,22 @@ pub(super) fn run_check_cmd(
         FileScope::All
     };
 
-    let cache_mode = if args.no_cache { CacheMode::Disabled } else { CacheMode::Enabled };
-    let cache_write = if args.cache_write {
-        RemoteCacheWrite::ReadWrite
-    } else {
-        RemoteCacheWrite::ReadOnly
-    };
-    let remote_cache =
-        resolve_remote_cache_config(args.cache_url, args.cache_signing_key, cache_write);
-
-    let on_unused_ignore = parse_audit_level_arg(args.on_unused_ignore.as_deref())?;
-    let on_missing_reason = parse_audit_level_arg(args.on_missing_reason.as_deref())?;
-    let on_unused_disable = parse_audit_level_arg(args.on_unused_disable.as_deref())?;
+    let nested_ignore = args.nested_ignore.resolve_override()?;
     if args.history.co_change_window == Some(0) {
         return Err(usage_error("--co-change-window must be an integer >= 1"));
     }
+    let options = build_check_options(
+        &args,
+        scope.clone(),
+        selectors.clone(),
+        nested_ignore.clone(),
+    )?;
     let history_overrides = HistoryCliOverrides::from(args.history);
     let evidence_policy = if args.require_evidence {
         EvidencePolicy::RequireStrict
     } else {
         EvidencePolicy::FromConfig
     };
-    let ratchet_mode = match (args.suppress_all, args.prune_suppressions) {
-        (true, _) => RatchetMode::SuppressAll,
-        (false, true) => RatchetMode::Prune,
-        (false, false) => RatchetMode::Check,
-    };
-
-    let options = CheckOptions::builder()
-        .scope(scope.clone())
-        .cache_mode(cache_mode)
-        .maybe_cache_file(args.cache_file)
-        .maybe_remote_cache(remote_cache)
-        .selectors(selectors.clone())
-        .maybe_on_unused_ignore(on_unused_ignore)
-        .maybe_on_missing_reason(on_missing_reason)
-        .maybe_on_unused_disable(on_unused_disable)
-        .ratchet_mode(ratchet_mode)
-        .maybe_baseline_from_ref(args.baseline_from_ref);
-    let options = if args.generated {
-        options.include_generated()
-    } else {
-        options.without_include_generated()
-    };
-    let options = if args.timings { options.timings() } else { options.without_timings() };
-    let options = options.build();
 
     let mut report = run_check(&repo_root, &plan, &options)?;
 
@@ -137,6 +112,7 @@ pub(super) fn run_check_cmd(
         profile: args.profile.as_deref(),
         selectors: &selectors,
         scope: &scope,
+        nested_ignore: &nested_ignore,
     };
     run_active_luau_checks(
         &repo_root,
@@ -160,6 +136,53 @@ pub(super) fn run_check_cmd(
         fix_failed,
         fallback_format,
     }))
+}
+
+fn build_check_options(
+    args: &CheckArgs,
+    scope: FileScope,
+    selectors: Vec<Selector>,
+    nested_ignore: NestedIgnoreOverride,
+) -> Result<CheckOptions> {
+    let cache_mode = if args.no_cache { CacheMode::Disabled } else { CacheMode::Enabled };
+    let cache_write = if args.cache_write {
+        RemoteCacheWrite::ReadWrite
+    } else {
+        RemoteCacheWrite::ReadOnly
+    };
+    let remote_cache = resolve_remote_cache_config(
+        args.cache_url.clone(),
+        args.cache_signing_key.clone(),
+        cache_write,
+    );
+    let on_unused_ignore = parse_audit_level_arg(args.on_unused_ignore.as_deref())?;
+    let on_missing_reason = parse_audit_level_arg(args.on_missing_reason.as_deref())?;
+    let on_unused_disable = parse_audit_level_arg(args.on_unused_disable.as_deref())?;
+    let ratchet_mode = match (args.suppress_all, args.prune_suppressions) {
+        (true, _) => RatchetMode::SuppressAll,
+        (false, true) => RatchetMode::Prune,
+        (false, false) => RatchetMode::Check,
+    };
+
+    let options = CheckOptions::builder()
+        .scope(scope)
+        .cache_mode(cache_mode)
+        .maybe_cache_file(args.cache_file.clone())
+        .maybe_remote_cache(remote_cache)
+        .selectors(selectors)
+        .maybe_on_unused_ignore(on_unused_ignore)
+        .maybe_on_missing_reason(on_missing_reason)
+        .maybe_on_unused_disable(on_unused_disable)
+        .nested_ignore(nested_ignore)
+        .ratchet_mode(ratchet_mode)
+        .maybe_baseline_from_ref(args.baseline_from_ref.clone());
+    let options = if args.generated {
+        options.include_generated()
+    } else {
+        options.without_include_generated()
+    };
+    let options = if args.timings { options.timings() } else { options.without_timings() };
+    Ok(options.build())
 }
 
 fn resolve_diff_target<'a>(options: &'a CheckOptions, plan: &'a Plan) -> CheckDiffTarget<'a> {
@@ -241,6 +264,7 @@ struct LuauCheckSelection<'a> {
     profile: Option<&'a str>,
     selectors: &'a [Selector],
     scope: &'a FileScope,
+    nested_ignore: &'a NestedIgnoreOverride,
 }
 
 fn run_active_luau_checks(
@@ -259,7 +283,15 @@ fn run_active_luau_checks(
     if active_luau_checks.is_empty() {
         return Ok(());
     }
-    let repo_files = discover_files(repo_root, &plan.repo.generated, selection.scope)?
+    let mut ignore_cfg = plan.ignore.clone();
+    ignore_cfg.apply_nested_override(selection.nested_ignore);
+    let (filtered_files, _) = discover_and_filter_files(
+        repo_root,
+        &plan.repo.generated,
+        &ignore_cfg,
+        selection.scope,
+    )?;
+    let repo_files = filtered_files
         .into_iter()
         .map(|file| file.display_path)
         .collect::<Vec<_>>();

@@ -253,6 +253,43 @@ pub const LUAU_TABLES: &[LuauTable] = &[
         ],
     },
     LuauTable {
+        name: "IgnoreOptions",
+        fields: &[
+            LuauField {
+                name: ignore::ON_UNUSED_IGNORE,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: ignore::ON_MISSING_REASON,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: ignore::NESTED_ENABLED,
+                annotation: "boolean?",
+            },
+            LuauField {
+                name: ignore::NESTED_FILENAME,
+                annotation: "string?",
+            },
+            LuauField {
+                name: ignore::MAX_NESTED_DEPTH,
+                annotation: "number?",
+            },
+            LuauField {
+                name: ignore::NESTED_ON_UNUSED,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: ignore::NESTED_ON_MISSING_REASON,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: ignore::NESTED_METADATA_KEYS,
+                annotation: "{ string }?",
+            },
+        ],
+    },
+    LuauTable {
         name: "SanitySpec",
         fields: &[
             LuauField {

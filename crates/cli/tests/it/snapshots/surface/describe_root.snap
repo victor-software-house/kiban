@@ -1109,6 +1109,63 @@ expression: __ctl_rendered
           "takes_values": false
         },
         {
+          "id": "nested_ignore",
+          "long": "nested-ignore",
+          "value_names": [
+            "NESTED_IGNORE"
+          ],
+          "help": "Enable walking nested per-folder ignore files (overrides Luau config)",
+          "env": "KIBAN_NESTED_IGNORE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_nested_ignore",
+          "long": "no-nested-ignore",
+          "value_names": [
+            "NO_NESTED_IGNORE"
+          ],
+          "help": "Disable walking nested per-folder ignore files and use root rules only",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "nested_ignore_file",
+          "long": "nested-ignore-file",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "Filename scanned for nested per-folder ignore rules (default `.kibanignore`)",
+          "env": "KIBAN_NESTED_IGNORE_FILE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "nested_ignore_max_depth",
+          "long": "nested-ignore-max-depth",
+          "value_names": [
+            "N"
+          ],
+          "help": "Maximum directory depth below the repo root for nested ignore walking",
+          "env": "KIBAN_NESTED_IGNORE_MAX_DEPTH",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
           "id": "selectors",
           "index": 1,
           "value_names": [
@@ -1348,6 +1405,23 @@ expression: __ctl_rendered
             "type": "number",
             "x-ctl-flag": "--min-confidence"
           },
+          "nested-ignore": {
+            "default": false,
+            "description": "Enable walking nested per-folder ignore files (overrides Luau config)",
+            "type": "boolean",
+            "x-ctl-flag": "--nested-ignore"
+          },
+          "nested-ignore-file": {
+            "description": "Filename scanned for nested per-folder ignore rules (default `.kibanignore`)",
+            "type": "string",
+            "x-ctl-flag": "--nested-ignore-file"
+          },
+          "nested-ignore-max-depth": {
+            "description": "Maximum directory depth below the repo root for nested ignore walking",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--nested-ignore-max-depth"
+          },
           "no-cache": {
             "default": false,
             "description": "Skip cached entries and write nothing to the local cache",
@@ -1371,6 +1445,12 @@ expression: __ctl_rendered
             "description": "Disable unfinished-migration guards",
             "type": "boolean",
             "x-ctl-flag": "--no-migration-guard"
+          },
+          "no-nested-ignore": {
+            "default": false,
+            "description": "Disable walking nested per-folder ignore files and use root rules only",
+            "type": "boolean",
+            "x-ctl-flag": "--no-nested-ignore"
           },
           "on-missing-reason": {
             "description": "Override missing-reason audit level (`ignore`, `warn`, or `error`)",
@@ -1441,6 +1521,10 @@ expression: __ctl_rendered
           [
             "lsp",
             "no-lsp"
+          ],
+          [
+            "nested-ignore",
+            "no-nested-ignore"
           ],
           [
             "prune-suppressions",
@@ -1538,6 +1622,63 @@ expression: __ctl_rendered
           ],
           "help": "Minimum confidence in `[0.0, 1.0]` required before writing edits",
           "env": "KIBAN_MIN_CONFIDENCE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "nested_ignore",
+          "long": "nested-ignore",
+          "value_names": [
+            "NESTED_IGNORE"
+          ],
+          "help": "Enable walking nested per-folder ignore files (overrides Luau config)",
+          "env": "KIBAN_NESTED_IGNORE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_nested_ignore",
+          "long": "no-nested-ignore",
+          "value_names": [
+            "NO_NESTED_IGNORE"
+          ],
+          "help": "Disable walking nested per-folder ignore files and use root rules only",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "nested_ignore_file",
+          "long": "nested-ignore-file",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "Filename scanned for nested per-folder ignore rules (default `.kibanignore`)",
+          "env": "KIBAN_NESTED_IGNORE_FILE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "nested_ignore_max_depth",
+          "long": "nested-ignore-max-depth",
+          "value_names": [
+            "N"
+          ],
+          "help": "Maximum directory depth below the repo root for nested ignore walking",
+          "env": "KIBAN_NESTED_IGNORE_MAX_DEPTH",
           "requirement": "optional",
           "scope": "local",
           "hidden": false,
@@ -1703,6 +1844,29 @@ expression: __ctl_rendered
             "type": "number",
             "x-ctl-flag": "--min-confidence"
           },
+          "nested-ignore": {
+            "default": false,
+            "description": "Enable walking nested per-folder ignore files (overrides Luau config)",
+            "type": "boolean",
+            "x-ctl-flag": "--nested-ignore"
+          },
+          "nested-ignore-file": {
+            "description": "Filename scanned for nested per-folder ignore rules (default `.kibanignore`)",
+            "type": "string",
+            "x-ctl-flag": "--nested-ignore-file"
+          },
+          "nested-ignore-max-depth": {
+            "description": "Maximum directory depth below the repo root for nested ignore walking",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--nested-ignore-max-depth"
+          },
+          "no-nested-ignore": {
+            "default": false,
+            "description": "Disable walking nested per-folder ignore files and use root rules only",
+            "type": "boolean",
+            "x-ctl-flag": "--no-nested-ignore"
+          },
           "quiet": {
             "default": false,
             "description": "Suppress successful pretty output",
@@ -1711,7 +1875,13 @@ expression: __ctl_rendered
           }
         },
         "required": [],
-        "type": "object"
+        "type": "object",
+        "x-ctl-conflicts": [
+          [
+            "nested-ignore",
+            "no-nested-ignore"
+          ]
+        ]
       },
       "hints": {
         "read_only": false,
@@ -2903,6 +3073,63 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": false
+        },
+        {
+          "id": "nested_ignore",
+          "long": "nested-ignore",
+          "value_names": [
+            "NESTED_IGNORE"
+          ],
+          "help": "Enable walking nested per-folder ignore files (overrides Luau config)",
+          "env": "KIBAN_NESTED_IGNORE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_nested_ignore",
+          "long": "no-nested-ignore",
+          "value_names": [
+            "NO_NESTED_IGNORE"
+          ],
+          "help": "Disable walking nested per-folder ignore files and use root rules only",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "nested_ignore_file",
+          "long": "nested-ignore-file",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "Filename scanned for nested per-folder ignore rules (default `.kibanignore`)",
+          "env": "KIBAN_NESTED_IGNORE_FILE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "nested_ignore_max_depth",
+          "long": "nested-ignore-max-depth",
+          "value_names": [
+            "N"
+          ],
+          "help": "Maximum directory depth below the repo root for nested ignore walking",
+          "env": "KIBAN_NESTED_IGNORE_MAX_DEPTH",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
         }
       ],
       "inherited_arguments": [
@@ -3053,6 +3280,29 @@ expression: __ctl_rendered
             "type": "string",
             "x-ctl-flag": "--dir"
           },
+          "nested-ignore": {
+            "default": false,
+            "description": "Enable walking nested per-folder ignore files (overrides Luau config)",
+            "type": "boolean",
+            "x-ctl-flag": "--nested-ignore"
+          },
+          "nested-ignore-file": {
+            "description": "Filename scanned for nested per-folder ignore rules (default `.kibanignore`)",
+            "type": "string",
+            "x-ctl-flag": "--nested-ignore-file"
+          },
+          "nested-ignore-max-depth": {
+            "description": "Maximum directory depth below the repo root for nested ignore walking",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--nested-ignore-max-depth"
+          },
+          "no-nested-ignore": {
+            "default": false,
+            "description": "Disable walking nested per-folder ignore files and use root rules only",
+            "type": "boolean",
+            "x-ctl-flag": "--no-nested-ignore"
+          },
           "no-skip-peers-on-syntax-error": {
             "default": false,
             "description": "Run cross-file peer checks even while the active buffer has syntax errors",
@@ -3067,7 +3317,13 @@ expression: __ctl_rendered
           }
         },
         "required": [],
-        "type": "object"
+        "type": "object",
+        "x-ctl-conflicts": [
+          [
+            "nested-ignore",
+            "no-nested-ignore"
+          ]
+        ]
       },
       "hints": {
         "read_only": false,
@@ -4296,6 +4552,63 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": false
+        },
+        {
+          "id": "nested_ignore",
+          "long": "nested-ignore",
+          "value_names": [
+            "NESTED_IGNORE"
+          ],
+          "help": "Enable walking nested per-folder ignore files (overrides Luau config)",
+          "env": "KIBAN_NESTED_IGNORE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_nested_ignore",
+          "long": "no-nested-ignore",
+          "value_names": [
+            "NO_NESTED_IGNORE"
+          ],
+          "help": "Disable walking nested per-folder ignore files and use root rules only",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "nested_ignore_file",
+          "long": "nested-ignore-file",
+          "value_names": [
+            "NAME"
+          ],
+          "help": "Filename scanned for nested per-folder ignore rules (default `.kibanignore`)",
+          "env": "KIBAN_NESTED_IGNORE_FILE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "nested_ignore_max_depth",
+          "long": "nested-ignore-max-depth",
+          "value_names": [
+            "N"
+          ],
+          "help": "Maximum directory depth below the repo root for nested ignore walking",
+          "env": "KIBAN_NESTED_IGNORE_MAX_DEPTH",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
         }
       ],
       "inherited_arguments": [
@@ -4477,11 +4790,34 @@ expression: __ctl_rendered
             "type": "string",
             "x-ctl-flag": "--module-api"
           },
+          "nested-ignore": {
+            "default": false,
+            "description": "Enable walking nested per-folder ignore files (overrides Luau config)",
+            "type": "boolean",
+            "x-ctl-flag": "--nested-ignore"
+          },
+          "nested-ignore-file": {
+            "description": "Filename scanned for nested per-folder ignore rules (default `.kibanignore`)",
+            "type": "string",
+            "x-ctl-flag": "--nested-ignore-file"
+          },
+          "nested-ignore-max-depth": {
+            "description": "Maximum directory depth below the repo root for nested ignore walking",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--nested-ignore-max-depth"
+          },
           "no-hotspots": {
             "default": false,
             "description": "Omit the Shared Utility Hotspots and clash summary section",
             "type": "boolean",
             "x-ctl-flag": "--no-hotspots"
+          },
+          "no-nested-ignore": {
+            "default": false,
+            "description": "Disable walking nested per-folder ignore files and use root rules only",
+            "type": "boolean",
+            "x-ctl-flag": "--no-nested-ignore"
           },
           "quiet": {
             "default": false,
@@ -4502,6 +4838,10 @@ expression: __ctl_rendered
           [
             "file-context",
             "module-api"
+          ],
+          [
+            "nested-ignore",
+            "no-nested-ignore"
           ]
         ]
       },

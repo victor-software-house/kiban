@@ -5,9 +5,10 @@ use super::{
     AuditLevel, CheckSpec, CoChangeAllowPair, ComponentSpec, DEFAULT_CO_CHANGE_WINDOW_COMMITS,
     DEFAULT_HEURISTIC_WINDOW_COMMITS, DEFAULT_MAX_FILES_PER_COMMIT, DEFAULT_MAX_REMAINING_REPORT,
     DEFAULT_MIN_CO_CHANGE_CONFIDENCE, DEFAULT_MIN_CO_CHANGE_COUNT, DEFAULT_MIN_HISTORY_COMMITS,
-    DEFAULT_MIN_MIGRATED_SITES, GuardToggle, HistoryCliOverrides, HistoryConfig, LspPolicyConfig,
-    MigrationRule, OverlaySpec, Plan, PlanFilter, ProfileSpec, Severity, SizeBudgetOverride,
-    TargetOs, ToolAdapterSpec,
+    DEFAULT_MIN_MIGRATED_SITES, DEFAULT_NESTED_IGNORE_FILENAME, GuardToggle, HistoryCliOverrides,
+    HistoryConfig, IgnoreConfig, LspPolicyConfig, MigrationRule, NestedIgnoreOverride, OverlaySpec,
+    Plan, PlanFilter, ProfileSpec, Severity, SizeBudgetOverride, TargetOs, ToolAdapterSpec,
+    validate_metadata_key, validate_nested_filename,
 };
 use crate::error::KibanError;
 
@@ -541,5 +542,89 @@ fn history_config_rejects_invalid_settings(#[case] payload: serde_json::Value) {
     assert!(
         HistoryConfig::from_json_override(&payload).is_err(),
         "invalid history config must fail: {payload}"
+    );
+}
+
+#[test]
+fn ignore_config_nested_defaults_and_overrides_work() {
+    let mut cfg = IgnoreConfig::default();
+    assert!(cfg.nested_enabled, "nested walking defaults to enabled");
+    assert_eq!(
+        cfg.nested_filename, DEFAULT_NESTED_IGNORE_FILENAME,
+        "default nested filename is .kibanignore"
+    );
+    assert_eq!(cfg.max_nested_depth, None, "default depth is unlimited");
+    assert_eq!(
+        cfg.nested_metadata_keys,
+        vec!["reason", "task", "on-unused"],
+        "default metadata keys"
+    );
+    assert_eq!(
+        cfg.effective_nested_on_unused(),
+        AuditLevel::Warn,
+        "nested unused inherits root warn default"
+    );
+    assert_eq!(
+        cfg.effective_nested_on_missing_reason(),
+        AuditLevel::Warn,
+        "nested missing reason inherits root warn default"
+    );
+
+    cfg.on_unused_ignore = AuditLevel::Error;
+    cfg.on_missing_reason = AuditLevel::Error;
+    assert_eq!(
+        cfg.effective_nested_on_unused(),
+        AuditLevel::Error,
+        "inherits updated root unused level"
+    );
+    cfg.nested_on_unused = Some(AuditLevel::Ignore);
+    assert_eq!(
+        cfg.effective_nested_on_unused(),
+        AuditLevel::Ignore,
+        "explicit nested_on_unused overrides root"
+    );
+
+    cfg.apply_nested_override(&NestedIgnoreOverride {
+        enabled: Some(false),
+        filename: Some(".lintignore".to_owned()),
+        max_depth: Some(3),
+    });
+    assert!(!cfg.nested_enabled, "CLI disable wins");
+    assert_eq!(cfg.nested_filename, ".lintignore", "CLI filename wins");
+    assert_eq!(cfg.max_nested_depth, Some(3), "CLI max_depth wins");
+}
+
+#[rstest]
+#[case::default_name(".kibanignore", true)]
+#[case::custom_name(".lintignore", true)]
+#[case::plain_name("kiban.ignore", true)]
+#[case::empty("", false)]
+#[case::whitespace("  ", false)]
+#[case::dot(".", false)]
+#[case::parent("..", false)]
+#[case::slash("sub/.kibanignore", false)]
+#[case::backslash(r"sub\.kibanignore", false)]
+#[case::leading_space(" .kibanignore", false)]
+fn nested_filename_validation(#[case] raw: &str, #[case] ok: bool) {
+    assert_eq!(
+        validate_nested_filename(raw).is_ok(),
+        ok,
+        "filename validation for {raw:?}"
+    );
+}
+
+#[rstest]
+#[case::reason("reason", Some("reason"))]
+#[case::mixed_case("On-Unused", Some("on-unused"))]
+#[case::underscore("owner_team", Some("owner_team"))]
+#[case::empty("", None)]
+#[case::leading_digit("1tag", None)]
+#[case::contains_colon("bad:key", None)]
+#[case::contains_space("bad key", None)]
+fn metadata_key_validation(#[case] raw: &str, #[case] expected: Option<&str>) {
+    assert_eq!(
+        validate_metadata_key(raw).ok().as_deref(),
+        expected,
+        "metadata key validation for {raw:?}"
     );
 }

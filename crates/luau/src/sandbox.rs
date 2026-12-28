@@ -22,7 +22,10 @@ use kiban_core::{
 };
 use mlua::{Error as LuaError, Lua, RegistryKey, Value, VmState};
 
-use self::{builders::bind_phase1_builders, policy_builders::bind_policy_builders};
+use self::{
+    builders::bind_phase1_builders,
+    policy_builders::{apply_configure_ignore_override, bind_policy_builders},
+};
 use crate::{
     loader::{ConfigSource, discover_config_sources},
     luaurc::LuauRc,
@@ -64,7 +67,7 @@ impl PlanBuilder {
         sources: Vec<ConfigSource>,
         config_digest: String,
         elapsed_micros: u64,
-    ) -> (Plan, BTreeMap<String, CheckCallbacks>) {
+    ) -> Result<(Plan, BTreeMap<String, CheckCallbacks>), KibanError> {
         let mut plan = mem::take(&mut self.plan);
         let default_audit = if plan.is_strict() { AuditLevel::Error } else { AuditLevel::Warn };
         plan.sources = sources.into_iter().map(|s| s.display_path).collect();
@@ -75,8 +78,11 @@ impl PlanBuilder {
         plan.disable_config.on_unused_disable = self.audit.unused_disable.unwrap_or(default_audit);
         plan.disable_config.on_missing_reason =
             self.audit.missing_disable_reason.unwrap_or(default_audit);
+        if let Some(ignore_ov) = plan.overrides.get("ignore").cloned() {
+            apply_configure_ignore_override(&mut plan.ignore, &ignore_ov)?;
+        }
         let callbacks = mem::take(&mut self.check_callbacks);
-        (plan, callbacks)
+        Ok((plan, callbacks))
     }
 }
 
@@ -230,7 +236,7 @@ pub(crate) fn evaluate_sandbox(
     let (plan, check_callbacks) =
         state
             .borrow_mut()
-            .build_plan(sources, config_digest, elapsed_micros);
+            .build_plan(sources, config_digest, elapsed_micros)?;
 
     req_state.borrow_mut().cached.clear();
     drop(req_state);

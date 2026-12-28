@@ -19,6 +19,7 @@ mod lsp_client_bridge;
 mod luau_workers;
 mod map_and_preflight;
 mod mise_and_specs;
+mod nested_ignore;
 mod parity_coverage;
 mod plan;
 mod refactor_mcp_and_authoring;

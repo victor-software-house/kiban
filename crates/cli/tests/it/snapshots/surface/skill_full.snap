@@ -12,6 +12,7 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 - Built-in `@std/*` packs always win over external packs with the same name.
 - Run `kiban trust` before repo-local Phase 2 callbacks execute inside `kiban lsp`.
 - Pass `--format json` (or `--json`) for machine-readable diagnostics without ANSI escapes.
+- Long CLI options bind `KIBAN_<OPTION>` environment variables (for example `KIBAN_NESTED_IGNORE_FILE`); flags win over env vars and `--no-*` flags stay unbound.
 
 ## Commands
 
@@ -46,48 +47,56 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban check`
 
-| Key                  | Type      | Required | Details                                                                                     |
-| -------------------- | --------- | -------- | ------------------------------------------------------------------------------------------- |
-| `baseline-from-ref`  | `string`  | no       | Gate only findings new relative to a Git ref without a committed baseline file              |
-| `cache-file`         | `string`  | no       | Path to the local cache file                                                                |
-| `cache-signing-key`  | `string`  | no       | Shared secret for BLAKE3 MAC checks on remote cache files                                   |
-| `cache-url`          | `string`  | no       | Remote BLAKE3 cache URL (`https://`, `http://`, `file://`)                                  |
-| `cache-write`        | `boolean` | no       | Upload updated cache snapshots to the remote cache; default: false                          |
-| `changed`            | `boolean` | no       | Check only files changed against the default branch; default: false                         |
-| `co-change`          | `boolean` | no       | Enable bounded git co-change partner checks on diff runs; default: false                    |
-| `co-change-window`   | `integer` | no       | Override maximum non-merge commits mined for co-change history                              |
-| `deep`               | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false              |
-| `dir`                | `string`  | no       | Repo root path (defaults to current dir)                                                    |
-| `dry-run`            | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false        |
-| `fix`                | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                         |
-| `generated`          | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false          |
-| `lsp`                | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false              |
-| `migration-guard`    | `boolean` | no       | Enable declarative and heuristic unfinished-migration guards; default: false                |
-| `min-confidence`     | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits                     |
-| `no-cache`           | `boolean` | no       | Skip cached entries and write nothing to the local cache; default: false                    |
-| `no-co-change`       | `boolean` | no       | Disable git co-change partner checks; default: false                                        |
-| `no-lsp`             | `boolean` | no       | Disable external language server attachment; default: false                                 |
-| `no-migration-guard` | `boolean` | no       | Disable unfinished-migration guards; default: false                                         |
-| `on-missing-reason`  | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                          |
-| `on-unused-disable`  | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                          |
-| `on-unused-ignore`   | `string`  | no       | Override unused-ignore audit level (`ignore`, `warn`, or `error`)                           |
-| `profile`            | `string`  | no       | Named profile from `kiban.luau` or `.kiban/*.luau`                                          |
-| `prune-suppressions` | `boolean` | no       | Lower saved counts in `.kiban/suppressions.toml` to match live hits; default: false         |
-| `quiet`              | `boolean` | no       | Suppress successful pretty output; default: false                                           |
-| `require-evidence`   | `boolean` | no       | Fail when parse errors, dynamic imports, or shallow history reduce coverage; default: false |
-| `selectors`          | `array`   | no       | Optional rule, check, or group selectors (for example `rust/*`)                             |
-| `suppress-all`       | `boolean` | no       | Record current finding counts into `.kiban/suppressions.toml`; default: false               |
-| `timings`            | `boolean` | no       | Include per-rule timing totals in microseconds; default: false                              |
+| Key                       | Type      | Required | Details                                                                                     |
+| ------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------- |
+| `baseline-from-ref`       | `string`  | no       | Gate only findings new relative to a Git ref without a committed baseline file              |
+| `cache-file`              | `string`  | no       | Path to the local cache file                                                                |
+| `cache-signing-key`       | `string`  | no       | Shared secret for BLAKE3 MAC checks on remote cache files                                   |
+| `cache-url`               | `string`  | no       | Remote BLAKE3 cache URL (`https://`, `http://`, `file://`)                                  |
+| `cache-write`             | `boolean` | no       | Upload updated cache snapshots to the remote cache; default: false                          |
+| `changed`                 | `boolean` | no       | Check only files changed against the default branch; default: false                         |
+| `co-change`               | `boolean` | no       | Enable bounded git co-change partner checks on diff runs; default: false                    |
+| `co-change-window`        | `integer` | no       | Override maximum non-merge commits mined for co-change history                              |
+| `deep`                    | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false              |
+| `dir`                     | `string`  | no       | Repo root path (defaults to current dir)                                                    |
+| `dry-run`                 | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false        |
+| `fix`                     | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                         |
+| `generated`               | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false          |
+| `lsp`                     | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false              |
+| `migration-guard`         | `boolean` | no       | Enable declarative and heuristic unfinished-migration guards; default: false                |
+| `min-confidence`          | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits                     |
+| `nested-ignore`           | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false       |
+| `nested-ignore-file`      | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)                |
+| `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                       |
+| `no-cache`                | `boolean` | no       | Skip cached entries and write nothing to the local cache; default: false                    |
+| `no-co-change`            | `boolean` | no       | Disable git co-change partner checks; default: false                                        |
+| `no-lsp`                  | `boolean` | no       | Disable external language server attachment; default: false                                 |
+| `no-migration-guard`      | `boolean` | no       | Disable unfinished-migration guards; default: false                                         |
+| `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false      |
+| `on-missing-reason`       | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                          |
+| `on-unused-disable`       | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                          |
+| `on-unused-ignore`        | `string`  | no       | Override unused-ignore audit level (`ignore`, `warn`, or `error`)                           |
+| `profile`                 | `string`  | no       | Named profile from `kiban.luau` or `.kiban/*.luau`                                          |
+| `prune-suppressions`      | `boolean` | no       | Lower saved counts in `.kiban/suppressions.toml` to match live hits; default: false         |
+| `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                           |
+| `require-evidence`        | `boolean` | no       | Fail when parse errors, dynamic imports, or shallow history reduce coverage; default: false |
+| `selectors`               | `array`   | no       | Optional rule, check, or group selectors (for example `rust/*`)                             |
+| `suppress-all`            | `boolean` | no       | Record current finding counts into `.kiban/suppressions.toml`; default: false               |
+| `timings`                 | `boolean` | no       | Include per-rule timing totals in microseconds; default: false                              |
 
 #### `kiban fix`
 
-| Key              | Type      | Required | Details                                                                      |
-| ---------------- | --------- | -------- | ---------------------------------------------------------------------------- |
-| `changed`        | `boolean` | no       | Fix only files changed against the default branch; default: false            |
-| `dir`            | `string`  | no       | Repo root path (defaults to current dir)                                     |
-| `dry-run`        | `boolean` | no       | Preview edits as unified diffs without writing files to disk; default: false |
-| `min-confidence` | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits             |
-| `quiet`          | `boolean` | no       | Suppress successful pretty output; default: false                            |
+| Key                       | Type      | Required | Details                                                                                |
+| ------------------------- | --------- | -------- | -------------------------------------------------------------------------------------- |
+| `changed`                 | `boolean` | no       | Fix only files changed against the default branch; default: false                      |
+| `dir`                     | `string`  | no       | Repo root path (defaults to current dir)                                               |
+| `dry-run`                 | `boolean` | no       | Preview edits as unified diffs without writing files to disk; default: false           |
+| `min-confidence`          | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before writing edits                       |
+| `nested-ignore`           | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false  |
+| `nested-ignore-file`      | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)           |
+| `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                  |
+| `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false |
+| `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                      |
 
 #### `kiban commit-msg`
 
@@ -135,6 +144,10 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | ------------------------------- | --------- | -------- | ----------------------------------------------------------------------------------------- |
 | `debounce-ms`                   | `integer` | no       | Debounce delay in milliseconds before cross-file peer refresh runs                        |
 | `dir`                           | `string`  | no       | Repo root overriding LSP `workspaceFolders` or `rootUri`                                  |
+| `nested-ignore`                 | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false     |
+| `nested-ignore-file`            | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)              |
+| `nested-ignore-max-depth`       | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                     |
+| `no-nested-ignore`              | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false    |
 | `no-skip-peers-on-syntax-error` | `boolean` | no       | Run cross-file peer checks even while the active buffer has syntax errors; default: false |
 | `quiet`                         | `boolean` | no       | Suppress successful pretty output; default: false                                         |
 
@@ -181,18 +194,22 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban map`
 
-| Key                   | Type      | Required | Details                                                                    |
-| --------------------- | --------- | -------- | -------------------------------------------------------------------------- |
-| `collision-min-score` | `number`  | no       | Override minimum symbol clash score in `[0.0, 1.0]`                        |
-| `dir`                 | `string`  | no       | Repo root path (defaults to current dir)                                   |
-| `file-context`        | `string`  | no       | Render only cross-file declarations referenced by this file                |
-| `focus`               | `array`   | no       | Focused file paths boosted in Personalized `PageRank`                      |
-| `include-tests`       | `boolean` | no       | Include test files in cross-module symbol clash detection; default: false  |
-| `mention`             | `array`   | no       | Symbol names boosted in graph edge weighting                               |
-| `module-api`          | `string`  | no       | Render exported declarations for one module or directory prefix            |
-| `no-hotspots`         | `boolean` | no       | Omit the Shared Utility Hotspots and clash summary section; default: false |
-| `quiet`               | `boolean` | no       | Suppress successful pretty output; default: false                          |
-| `tokens`              | `integer` | no       | Maximum token budget for the rendered skeleton                             |
+| Key                       | Type      | Required | Details                                                                                |
+| ------------------------- | --------- | -------- | -------------------------------------------------------------------------------------- |
+| `collision-min-score`     | `number`  | no       | Override minimum symbol clash score in `[0.0, 1.0]`                                    |
+| `dir`                     | `string`  | no       | Repo root path (defaults to current dir)                                               |
+| `file-context`            | `string`  | no       | Render only cross-file declarations referenced by this file                            |
+| `focus`                   | `array`   | no       | Focused file paths boosted in Personalized `PageRank`                                  |
+| `include-tests`           | `boolean` | no       | Include test files in cross-module symbol clash detection; default: false              |
+| `mention`                 | `array`   | no       | Symbol names boosted in graph edge weighting                                           |
+| `module-api`              | `string`  | no       | Render exported declarations for one module or directory prefix                        |
+| `nested-ignore`           | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false  |
+| `nested-ignore-file`      | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)           |
+| `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                  |
+| `no-hotspots`             | `boolean` | no       | Omit the Shared Utility Hotspots and clash summary section; default: false             |
+| `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false |
+| `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                      |
+| `tokens`                  | `integer` | no       | Maximum token budget for the rendered skeleton                                         |
 
 #### `kiban preflight`
 
@@ -304,22 +321,23 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Examples
 
-| Task                                                              | Command                                                                                              |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Inspect active configuration and required tools                   | `kiban plan --profile pre-push --tools --json`                                                       |
-| Evaluate active rules and Luau checks as JSON                     | `kiban check --format json`                                                                          |
-| Seed or prune count-ratchet suppressions                          | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
-| Gate new findings against a git ref                               | `kiban check --baseline-from-ref origin/main`                                                        |
-| Run bounded git co-change and migration guards in strict CI       | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
-| Render a token-capped workspace map with utility hotspots         | `kiban map --tokens 1024 --json`                                                                     |
-| Run a pre-write clash, clone, boundary, and blast-radius gate     | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json`                  |
-| Search or preview syntax template rewrites with safe auto-parens  | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`                      |
-| Preview anti-unification helper extractions or template refactors | `kiban refactor --dry-run`                                                                           |
-| Dump a concrete syntax tree or test a Luau rule in the sandbox    | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
-| Print Luau API type definitions with runnable examples            | `kiban luau-api --examples`                                                                          |
-| Apply safe autofixes across changed files                         | `kiban fix --changed`                                                                                |
-| Regenerate merged Luau type declarations and JSON Schema          | `kiban ide setup --json`                                                                             |
-| Check a stripped release binary against size caps                 | `kiban check-size target/release/kiban --json`                                                       |
+| Task                                                                | Command                                                                                              |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Inspect active configuration and required tools                     | `kiban plan --profile pre-push --tools --json`                                                       |
+| Evaluate active rules and Luau checks as JSON                       | `kiban check --format json`                                                                          |
+| Run check with root ignore rules only, skipping nested ignore files | `kiban check --no-nested-ignore`                                                                     |
+| Seed or prune count-ratchet suppressions                            | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
+| Gate new findings against a git ref                                 | `kiban check --baseline-from-ref origin/main`                                                        |
+| Run bounded git co-change and migration guards in strict CI         | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
+| Render a token-capped workspace map with utility hotspots           | `kiban map --tokens 1024 --json`                                                                     |
+| Run a pre-write clash, clone, boundary, and blast-radius gate       | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json`                  |
+| Search or preview syntax template rewrites with safe auto-parens    | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`                      |
+| Preview anti-unification helper extractions or template refactors   | `kiban refactor --dry-run`                                                                           |
+| Dump a concrete syntax tree or test a Luau rule in the sandbox      | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
+| Print Luau API type definitions with runnable examples              | `kiban luau-api --examples`                                                                          |
+| Apply safe autofixes across changed files                           | `kiban fix --changed`                                                                                |
+| Regenerate merged Luau type declarations and JSON Schema            | `kiban ide setup --json`                                                                             |
+| Check a stripped release binary against size caps                   | `kiban check-size target/release/kiban --json`                                                       |
 
 ## Output, input, and environment
 
@@ -336,10 +354,11 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Topics
 
-| Topic   | Command             | Summary                                                          |
-| ------- | ------------------- | ---------------------------------------------------------------- |
-| `packs` | `kiban skill packs` | External pack search paths, @std precedence, and plan inspection |
-| `ide`   | `kiban skill ide`   | IDE setup, LSP server, callback trust, Git hooks, and MCP        |
+| Topic    | Command              | Summary                                                                       |
+| -------- | -------------------- | ----------------------------------------------------------------------------- |
+| `packs`  | `kiban skill packs`  | External pack search paths, @std precedence, and plan inspection              |
+| `ide`    | `kiban skill ide`    | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
+| `ignore` | `kiban skill ignore` | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
 
 ## Topic: packs
 
@@ -365,7 +384,7 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 ### IDE setup and LSP server
 
 - Run `kiban ide setup --json` to regenerate merged Luau type declarations and the baseline JSON Schema.
-- Start the language server over stdio with `kiban lsp [--dir <path>]`.
+- Start the language server over stdio with `kiban lsp [--dir <path>]`. Editing a nested `.kibanignore` resets only that folder subtree and refreshes open buffers in place.
 - Manage trust for repository-local Phase 2 callbacks with `kiban trust`, `kiban trust --status`, `kiban trust --list`, and `kiban trust --revoke`.
 
 ### Git hooks and MCP
@@ -376,5 +395,18 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 - Long CLI options bind `KIBAN_<FLAG>` environment variables (for example `KIBAN_CO_CHANGE` and `KIBAN_CO_CHANGE_WINDOW`); explicit CLI flags win over environment variables and config.
 - Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]`.
 - Opt into external language server enrichment with `--lsp`, `--deep`, `--no-lsp` or configure warm sockets in `configure "lsp_clients"`.
+
+## Topic: ignore
+
+Root ignore lists, nested .kibanignore walking, comment tags, and audit gates
+
+### Deepest-wins nested ignore files
+
+`kiban check`, `kiban fix`, `kiban map`, and `kiban lsp` share one deepest-wins `IgnoreStack` resolver rooted at `.kiban/init.luau` and walking per-folder `.kibanignore` files.
+
+- Child rules override or negate (`!pattern`) parent and root rules inside that folder subtree.
+- Attach contiguous `# reason: <text>`, `# task: <ID>`, `# on-unused: ignore|warn|error` lines directly above a rule block; blank lines reset pending tags.
+- Configure `nested_enabled`, `nested_filename`, `max_nested_depth`, `nested_on_unused`, `nested_on_missing_reason`, `nested_metadata_keys` in `ignore { ... }`.
+- Override from the CLI or environment with `--nested-ignore`, `--no-nested-ignore`, `--nested-ignore-file`, `--nested-ignore-max-depth` (`KIBAN_NESTED_IGNORE_FILE`, `KIBAN_NESTED_IGNORE_MAX_DEPTH`).
 
 [kiban:skill] end of guide v<VERSION>

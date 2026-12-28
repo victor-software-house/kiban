@@ -13,79 +13,101 @@ Arguments
 └──┴──────────┴──┴───────────────────────────────────────────────────────┘
 
 Options
-┌──┬──────────────────────┬─────────┬──────────────────────────────────────────┐
-│  ┆ --dir                ┆ PATH    ┆ Repo root path (defaults to current dir) │
-│  ┆                      ┆         ┆ [env: KIBAN_DIR]                         │
-│  ┆ --profile            ┆ NAME    ┆ Named profile from `kiban.luau` or       │
-│  ┆                      ┆         ┆ `.kiban/*.luau` [env: KIBAN_PROFILE]     │
-│  ┆ --fix                ┆         ┆ Apply safe fixes in place and re-check   │
-│  ┆                      ┆         ┆ edited files [env: KIBAN_FIX]            │
-│  ┆ --dry-run            ┆         ┆ Preview `--fix` edits as unified diffs   │
-│  ┆                      ┆         ┆ without writing files to disk [env:      │
-│  ┆                      ┆         ┆ KIBAN_DRY_RUN]                           │
-│  ┆ --min-confidence     ┆ SCORE   ┆ Minimum confidence in `[0.0, 1.0]`       │
-│  ┆                      ┆         ┆ required before `--fix` writes edits     │
-│  ┆                      ┆         ┆ [env: KIBAN_MIN_CONFIDENCE]              │
-│  ┆ --changed            ┆         ┆ Check only files changed against the     │
-│  ┆                      ┆         ┆ default branch [env: KIBAN_CHANGED]      │
-│  ┆ --no-cache           ┆         ┆ Skip cached entries and write nothing to │
-│  ┆                      ┆         ┆ the local cache                          │
-│  ┆ --cache-file         ┆ PATH    ┆ Path to the local cache file [env:       │
-│  ┆                      ┆         ┆ KIBAN_CACHE_FILE]                        │
-│  ┆ --cache-url          ┆ URL     ┆ Remote BLAKE3 cache URL (`https://`,     │
-│  ┆                      ┆         ┆ `http://`, `file://`) [env:              │
-│  ┆                      ┆         ┆ KIBAN_CACHE_URL]                         │
-│  ┆ --cache-signing-key  ┆ KEY     ┆ Shared secret for BLAKE3 MAC checks on   │
-│  ┆                      ┆         ┆ remote cache files [env:                 │
-│  ┆                      ┆         ┆ KIBAN_CACHE_SIGNING_KEY]                 │
-│  ┆ --cache-write        ┆         ┆ Upload updated cache snapshots to the    │
-│  ┆                      ┆         ┆ remote cache [env: KIBAN_CACHE_WRITE]    │
-│  ┆ --generated          ┆         ┆ Include generated and minified files     │
-│  ┆                      ┆         ┆ instead of auto-skipping them [env:      │
-│  ┆                      ┆         ┆ KIBAN_GENERATED]                         │
-│  ┆ --on-unused-ignore   ┆ LEVEL   ┆ Override unused-ignore audit level       │
-│  ┆                      ┆         ┆ (`ignore`, `warn`, or `error`) [env:     │
-│  ┆                      ┆         ┆ KIBAN_ON_UNUSED_IGNORE]                  │
-│  ┆ --on-missing-reason  ┆ LEVEL   ┆ Override missing-reason audit level      │
-│  ┆                      ┆         ┆ (`ignore`, `warn`, or `error`) [env:     │
-│  ┆                      ┆         ┆ KIBAN_ON_MISSING_REASON]                 │
-│  ┆ --on-unused-disable  ┆ LEVEL   ┆ Override unused-disable audit level      │
-│  ┆                      ┆         ┆ (`ignore`, `warn`, or `error`) [env:     │
-│  ┆                      ┆         ┆ KIBAN_ON_UNUSED_DISABLE]                 │
-│  ┆ --suppress-all       ┆         ┆ Record current finding counts into       │
-│  ┆                      ┆         ┆ `.kiban/suppressions.toml` [env:         │
-│  ┆                      ┆         ┆ KIBAN_SUPPRESS_ALL]                      │
-│  ┆ --prune-suppressions ┆         ┆ Lower saved counts in                    │
-│  ┆                      ┆         ┆ `.kiban/suppressions.toml` to match live │
-│  ┆                      ┆         ┆ hits [env: KIBAN_PRUNE_SUPPRESSIONS]     │
-│  ┆ --timings            ┆         ┆ Include per-rule timing totals in        │
-│  ┆                      ┆         ┆ microseconds [env: KIBAN_TIMINGS]        │
-│  ┆ --baseline-from-ref  ┆ GIT_REF ┆ Gate only findings new relative to a Git │
-│  ┆                      ┆         ┆ ref without a committed baseline file    │
-│  ┆                      ┆         ┆ [env: KIBAN_BASELINE_FROM_REF]           │
-│  ┆ --require-evidence   ┆         ┆ Fail when parse errors, dynamic imports, │
-│  ┆                      ┆         ┆ or shallow history reduce coverage [env: │
-│  ┆                      ┆         ┆ KIBAN_REQUIRE_EVIDENCE]                  │
-│  ┆ --co-change          ┆         ┆ Enable bounded git co-change partner     │
-│  ┆                      ┆         ┆ checks on diff runs [env:                │
-│  ┆                      ┆         ┆ KIBAN_CO_CHANGE]                         │
-│  ┆ --no-co-change       ┆         ┆ Disable git co-change partner checks     │
-│  ┆ --co-change-window   ┆ N       ┆ Override maximum non-merge commits mined │
-│  ┆                      ┆         ┆ for co-change history [env:              │
-│  ┆                      ┆         ┆ KIBAN_CO_CHANGE_WINDOW]                  │
-│  ┆ --migration-guard    ┆         ┆ Enable declarative and heuristic         │
-│  ┆                      ┆         ┆ unfinished-migration guards [env:        │
-│  ┆                      ┆         ┆ KIBAN_MIGRATION_GUARD]                   │
-│  ┆ --no-migration-guard ┆         ┆ Disable unfinished-migration guards      │
-│  ┆ --lsp                ┆         ┆ Enable external language server          │
-│  ┆                      ┆         ┆ enrichment for candidate spans [env:     │
-│  ┆                      ┆         ┆ KIBAN_LSP]                               │
-│  ┆ --no-lsp             ┆         ┆ Disable external language server         │
-│  ┆                      ┆         ┆ attachment                               │
-│  ┆ --deep               ┆         ┆ Enable deep semantic enrichment via      │
-│  ┆                      ┆         ┆ installed language servers [env:         │
-│  ┆                      ┆         ┆ KIBAN_DEEP]                              │
-└──┴──────────────────────┴─────────┴──────────────────────────────────────────┘
+┌──┬───────────────────────────┬─────────┬─────────────────────────────────────┐
+│  ┆ --dir                     ┆ PATH    ┆ Repo root path (defaults to current │
+│  ┆                           ┆         ┆ dir) [env: KIBAN_DIR]               │
+│  ┆ --profile                 ┆ NAME    ┆ Named profile from `kiban.luau` or  │
+│  ┆                           ┆         ┆ `.kiban/*.luau` [env:               │
+│  ┆                           ┆         ┆ KIBAN_PROFILE]                      │
+│  ┆ --fix                     ┆         ┆ Apply safe fixes in place and       │
+│  ┆                           ┆         ┆ re-check edited files [env:         │
+│  ┆                           ┆         ┆ KIBAN_FIX]                          │
+│  ┆ --dry-run                 ┆         ┆ Preview `--fix` edits as unified    │
+│  ┆                           ┆         ┆ diffs without writing files to disk │
+│  ┆                           ┆         ┆ [env: KIBAN_DRY_RUN]                │
+│  ┆ --min-confidence          ┆ SCORE   ┆ Minimum confidence in `[0.0, 1.0]`  │
+│  ┆                           ┆         ┆ required before `--fix` writes      │
+│  ┆                           ┆         ┆ edits [env: KIBAN_MIN_CONFIDENCE]   │
+│  ┆ --changed                 ┆         ┆ Check only files changed against    │
+│  ┆                           ┆         ┆ the default branch [env:            │
+│  ┆                           ┆         ┆ KIBAN_CHANGED]                      │
+│  ┆ --no-cache                ┆         ┆ Skip cached entries and write       │
+│  ┆                           ┆         ┆ nothing to the local cache          │
+│  ┆ --cache-file              ┆ PATH    ┆ Path to the local cache file [env:  │
+│  ┆                           ┆         ┆ KIBAN_CACHE_FILE]                   │
+│  ┆ --cache-url               ┆ URL     ┆ Remote BLAKE3 cache URL             │
+│  ┆                           ┆         ┆ (`https://`, `http://`, `file://`)  │
+│  ┆                           ┆         ┆ [env: KIBAN_CACHE_URL]              │
+│  ┆ --cache-signing-key       ┆ KEY     ┆ Shared secret for BLAKE3 MAC checks │
+│  ┆                           ┆         ┆ on remote cache files [env:         │
+│  ┆                           ┆         ┆ KIBAN_CACHE_SIGNING_KEY]            │
+│  ┆ --cache-write             ┆         ┆ Upload updated cache snapshots to   │
+│  ┆                           ┆         ┆ the remote cache [env:              │
+│  ┆                           ┆         ┆ KIBAN_CACHE_WRITE]                  │
+│  ┆ --generated               ┆         ┆ Include generated and minified      │
+│  ┆                           ┆         ┆ files instead of auto-skipping them │
+│  ┆                           ┆         ┆ [env: KIBAN_GENERATED]              │
+│  ┆ --on-unused-ignore        ┆ LEVEL   ┆ Override unused-ignore audit level  │
+│  ┆                           ┆         ┆ (`ignore`, `warn`, or `error`)      │
+│  ┆                           ┆         ┆ [env: KIBAN_ON_UNUSED_IGNORE]       │
+│  ┆ --on-missing-reason       ┆ LEVEL   ┆ Override missing-reason audit level │
+│  ┆                           ┆         ┆ (`ignore`, `warn`, or `error`)      │
+│  ┆                           ┆         ┆ [env: KIBAN_ON_MISSING_REASON]      │
+│  ┆ --on-unused-disable       ┆ LEVEL   ┆ Override unused-disable audit level │
+│  ┆                           ┆         ┆ (`ignore`, `warn`, or `error`)      │
+│  ┆                           ┆         ┆ [env: KIBAN_ON_UNUSED_DISABLE]      │
+│  ┆ --suppress-all            ┆         ┆ Record current finding counts into  │
+│  ┆                           ┆         ┆ `.kiban/suppressions.toml` [env:    │
+│  ┆                           ┆         ┆ KIBAN_SUPPRESS_ALL]                 │
+│  ┆ --prune-suppressions      ┆         ┆ Lower saved counts in               │
+│  ┆                           ┆         ┆ `.kiban/suppressions.toml` to match │
+│  ┆                           ┆         ┆ live hits [env:                     │
+│  ┆                           ┆         ┆ KIBAN_PRUNE_SUPPRESSIONS]           │
+│  ┆ --timings                 ┆         ┆ Include per-rule timing totals in   │
+│  ┆                           ┆         ┆ microseconds [env: KIBAN_TIMINGS]   │
+│  ┆ --baseline-from-ref       ┆ GIT_REF ┆ Gate only findings new relative to  │
+│  ┆                           ┆         ┆ a Git ref without a committed       │
+│  ┆                           ┆         ┆ baseline file [env:                 │
+│  ┆                           ┆         ┆ KIBAN_BASELINE_FROM_REF]            │
+│  ┆ --require-evidence        ┆         ┆ Fail when parse errors, dynamic     │
+│  ┆                           ┆         ┆ imports, or shallow history reduce  │
+│  ┆                           ┆         ┆ coverage [env:                      │
+│  ┆                           ┆         ┆ KIBAN_REQUIRE_EVIDENCE]             │
+│  ┆ --co-change               ┆         ┆ Enable bounded git co-change        │
+│  ┆                           ┆         ┆ partner checks on diff runs [env:   │
+│  ┆                           ┆         ┆ KIBAN_CO_CHANGE]                    │
+│  ┆ --no-co-change            ┆         ┆ Disable git co-change partner       │
+│  ┆                           ┆         ┆ checks                              │
+│  ┆ --co-change-window        ┆ N       ┆ Override maximum non-merge commits  │
+│  ┆                           ┆         ┆ mined for co-change history [env:   │
+│  ┆                           ┆         ┆ KIBAN_CO_CHANGE_WINDOW]             │
+│  ┆ --migration-guard         ┆         ┆ Enable declarative and heuristic    │
+│  ┆                           ┆         ┆ unfinished-migration guards [env:   │
+│  ┆                           ┆         ┆ KIBAN_MIGRATION_GUARD]              │
+│  ┆ --no-migration-guard      ┆         ┆ Disable unfinished-migration guards │
+│  ┆ --lsp                     ┆         ┆ Enable external language server     │
+│  ┆                           ┆         ┆ enrichment for candidate spans      │
+│  ┆                           ┆         ┆ [env: KIBAN_LSP]                    │
+│  ┆ --no-lsp                  ┆         ┆ Disable external language server    │
+│  ┆                           ┆         ┆ attachment                          │
+│  ┆ --deep                    ┆         ┆ Enable deep semantic enrichment via │
+│  ┆                           ┆         ┆ installed language servers [env:    │
+│  ┆                           ┆         ┆ KIBAN_DEEP]                         │
+│  ┆ --nested-ignore           ┆         ┆ Enable walking nested per-folder    │
+│  ┆                           ┆         ┆ ignore files (overrides Luau        │
+│  ┆                           ┆         ┆ config) [env: KIBAN_NESTED_IGNORE]  │
+│  ┆ --no-nested-ignore        ┆         ┆ Disable walking nested per-folder   │
+│  ┆                           ┆         ┆ ignore files and use root rules     │
+│  ┆                           ┆         ┆ only                                │
+│  ┆ --nested-ignore-file      ┆ NAME    ┆ Filename scanned for nested         │
+│  ┆                           ┆         ┆ per-folder ignore rules (default    │
+│  ┆                           ┆         ┆ `.kibanignore`) [env:               │
+│  ┆                           ┆         ┆ KIBAN_NESTED_IGNORE_FILE]           │
+│  ┆ --nested-ignore-max-depth ┆ N       ┆ Maximum directory depth below the   │
+│  ┆                           ┆         ┆ repo root for nested ignore walking │
+│  ┆                           ┆         ┆ [env:                               │
+│  ┆                           ┆         ┆ KIBAN_NESTED_IGNORE_MAX_DEPTH]      │
+└──┴───────────────────────────┴─────────┴─────────────────────────────────────┘
 
 Output
 ┌────┬────────────┬───────────────────────────┬───────────────────────────────┐

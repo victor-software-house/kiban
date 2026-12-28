@@ -90,6 +90,17 @@ export type IgnoreSpec = {
         on_unused: AuditLevel?,
 }
 
+export type IgnoreOptions = {
+        on_unused_ignore: AuditLevel?,
+        on_missing_reason: AuditLevel?,
+        nested_enabled: boolean?,
+        nested_filename: string?,
+        max_nested_depth: number?,
+        nested_on_unused: AuditLevel?,
+        nested_on_missing_reason: AuditLevel?,
+        nested_metadata_keys: { string }?,
+}
+
 export type SanitySpec = {
         max_per_rule_per_file: number?,
         max_total_per_file: number?,
@@ -155,7 +166,7 @@ declare function component(name: string): (spec: ComponentSpec) -> ()
 declare function profile(name: string): (spec: ProfileSpec) -> ()
 declare function overlay(name: string): (spec: OverlaySpec) -> ()
 declare function size_budget(spec: SizeBudgetSpec): ()
-declare function ignore(entries: { string | IgnoreSpec }): ()
+declare function ignore(entries: { string | IgnoreSpec } & IgnoreOptions): ()
 declare function sanity(spec: SanitySpec): ()
 
 declare git: GitApi
@@ -178,6 +189,8 @@ use { "@std/rust", "@std/markdown" }
 disable { "rust/print-macro" }
 
 ignore {
+  nested_enabled = true,
+  nested_filename = ".kibanignore",
   { paths = { "fixtures/**" }, reason = "test fixtures", on_unused = "warn" },
 }
 

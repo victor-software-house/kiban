@@ -6,9 +6,12 @@ use std::{cell::RefCell, rc::Rc};
 use kiban_core::{
     error::KibanError,
     luau_api::phase1::{self, ignore, rule, sanity},
-    plan::{AuditLevel, IgnoreEntry},
+    plan::{
+        AuditLevel, IgnoreConfig, IgnoreEntry, validate_metadata_key, validate_nested_filename,
+    },
 };
 use mlua::{Error as LuaError, Lua, Table, Value};
+use serde_json::Value as JsonValue;
 
 use super::builders::{read_luau_string_list, read_string_or_list};
 use crate::sandbox::PlanBuilder;
@@ -23,6 +26,97 @@ pub(super) fn bind_policy_builders(
     Ok(())
 }
 
+fn parse_ignore_entry(val: Value) -> mlua::Result<IgnoreEntry> {
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "mlua::Value has many non-string/table variants rejected uniformly"
+    )]
+    match val {
+        Value::String(raw) => Ok(IgnoreEntry {
+            paths: vec![raw.to_str()?.to_owned()],
+            reason: None,
+            task: None,
+            on_unused: None,
+        }),
+        Value::Table(item) => {
+            let paths = read_string_or_list(&item, ignore::PATHS)?;
+            if paths.is_empty() {
+                return Err(LuaError::RuntimeError(
+                    "ignore table entry must set non-empty `paths`".to_owned(),
+                ));
+            }
+            let reason = item.get::<Option<String>>(ignore::REASON)?;
+            let task = item.get::<Option<String>>(ignore::TASK)?;
+            let on_unused = parse_optional_audit_level(&item, ignore::ON_UNUSED)?;
+            Ok(IgnoreEntry {
+                paths,
+                reason,
+                task,
+                on_unused,
+            })
+        }
+        other => Err(LuaError::external(KibanError::invalid_setting(
+            "ignore entry",
+            other.type_name(),
+            "string or table",
+        ))),
+    }
+}
+
+fn parse_optional_audit_level(tbl: &Table, key: &str) -> mlua::Result<Option<AuditLevel>> {
+    tbl.get::<Option<String>>(key)?
+        .map(|raw| AuditLevel::parse(&raw).map_err(|err| LuaError::RuntimeError(err.to_string())))
+        .transpose()
+}
+
+fn parse_nested_ignore_options(tbl: &Table, builder: &mut PlanBuilder) -> mlua::Result<()> {
+    if let Some(level) = parse_optional_audit_level(tbl, ignore::ON_UNUSED_IGNORE)? {
+        builder.audit.unused_ignore = Some(level);
+    }
+    if let Some(level) = parse_optional_audit_level(tbl, ignore::ON_MISSING_REASON)? {
+        builder.audit.missing_ignore_reason = Some(level);
+    }
+    if let Some(enabled) = tbl.get::<Option<bool>>(ignore::NESTED_ENABLED)? {
+        builder.plan.ignore.nested_enabled = enabled;
+    }
+    if let Some(filename) = tbl.get::<Option<String>>(ignore::NESTED_FILENAME)? {
+        validate_nested_filename(&filename)
+            .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+        builder.plan.ignore.nested_filename = filename;
+    }
+    if let Some(depth) = tbl.get::<Option<i64>>(ignore::MAX_NESTED_DEPTH)? {
+        let parsed = usize::try_from(depth).map_err(|_err| {
+            LuaError::external(KibanError::out_of_range(
+                "ignore.max_nested_depth",
+                depth,
+                "must be a non-negative integer",
+            ))
+        })?;
+        builder.plan.ignore.max_nested_depth = Some(parsed);
+    }
+    if let Some(level) = parse_optional_audit_level(tbl, ignore::NESTED_ON_UNUSED)? {
+        builder.plan.ignore.nested_on_unused = Some(level);
+    }
+    if let Some(level) = parse_optional_audit_level(tbl, ignore::NESTED_ON_MISSING_REASON)? {
+        builder.plan.ignore.nested_on_missing_reason = Some(level);
+    }
+    if let Some(keys_tbl) = tbl.get::<Option<Table>>(ignore::NESTED_METADATA_KEYS)? {
+        let raw_keys = read_luau_string_list(&keys_tbl)?;
+        let validated = raw_keys
+            .iter()
+            .map(|raw| validate_metadata_key(raw))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+        if validated.is_empty() {
+            return Err(LuaError::RuntimeError(
+                "ignore.nested_metadata_keys must not be empty".to_owned(),
+            ));
+        }
+        builder.plan.ignore.nested_metadata_keys = validated;
+    }
+    Ok(())
+}
+
 fn bind_ignore(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
     let st = Rc::clone(state);
     lua.globals()
@@ -31,62 +125,10 @@ fn bind_ignore(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
             lua.create_function(move |_, tbl: Table| {
                 let mut entries = Vec::new();
                 for pair in tbl.sequence_values::<Value>() {
-                    #[expect(
-                        clippy::wildcard_enum_match_arm,
-                        reason = "mlua::Value has many non-string/table variants rejected uniformly"
-                    )]
-                    match pair? {
-                        Value::String(raw) => {
-                            entries.push(IgnoreEntry {
-                                paths: vec![raw.to_str()?.to_owned()],
-                                reason: None,
-                                task: None,
-                                on_unused: None,
-                            });
-                        }
-                        Value::Table(item) => {
-                            let paths = read_string_or_list(&item, ignore::PATHS)?;
-                            if paths.is_empty() {
-                                return Err(LuaError::RuntimeError(
-                                    "ignore table entry must set non-empty `paths`".to_owned(),
-                                ));
-                            }
-                            let reason = item.get::<Option<String>>(ignore::REASON)?;
-                            let task = item.get::<Option<String>>(ignore::TASK)?;
-                            let on_unused = item
-                                .get::<Option<String>>(ignore::ON_UNUSED)?
-                                .map(|raw| {
-                                    AuditLevel::parse(&raw)
-                                        .map_err(|err| LuaError::RuntimeError(err.to_string()))
-                                })
-                                .transpose()?;
-                            entries.push(IgnoreEntry {
-                                paths,
-                                reason,
-                                task,
-                                on_unused,
-                            });
-                        }
-                        other => {
-                            return Err(LuaError::external(KibanError::invalid_setting(
-                                "ignore entry",
-                                other.type_name(),
-                                "string or table",
-                            )));
-                        }
-                    }
+                    entries.push(parse_ignore_entry(pair?)?);
                 }
                 let mut builder = st.borrow_mut();
-                if let Some(raw_unused) = tbl.get::<Option<String>>("on_unused_ignore")? {
-                    let level = AuditLevel::parse(&raw_unused)
-                        .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
-                    builder.audit.unused_ignore = Some(level);
-                }
-                if let Some(raw_missing) = tbl.get::<Option<String>>("on_missing_reason")? {
-                    let level = AuditLevel::parse(&raw_missing)
-                        .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
-                    builder.audit.missing_ignore_reason = Some(level);
-                }
+                parse_nested_ignore_options(&tbl, &mut builder)?;
                 builder.plan.ignore.entries.extend(entries);
                 Ok(())
             })
@@ -160,4 +202,95 @@ pub(super) fn read_rule_allow_list(tbl: &Table) -> mlua::Result<Vec<String>> {
             "string or list of strings",
         ))),
     }
+}
+
+pub(super) fn apply_configure_ignore_override(
+    cfg: &mut IgnoreConfig,
+    val: &JsonValue,
+) -> Result<(), KibanError> {
+    let Some(map) = val.as_object() else {
+        return Err(KibanError::invalid_option(
+            "ignore",
+            "config",
+            "expected a table",
+        ));
+    };
+    if let Some(flag) = map.get(ignore::NESTED_ENABLED) {
+        cfg.nested_enabled = flag.as_bool().ok_or_else(|| {
+            KibanError::invalid_option("ignore", ignore::NESTED_ENABLED, "expected boolean")
+        })?;
+    }
+    if let Some(raw) = map.get(ignore::NESTED_FILENAME) {
+        let name = raw.as_str().ok_or_else(|| {
+            KibanError::invalid_option("ignore", ignore::NESTED_FILENAME, "expected string")
+        })?;
+        validate_nested_filename(name)?;
+        name.clone_into(&mut cfg.nested_filename);
+    }
+    if let Some(raw) = map.get(ignore::MAX_NESTED_DEPTH) {
+        let depth = raw
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| {
+                KibanError::invalid_option(
+                    "ignore",
+                    ignore::MAX_NESTED_DEPTH,
+                    "expected non-negative integer",
+                )
+            })?;
+        cfg.max_nested_depth = Some(depth);
+    }
+    if let Some(raw) = map.get(ignore::ON_UNUSED_IGNORE) {
+        cfg.on_unused_ignore = parse_json_audit_level(ignore::ON_UNUSED_IGNORE, raw)?;
+    }
+    if let Some(raw) = map.get(ignore::ON_MISSING_REASON) {
+        cfg.on_missing_reason = parse_json_audit_level(ignore::ON_MISSING_REASON, raw)?;
+    }
+    if let Some(raw) = map.get(ignore::NESTED_ON_UNUSED) {
+        cfg.nested_on_unused = Some(parse_json_audit_level(ignore::NESTED_ON_UNUSED, raw)?);
+    }
+    if let Some(raw) = map.get(ignore::NESTED_ON_MISSING_REASON) {
+        cfg.nested_on_missing_reason = Some(parse_json_audit_level(
+            ignore::NESTED_ON_MISSING_REASON,
+            raw,
+        )?);
+    }
+    if let Some(raw) = map.get(ignore::NESTED_METADATA_KEYS) {
+        let arr = raw.as_array().ok_or_else(|| {
+            KibanError::invalid_option(
+                "ignore",
+                ignore::NESTED_METADATA_KEYS,
+                "expected list of strings",
+            )
+        })?;
+        let keys = arr
+            .iter()
+            .map(|entry| {
+                let text = entry.as_str().ok_or_else(|| {
+                    KibanError::invalid_option(
+                        "ignore",
+                        ignore::NESTED_METADATA_KEYS,
+                        "expected list of strings",
+                    )
+                })?;
+                validate_metadata_key(text)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if keys.is_empty() {
+            return Err(KibanError::invalid_option(
+                "ignore",
+                ignore::NESTED_METADATA_KEYS,
+                "must not be empty",
+            ));
+        }
+        cfg.nested_metadata_keys = keys;
+    }
+    Ok(())
+}
+
+fn parse_json_audit_level(key: &str, val: &JsonValue) -> Result<AuditLevel, KibanError> {
+    let raw = val
+        .as_str()
+        .ok_or_else(|| KibanError::invalid_option("ignore", key, "expected audit level string"))?;
+    AuditLevel::parse(raw)
 }

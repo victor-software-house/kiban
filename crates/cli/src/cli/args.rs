@@ -2,13 +2,18 @@
 
 use std::path::PathBuf;
 
+use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueHint};
 use ctl_core::{
     completion::CompletionCommand,
     prelude::{EnvPrefix as _, OutputArgs},
 };
-use kiban_core::plan::{GuardToggle, HistoryCliOverrides};
+use kiban_core::plan::{
+    GuardToggle, HistoryCliOverrides, NestedIgnoreOverride, validate_nested_filename,
+};
 use kiban_lsp_client::CliLspOverride;
+
+use super::usage_error;
 
 /// Single-pass repo rule runner, LSP server, and pack runtime.
 #[derive(Debug, Parser)]
@@ -144,6 +149,48 @@ impl From<HistoryGuardArgs> for HistoryCliOverrides {
     }
 }
 
+/// Shared flags controlling nested per-folder ignore file walking.
+#[derive(Debug, Clone, Default, Args)]
+pub struct NestedIgnoreArgs {
+    /// Enable walking nested per-folder ignore files (overrides Luau config).
+    #[arg(long, conflicts_with = "no_nested_ignore")]
+    pub nested_ignore: bool,
+    /// Disable walking nested per-folder ignore files and use root rules only.
+    #[arg(long, conflicts_with = "nested_ignore")]
+    pub no_nested_ignore: bool,
+    /// Filename scanned for nested per-folder ignore rules (default
+    /// `.kibanignore`).
+    #[arg(long, value_name = "NAME")]
+    pub nested_ignore_file: Option<String>,
+    /// Maximum directory depth below the repo root for nested ignore walking.
+    #[arg(long, value_name = "N")]
+    pub nested_ignore_max_depth: Option<usize>,
+}
+
+impl NestedIgnoreArgs {
+    /// Validates and converts these CLI flags into a [`NestedIgnoreOverride`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage error if `--nested-ignore-file` is empty or contains
+    /// path separators.
+    pub fn resolve_override(&self) -> Result<NestedIgnoreOverride> {
+        if let Some(name) = self.nested_ignore_file.as_deref() {
+            validate_nested_filename(name).map_err(|err| usage_error(err.to_string()))?;
+        }
+        let enabled = match (self.no_nested_ignore, self.nested_ignore) {
+            (true, _) => Some(false),
+            (false, true) => Some(true),
+            (false, false) => None,
+        };
+        Ok(NestedIgnoreOverride {
+            enabled,
+            filename: self.nested_ignore_file.clone(),
+            max_depth: self.nested_ignore_max_depth,
+        })
+    }
+}
+
 /// Arguments for `kiban check`.
 #[derive(Debug, Args)]
 #[expect(
@@ -219,6 +266,9 @@ pub struct CheckArgs {
     /// External language server flags.
     #[command(flatten)]
     pub lsp: LspBridgeArgs,
+    /// Nested per-folder ignore file flags.
+    #[command(flatten)]
+    pub nested_ignore: NestedIgnoreArgs,
     /// Optional rule, check, or group selectors (for example `rust/*`).
     #[arg(value_name = "SELECTOR")]
     pub selectors: Vec<String>,
@@ -239,6 +289,9 @@ pub struct FixArgs {
     /// Minimum confidence in `[0.0, 1.0]` required before writing edits.
     #[arg(long, value_name = "SCORE")]
     pub min_confidence: Option<f32>,
+    /// Nested per-folder ignore file flags.
+    #[command(flatten)]
+    pub nested_ignore: NestedIgnoreArgs,
 }
 
 /// Arguments for `kiban commit-msg`.
@@ -347,6 +400,9 @@ pub struct LspArgs {
     /// errors.
     #[arg(long)]
     pub no_skip_peers_on_syntax_error: bool,
+    /// Nested per-folder ignore file flags.
+    #[command(flatten)]
+    pub nested_ignore: NestedIgnoreArgs,
 }
 
 /// Arguments for `kiban plan`.
@@ -440,6 +496,9 @@ pub struct MapArgs {
     /// Include test files in cross-module symbol clash detection.
     #[arg(long)]
     pub include_tests: bool,
+    /// Nested per-folder ignore file flags.
+    #[command(flatten)]
+    pub nested_ignore: NestedIgnoreArgs,
 }
 
 /// Arguments for `kiban preflight`.

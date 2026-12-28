@@ -2,13 +2,15 @@
 
 mod bridge;
 mod convert;
+mod ignore;
 mod proto;
 mod session;
+mod trust;
 mod workspace;
 
 use std::path::PathBuf;
 
-use kiban_core::{error::KibanError, private_io};
+use kiban_core::{error::KibanError, plan::NestedIgnoreOverride, private_io};
 use lsp_server::Connection;
 
 pub use self::convert::edit_plan_to_workspace_edit_json;
@@ -34,6 +36,8 @@ pub struct LspOptions {
     pub debounce_ms: Option<u64>,
     /// Optional CLI override to run peer checks even on syntax-broken buffers.
     pub skip_peers_on_syntax_error: Option<bool>,
+    /// Optional CLI overrides for nested ignore file walking.
+    pub nested_ignore: NestedIgnoreOverride,
 }
 
 /// Starts `kiban lsp` over standard input and output.
@@ -69,13 +73,7 @@ pub fn serve_connection(connection: &Connection, options: &LspOptions) -> Result
         .map_err(|err| KibanError::parse("LSP InitializeParams", err))?;
 
     let root = resolve_workspace_root(&init_params, options.root_override.as_deref())?;
-    let mut session = LspSession::new(
-        root,
-        options.trust_file.clone(),
-        options.cfg_cache_dir.clone(),
-        options.debounce_ms,
-        options.skip_peers_on_syntax_error,
-    )?;
+    let mut session = LspSession::new(root, options)?;
     session.run(connection)
 }
 

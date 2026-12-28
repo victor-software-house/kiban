@@ -13,8 +13,7 @@ use std::{
 
 use kiban_core::{cache::DuplicateFragment, diagnostic::Diagnostic as KibanDiagnostic, plan::Plan};
 use kiban_engine::{
-    duplicates::DuplicateRunner,
-    files::{FileScope, discover_files},
+    duplicates::DuplicateRunner, files::FileScope, ignore_eval::discover_and_filter_files,
 };
 use kiban_index::{IndexConfig, UpsertDelta, WorkspaceIndex, extract_file_entry};
 use kiban_syntax::{
@@ -121,6 +120,12 @@ impl WorkspacePool {
         })
     }
 
+    /// Removes a path from the workspace index and clone fragment pool.
+    pub(super) fn remove_file(&mut self, rel_path: &str) {
+        self.index.remove_file(rel_path);
+        self.fragments.remove(rel_path);
+    }
+
     /// Restores a closed buffer from its on-disk bytes, or removes it if gone.
     pub(super) fn reload_from_disk(
         &mut self,
@@ -185,7 +190,12 @@ fn build_warmup_snapshot(repo_root: &Path, plan: &Plan) -> WarmupSnapshot {
     let mut index = WorkspaceIndex::new();
     let mut fragments = BTreeMap::new();
     let runner = DuplicateRunner::from_plan(plan, &[]).ok().flatten();
-    let Ok(discovered) = discover_files(repo_root, &plan.repo.generated, &FileScope::All) else {
+    let Ok((discovered, _audit)) = discover_and_filter_files(
+        repo_root,
+        &plan.repo.generated,
+        &plan.ignore,
+        &FileScope::All,
+    ) else {
         return WarmupSnapshot { index, fragments };
     };
     let generated_cfg = GeneratedFilterConfig::default();

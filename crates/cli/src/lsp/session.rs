@@ -1,83 +1,53 @@
 //! Live LSP loop for open files, peer sync, and trust checks.
 
+mod requests;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::mpsc::{Receiver, TryRecvError},
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 use kiban_core::{
     diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics},
     error::KibanError,
     pack::CompositePackSource,
-    plan::{LspPolicyConfig, Plan, TargetOs},
-    trust::{TrustLevel, TrustStore, default_trust_file},
+    plan::{LspPolicyConfig, Plan},
+    trust::{TrustLevel, default_trust_file},
 };
 use kiban_engine::{
-    adapters::run_adapters_on_buffer,
-    buffer::{evaluate_in_process_buffer, format_buffer},
-    duplicates::DuplicateRunner,
-    rules::CompiledRules,
+    adapters::run_adapters_on_buffer, buffer::evaluate_in_process_buffer,
+    duplicates::DuplicateRunner, rules::CompiledRules,
 };
-use kiban_luau::{
-    sandbox::evaluate_plan,
-    worker::{LuauCheckRequest, Phase2Budget, run_luau_checks},
-};
-use lsp_server::{Connection, Message, Notification, Request, Response};
-use serde_json::Value as JsonValue;
+use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
+use lsp_server::{Connection, Message, Notification};
 
 use super::{
+    LspOptions,
     bridge::SessionLspBridge,
-    convert::{
-        full_document_edit, path_to_uri, quick_fix_actions, rel_path_for_uri, resolve_code_action,
-        to_lsp_diagnostic,
-    },
+    convert::{path_to_uri, rel_path_for_uri, to_lsp_diagnostic},
+    ignore::LspIgnoreState,
     proto::{
-        CodeAction, CodeActionParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-        DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentFormattingParams,
-        LspDiagnostic, LspTextEdit, METHOD_CODE_ACTION, METHOD_CODE_ACTION_RESOLVE,
-        METHOD_DID_CHANGE, METHOD_DID_CLOSE, METHOD_DID_OPEN, METHOD_DID_SAVE, METHOD_FORMATTING,
-        METHOD_PUBLISH_DIAGNOSTICS, PublishDiagnosticsParams, Uri,
+        DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+        DidSaveTextDocumentParams, LspDiagnostic, METHOD_DID_CHANGE, METHOD_DID_CLOSE,
+        METHOD_DID_OPEN, METHOD_DID_SAVE, Uri,
+    },
+    trust::{
+        CachedTrust, active_callback_ids, is_kiban_config_path, load_workspace_plan,
+        publish_diagnostics, resolve_lsp_policy,
     },
     workspace::{SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool, spawn_warmup},
 };
 use crate::cli::current_host_os;
 
-const METHOD_NOT_FOUND: i32 = -32601;
-const INVALID_PARAMS: i32 = -32602;
-const INTERNAL_ERROR: i32 = -32603;
 const DUPLICATES_RULE_ID: &str = "duplicates";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EvalMode {
     FastOnChange,
     Full,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TrustStamp {
-    modified: SystemTime,
-    len: u64,
-    #[cfg(unix)]
-    ino: u64,
-}
-
-struct CachedTrust {
-    stamp: Option<TrustStamp>,
-    store: TrustStore,
-}
-
-impl CachedTrust {
-    fn load(path: Option<&Path>) -> Self {
-        let stamp = path.and_then(read_trust_stamp);
-        let store = match (path, stamp) {
-            (Some(file), Some(_)) => TrustStore::load(file),
-            _ => TrustStore::new(),
-        };
-        Self { stamp, store }
-    }
 }
 
 struct OpenDocument {
@@ -93,15 +63,43 @@ struct OpenDocument {
     had_syntax_error: bool,
 }
 
+impl OpenDocument {
+    fn static_doc(
+        uri: Uri,
+        rel_path: String,
+        text: String,
+        version: Option<i32>,
+        diagnostics: Vec<KibanDiagnostic>,
+        lsp_diags: Vec<LspDiagnostic>,
+    ) -> Self {
+        Self {
+            uri,
+            rel_path,
+            text,
+            version,
+            local_diagnostics: diagnostics.clone(),
+            peer_diagnostics: Vec::new(),
+            external_diagnostics: Vec::new(),
+            diagnostics,
+            last_published: Some(lsp_diags),
+            had_syntax_error: false,
+        }
+    }
+}
+
+enum DocumentRole {
+    NestedIgnore,
+    Ignored,
+    Active,
+}
+
 pub(super) struct LspSession {
     repo_root: PathBuf,
-    trust_file: Option<PathBuf>,
+    options: LspOptions,
     cached_trust: CachedTrust,
-    cfg_cache_dir: Option<PathBuf>,
-    cli_debounce_ms: Option<u64>,
-    cli_skip_peers_on_syntax_error: Option<bool>,
     pack_source: CompositePackSource,
     plan: Plan,
+    ignore: LspIgnoreState,
     rules: CompiledRules,
     duplicate_runner: Option<DuplicateRunner>,
     lsp_policy: LspPolicyConfig,
@@ -114,29 +112,26 @@ pub(super) struct LspSession {
 }
 
 impl LspSession {
-    pub(super) fn new(
-        repo_root: PathBuf,
-        trust_file: Option<PathBuf>,
-        cfg_cache_dir: Option<PathBuf>,
-        cli_debounce_ms: Option<u64>,
-        cli_skip_peers_on_syntax_error: Option<bool>,
-    ) -> Result<Self, KibanError> {
-        let (pack_source, plan) = load_workspace_plan(&repo_root);
+    pub(super) fn new(repo_root: PathBuf, options: &LspOptions) -> Result<Self, KibanError> {
+        let (pack_source, plan) = load_workspace_plan(&repo_root, &options.nested_ignore);
+        let ignore = LspIgnoreState::from_plan(&plan, options.nested_ignore.clone());
         let rules = CompiledRules::from_plan(&plan)?;
         let duplicate_runner = DuplicateRunner::from_plan(&plan, &[])?;
-        let lsp_policy = resolve_lsp_policy(&plan, cli_debounce_ms, cli_skip_peers_on_syntax_error);
-        let trust_path = trust_file.clone().or_else(default_trust_file);
+        let lsp_policy = resolve_lsp_policy(
+            &plan,
+            options.debounce_ms,
+            options.skip_peers_on_syntax_error,
+        );
+        let trust_path = options.trust_file.clone().or_else(default_trust_file);
         let cached_trust = CachedTrust::load(trust_path.as_deref());
         let warmup_rx = Some(spawn_warmup(repo_root.clone(), plan.clone()));
         Ok(Self {
             repo_root,
-            trust_file,
+            options: options.clone(),
             cached_trust,
-            cfg_cache_dir,
-            cli_debounce_ms,
-            cli_skip_peers_on_syntax_error,
             pack_source,
             plan,
+            ignore,
             rules,
             duplicate_runner,
             lsp_policy,
@@ -243,30 +238,32 @@ impl LspSession {
         Ok(false)
     }
 
-    fn trust_level(&mut self) -> TrustLevel {
-        let path = self.trust_file.clone().or_else(default_trust_file);
-        let stamp = path.as_deref().and_then(read_trust_stamp);
-        if stamp != self.cached_trust.stamp {
-            self.cached_trust = CachedTrust::load(path.as_deref());
-        }
-        self.cached_trust.store.level_for(&self.repo_root)
+    pub(super) fn trust_level(&mut self) -> TrustLevel {
+        self.cached_trust
+            .level_for(self.options.trust_file.as_deref(), &self.repo_root)
     }
 
     fn reload_plan(&mut self) {
-        let (pack_source, plan) = load_workspace_plan(&self.repo_root);
+        let (pack_source, plan) = load_workspace_plan(&self.repo_root, self.ignore.cli_override());
         if let Ok(rules) = CompiledRules::from_plan(&plan) {
             self.duplicate_runner = DuplicateRunner::from_plan(&plan, &[]).ok().flatten();
             self.lsp_policy = resolve_lsp_policy(
                 &plan,
-                self.cli_debounce_ms,
-                self.cli_skip_peers_on_syntax_error,
+                self.options.debounce_ms,
+                self.options.skip_peers_on_syntax_error,
             );
             self.pack_source = pack_source;
             self.plan = plan.clone();
+            self.ignore.rebuild(&self.plan);
             self.lsp_bridge.reset();
             self.rules = rules;
             self.pool = WorkspacePool::new();
             for doc in self.documents.values() {
+                if self.ignore.is_nested_ignore_path(&doc.rel_path)
+                    || self.ignore.is_ignored(&self.repo_root, &doc.rel_path)
+                {
+                    continue;
+                }
                 let _ = self.pool.update_buffer(
                     &self.plan,
                     self.duplicate_runner.as_ref(),
@@ -276,99 +273,6 @@ impl LspSession {
                 );
             }
             self.warmup_rx = Some(spawn_warmup(self.repo_root.clone(), plan));
-        }
-    }
-
-    fn handle_request(&mut self, req: Request) -> Response {
-        match req.method.as_str() {
-            METHOD_CODE_ACTION => self.handle_code_action(req),
-            METHOD_CODE_ACTION_RESOLVE => self.handle_code_action_resolve(req),
-            METHOD_FORMATTING => self.handle_formatting(req),
-            other => Response::new_err(
-                req.id,
-                METHOD_NOT_FOUND,
-                format!("unsupported LSP request {other}"),
-            ),
-        }
-    }
-
-    fn handle_code_action_resolve(&self, req: Request) -> Response {
-        let action: CodeAction = match serde_json::from_value(req.params) {
-            Ok(parsed) => parsed,
-            Err(err) => {
-                return Response::new_err(req.id, INVALID_PARAMS, format!("invalid params: {err}"));
-            }
-        };
-        let resolved = action
-            .resolve_token
-            .as_ref()
-            .and_then(|token| self.documents.get(token.uri.as_str()))
-            .map_or_else(
-                || action.clone(),
-                |doc| resolve_code_action(&doc.uri, &doc.text, &doc.diagnostics, action.clone()),
-            );
-        match serde_json::to_value(resolved) {
-            Ok(val) => Response::new_ok(req.id, val),
-            Err(err) => Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
-        }
-    }
-
-    fn handle_code_action(&self, req: Request) -> Response {
-        let params: CodeActionParams = match serde_json::from_value(req.params) {
-            Ok(parsed) => parsed,
-            Err(err) => {
-                return Response::new_err(req.id, INVALID_PARAMS, format!("invalid params: {err}"));
-            }
-        };
-        let key = params.text_document.uri.as_str();
-        let actions = self.documents.get(key).map_or_else(Vec::new, |doc| {
-            quick_fix_actions(
-                &self.repo_root,
-                &doc.uri,
-                &doc.text,
-                &doc.diagnostics,
-                params.range,
-            )
-        });
-        match serde_json::to_value(actions) {
-            Ok(val) => Response::new_ok(req.id, val),
-            Err(err) => Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
-        }
-    }
-
-    fn handle_formatting(&mut self, req: Request) -> Response {
-        let params: DocumentFormattingParams = match serde_json::from_value(req.params) {
-            Ok(parsed) => parsed,
-            Err(err) => {
-                return Response::new_err(req.id, INVALID_PARAMS, format!("invalid params: {err}"));
-            }
-        };
-        let key = params.text_document.uri.as_str();
-        let Some((rel_path, text)) = self
-            .documents
-            .get(key)
-            .map(|doc| (doc.rel_path.clone(), doc.text.clone()))
-        else {
-            return Response::new_ok(req.id, JsonValue::Null);
-        };
-        let trust = self.trust_level();
-        let formatted = match format_buffer(
-            &self.repo_root,
-            &self.plan,
-            &self.rules,
-            &rel_path,
-            &text,
-            trust,
-            self.cfg_cache_dir.as_deref(),
-        ) {
-            Ok(res) => res,
-            Err(err) => return Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
-        };
-        let edits: Option<Vec<LspTextEdit>> =
-            formatted.map(|next| vec![full_document_edit(&text, next)]);
-        match serde_json::to_value(edits) {
-            Ok(val) => Response::new_ok(req.id, val),
-            Err(err) => Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
         }
     }
 
@@ -420,12 +324,29 @@ impl LspSession {
                 };
                 let key = params.text_document.uri.as_str().to_owned();
                 if let Some(closed) = self.documents.remove(&key) {
-                    self.pool.reload_from_disk(
-                        &self.repo_root,
-                        &self.plan,
-                        self.duplicate_runner.as_ref(),
-                        &closed.rel_path,
-                    );
+                    if self.ignore.is_nested_ignore_path(&closed.rel_path) {
+                        let (folder, _) =
+                            self.ignore
+                                .on_nested_edit(&self.repo_root, &closed.rel_path, None);
+                        publish_diagnostics(
+                            connection,
+                            params.text_document.uri,
+                            None,
+                            Vec::new(),
+                        )?;
+                        self.refresh_subtree_documents(connection, &folder)?;
+                        return Ok(());
+                    }
+                    if self.ignore.is_ignored(&self.repo_root, &closed.rel_path) {
+                        self.pool.remove_file(&closed.rel_path);
+                    } else {
+                        self.pool.reload_from_disk(
+                            &self.repo_root,
+                            &self.plan,
+                            self.duplicate_runner.as_ref(),
+                            &closed.rel_path,
+                        );
+                    }
                 }
                 publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
                 if self.duplicate_runner.is_some() {
@@ -444,35 +365,58 @@ impl LspSession {
         params: DidSaveTextDocumentParams,
     ) -> Result<(), KibanError> {
         let rel = rel_path_for_uri(&self.repo_root, &params.text_document.uri);
-        if rel.as_deref().is_some_and(is_kiban_config_path) {
-            self.reload_plan();
-            let uris: Vec<(Uri, String, Option<i32>)> = self
-                .documents
-                .values()
-                .map(|doc| (doc.uri.clone(), doc.text.clone(), doc.version))
-                .collect();
-            for (uri, text, version) in uris {
-                self.open_or_update(connection, uri, text, version, EvalMode::Full)?;
-            }
-            return Ok(());
-        }
-
         let key = params.text_document.uri.as_str().to_owned();
-        let next_text = params.text.or_else(|| {
-            rel.as_deref()
-                .and_then(|path| fs::read_to_string(self.repo_root.join(path)).ok())
-        });
         let version = self.documents.get(&key).and_then(|doc| doc.version);
-        if let Some(text) = next_text {
-            self.open_or_update(
-                connection,
-                params.text_document.uri,
-                text,
-                version,
-                EvalMode::Full,
-            )?;
+        match rel.as_deref() {
+            Some(path) if is_kiban_config_path(path) => {
+                self.reload_plan();
+                let uris: Vec<(Uri, String, Option<i32>)> = self
+                    .documents
+                    .values()
+                    .map(|doc| (doc.uri.clone(), doc.text.clone(), doc.version))
+                    .collect();
+                for (uri, text, ver) in uris {
+                    self.open_or_update(connection, uri, text, ver, EvalMode::Full)?;
+                }
+            }
+            Some(path) if self.ignore.is_nested_ignore_path(path) => {
+                let live_text = params
+                    .text
+                    .or_else(|| fs::read_to_string(self.repo_root.join(path)).ok());
+                self.handle_nested_ignore_document(
+                    connection,
+                    params.text_document.uri,
+                    path.to_owned(),
+                    live_text,
+                    version,
+                )?;
+            }
+            other => {
+                let next_text = params.text.or_else(|| {
+                    other.and_then(|path| fs::read_to_string(self.repo_root.join(path)).ok())
+                });
+                if let Some(text) = next_text {
+                    self.open_or_update(
+                        connection,
+                        params.text_document.uri,
+                        text,
+                        version,
+                        EvalMode::Full,
+                    )?;
+                }
+            }
         }
         Ok(())
+    }
+
+    fn classify_document(&mut self, rel_path: &str) -> DocumentRole {
+        if self.ignore.is_nested_ignore_path(rel_path) {
+            DocumentRole::NestedIgnore
+        } else if self.ignore.is_ignored(&self.repo_root, rel_path) {
+            DocumentRole::Ignored
+        } else {
+            DocumentRole::Active
+        }
     }
 
     fn open_or_update(
@@ -486,6 +430,41 @@ impl LspSession {
         let Some(rel_path) = rel_path_for_uri(&self.repo_root, &uri) else {
             return Ok(());
         };
+        match self.classify_document(&rel_path) {
+            DocumentRole::NestedIgnore => {
+                self.handle_nested_ignore_document(connection, uri, rel_path, Some(text), version)
+            }
+            DocumentRole::Ignored => {
+                self.pool.remove_file(&rel_path);
+                let key = uri.as_str().to_owned();
+                self.documents.insert(
+                    key,
+                    OpenDocument::static_doc(
+                        uri.clone(),
+                        rel_path,
+                        text,
+                        version,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                );
+                publish_diagnostics(connection, uri, version, Vec::new())
+            }
+            DocumentRole::Active => {
+                self.eval_active_document(connection, uri, rel_path, text, version, mode)
+            }
+        }
+    }
+
+    fn eval_active_document(
+        &mut self,
+        connection: &Connection,
+        uri: Uri,
+        rel_path: String,
+        text: String,
+        version: Option<i32>,
+        mode: EvalMode,
+    ) -> Result<(), KibanError> {
         let key = uri.as_str().to_owned();
         let mut local_diags = evaluate_in_process_buffer(
             &self.repo_root,
@@ -585,7 +564,7 @@ impl LspSession {
                     text,
                     &[],
                     trust,
-                    self.cfg_cache_dir.as_deref(),
+                    self.options.cfg_cache_dir.as_deref(),
                 )
                 .unwrap_or_default();
                 if trust == TrustLevel::Trusted {
@@ -714,100 +693,53 @@ impl LspSession {
             .filter(|diag| diag.path == rel_path)
             .collect()
     }
-}
 
-fn resolve_lsp_policy(
-    plan: &Plan,
-    cli_debounce_ms: Option<u64>,
-    cli_skip_peers_on_syntax_error: Option<bool>,
-) -> LspPolicyConfig {
-    let mut cfg = plan.resolve_lsp_policy();
-    if let Some(ms) = cli_debounce_ms {
-        cfg.debounce_ms = ms;
+    fn handle_nested_ignore_document(
+        &mut self,
+        connection: &Connection,
+        uri: Uri,
+        rel_path: String,
+        live_text: Option<String>,
+        version: Option<i32>,
+    ) -> Result<(), KibanError> {
+        let text_for_spans = live_text.clone().unwrap_or_default();
+        let (folder, diags) = self
+            .ignore
+            .on_nested_edit(&self.repo_root, &rel_path, live_text);
+        let lsp_diags: Vec<LspDiagnostic> = diags
+            .iter()
+            .filter_map(|diag| to_lsp_diagnostic(&self.repo_root, &text_for_spans, diag))
+            .collect();
+        let key = uri.as_str().to_owned();
+        self.documents.insert(
+            key,
+            OpenDocument::static_doc(
+                uri.clone(),
+                rel_path,
+                text_for_spans,
+                version,
+                diags,
+                lsp_diags.clone(),
+            ),
+        );
+        publish_diagnostics(connection, uri, version, lsp_diags)?;
+        self.refresh_subtree_documents(connection, &folder)
     }
-    if let Some(skip) = cli_skip_peers_on_syntax_error {
-        cfg.skip_peers_on_syntax_error = skip;
-    }
-    cfg
-}
 
-fn active_callback_ids(plan: &Plan, host_os: Option<TargetOs>) -> Vec<String> {
-    plan.active_callback_checks(host_os)
-        .map(|check| check.id.clone())
-        .collect()
-}
-
-fn publish_diagnostics(
-    connection: &Connection,
-    uri: Uri,
-    version: Option<i32>,
-    diagnostics: Vec<LspDiagnostic>,
-) -> Result<(), KibanError> {
-    let params = PublishDiagnosticsParams {
-        uri,
-        diagnostics,
-        version,
-    };
-    let encoded = serde_json::to_value(params)
-        .map_err(|err| KibanError::serialization("publishDiagnostics", err))?;
-    let note = Notification::new(METHOD_PUBLISH_DIAGNOSTICS.to_owned(), encoded);
-    connection
-        .sender
-        .send(Message::Notification(note))
-        .map_err(|err| KibanError::lsp("notify", err))
-}
-
-fn load_workspace_plan(repo_root: &Path) -> (CompositePackSource, Plan) {
-    let pack_source = CompositePackSource::for_repo(repo_root);
-    let plan = evaluate_plan(repo_root, &pack_source).unwrap_or_default();
-    (pack_source, plan)
-}
-
-fn is_kiban_config_path(rel_path: &str) -> bool {
-    rel_path == "kiban.luau"
-        || rel_path == ".config/kiban.luau"
-        || rel_path == ".luaurc"
-        || rel_path.starts_with(".kiban/")
-        || rel_path.starts_with(".config/kiban/")
-        || rel_path.starts_with(".pm/kiban/")
-}
-
-fn read_trust_stamp(path: &Path) -> Option<TrustStamp> {
-    let meta = fs::metadata(path).ok()?;
-    let modified = meta.modified().ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        Some(TrustStamp {
-            modified,
-            len: meta.len(),
-            ino: meta.ino(),
-        })
-    }
-    #[cfg(not(unix))]
-    {
-        Some(TrustStamp {
-            modified,
-            len: meta.len(),
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use rstest::rstest;
-
-    use super::is_kiban_config_path;
-
-    #[rstest]
-    #[case::root("kiban.luau", true)]
-    #[case::dot_config_file(".config/kiban.luau", true)]
-    #[case::dir(".kiban/init.luau", true)]
-    #[case::dot_config_dir(".config/kiban/init.luau", true)]
-    #[case::pm(".pm/kiban/a/init.luau", true)]
-    #[case::luaurc(".luaurc", true)]
-    #[case::source("src/lib.rs", false)]
-    fn config_path_matching(#[case] path: &str, #[case] expected: bool) {
-        assert_eq!(is_kiban_config_path(path), expected);
+    fn refresh_subtree_documents(
+        &mut self,
+        connection: &Connection,
+        folder: &str,
+    ) -> Result<(), KibanError> {
+        let targets: Vec<(Uri, String, Option<i32>)> = self
+            .documents
+            .values()
+            .filter(|doc| self.ignore.doc_in_subtree(&doc.rel_path, folder))
+            .map(|doc| (doc.uri.clone(), doc.text.clone(), doc.version))
+            .collect();
+        for (uri, text, version) in targets {
+            self.open_or_update(connection, uri, text, version, EvalMode::Full)?;
+        }
+        Ok(())
     }
 }

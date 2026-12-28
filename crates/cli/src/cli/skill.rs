@@ -34,6 +34,13 @@ pub(super) fn skill_doc() -> SkillDoc {
                     "Pass " code("--format json") " (or " code("--json")
                     ") for machine-readable diagnostics without ANSI escapes."
                 }
+                li {
+                    "Long CLI options bind " code("KIBAN_<OPTION>")
+                    " environment variables (for example "
+                    code("KIBAN_NESTED_IGNORE_FILE")
+                    "); flags win over env vars and " code("--no-*")
+                    " flags stay unbound."
+                }
             }
         }
 
@@ -42,6 +49,7 @@ pub(super) fn skill_doc() -> SkillDoc {
         examples {
             "Inspect active configuration and required tools" => "kiban plan --profile pre-push --tools --json",
             "Evaluate active rules and Luau checks as JSON" => "kiban check --format json",
+            "Run check with root ignore rules only, skipping nested ignore files" => "kiban check --no-nested-ignore",
             "Seed or prune count-ratchet suppressions" => "kiban check --suppress-all && kiban check --prune-suppressions",
             "Gate new findings against a git ref" => "kiban check --baseline-from-ref origin/main",
             "Run bounded git co-change and migration guards in strict CI" => "kiban check --changed --co-change --migration-guard --require-evidence",
@@ -108,7 +116,9 @@ pub(super) fn skill_doc() -> SkillDoc {
                     }
                     li {
                         "Start the language server over stdio with "
-                        code("kiban lsp [--dir <path>]") "."
+                        code("kiban lsp [--dir <path>]")
+                        ". Editing a nested " code(".kibanignore")
+                        " resets only that folder subtree and refreshes open buffers in place."
                     }
                     li {
                         "Manage trust for repository-local Phase 2 callbacks with "
@@ -156,6 +166,49 @@ pub(super) fn skill_doc() -> SkillDoc {
                         code(["--lsp", "--deep", "--no-lsp"])
                         " or configure warm sockets in "
                         code(r#"configure "lsp_clients""#) "."
+                    }
+                }
+            }
+        }
+
+        topic("ignore") {
+            summary: "Root ignore lists, nested .kibanignore walking, comment tags, and audit gates",
+            aliases: ["kibanignore"],
+            keywords: ["nested", "audit"],
+
+            section("Deepest-wins nested ignore files") {
+                p {
+                    code("kiban check") ", " code("kiban fix") ", " code("kiban map")
+                    ", and " code("kiban lsp")
+                    " share one deepest-wins " code("IgnoreStack")
+                    " resolver rooted at " code(".kiban/init.luau")
+                    " and walking per-folder " code(".kibanignore") " files."
+                }
+                ul {
+                    li {
+                        "Child rules override or negate (" code("!pattern")
+                        ") parent and root rules inside that folder subtree."
+                    }
+                    li {
+                        "Attach contiguous " code(["# reason: <text>", "# task: <ID>", "# on-unused: ignore|warn|error"])
+                        " lines directly above a rule block; blank lines reset pending tags."
+                    }
+                    li {
+                        "Configure "
+                        code([
+                            "nested_enabled",
+                            "nested_filename",
+                            "max_nested_depth",
+                            "nested_on_unused",
+                            "nested_on_missing_reason",
+                            "nested_metadata_keys",
+                        ])
+                        " in " code("ignore { ... }") "."
+                    }
+                    li {
+                        "Override from the CLI or environment with "
+                        code(["--nested-ignore", "--no-nested-ignore", "--nested-ignore-file", "--nested-ignore-max-depth"])
+                        " (" code(["KIBAN_NESTED_IGNORE_FILE", "KIBAN_NESTED_IGNORE_MAX_DEPTH"]) ")."
                     }
                 }
             }

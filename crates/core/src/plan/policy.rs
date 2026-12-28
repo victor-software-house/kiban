@@ -35,6 +35,59 @@ pub const DEFAULT_SANITY_MAX_TOTAL_PER_FILE: usize = 250;
 pub const DEFAULT_DISABLE_PREFIX: &str = "kiban-disable";
 /// Default path for saved count ratchets.
 pub const DEFAULT_SUPPRESSIONS_PATH: &str = ".kiban/suppressions.toml";
+/// Default filename scanned in subdirectories for nested ignore rules.
+pub const DEFAULT_NESTED_IGNORE_FILENAME: &str = ".kibanignore";
+/// Default metadata comment tag keys recognized in nested ignore files.
+pub const DEFAULT_NESTED_METADATA_KEYS: &[&str] = &["reason", "task", "on-unused"];
+
+/// Validates a nested ignore filename (single file basename, no path
+/// separators).
+///
+/// # Errors
+///
+/// Returns [`KibanError::InvalidSetting`] when `raw` is empty, `.`, `..`, or
+/// contains path separators.
+pub fn validate_nested_filename(raw: &str) -> Result<(), KibanError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed != raw
+        || matches!(trimmed, "." | "..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+    {
+        return Err(KibanError::invalid_setting(
+            "ignore.nested_filename",
+            raw,
+            "a single filename without path separators",
+        ));
+    }
+    Ok(())
+}
+
+/// Validates and normalizes one nested ignore metadata comment key.
+///
+/// # Errors
+///
+/// Returns [`KibanError::InvalidSetting`] when `raw` is not an ASCII kebab- or
+/// snake-case identifier starting with a letter.
+pub fn validate_metadata_key(raw: &str) -> Result<String, KibanError> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    let valid = normalized
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_lowercase)
+        && normalized
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+    if !valid {
+        return Err(KibanError::invalid_setting(
+            "ignore.nested_metadata_keys",
+            raw,
+            "non-empty ASCII tag key starting with a letter (letters, digits, `-`, `_`)",
+        ));
+    }
+    Ok(normalized)
+}
 
 /// Audit mode for unused ignores, missing reasons, and unused mutes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,7 +154,19 @@ pub struct IgnoreEntry {
     pub on_unused: Option<AuditLevel>,
 }
 
-/// Ordered ignore list and audit levels.
+/// CLI overrides layered over [`IgnoreConfig`] nested ignore settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NestedIgnoreOverride {
+    /// Explicit `--nested-ignore` (`Some(true)`) or `--no-nested-ignore`
+    /// (`Some(false)`).
+    pub enabled: Option<bool>,
+    /// Explicit `--nested-ignore-file <NAME>`.
+    pub filename: Option<String>,
+    /// Explicit `--nested-ignore-max-depth <N>`.
+    pub max_depth: Option<usize>,
+}
+
+/// Ordered ignore list, nested ignore settings, and audit levels.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IgnoreConfig {
     /// Ignore entries checked from top to bottom.
@@ -113,6 +178,44 @@ pub struct IgnoreConfig {
     /// Global audit mode when an ignore entry lacks a `reason`.
     #[serde(default)]
     pub on_missing_reason: AuditLevel,
+    /// Enable walking per-folder nested ignore files (default `true`).
+    #[serde(default = "default_nested_enabled")]
+    pub nested_enabled: bool,
+    /// Filename scanned in subfolders for nested ignore rules (default
+    /// `".kibanignore"`).
+    #[serde(default = "default_nested_filename")]
+    pub nested_filename: String,
+    /// Optional maximum directory depth below the repo root for nested ignore
+    /// walking (`None` = unlimited).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_nested_depth: Option<usize>,
+    /// Optional override for unused-rule audits in nested ignore files
+    /// (inherits `on_unused_ignore` when `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nested_on_unused: Option<AuditLevel>,
+    /// Optional override for missing-reason audits in nested ignore files
+    /// (inherits `on_missing_reason` when `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nested_on_missing_reason: Option<AuditLevel>,
+    /// Comment tag keys recognized above nested ignore rule blocks (default
+    /// `["reason", "task", "on-unused"]`).
+    #[serde(default = "default_nested_metadata_keys")]
+    pub nested_metadata_keys: Vec<String>,
+}
+
+const fn default_nested_enabled() -> bool {
+    true
+}
+
+fn default_nested_filename() -> String {
+    DEFAULT_NESTED_IGNORE_FILENAME.to_owned()
+}
+
+fn default_nested_metadata_keys() -> Vec<String> {
+    DEFAULT_NESTED_METADATA_KEYS
+        .iter()
+        .map(|key| (*key).to_owned())
+        .collect()
 }
 
 impl Default for IgnoreConfig {
@@ -121,6 +224,46 @@ impl Default for IgnoreConfig {
             entries: Vec::new(),
             on_unused_ignore: AuditLevel::Warn,
             on_missing_reason: AuditLevel::Warn,
+            nested_enabled: default_nested_enabled(),
+            nested_filename: default_nested_filename(),
+            max_nested_depth: None,
+            nested_on_unused: None,
+            nested_on_missing_reason: None,
+            nested_metadata_keys: default_nested_metadata_keys(),
+        }
+    }
+}
+
+impl IgnoreConfig {
+    /// Returns the effective unused-rule audit level for nested ignore files.
+    #[must_use]
+    pub const fn effective_nested_on_unused(&self) -> AuditLevel {
+        match self.nested_on_unused {
+            Some(level) => level,
+            None => self.on_unused_ignore,
+        }
+    }
+
+    /// Returns the effective missing-reason audit level for nested ignore
+    /// files.
+    #[must_use]
+    pub const fn effective_nested_on_missing_reason(&self) -> AuditLevel {
+        match self.nested_on_missing_reason {
+            Some(level) => level,
+            None => self.on_missing_reason,
+        }
+    }
+
+    /// Applies CLI nested-ignore overrides on top of this configuration.
+    pub fn apply_nested_override(&mut self, ov: &NestedIgnoreOverride) {
+        if let Some(enabled) = ov.enabled {
+            self.nested_enabled = enabled;
+        }
+        if let Some(filename) = &ov.filename {
+            filename.clone_into(&mut self.nested_filename);
+        }
+        if let Some(max_depth) = ov.max_depth {
+            self.max_nested_depth = Some(max_depth);
         }
     }
 }

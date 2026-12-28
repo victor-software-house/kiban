@@ -7,6 +7,7 @@
 //! re-parsing.
 
 pub mod entry;
+pub mod ignore_cache;
 pub mod slab;
 pub mod tables;
 
@@ -17,6 +18,10 @@ use serde::{Deserialize, Serialize};
 
 pub use self::{
     entry::{FileIndexEntry, IndexedSymbol, NodeKindsBitset, SymbolRole, extract_file_entry},
+    ignore_cache::{
+        CachedIgnoreFrame, IgnoreFrameCache, IgnoreFrameKey, ROOT_PARENT_HASH, compute_chain_hash,
+        folder_depth, is_same_or_descendant, normalize_folder_path, parent_folder,
+    },
     slab::{SearchSlab, SlabConfig},
     tables::{UpsertDelta, WorkspaceIndex, default_index_file},
 };

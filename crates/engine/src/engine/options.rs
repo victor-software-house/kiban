@@ -6,7 +6,7 @@ use bok::Builder;
 use kiban_core::{
     cache::{CacheMode, CacheSource, RemoteCacheConfig},
     diagnostic::Diagnostic,
-    plan::{AuditLevel, Severity},
+    plan::{AuditLevel, NestedIgnoreOverride, Severity},
 };
 use serde::Serialize;
 
@@ -56,6 +56,9 @@ pub struct CheckOptions {
     pub on_missing_reason: Option<AuditLevel>,
     /// CLI override for unused inline mutes.
     pub on_unused_disable: Option<AuditLevel>,
+    /// CLI overrides for nested ignore file walking.
+    #[bok(default)]
+    pub nested_ignore: NestedIgnoreOverride,
     /// Count-ratchet mode (`Check`, `SuppressAll`, or `Prune`).
     #[bok(default)]
     pub ratchet_mode: RatchetMode,

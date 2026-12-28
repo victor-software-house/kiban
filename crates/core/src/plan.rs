@@ -35,9 +35,11 @@ pub use self::{
     overlay::{MergeField, MergedMap},
     policy::{
         AuditLevel, DEFAULT_DISABLE_PREFIX, DEFAULT_LSP_DEBOUNCE_MS,
+        DEFAULT_NESTED_IGNORE_FILENAME, DEFAULT_NESTED_METADATA_KEYS,
         DEFAULT_SANITY_MAX_PER_RULE_PER_FILE, DEFAULT_SANITY_MAX_TOTAL_PER_FILE,
         DEFAULT_SUPPRESSIONS_PATH, DisableConfig, IgnoreConfig, IgnoreEntry, LspPolicyConfig,
-        SanityConfig, SuppressionsConfig,
+        NestedIgnoreOverride, SanityConfig, SuppressionsConfig, validate_metadata_key,
+        validate_nested_filename,
     },
 };
 use crate::{define_overlay_struct, error::KibanError, pack::STRICT_PACKS};

@@ -173,7 +173,7 @@ pub mod phase1 {
         pub const WARN_RATIO: &str = "warn_ratio";
     }
 
-    /// Keys accepted by `IgnoreSpec`.
+    /// Keys accepted by `IgnoreSpec` and `IgnoreOptions`.
     pub mod ignore {
         /// Ordered path globs.
         pub const PATHS: &str = "paths";
@@ -183,6 +183,22 @@ pub mod phase1 {
         pub const TASK: &str = "task";
         /// Per-entry unused-ignore audit override.
         pub const ON_UNUSED: &str = "on_unused";
+        /// Global unused-ignore audit level.
+        pub const ON_UNUSED_IGNORE: &str = "on_unused_ignore";
+        /// Global missing-reason audit level.
+        pub const ON_MISSING_REASON: &str = "on_missing_reason";
+        /// Enable walking per-folder nested ignore files.
+        pub const NESTED_ENABLED: &str = "nested_enabled";
+        /// Filename scanned in subfolders for nested ignore rules.
+        pub const NESTED_FILENAME: &str = "nested_filename";
+        /// Optional maximum subfolder depth for nested ignore walking.
+        pub const MAX_NESTED_DEPTH: &str = "max_nested_depth";
+        /// Optional unused-rule audit override for nested ignore files.
+        pub const NESTED_ON_UNUSED: &str = "nested_on_unused";
+        /// Optional missing-reason audit override for nested ignore files.
+        pub const NESTED_ON_MISSING_REASON: &str = "nested_on_missing_reason";
+        /// Allowed comment metadata keys in nested ignore files.
+        pub const NESTED_METADATA_KEYS: &str = "nested_metadata_keys";
     }
 
     /// Keys accepted by `SanitySpec`.
@@ -385,7 +401,7 @@ pub const PHASE1_FUNCTIONS: &[LuauFunctionDecl] = &[
     },
     LuauFunctionDecl {
         name: phase1::IGNORE,
-        params: "entries: { string | IgnoreSpec }",
+        params: "entries: { string | IgnoreSpec } & IgnoreOptions",
         returns: "()",
     },
     LuauFunctionDecl {

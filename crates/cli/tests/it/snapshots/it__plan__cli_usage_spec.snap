@@ -96,6 +96,14 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
         conflicts "--lsp" "--deep"
     }
     flag --deep help="Enable deep semantic enrichment via installed language servers" conflicts=--no-lsp
+    flag --nested-ignore help="Enable walking nested per-folder ignore files (overrides Luau config)" conflicts=--no-nested-ignore
+    flag --no-nested-ignore help="Disable walking nested per-folder ignore files and use root rules only" conflicts=--nested-ignore
+    flag --nested-ignore-file help="Filename scanned for nested per-folder ignore rules (default `.kibanignore`)" {
+        arg <NAME>
+    }
+    flag --nested-ignore-max-depth help="Maximum directory depth below the repo root for nested ignore walking" {
+        arg <N>
+    }
     arg "[SELECTOR]…" help="Optional rule, check, or group selectors (for example `rust/*`)" required=#false var=#true var_min=1
     complete path type=path
 }
@@ -107,6 +115,14 @@ cmd fix display_order=7 args_override_self=#false help="Apply fixes and formatte
     flag --dry-run help="Preview edits as unified diffs without writing files to disk"
     flag --min-confidence help="Minimum confidence in `[0.0, 1.0]` required before writing edits" {
         arg <SCORE>
+    }
+    flag --nested-ignore help="Enable walking nested per-folder ignore files (overrides Luau config)" conflicts=--no-nested-ignore
+    flag --no-nested-ignore help="Disable walking nested per-folder ignore files and use root rules only" conflicts=--nested-ignore
+    flag --nested-ignore-file help="Filename scanned for nested per-folder ignore rules (default `.kibanignore`)" {
+        arg <NAME>
+    }
+    flag --nested-ignore-max-depth help="Maximum directory depth below the repo root for nested ignore walking" {
+        arg <N>
     }
     complete path type=dir
 }
@@ -163,6 +179,14 @@ cmd lsp display_order=11 args_override_self=#false help="Start the LSP server ov
         arg <MS>
     }
     flag --no-skip-peers-on-syntax-error help="Run cross-file peer checks even while the active buffer has syntax errors"
+    flag --nested-ignore help="Enable walking nested per-folder ignore files (overrides Luau config)" conflicts=--no-nested-ignore
+    flag --no-nested-ignore help="Disable walking nested per-folder ignore files and use root rules only" conflicts=--nested-ignore
+    flag --nested-ignore-file help="Filename scanned for nested per-folder ignore rules (default `.kibanignore`)" {
+        arg <NAME>
+    }
+    flag --nested-ignore-max-depth help="Maximum directory depth below the repo root for nested ignore walking" {
+        arg <N>
+    }
     complete path type=dir
 }
 cmd mcp display_order=12 args_override_self=#false help="Start the MCP server over stdio" unknown_flags=error {
@@ -249,6 +273,14 @@ cmd map display_order=16 args_override_self=#false help="Render a token-capped P
         arg <SCORE>
     }
     flag --include-tests help="Include test files in cross-module symbol clash detection"
+    flag --nested-ignore help="Enable walking nested per-folder ignore files (overrides Luau config)" conflicts=--no-nested-ignore
+    flag --no-nested-ignore help="Disable walking nested per-folder ignore files and use root rules only" conflicts=--nested-ignore
+    flag --nested-ignore-file help="Filename scanned for nested per-folder ignore rules (default `.kibanignore`)" {
+        arg <NAME>
+    }
+    flag --nested-ignore-max-depth help="Maximum directory depth below the repo root for nested ignore walking" {
+        arg <N>
+    }
     complete path type=dir
 }
 cmd preflight display_order=17 args_override_self=#false help="Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and blast radius" unknown_flags=error {

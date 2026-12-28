@@ -47,8 +47,8 @@ use crate::{
     adapters::run_adapters_on_files,
     baseline_ref::filter_diagnostics_against_ref,
     checks::{Selector, evaluate_native_checks, rule_selected},
-    files::{DiscoveredFile, FileScope, discover_files},
-    ignore_eval::filter_ignored_paths,
+    files::{DiscoveredFile, FileScope},
+    ignore_eval::discover_and_filter_files,
     rules::CompiledRules,
     structure::{
         CODE_STRUCTURE_RULE, RUST_STRUCTURE_RULE, evaluate_polyglot_structure,
@@ -250,22 +250,8 @@ fn discover_filtered_files(
     plan: &Plan,
     options: &CheckOptions,
 ) -> Result<(Vec<DiscoveredFile>, Vec<Diagnostic>), KibanError> {
-    let all_discovered = discover_files(repo_root, &plan.repo.generated, &options.scope)?;
-    let mut ignore_cfg = effective_ignore_config(plan, options);
-    if !matches!(options.scope, FileScope::All) {
-        ignore_cfg.on_unused_ignore = AuditLevel::Ignore;
-    }
-    let all_rel_paths: Vec<String> = all_discovered
-        .iter()
-        .map(|file| file.display_path.clone())
-        .collect();
-    let (ignored_flags, ignore_diags) = filter_ignored_paths(&all_rel_paths, &ignore_cfg)?;
-    let discovered = all_discovered
-        .into_iter()
-        .zip(ignored_flags)
-        .filter_map(|(file, ignored)| (!ignored).then_some(file))
-        .collect();
-    Ok((discovered, ignore_diags))
+    let ignore_cfg = effective_ignore_config(plan, options);
+    discover_and_filter_files(repo_root, &plan.repo.generated, &ignore_cfg, &options.scope)
 }
 
 #[expect(
@@ -319,6 +305,7 @@ fn run_workspace_checks(
             populate_unchanged_fragments(
                 repo_root,
                 plan,
+                options,
                 runner,
                 cache,
                 generated_cfg,
@@ -363,6 +350,7 @@ fn run_workspace_checks(
 fn populate_unchanged_fragments(
     repo_root: &Path,
     plan: &Plan,
+    options: &CheckOptions,
     runner: &DuplicateRunner,
     cache: &EvalCache,
     generated_cfg: &GeneratedFilterConfig,
@@ -380,12 +368,16 @@ fn populate_unchanged_fragments(
     if active_langs.is_empty() {
         return Ok(());
     }
-    let all_files = discover_files(repo_root, &plan.repo.generated, &FileScope::All)?;
-    let all_rel_paths: Vec<String> = all_files.iter().map(|f| f.display_path.clone()).collect();
-    let (ignored_flags, _) = filter_ignored_paths(&all_rel_paths, &plan.ignore)?;
+    let ignore_cfg = effective_ignore_config(plan, options);
+    let (kept_files, _) = discover_and_filter_files(
+        repo_root,
+        &plan.repo.generated,
+        &ignore_cfg,
+        &FileScope::All,
+    )?;
     let mut parser = Parser::new();
-    for (file, ignored) in all_files.into_iter().zip(ignored_flags) {
-        if ignored || changed_paths.contains(&file.display_path) {
+    for file in kept_files {
+        if changed_paths.contains(&file.display_path) {
             continue;
         }
         let Some(lang) = Language::from_path(&file.path) else {
@@ -432,10 +424,13 @@ fn effective_ignore_config(plan: &Plan, options: &CheckOptions) -> IgnoreConfig 
     let mut cfg = plan.ignore.clone();
     if let Some(level) = options.on_unused_ignore {
         cfg.on_unused_ignore = level;
+        cfg.nested_on_unused = None;
     }
     if let Some(level) = options.on_missing_reason {
         cfg.on_missing_reason = level;
+        cfg.nested_on_missing_reason = None;
     }
+    cfg.apply_nested_override(&options.nested_ignore);
     cfg
 }
 
