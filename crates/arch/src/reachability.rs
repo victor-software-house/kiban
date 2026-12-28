@@ -19,7 +19,9 @@ use kiban_core::{
     diagnostic::{Diagnostic, Span},
     plan::EditPlan,
 };
-use kiban_index::{FileIndexEntry, IndexedSymbol, SymbolRole};
+use kiban_index::{
+    ArtifactOverlay, FileIndexEntry, IndexedSymbol, SymbolRole, extract_short_symbol_name,
+};
 use kiban_syntax::path::is_test_path;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +38,8 @@ pub const RULE_UNUSED: &str = "arch/reachability/unused";
 pub const RULE_TEST_ONLY: &str = "arch/reachability/used-only-by-tests";
 /// Rule ID for whole modules with zero incoming edges from either root set.
 pub const RULE_ORPHANED_MODULE: &str = "arch/reachability/orphaned-module";
+/// Confidence lift added when a fresh verified index file shows zero refs.
+pub const SCIP_ARTIFACT_CONFIDENCE_LIFT: i32 = 20;
 
 /// Classification assigned by dual Breadth-First Search (BFS).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,12 +94,27 @@ pub fn analyze_reachability(
     graph: &ModuleGraph,
     config: &ReachabilityConfig,
 ) -> ReachabilityReport {
+    analyze_reachability_with_overlay(repo_root, entries, graph, config, None)
+}
+
+/// Runs [`analyze_reachability`] with an optional verified [`ArtifactOverlay`].
+///
+/// Cross-file refs from fresh files keep symbols live.
+/// Dead items in verified files get a boost tagged `evidence:scip_artifact`.
+#[must_use]
+pub fn analyze_reachability_with_overlay(
+    repo_root: &Path,
+    entries: &[FileIndexEntry],
+    graph: &ModuleGraph,
+    config: &ReachabilityConfig,
+    overlay: Option<&ArtifactOverlay>,
+) -> ReachabilityReport {
     if !config.enabled || entries.is_empty() {
         return ReachabilityReport::default();
     }
 
     let custom_roots = compile_root_globs(&config.roots);
-    let sym_graph = SymbolGraph::build(repo_root, entries, graph, custom_roots.as_ref());
+    let sym_graph = SymbolGraph::build(repo_root, entries, graph, custom_roots.as_ref(), overlay);
 
     let reached_all = bfs(&sym_graph.adj, &sym_graph.roots_everything);
     let reached_prod = bfs(&sym_graph.adj, &sym_graph.roots_production);
@@ -116,8 +135,9 @@ pub fn analyze_reachability(
             continue;
         }
         let signals = collect_module_penalties(node, graph);
-        let (confidence, explain) =
+        let (mut confidence, mut explain) =
             score_dead_symbol(DeadSymbolClass::OrphanedModule, &signals, config);
+        apply_scip_confidence_lift(overlay, &node.path, &mut confidence, &mut explain);
         if confidence < config.min_confidence {
             suppressed += 1;
             continue;
@@ -154,7 +174,8 @@ pub fn analyze_reachability(
             SymbolRole::TypeDecl | SymbolRole::Constant => DeadSymbolClass::PrivateTypeOrConst,
             SymbolRole::Impl | SymbolRole::Module => continue,
         };
-        let (confidence, explain) = score_dead_symbol(dead_class, &node.penalties, config);
+        let (mut confidence, mut explain) = score_dead_symbol(dead_class, &node.penalties, config);
+        apply_scip_confidence_lift(overlay, node.path, &mut confidence, &mut explain);
         if confidence < config.min_confidence {
             suppressed += 1;
             continue;
@@ -190,6 +211,29 @@ pub fn analyze_reachability(
         suppressed_low_confidence: suppressed,
         param_fixes: Vec::new(),
         diagnostics,
+    }
+}
+
+fn apply_scip_confidence_lift(
+    overlay: Option<&ArtifactOverlay>,
+    path: &str,
+    confidence: &mut i32,
+    explain: &mut Vec<ConfidenceStep>,
+) {
+    let Some(ov) = overlay else {
+        return;
+    };
+    if !ov.is_confidence_verified(path) || *confidence >= 100 {
+        return;
+    }
+    let next = (*confidence + SCIP_ARTIFACT_CONFIDENCE_LIFT).min(100);
+    let delta = next - *confidence;
+    if delta > 0 {
+        *confidence = next;
+        explain.push(ConfidenceStep {
+            label: "evidence:scip_artifact".to_owned(),
+            delta,
+        });
     }
 }
 
@@ -255,6 +299,7 @@ impl<'a> SymbolGraph<'a> {
         entries: &'a [FileIndexEntry],
         mod_graph: &ModuleGraph,
         custom_roots: Option<&GlobSet>,
+        overlay: Option<&ArtifactOverlay>,
     ) -> Self {
         let mut nodes = Vec::new();
         let mut by_name: BTreeMap<String, Vec<usize>> = BTreeMap::new();
@@ -312,7 +357,10 @@ impl<'a> SymbolGraph<'a> {
             file_sources.insert(entry.path.clone(), source);
         }
 
-        let adj = build_symbol_adj(entries, &file_sources, &nodes, &by_name, &by_path);
+        let mut adj = build_symbol_adj(entries, &file_sources, &nodes, &by_name, &by_path);
+        if let Some(ov) = overlay {
+            apply_overlay_reference_edges(ov, &nodes, &by_path, &mut adj);
+        }
 
         Self {
             nodes,
@@ -320,6 +368,65 @@ impl<'a> SymbolGraph<'a> {
             roots_everything,
             roots_production,
             root_module_paths,
+        }
+    }
+}
+
+fn apply_overlay_reference_edges(
+    overlay: &ArtifactOverlay,
+    nodes: &[SymbolNode<'_>],
+    by_path: &BTreeMap<String, Vec<usize>>,
+    adj: &mut [Vec<usize>],
+) {
+    let unique_refs: BTreeSet<(&str, &str)> = overlay
+        .reference_edges
+        .iter()
+        .map(|(ref_file, symbol_id)| (ref_file.as_str(), symbol_id.as_str()))
+        .collect();
+    let mut touched_callers = BTreeSet::new();
+
+    for (ref_file, symbol_id) in unique_refs {
+        let Some(callers) = by_path.get(ref_file) else {
+            continue;
+        };
+        let short_name = extract_short_symbol_name(symbol_id);
+        let defining_files = overlay.files_for_symbol(symbol_id);
+        if short_name.is_empty() || defining_files.is_empty() {
+            continue;
+        }
+        let mut targets = Vec::new();
+        for def_file in defining_files {
+            if def_file == ref_file {
+                continue;
+            }
+            if let Some(def_nodes) = by_path.get(def_file) {
+                for &target_id in def_nodes {
+                    if nodes
+                        .get(target_id)
+                        .is_some_and(|node| node.symbol.name == short_name)
+                    {
+                        targets.push(target_id);
+                    }
+                }
+            }
+        }
+        if targets.is_empty() {
+            continue;
+        }
+        targets.sort_unstable();
+        targets.dedup();
+        for &caller_id in callers {
+            if let Some(edges) = adj.get_mut(caller_id) {
+                edges.extend(targets.iter().copied().filter(|&tid| tid != caller_id));
+                touched_callers.insert(caller_id);
+            }
+        }
+    }
+
+    for caller_id in touched_callers {
+        if let Some(edges) = adj.get_mut(caller_id) {
+            edges.sort_unstable();
+            edges.dedup();
         }
     }
 }

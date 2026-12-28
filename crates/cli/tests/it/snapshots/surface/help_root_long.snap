@@ -41,23 +41,25 @@ Commands
 └────────────┴─────────────────────────────────────────────────────────────────┘
 
 Output
-┌────┬────────────┬───────────────────────────┬───────────────────────────────┐
-│ -f ┆ --format   ┆ [json|terminal|github|ai] ┆ Output representation [env:   │
-│    ┆            ┆                           ┆ KIBAN_FORMAT]                 │
-│ -c ┆ --color    ┆ [auto|always|never]       ┆ Pretty-output colour policy.  │
-│    ┆            ┆                           ┆ JSON never contains ANSI      │
-│    ┆            ┆                           ┆ [default: auto] [env:         │
-│    ┆            ┆                           ┆ KIBAN_COLOR]                  │
-│    ┆ --no-color ┆                           ┆ Force colourless pretty       │
-│    ┆            ┆                           ┆ output. Wins over `--color`   │
-│ -q ┆ --quiet    ┆                           ┆ Suppress successful pretty    │
-│    ┆            ┆                           ┆ output [env: KIBAN_QUIET]     │
-│    ┆ --stream   ┆                           ┆ Write each record when the    │
-│    ┆            ┆                           ┆ command produces it [env:     │
-│    ┆            ┆                           ┆ KIBAN_STREAM]                 │
-│    ┆ --json     ┆                           ┆ Shorthand for `--format json` │
-│    ┆            ┆                           ┆ [env: KIBAN_JSON]             │
-└────┴────────────┴───────────────────────────┴───────────────────────────────┘
+┌────┬────────────┬─────────────────────────────────┬──────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github|ai|sarif] ┆ Output representation    │
+│    ┆            ┆                                 ┆ [env: KIBAN_FORMAT]      │
+│ -c ┆ --color    ┆ [auto|always|never]             ┆ Pretty-output colour     │
+│    ┆            ┆                                 ┆ policy. JSON never       │
+│    ┆            ┆                                 ┆ contains ANSI [default:  │
+│    ┆            ┆                                 ┆ auto] [env: KIBAN_COLOR] │
+│    ┆ --no-color ┆                                 ┆ Force colourless pretty  │
+│    ┆            ┆                                 ┆ output. Wins over        │
+│    ┆            ┆                                 ┆ `--color`                │
+│ -q ┆ --quiet    ┆                                 ┆ Suppress successful      │
+│    ┆            ┆                                 ┆ pretty output [env:      │
+│    ┆            ┆                                 ┆ KIBAN_QUIET]             │
+│    ┆ --stream   ┆                                 ┆ Write each record when   │
+│    ┆            ┆                                 ┆ the command produces it  │
+│    ┆            ┆                                 ┆ [env: KIBAN_STREAM]      │
+│    ┆ --json     ┆                                 ┆ Shorthand for `--format  │
+│    ┆            ┆                                 ┆ json` [env: KIBAN_JSON]  │
+└────┴────────────┴─────────────────────────────────┴──────────────────────────┘
 
 Input
 ┌──┬────────────────┬────────┬────────────────────────────────────────────────┐
@@ -88,6 +90,10 @@ Examples
 │ as JSON                               ┆                                      │
 │ Run check with root ignore rules      ┆ kiban check --no-nested-ignore       │
 │ only, skipping nested ignore files    ┆                                      │
+│ Ingest offline SCIP and compiler JSON ┆ kiban check --scip index.scip        │
+│ logs with SARIF output                ┆ --compiler-json                      │
+│                                       ┆ cargo:target/check.json --format     │
+│                                       ┆ sarif                                │
 │ Seed or prune count-ratchet           ┆ kiban check --suppress-all && kiban  │
 │ suppressions                          ┆ check --prune-suppressions           │
 │ Gate new findings against a git ref   ┆ kiban check --baseline-from-ref      │

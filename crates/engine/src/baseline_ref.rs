@@ -169,6 +169,8 @@ pub fn filter_diagnostics_against_ref(
         ratchet_mode: RatchetMode::Check,
         timings: false,
         baseline_from_ref: None,
+        artifacts_override: None,
+        require_evidence: false,
         ..options.clone()
     };
 

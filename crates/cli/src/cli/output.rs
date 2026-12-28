@@ -150,7 +150,7 @@ impl Present for CheckOutcome {
         match self.fallback_format {
             OutputFormat::Json => serde_json::to_string_pretty(&self.report)
                 .map_or_else(|_| Document::new(), |json| verbatim_lines(&json)),
-            OutputFormat::Terminal | OutputFormat::Github => {
+            OutputFormat::Terminal | OutputFormat::Github | OutputFormat::Sarif => {
                 present_diagnostics(&self.report.diagnostics, self.fallback_format)
             }
         }

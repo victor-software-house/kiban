@@ -20,7 +20,8 @@ expression: __ctl_rendered
         "json",
         "terminal",
         "github",
-        "ai"
+        "ai",
+        "sarif"
       ],
       "requirement": "optional",
       "scope": "global",
@@ -161,7 +162,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -302,7 +304,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -505,6 +508,71 @@ expression: __ctl_rendered
           "takes_values": false
         },
         {
+          "id": "scip",
+          "long": "scip",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Offline `index.scip` path or glob (repeatable)",
+          "env": "KIBAN_SCIP",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "lookup_table",
+          "long": "lookup-table",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Offline lookup table path or glob for symbols and subtypes (repeatable)",
+          "env": "KIBAN_LOOKUP_TABLE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "compiler_json",
+          "long": "compiler-json",
+          "value_names": [
+            "FORMAT:PATH"
+          ],
+          "help": "Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)",
+          "env": "KIBAN_COMPILER_JSON",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "on_stale_artifact",
+          "long": "on-stale-artifact",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Override stale-artifact policy (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_STALE_ARTIFACT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "on_missing_artifact",
+          "long": "on-missing-artifact",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Override missing-artifact policy (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_MISSING_ARTIFACT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
           "id": "lsp",
           "long": "lsp",
           "value_names": [
@@ -566,7 +634,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -976,7 +1045,7 @@ expression: __ctl_rendered
           "value_names": [
             "REQUIRE_EVIDENCE"
           ],
-          "help": "Fail when parse errors, dynamic imports, or shallow history reduce coverage",
+          "help": "Fail when parse errors, dynamic imports, shallow history, or stale/missing offline artifacts reduce coverage",
           "env": "KIBAN_REQUIRE_EVIDENCE",
           "default_values": [
             "false"
@@ -1060,6 +1129,71 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": false
+        },
+        {
+          "id": "scip",
+          "long": "scip",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Offline `index.scip` path or glob (repeatable)",
+          "env": "KIBAN_SCIP",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "lookup_table",
+          "long": "lookup-table",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Offline lookup table path or glob for symbols and subtypes (repeatable)",
+          "env": "KIBAN_LOOKUP_TABLE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "compiler_json",
+          "long": "compiler-json",
+          "value_names": [
+            "FORMAT:PATH"
+          ],
+          "help": "Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)",
+          "env": "KIBAN_COMPILER_JSON",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "on_stale_artifact",
+          "long": "on-stale-artifact",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Override stale-artifact policy (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_STALE_ARTIFACT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "on_missing_artifact",
+          "long": "on-missing-artifact",
+          "value_names": [
+            "LEVEL"
+          ],
+          "help": "Override missing-artifact policy (`ignore`, `warn`, or `error`)",
+          "env": "KIBAN_ON_MISSING_ARTIFACT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
         },
         {
           "id": "lsp",
@@ -1192,7 +1326,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -1359,6 +1494,14 @@ expression: __ctl_rendered
             "type": "integer",
             "x-ctl-flag": "--co-change-window"
           },
+          "compiler-json": {
+            "description": "Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--compiler-json"
+          },
           "deep": {
             "default": false,
             "description": "Enable deep semantic enrichment via installed language servers",
@@ -1387,6 +1530,14 @@ expression: __ctl_rendered
             "description": "Include generated and minified files instead of auto-skipping them",
             "type": "boolean",
             "x-ctl-flag": "--generated"
+          },
+          "lookup-table": {
+            "description": "Offline lookup table path or glob for symbols and subtypes (repeatable)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--lookup-table"
           },
           "lsp": {
             "default": false,
@@ -1452,10 +1603,20 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--no-nested-ignore"
           },
+          "on-missing-artifact": {
+            "description": "Override missing-artifact policy (`ignore`, `warn`, or `error`)",
+            "type": "string",
+            "x-ctl-flag": "--on-missing-artifact"
+          },
           "on-missing-reason": {
             "description": "Override missing-reason audit level (`ignore`, `warn`, or `error`)",
             "type": "string",
             "x-ctl-flag": "--on-missing-reason"
+          },
+          "on-stale-artifact": {
+            "description": "Override stale-artifact policy (`ignore`, `warn`, or `error`)",
+            "type": "string",
+            "x-ctl-flag": "--on-stale-artifact"
           },
           "on-unused-disable": {
             "description": "Override unused-disable audit level (`ignore`, `warn`, or `error`)",
@@ -1486,9 +1647,17 @@ expression: __ctl_rendered
           },
           "require-evidence": {
             "default": false,
-            "description": "Fail when parse errors, dynamic imports, or shallow history reduce coverage",
+            "description": "Fail when parse errors, dynamic imports, shallow history, or stale/missing offline artifacts reduce coverage",
             "type": "boolean",
             "x-ctl-flag": "--require-evidence"
+          },
+          "scip": {
+            "description": "Offline `index.scip` path or glob (repeatable)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--scip"
           },
           "selectors": {
             "description": "Optional rule, check, or group selectors (for example `rust/*`)",
@@ -1699,7 +1868,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -1989,7 +2159,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -2223,7 +2394,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -2437,7 +2609,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -2658,7 +2831,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -2863,7 +3037,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -3146,7 +3321,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -3398,7 +3574,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -3656,7 +3833,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -3928,7 +4106,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -4227,7 +4406,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -4625,7 +4805,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -5079,7 +5260,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -5401,7 +5583,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -5731,7 +5914,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -6163,7 +6347,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -6514,7 +6699,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -6766,7 +6952,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -7020,7 +7207,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -7249,7 +7437,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",
@@ -7459,7 +7648,8 @@ expression: __ctl_rendered
             "json",
             "terminal",
             "github",
-            "ai"
+            "ai",
+            "sarif"
           ],
           "requirement": "optional",
           "scope": "global",

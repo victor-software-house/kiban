@@ -7,7 +7,7 @@ use kiban::{
             LUAU_TABLES, PHASE1_FUNCTIONS, PHASE2_GLOBALS, find_table, render_std_luau_defs,
         },
         pack::{BUILTIN_PACKS, BuiltinPackSource},
-        plan::{AuditLevel, Severity, TargetOs},
+        plan::{AuditLevel, CompilerJsonFormat, Severity, TargetOs},
     },
     engine::structure::BaselineFile,
     luau::{
@@ -97,6 +97,17 @@ fn enum_luau_literals_round_trip_and_appear_in_std_defs() {
         assert!(
             defs.contains(&format!(r#""{literal}""#)),
             "std.d.luau must include AuditLevel literal {literal:?}"
+        );
+    }
+
+    for literal in CompilerJsonFormat::LUAU_LITERALS {
+        assert!(
+            CompilerJsonFormat::parse(literal).is_ok(),
+            "CompilerJsonFormat::parse must accept {literal:?}"
+        );
+        assert!(
+            defs.contains(&format!(r#""{literal}""#)),
+            "std.d.luau must include CompilerJsonFormat literal {literal:?}"
         );
     }
 }

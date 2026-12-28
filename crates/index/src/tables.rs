@@ -15,7 +15,12 @@ use kiban_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{IndexConfig, entry::FileIndexEntry, slab::fnv1a_64};
+use crate::{
+    IndexConfig,
+    artifacts::{ArtifactOverlay, EvidenceSource},
+    entry::FileIndexEntry,
+    slab::fnv1a_64,
+};
 
 const INDEX_SCHEMA_VERSION: u32 = 2;
 const MAX_INDEX_CACHE_BYTES: u64 = 128 * 1024 * 1024;
@@ -51,6 +56,7 @@ pub struct WorkspaceIndex {
     path_to_id: BTreeMap<String, u32>,
     symbol_to_files: BTreeMap<u64, BTreeSet<u32>>,
     subtype_to_files: BTreeMap<u64, BTreeSet<u32>>,
+    artifact_overlay: ArtifactOverlay,
 }
 
 impl WorkspaceIndex {
@@ -132,28 +138,51 @@ impl WorkspaceIndex {
     #[must_use]
     pub fn files_for_symbol(&self, symbol_name: &str) -> Vec<&str> {
         let hash = fnv1a_64(symbol_name.as_bytes());
-        let Some(ids) = self.symbol_to_files.get(&hash) else {
-            return Vec::new();
-        };
-        ids.iter()
-            .filter_map(|id| self.entries.get(id))
-            .filter(|entry| entry.symbols.iter().any(|sym| sym.name == symbol_name))
-            .map(|entry| entry.path.as_str())
-            .collect()
+        let mut out = BTreeSet::new();
+        if let Some(ids) = self.symbol_to_files.get(&hash) {
+            out.extend(
+                ids.iter()
+                    .filter_map(|id| self.entries.get(id))
+                    .filter(|entry| entry.symbols.iter().any(|sym| sym.name == symbol_name))
+                    .map(|entry| entry.path.as_str()),
+            );
+        }
+        out.extend(self.artifact_overlay.files_for_symbol(symbol_name));
+        out.into_iter().collect()
     }
 
     /// Returns file paths that extend or implement `supertype_name`.
     #[must_use]
     pub fn files_for_subtype(&self, supertype_name: &str) -> Vec<&str> {
         let hash = fnv1a_64(supertype_name.as_bytes());
-        let Some(ids) = self.subtype_to_files.get(&hash) else {
-            return Vec::new();
-        };
-        ids.iter()
-            .filter_map(|id| self.entries.get(id))
-            .filter(|entry| entry.supertypes.iter().any(|sup| sup == supertype_name))
-            .map(|entry| entry.path.as_str())
-            .collect()
+        let mut out = BTreeSet::new();
+        if let Some(ids) = self.subtype_to_files.get(&hash) {
+            out.extend(
+                ids.iter()
+                    .filter_map(|id| self.entries.get(id))
+                    .filter(|entry| entry.supertypes.iter().any(|sup| sup == supertype_name))
+                    .map(|entry| entry.path.as_str()),
+            );
+        }
+        out.extend(self.artifact_overlay.files_for_subtype(supertype_name));
+        out.into_iter().collect()
+    }
+
+    /// Merges a verified offline [`ArtifactOverlay`] into this index.
+    pub fn merge_artifact_overlay(&mut self, overlay: ArtifactOverlay) {
+        self.artifact_overlay.merge_from(overlay);
+    }
+
+    /// Returns the merged offline [`ArtifactOverlay`].
+    #[must_use]
+    pub const fn artifact_overlay(&self) -> &ArtifactOverlay {
+        &self.artifact_overlay
+    }
+
+    /// Returns the active [`EvidenceSource`] for `path`.
+    #[must_use]
+    pub fn evidence_source(&self, path: &str) -> EvidenceSource {
+        self.artifact_overlay.evidence_source(path)
     }
 
     /// Filters files in RAM with the six-layer slab.

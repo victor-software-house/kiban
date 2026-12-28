@@ -4,8 +4,9 @@ expression: __ctl_rendered
 ---
 # kiban skill topics
 
-| Topic    | Command              | Summary                                                                       |
-| -------- | -------------------- | ----------------------------------------------------------------------------- |
-| `packs`  | `kiban skill packs`  | External pack search paths, @std precedence, and plan inspection              |
-| `ide`    | `kiban skill ide`    | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
-| `ignore` | `kiban skill ignore` | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
+| Topic       | Command                 | Summary                                                                       |
+| ----------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `packs`     | `kiban skill packs`     | External pack search paths, @std precedence, and plan inspection              |
+| `ide`       | `kiban skill ide`       | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
+| `ignore`    | `kiban skill ignore`    | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
+| `artifacts` | `kiban skill artifacts` | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates  |

@@ -60,6 +60,7 @@ fn cli_rejects_invalid_arguments_with_usage_exit_code(#[case] args: &[&str]) {
 #[case::terminal("terminal")]
 #[case::github("github")]
 #[case::ai("ai")]
+#[case::sarif("sarif")]
 #[case::json("json")]
 fn cli_check_renders_all_output_formats(#[case] format: &str) {
     let dir = fixture_dir("rules/rust/core");
@@ -79,6 +80,16 @@ fn cli_check_renders_all_output_formats(#[case] format: &str) {
                     .as_array()
                     .is_some_and(|arr| !arr.is_empty()),
                 "json output must carry diagnostics"
+            );
+        }
+        "sarif" => {
+            let parsed: Value = serde_json::from_str(&stdout).expect("valid SARIF JSON output");
+            assert_eq!(parsed["version"].as_str(), Some("2.1.0"), "SARIF 2.1.0");
+            assert!(
+                parsed["runs"][0]["results"]
+                    .as_array()
+                    .is_some_and(|arr| !arr.is_empty()),
+                "SARIF output must carry results"
             );
         }
         "github" => assert!(
@@ -300,6 +311,7 @@ fn mcp_server_exposes_catalog_tools_and_resources() {
             "ctl://kiban/catalog",
             "ctl://kiban/plan",
             "ctl://kiban/skill",
+            "ctl://kiban/skill/artifacts",
             "ctl://kiban/skill/ide",
             "ctl://kiban/skill/ignore",
             "ctl://kiban/skill/packs",

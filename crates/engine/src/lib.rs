@@ -6,6 +6,7 @@
 //! [`rules::CompiledRules`] and stores findings in the cache.
 
 pub mod adapters;
+pub mod artifacts;
 pub mod baseline_ref;
 pub mod checks;
 pub mod engine;

@@ -1,11 +1,15 @@
 //! Diagnostic spans, text edits, and output formatters.
 
-use std::io::{self, Error, Write};
+use std::{
+    collections::BTreeSet,
+    fmt::Write as _,
+    io::{self, Error, Write},
+};
 
 use bok::Builder;
 use serde::{Deserialize, Serialize};
 
-use crate::{error::KibanError, plan::Severity};
+use crate::{VERSION, error::KibanError, plan::Severity};
 
 /// One 1-indexed source range with exact UTF-8 byte offsets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -92,13 +96,15 @@ pub enum OutputFormat {
     Github,
     /// Pretty-printed JSON report.
     Json,
+    /// Static Analysis Results Interchange Format (SARIF) 2.1.0 JSON.
+    Sarif,
 }
 
 impl OutputFormat {
     /// Accepted Luau string literals for `OutputFormat`.
-    pub const LUAU_LITERALS: &[&str] = &["terminal", "github", "json"];
+    pub const LUAU_LITERALS: &[&str] = &["terminal", "github", "json", "sarif"];
 
-    /// Parses a format flag (`terminal`, `github`, or `json`).
+    /// Parses a format flag (`terminal`, `github`, `json`, or `sarif`).
     ///
     /// # Errors
     ///
@@ -109,10 +115,11 @@ impl OutputFormat {
             "terminal" => Ok(Self::Terminal),
             "github" => Ok(Self::Github),
             "json" => Ok(Self::Json),
+            "sarif" => Ok(Self::Sarif),
             other => Err(KibanError::invalid_setting(
                 "format",
                 other,
-                r#""terminal", "github", or "json""#,
+                r#""terminal", "github", "json", or "sarif""#,
             )),
         }
     }
@@ -170,7 +177,113 @@ pub fn write_diagnostics(
                 .map_err(|err| Error::other(err.to_string()))?;
             writeln!(out, "{rendered}")
         }
+        OutputFormat::Sarif => {
+            let rendered =
+                render_sarif(diagnostics).map_err(|err| Error::other(err.to_string()))?;
+            writeln!(out, "{rendered}")
+        }
     }
+}
+
+/// Renders diagnostics as Static Analysis Results Interchange Format (SARIF)
+/// 2.1.0 JSON.
+///
+/// # Errors
+///
+/// Returns [`serde_json::Error`] if JSON formatting fails.
+pub fn render_sarif(diagnostics: &[Diagnostic]) -> Result<String, serde_json::Error> {
+    let mut rule_ids = BTreeSet::new();
+    let active: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity != Severity::Off)
+        .collect();
+    for diag in &active {
+        rule_ids.insert(diag.rule_id.as_str());
+    }
+
+    let mut out = String::with_capacity(256 + active.len() * 192);
+    let _ = writeln!(out, "{{");
+    let _ = writeln!(
+        out,
+        r#"  "$schema": "https://json.schemastore.org/sarif-2.1.0.json","#
+    );
+    let _ = writeln!(out, r#"  "version": "2.1.0","#);
+    let _ = writeln!(out, r#"  "runs": [{{"#);
+    let _ = writeln!(out, r#"    "tool": {{ "driver": {{"#);
+    let _ = writeln!(out, r#"      "name": "kiban","#);
+    let _ = writeln!(
+        out,
+        r#"      "version": {},"#,
+        serde_json::to_string(VERSION)?
+    );
+    let _ = write!(out, r#"      "rules": ["#);
+    for (idx, id) in rule_ids.iter().enumerate() {
+        if idx > 0 {
+            out.push_str(", ");
+        }
+        let _ = write!(out, r#"{{ "id": {} }}"#, serde_json::to_string(id)?);
+    }
+    let _ = writeln!(out, "]");
+    let _ = writeln!(out, "    }} }},");
+    let _ = writeln!(out, r#"    "results": ["#);
+    for (idx, diag) in active.iter().enumerate() {
+        write_sarif_result(&mut out, diag)?;
+        if idx + 1 < active.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    let _ = writeln!(out, "    ]");
+    let _ = writeln!(out, "  }}]");
+    out.push('}');
+    Ok(out)
+}
+
+fn write_sarif_result(out: &mut String, diag: &Diagnostic) -> Result<(), serde_json::Error> {
+    let level = match diag.severity {
+        Severity::Error => "error",
+        Severity::Warn | Severity::Off => "warning",
+    };
+    let _ = write!(
+        out,
+        r#"      {{ "ruleId": {}, "level": "{level}", "message": {{ "text": {} }}, "locations": [{{ "physicalLocation": {{ "artifactLocation": {{ "uri": {} }}, "region": {{ "startLine": {}, "startColumn": {}, "endLine": {}, "endColumn": {} }} }} }}]"#,
+        serde_json::to_string(&diag.rule_id)?,
+        serde_json::to_string(&diag.message)?,
+        serde_json::to_string(&diag.path)?,
+        diag.span.line.max(1),
+        diag.span.column.max(1),
+        diag.span.end_line.max(1),
+        diag.span.end_column.max(1),
+    );
+    if !diag.related.is_empty() {
+        out.push_str(r#", "relatedLocations": ["#);
+        for (idx, loc) in diag.related.iter().enumerate() {
+            if idx > 0 {
+                out.push_str(", ");
+            }
+            let _ = write!(
+                out,
+                r#"{{ "id": {}, "message": {{ "text": {} }}, "physicalLocation": {{ "artifactLocation": {{ "uri": {} }}, "region": {{ "startLine": {}, "startColumn": {}, "endLine": {}, "endColumn": {} }} }} }}"#,
+                idx + 1,
+                serde_json::to_string(&loc.message)?,
+                serde_json::to_string(&loc.path)?,
+                loc.span.line.max(1),
+                loc.span.column.max(1),
+                loc.span.end_line.max(1),
+                loc.span.end_column.max(1),
+            );
+        }
+        out.push(']');
+    }
+    if let Some(note) = &diag.note {
+        let _ = write!(
+            out,
+            r#", "properties": {{ "note": {} }}"#,
+            serde_json::to_string(note)?
+        );
+    }
+    out.push_str(" }");
+    Ok(())
 }
 
 fn escape_github_message(text: &str) -> String {

@@ -1,5 +1,5 @@
 //! Output formats registered on `kiban`'s [`ctl_core::App`]: `terminal`,
-//! `github`, `ai`, and `json`.
+//! `github`, `ai`, `sarif`, and `json`.
 
 use std::{
     fmt::Write as _,
@@ -21,6 +21,9 @@ pub(crate) const GITHUB_NAME: FormatName = FormatName::new("github");
 
 /// `--format ai` name.
 pub(crate) const AI_NAME: FormatName = FormatName::new("ai");
+
+/// `--format sarif` name.
+pub(crate) const SARIF_NAME: FormatName = FormatName::new("sarif");
 
 /// Default approximate token cap (4 chars per token) for `--format ai`.
 const AI_DEFAULT_CHAR_BUDGET: usize = 3_200;
@@ -183,7 +186,30 @@ fn truncate_ai_text(text: &str, char_budget: usize) -> String {
     out
 }
 
-/// Builds the format registry for `kiban` (`terminal`, `github`, `ai`, `json`).
+/// Static Analysis Results Interchange Format (SARIF) 2.1.0 JSON format.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SarifFormat;
+
+/// Static instance of [`SarifFormat`].
+pub(crate) static SARIF: SarifFormat = SarifFormat;
+
+impl Format for SarifFormat {
+    fn name(&self) -> FormatName {
+        SARIF_NAME
+    }
+
+    fn about(&self) -> &'static str {
+        "Static Analysis Results Interchange Format (SARIF) 2.1.0 JSON"
+    }
+
+    fn write(&self, output: &Output<'_>, sink: &mut Sink<'_>) -> io::Result<()> {
+        let diagnostics = extract_diagnostics(output).unwrap_or_default();
+        write_diagnostics(&diagnostics, OutputFormat::Sarif, sink)
+    }
+}
+
+/// Builds the format registry for `kiban` (`terminal`, `github`, `ai`,
+/// `sarif`, `json`).
 #[must_use]
 pub(crate) fn kiban_formats() -> Formats {
     Formats::builtin()
@@ -194,6 +220,7 @@ pub(crate) fn kiban_formats() -> Formats {
         .add(&TERMINAL)
         .add(&GITHUB)
         .add(&AI)
+        .add(&SARIF)
         .terminal_default(TERMINAL_NAME)
         .piped_default(TERMINAL_NAME)
         .stream_default(FormatName::JSON)

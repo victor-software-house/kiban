@@ -11,7 +11,7 @@ pub use self::tables::LUAU_TABLES;
 use crate::{
     assets::LUAU_API_EXAMPLES,
     diagnostic::OutputFormat,
-    plan::{AuditLevel, Severity, TargetOs},
+    plan::{AuditLevel, CompilerJsonFormat, Severity, TargetOs},
 };
 
 /// One field inside an exported Luau table type.
@@ -80,6 +80,8 @@ pub mod phase1 {
     pub const IGNORE: &str = "ignore";
     /// Global `sanity { ... }`.
     pub const SANITY: &str = "sanity";
+    /// Global `artifacts { ... }`.
+    pub const ARTIFACTS: &str = "artifacts";
 
     /// Keys accepted by `RepoSpec`.
     pub mod repo {
@@ -207,6 +209,52 @@ pub mod phase1 {
         pub const MAX_PER_RULE_PER_FILE: &str = "max_per_rule_per_file";
         /// Maximum total findings per syntax-broken file.
         pub const MAX_TOTAL_PER_FILE: &str = "max_total_per_file";
+    }
+
+    /// Keys accepted by `ArtifactsSpec`.
+    pub mod artifacts {
+        /// Paths or globs to `index.scip` files.
+        pub const SCIP: &str = "scip";
+        /// Paths or globs to compact compiler symbol and subtype lookup tables.
+        pub const LOOKUP_TABLES: &str = "lookup_tables";
+        /// Compiler JSON diagnostic input specs.
+        pub const COMPILER_JSON: &str = "compiler_json";
+        /// Policy when a configured artifact is stale against disk.
+        pub const ON_STALE: &str = "on_stale";
+        /// Policy when a configured artifact path or glob matches no file.
+        pub const ON_MISSING: &str = "on_missing";
+        /// Maximum byte size accepted from any single artifact file.
+        pub const MAX_ARTIFACT_BYTES: &str = "max_artifact_bytes";
+        /// Allow unverified-hash records to raise reachability confidence.
+        pub const TRUST_UNVERIFIED_HASHES: &str = "trust_unverified_hashes";
+    }
+
+    /// Keys accepted by `CompilerJsonSpec`.
+    pub mod compiler_json {
+        /// Path or glob to the compiler JSON file.
+        pub const PATH: &str = "path";
+        /// Built-in preset or `"custom"`.
+        pub const FORMAT: &str = "format";
+        /// Explicit JSON pointer field mapping for `"custom"`.
+        pub const MAPPING: &str = "mapping";
+        /// Optional raw severity to `kiban` severity map.
+        pub const SEVERITY_MAP: &str = "severity_map";
+    }
+
+    /// Keys accepted by `CompilerJsonMapping`.
+    pub mod compiler_json_mapping {
+        /// JSON pointer to the relative file path.
+        pub const PATH: &str = "path";
+        /// JSON pointer to the 1-indexed line number.
+        pub const LINE: &str = "line";
+        /// JSON pointer to the 1-indexed column number.
+        pub const COL: &str = "col";
+        /// JSON pointer to the diagnostic code.
+        pub const CODE: &str = "code";
+        /// JSON pointer to the raw severity string.
+        pub const SEVERITY: &str = "severity";
+        /// JSON pointer to the diagnostic message.
+        pub const MESSAGE: &str = "message";
     }
 }
 
@@ -409,6 +457,11 @@ pub const PHASE1_FUNCTIONS: &[LuauFunctionDecl] = &[
         params: "spec: SanitySpec",
         returns: "()",
     },
+    LuauFunctionDecl {
+        name: phase1::ARTIFACTS,
+        params: "spec: ArtifactsSpec",
+        returns: "()",
+    },
 ];
 
 /// Ordered Phase 2 host globals bound during check callbacks.
@@ -466,6 +519,11 @@ pub fn render_std_luau_defs() -> String {
     write_literal_union(&mut out, "AuditLevel", AuditLevel::LUAU_LITERALS);
     write_literal_union(&mut out, "TargetOs", TargetOs::LUAU_LITERALS);
     write_literal_union(&mut out, "OutputFormat", OutputFormat::LUAU_LITERALS);
+    write_literal_union(
+        &mut out,
+        "CompilerJsonFormat",
+        CompilerJsonFormat::LUAU_LITERALS,
+    );
     let _ = writeln!(out, "export type StringOrList = string | {{ string }}");
 
     for table in LUAU_TABLES {

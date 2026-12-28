@@ -89,17 +89,25 @@ pub struct EvidenceSummary {
     /// Coverage state for parse health and git history.
     #[serde(default)]
     pub status: EvidenceStatus,
+    /// Configured offline artifacts whose documents were stale against disk.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stale_artifacts: Vec<String>,
+    /// Configured offline artifact paths or globs that matched no files.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_artifacts: Vec<String>,
 }
 
 impl EvidenceSummary {
-    /// Returns `true` when parse errors, dynamic imports, or shallow git
-    /// history degraded evidence.
+    /// Returns `true` when parse errors, dynamic imports, shallow git history,
+    /// or stale/missing offline artifacts degraded evidence.
     #[must_use]
     pub fn is_degraded(&self) -> bool {
         !self.parse_errors.is_empty()
             || !self.unresolved_dynamic_imports.is_empty()
             || !self.degraded_checks.is_empty()
             || self.status != EvidenceStatus::Complete
+            || !self.stale_artifacts.is_empty()
+            || !self.missing_artifacts.is_empty()
     }
 }
 

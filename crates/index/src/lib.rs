@@ -6,8 +6,10 @@
 //! file. Switching profiles or rule severities reuses cached entries without
 //! re-parsing.
 
+pub mod artifacts;
 pub mod entry;
 pub mod ignore_cache;
+pub mod scip;
 pub mod slab;
 pub mod tables;
 
@@ -17,10 +19,22 @@ use kiban_syntax::lang::Language;
 use serde::{Deserialize, Serialize};
 
 pub use self::{
+    artifacts::{
+        ArtifactOverlay, ConfidenceVerification, EvidenceSource, FileArtifactOverlay,
+        FreshnessOptions, FreshnessVerdict, LookupDocument, LookupReference, LookupSymbol,
+        LookupTableFile, StaleDocumentNotice, StaleReason, UnverifiedHashPolicy,
+        check_document_freshness, ingest_lookup_table_into_overlay, ingest_scip_into_overlay,
+        read_lookup_table_file,
+    },
     entry::{FileIndexEntry, IndexedSymbol, NodeKindsBitset, SymbolRole, extract_file_entry},
     ignore_cache::{
         CachedIgnoreFrame, IgnoreFrameCache, IgnoreFrameKey, ROOT_PARENT_HASH, compute_chain_hash,
         folder_depth, is_same_or_descendant, normalize_folder_path, parent_folder,
+    },
+    scip::{
+        RelationshipFlags, ScipDocument, ScipIndex, ScipOccurrence, ScipRange, ScipRelationship,
+        ScipStreamStats, ScipSymbol, extract_short_symbol_name, read_scip_file, read_scip_reader,
+        stream_scip_file,
     },
     slab::{SearchSlab, SlabConfig},
     tables::{UpsertDelta, WorkspaceIndex, default_index_file},

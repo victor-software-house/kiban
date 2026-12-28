@@ -26,6 +26,22 @@ size_budget {
   warn_ratio = 0.90,
 }
 
+artifacts {
+  scip = { "index.scip" },
+  lookup_tables = { "target/symbols.lookup.json" },
+  compiler_json = {
+    {
+      path = "target/cargo-check.json",
+      format = "cargo",
+      severity_map = { warning = "warn" },
+    },
+  },
+  on_stale = "warn",
+  on_missing = "warn",
+  max_artifact_bytes = 134217728,
+  trust_unverified_hashes = false,
+}
+
 configure "duplicates" {
   min_tokens = 30,
   min_statements = 4,

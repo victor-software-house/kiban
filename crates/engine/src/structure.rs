@@ -18,7 +18,7 @@ use kiban_core::{
 use kiban_syntax::{Node, Tree, rust_scope::is_cfg_test_only_attribute};
 use serde::Deserialize;
 
-pub(crate) use self::limits::load_baseline;
+pub(crate) use self::limits::{load_baseline, load_diagnostic_baselines};
 use self::{
     cargo_guards::{
         CargoParentPathOptions, FixtureSuffixOptions, MuslAllocatorOptions,

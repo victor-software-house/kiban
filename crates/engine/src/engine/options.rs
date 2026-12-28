@@ -6,11 +6,16 @@ use bok::Builder;
 use kiban_core::{
     cache::{CacheMode, CacheSource, RemoteCacheConfig},
     diagnostic::Diagnostic,
-    plan::{AuditLevel, NestedIgnoreOverride, Severity},
+    plan::{ArtifactsCliOverrides, AuditLevel, NestedIgnoreOverride, Severity},
 };
 use serde::Serialize;
 
-use crate::{checks::Selector, files::FileScope, suppressions::RatchetMode};
+use crate::{
+    artifacts::{ArtifactIngestionSummary, ArtifactLoadOutcome},
+    checks::Selector,
+    files::FileScope,
+    suppressions::RatchetMode,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum StructureMode {
@@ -66,6 +71,10 @@ pub struct CheckOptions {
     pub timings: bool,
     /// Optional Git ref used for zero-file PR baseline gating.
     pub baseline_from_ref: Option<String>,
+    /// Optional CLI overrides layered onto `plan.resolve_artifacts()`.
+    pub artifacts_override: Option<ArtifactsCliOverrides>,
+    /// Fail non-zero when configured offline artifacts are stale or missing.
+    pub require_evidence: bool,
 }
 
 /// Summary and findings produced by [`super::run_check`].
@@ -85,6 +94,13 @@ pub struct CheckReport {
     /// `--timings`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rule_timings_micros: BTreeMap<String, u64>,
+    /// Summary of loaded offline artifacts, when configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<ArtifactIngestionSummary>,
+    /// Loaded offline artifact overlay reused by `kiban arch` during
+    /// `kiban check` without re-reading or re-hashing files from disk.
+    #[serde(skip)]
+    pub loaded_artifacts: Option<Box<ArtifactLoadOutcome>>,
 }
 
 impl CheckReport {

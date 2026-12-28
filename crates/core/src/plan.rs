@@ -1,5 +1,6 @@
 //! Immutable Phase 1 execution plan types and profile filtering.
 
+mod artifacts;
 mod baseline;
 mod edit_plan;
 mod health;
@@ -15,6 +16,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub use self::{
+    artifacts::{
+        ArtifactsCliOverrides, ArtifactsConfig, ArtifactsLayer, CompilerJsonFormat,
+        CompilerJsonMapping, CompilerJsonSpec, DEFAULT_MAX_ARTIFACT_BYTES,
+    },
     baseline::{
         BaselineMatchTier, BaselineRow, DEFAULT_CONTEXT_WEIGHT, DEFAULT_DICE_LCS_FLOOR,
         DEFAULT_LINE_WEIGHT, ShapeTraits, StructuralBaseline, TiebreakConfig, weighted_dice_lcs,
@@ -289,6 +294,9 @@ pub struct Plan {
     /// Count-ratchet suppression settings.
     #[serde(default)]
     pub suppressions: SuppressionsConfig,
+    /// Offline artifact settings (`artifacts { ... }`).
+    #[serde(default, skip_serializing_if = "ArtifactsLayer::is_empty")]
+    pub artifacts: ArtifactsLayer,
     /// Enabled pack references (`@std/...`, etc.).
     pub packs: Vec<String>,
     /// Disabled rule or check IDs.
@@ -387,6 +395,23 @@ impl Plan {
             merged.merge_from(direct);
         }
         Ok(merged.resolve())
+    }
+
+    /// Resolves the active [`ArtifactsConfig`] by layering `artifacts { ... }`
+    /// on top of `configure "artifacts" { ... }` and validating all mappings
+    /// and byte caps.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when a `configure "artifacts"` override cannot
+    /// be parsed or when any mapping or byte cap is invalid.
+    pub fn resolve_artifacts(&self) -> Result<ArtifactsConfig, KibanError> {
+        let mut merged = match self.overrides.get("artifacts") {
+            Some(val) => ArtifactsLayer::from_json(val)?,
+            None => ArtifactsLayer::default(),
+        };
+        merged.merge_from(&self.artifacts);
+        merged.resolve()
     }
 
     /// Returns active callback-backed checks for `host_os` excluding disabled

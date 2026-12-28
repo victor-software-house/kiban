@@ -11,7 +11,7 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 - Keep Phase 1 files (`.config/kiban.luau`, `.config/kiban/*.luau`, `kiban.luau`, `.kiban/*.luau`) pure and free of IO.
 - Built-in `@std/*` packs always win over external packs with the same name.
 - Run `kiban trust` before repo-local Phase 2 callbacks execute inside `kiban lsp`.
-- Pass `--format json` (or `--json`) for machine-readable diagnostics without ANSI escapes.
+- Pass `--format json` (or `--json`) or `--format sarif` for machine-readable diagnostics without ANSI escapes.
 - Long CLI options bind `KIBAN_<OPTION>` environment variables (for example `KIBAN_NESTED_IGNORE_FILE`); flags win over env vars and `--no-*` flags stay unbound.
 
 ## Commands
@@ -47,42 +47,47 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban check`
 
-| Key                       | Type      | Required | Details                                                                                     |
-| ------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------- |
-| `baseline-from-ref`       | `string`  | no       | Gate only findings new relative to a Git ref without a committed baseline file              |
-| `cache-file`              | `string`  | no       | Path to the local cache file                                                                |
-| `cache-signing-key`       | `string`  | no       | Shared secret for BLAKE3 MAC checks on remote cache files                                   |
-| `cache-url`               | `string`  | no       | Remote BLAKE3 cache URL (`https://`, `http://`, `file://`)                                  |
-| `cache-write`             | `boolean` | no       | Upload updated cache snapshots to the remote cache; default: false                          |
-| `changed`                 | `boolean` | no       | Check only files changed against the default branch; default: false                         |
-| `co-change`               | `boolean` | no       | Enable bounded git co-change partner checks on diff runs; default: false                    |
-| `co-change-window`        | `integer` | no       | Override maximum non-merge commits mined for co-change history                              |
-| `deep`                    | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false              |
-| `dir`                     | `string`  | no       | Repo root path (defaults to current dir)                                                    |
-| `dry-run`                 | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false        |
-| `fix`                     | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                         |
-| `generated`               | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false          |
-| `lsp`                     | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false              |
-| `migration-guard`         | `boolean` | no       | Enable declarative and heuristic unfinished-migration guards; default: false                |
-| `min-confidence`          | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits                     |
-| `nested-ignore`           | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false       |
-| `nested-ignore-file`      | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)                |
-| `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                       |
-| `no-cache`                | `boolean` | no       | Skip cached entries and write nothing to the local cache; default: false                    |
-| `no-co-change`            | `boolean` | no       | Disable git co-change partner checks; default: false                                        |
-| `no-lsp`                  | `boolean` | no       | Disable external language server attachment; default: false                                 |
-| `no-migration-guard`      | `boolean` | no       | Disable unfinished-migration guards; default: false                                         |
-| `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false      |
-| `on-missing-reason`       | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                          |
-| `on-unused-disable`       | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                          |
-| `on-unused-ignore`        | `string`  | no       | Override unused-ignore audit level (`ignore`, `warn`, or `error`)                           |
-| `profile`                 | `string`  | no       | Named profile from `kiban.luau` or `.kiban/*.luau`                                          |
-| `prune-suppressions`      | `boolean` | no       | Lower saved counts in `.kiban/suppressions.toml` to match live hits; default: false         |
-| `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                           |
-| `require-evidence`        | `boolean` | no       | Fail when parse errors, dynamic imports, or shallow history reduce coverage; default: false |
-| `selectors`               | `array`   | no       | Optional rule, check, or group selectors (for example `rust/*`)                             |
-| `suppress-all`            | `boolean` | no       | Record current finding counts into `.kiban/suppressions.toml`; default: false               |
-| `timings`                 | `boolean` | no       | Include per-rule timing totals in microseconds; default: false                              |
+| Key                       | Type      | Required | Details                                                                                                                      |
+| ------------------------- | --------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `baseline-from-ref`       | `string`  | no       | Gate only findings new relative to a Git ref without a committed baseline file                                               |
+| `cache-file`              | `string`  | no       | Path to the local cache file                                                                                                 |
+| `cache-signing-key`       | `string`  | no       | Shared secret for BLAKE3 MAC checks on remote cache files                                                                    |
+| `cache-url`               | `string`  | no       | Remote BLAKE3 cache URL (`https://`, `http://`, `file://`)                                                                   |
+| `cache-write`             | `boolean` | no       | Upload updated cache snapshots to the remote cache; default: false                                                           |
+| `changed`                 | `boolean` | no       | Check only files changed against the default branch; default: false                                                          |
+| `co-change`               | `boolean` | no       | Enable bounded git co-change partner checks on diff runs; default: false                                                     |
+| `co-change-window`        | `integer` | no       | Override maximum non-merge commits mined for co-change history                                                               |
+| `compiler-json`           | `array`   | no       | Offline compiler JSON log `&lt;format>:&lt;path>` (`cargo`, `tsc`, or `go`; repeatable)                                      |
+| `deep`                    | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false                                               |
+| `dir`                     | `string`  | no       | Repo root path (defaults to current dir)                                                                                     |
+| `dry-run`                 | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false                                         |
+| `fix`                     | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                                                          |
+| `generated`               | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false                                           |
+| `lookup-table`            | `array`   | no       | Offline lookup table path or glob for symbols and subtypes (repeatable)                                                      |
+| `lsp`                     | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false                                               |
+| `migration-guard`         | `boolean` | no       | Enable declarative and heuristic unfinished-migration guards; default: false                                                 |
+| `min-confidence`          | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits                                                      |
+| `nested-ignore`           | `boolean` | no       | Enable walking nested per-folder ignore files (overrides Luau config); default: false                                        |
+| `nested-ignore-file`      | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)                                                 |
+| `nested-ignore-max-depth` | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                                                        |
+| `no-cache`                | `boolean` | no       | Skip cached entries and write nothing to the local cache; default: false                                                     |
+| `no-co-change`            | `boolean` | no       | Disable git co-change partner checks; default: false                                                                         |
+| `no-lsp`                  | `boolean` | no       | Disable external language server attachment; default: false                                                                  |
+| `no-migration-guard`      | `boolean` | no       | Disable unfinished-migration guards; default: false                                                                          |
+| `no-nested-ignore`        | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false                                       |
+| `on-missing-artifact`     | `string`  | no       | Override missing-artifact policy (`ignore`, `warn`, or `error`)                                                              |
+| `on-missing-reason`       | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                                                           |
+| `on-stale-artifact`       | `string`  | no       | Override stale-artifact policy (`ignore`, `warn`, or `error`)                                                                |
+| `on-unused-disable`       | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                                                           |
+| `on-unused-ignore`        | `string`  | no       | Override unused-ignore audit level (`ignore`, `warn`, or `error`)                                                            |
+| `profile`                 | `string`  | no       | Named profile from `kiban.luau` or `.kiban/*.luau`                                                                           |
+| `prune-suppressions`      | `boolean` | no       | Lower saved counts in `.kiban/suppressions.toml` to match live hits; default: false                                          |
+| `quiet`                   | `boolean` | no       | Suppress successful pretty output; default: false                                                                            |
+| `require-evidence`        | `boolean` | no       | Fail when parse errors, dynamic imports, shallow history, or stale/missing offline artifacts reduce coverage; default: false |
+| `scip`                    | `array`   | no       | Offline `index.scip` path or glob (repeatable)                                                                               |
+| `selectors`               | `array`   | no       | Optional rule, check, or group selectors (for example `rust/*`)                                                              |
+| `suppress-all`            | `boolean` | no       | Record current finding counts into `.kiban/suppressions.toml`; default: false                                                |
+| `timings`                 | `boolean` | no       | Include per-rule timing totals in microseconds; default: false                                                               |
 
 #### `kiban fix`
 
@@ -326,6 +331,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | Inspect active configuration and required tools                     | `kiban plan --profile pre-push --tools --json`                                                       |
 | Evaluate active rules and Luau checks as JSON                       | `kiban check --format json`                                                                          |
 | Run check with root ignore rules only, skipping nested ignore files | `kiban check --no-nested-ignore`                                                                     |
+| Ingest offline SCIP and compiler JSON logs with SARIF output        | `kiban check --scip index.scip --compiler-json cargo:target/check.json --format sarif`               |
 | Seed or prune count-ratchet suppressions                            | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
 | Gate new findings against a git ref                                 | `kiban check --baseline-from-ref origin/main`                                                        |
 | Run bounded git co-change and migration guards in strict CI         | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
@@ -354,11 +360,12 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Topics
 
-| Topic    | Command              | Summary                                                                       |
-| -------- | -------------------- | ----------------------------------------------------------------------------- |
-| `packs`  | `kiban skill packs`  | External pack search paths, @std precedence, and plan inspection              |
-| `ide`    | `kiban skill ide`    | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
-| `ignore` | `kiban skill ignore` | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
+| Topic       | Command                 | Summary                                                                       |
+| ----------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `packs`     | `kiban skill packs`     | External pack search paths, @std precedence, and plan inspection              |
+| `ide`       | `kiban skill ide`       | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
+| `ignore`    | `kiban skill ignore`    | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
+| `artifacts` | `kiban skill artifacts` | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates  |
 
 ## Topic: packs
 
@@ -408,5 +415,18 @@ Root ignore lists, nested .kibanignore walking, comment tags, and audit gates
 - Attach contiguous `# reason: <text>`, `# task: <ID>`, `# on-unused: ignore|warn|error` lines directly above a rule block; blank lines reset pending tags.
 - Configure `nested_enabled`, `nested_filename`, `max_nested_depth`, `nested_on_unused`, `nested_on_missing_reason`, `nested_metadata_keys` in `ignore { ... }`.
 - Override from the CLI or environment with `--nested-ignore`, `--no-nested-ignore`, `--nested-ignore-file`, `--nested-ignore-max-depth` (`KIBAN_NESTED_IGNORE_FILE`, `KIBAN_NESTED_IGNORE_MAX_DEPTH`).
+
+## Topic: artifacts
+
+Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates
+
+### Offline build artifacts
+
+Configure offline artifact ingestion in `.kiban/init.luau` under `artifacts { ... }` or pass repeatable CLI flags on `kiban check` and `kiban arch`. Every long option also binds `KIBAN_<LONG>` (for example `KIBAN_ON_STALE_ARTIFACT`).
+
+- `--scip <path>` and `artifacts.scip` stream `index.scip` files into `kiban-index` without starting a language server.
+- `--lookup-table <path>` and `artifacts.lookup_tables` load compact JSON symbol and subtype lookup tables.
+- `--compiler-json <format>:<path>` and `artifacts.compiler_json` ingest `cargo`, `tsc`, `go`, `custom` JSON diagnostic logs through ignores, inline disables, `.kiban/baseline.toml` (`[diagnostics]`), and `--format sarif`.
+- `--on-stale-artifact`, `--on-missing-artifact`, and `--require-evidence` enforce BLAKE3 hash, mtime, and line-bound freshness checks.
 
 [kiban:skill] end of guide v<VERSION>

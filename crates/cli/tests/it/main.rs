@@ -2,6 +2,7 @@
 
 mod adapters_and_commands;
 mod arch_and_containment;
+mod artifacts_ingestion;
 mod cache_and_trust;
 mod cargo_comments;
 mod cli_surface;

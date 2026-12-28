@@ -112,18 +112,24 @@ fn run_tool_check(
         ratchet_mode: RatchetMode::Check,
         timings: false,
         baseline_from_ref: baseline_from_ref.clone(),
+        artifacts_override: None,
+        require_evidence: false,
     };
 
     let mut report = run_check(repo_root, plan, &options)?;
     let diff_target = baseline_from_ref
         .as_deref()
         .map_or(CheckDiffTarget::None, CheckDiffTarget::GitRef);
+    let preloaded_artifacts = report.loaded_artifacts.take();
     let arch_opts = ArchCheckOptions {
         diff_target,
         history: HistoryCliOverrides::default(),
+        artifacts_override: None,
+        preloaded_artifacts: preloaded_artifacts.as_deref(),
         evidence_policy: EvidencePolicy::FromConfig,
     };
     run_arch_for_check(repo_root, plan, &selectors, &arch_opts, &mut report)?;
+    report.loaded_artifacts = preloaded_artifacts;
 
     let text = render_ai_diagnostics(&report.diagnostics, 3_200);
     let structured = json!({

@@ -18,6 +18,7 @@ flag "-f --format" help="Output representation" global=#true help_heading=Output
             choice terminal help="Plain diagnostics and human text"
             choice github help="GitHub Actions workflow annotations. Never contains ANSI"
             choice ai help="Concise token-bounded agent summary with relative paths and next steps"
+            choice sarif help="Static Analysis Results Interchange Format (SARIF) 2.1.0 JSON"
         }
     }
 }
@@ -83,7 +84,7 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
     flag --baseline-from-ref help="Gate only findings new relative to a Git ref without a committed baseline file" {
         arg <GIT_REF>
     }
-    flag --require-evidence help="Fail when parse errors, dynamic imports, or shallow history reduce coverage"
+    flag --require-evidence help="Fail when parse errors, dynamic imports, shallow history, or stale/missing offline artifacts reduce coverage"
     flag --co-change help="Enable bounded git co-change partner checks on diff runs"
     flag --no-co-change help="Disable git co-change partner checks"
     flag --co-change-window help="Override maximum non-merge commits mined for co-change history" {
@@ -91,6 +92,21 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
     }
     flag --migration-guard help="Enable declarative and heuristic unfinished-migration guards"
     flag --no-migration-guard help="Disable unfinished-migration guards"
+    flag --scip help="Offline `index.scip` path or glob (repeatable)" var=#true {
+        arg <PATH>… var=#true
+    }
+    flag --lookup-table help="Offline lookup table path or glob for symbols and subtypes (repeatable)" var=#true {
+        arg <PATH>… var=#true
+    }
+    flag --compiler-json help="Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)" var=#true {
+        arg <FORMAT:PATH>… var=#true
+    }
+    flag --on-stale-artifact help="Override stale-artifact policy (`ignore`, `warn`, or `error`)" {
+        arg <LEVEL>
+    }
+    flag --on-missing-artifact help="Override missing-artifact policy (`ignore`, `warn`, or `error`)" {
+        arg <LEVEL>
+    }
     flag --lsp help="Enable external language server enrichment for candidate spans" conflicts=--no-lsp
     flag --no-lsp help="Disable external language server attachment" {
         conflicts "--lsp" "--deep"
@@ -405,12 +421,27 @@ cmd arch display_order=21 args_override_self=#false help="Check architecture bou
         arg <GIT_REF>
     }
     flag --explain help="Print step-by-step dead-code confidence math and health score details"
+    flag --scip help="Offline `index.scip` path or glob (repeatable)" var=#true {
+        arg <PATH>… var=#true
+    }
+    flag --lookup-table help="Offline lookup table path or glob for symbols and subtypes (repeatable)" var=#true {
+        arg <PATH>… var=#true
+    }
+    flag --compiler-json help="Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)" var=#true {
+        arg <FORMAT:PATH>… var=#true
+    }
+    flag --on-stale-artifact help="Override stale-artifact policy (`ignore`, `warn`, or `error`)" {
+        arg <LEVEL>
+    }
+    flag --on-missing-artifact help="Override missing-artifact policy (`ignore`, `warn`, or `error`)" {
+        arg <LEVEL>
+    }
     flag --lsp help="Enable external language server enrichment for candidate spans" conflicts=--no-lsp
     flag --no-lsp help="Disable external language server attachment" {
         conflicts "--lsp" "--deep"
     }
     flag --deep help="Enable deep semantic enrichment via installed language servers" conflicts=--no-lsp
-    complete path type=dir
+    complete path type=path
     cmd dsm display_order=0 args_override_self=#false help="Render a condensation-ordered Dependency Structure Matrix (DSM)" unknown_flags=error {
         flag --dir help="Repo root path (defaults to current dir)" {
             arg <PATH>
