@@ -6,7 +6,9 @@ use std::{fs, path::Path};
 
 use clap::{CommandFactory as _, Parser as _};
 use ctl_core::{fixture::Suite, parser};
-use kiban_core::plan::{GuardToggle, HistoryCliOverrides};
+use kiban_core::plan::{
+    ArtifactsConfig, AuditLevel, CompilerJsonFormat, GuardToggle, HistoryCliOverrides,
+};
 use rstest::rstest;
 
 use super::{
@@ -224,4 +226,80 @@ fn nested_ignore_cli_flags_and_env_bindings_validate_properly() {
     assert_eq!(file_env, Some("KIBAN_NESTED_IGNORE_FILE"));
     assert_eq!(depth_env, Some("KIBAN_NESTED_IGNORE_MAX_DEPTH"));
     assert_eq!(disable_env, None, "--no-* flags stay unbound from env");
+}
+
+#[test]
+fn check_artifact_flags_repeat_and_override_config_order() {
+    let parsed = Cli::try_parse_from([
+        "kiban",
+        "check",
+        "--scip",
+        "a.scip",
+        "--scip",
+        "b.scip",
+        "--lookup-table",
+        "syms.lookup.json",
+        "--compiler-json",
+        "cargo:target/cargo.json",
+        "--compiler-json",
+        "tsc:dist/tsc.json",
+        "--on-stale-artifact",
+        "error",
+        "--on-missing-artifact",
+        "ignore",
+        "--require-evidence",
+    ])
+    .expect("parse repeatable artifact flags");
+
+    let Command::Check(check_args) = parsed.command else {
+        panic!("expected check command");
+    };
+    assert!(check_args.require_evidence, "require_evidence set");
+    let cli_ov = check_args
+        .artifacts
+        .into_overrides()
+        .expect("valid overrides");
+
+    let base = ArtifactsConfig {
+        scip: vec!["from-luau.scip".to_owned()],
+        on_stale: AuditLevel::Warn,
+        on_missing: AuditLevel::Error,
+        ..ArtifactsConfig::default()
+    };
+    let effective = base.with_cli_overrides(cli_ov);
+    assert_eq!(
+        effective.scip,
+        vec!["from-luau.scip", "a.scip", "b.scip"],
+        "CLI appends repeatable --scip after Luau config"
+    );
+    assert_eq!(
+        effective.lookup_tables,
+        vec!["syms.lookup.json"],
+        "CLI lookup table preserved"
+    );
+    assert_eq!(
+        effective.compiler_json.len(),
+        2,
+        "repeatable --compiler-json parsed"
+    );
+    assert_eq!(
+        effective.compiler_json[0].format,
+        CompilerJsonFormat::Cargo,
+        "first compiler_json format"
+    );
+    assert_eq!(
+        effective.compiler_json[1].format,
+        CompilerJsonFormat::Tsc,
+        "second compiler_json format"
+    );
+    assert_eq!(
+        effective.on_stale,
+        AuditLevel::Error,
+        "CLI --on-stale-artifact overrides Luau warn"
+    );
+    assert_eq!(
+        effective.on_missing,
+        AuditLevel::Ignore,
+        "CLI --on-missing-artifact overrides Luau error"
+    );
 }

@@ -14,8 +14,8 @@ use kiban_core::{
     error::KibanError,
     pack::{CompositePackSource, PackSource},
     plan::{
-        AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, HistoryCliOverrides, NestedIgnoreOverride, Plan,
-        TargetOs,
+        ArtifactsCliOverrides, AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, HistoryCliOverrides,
+        NestedIgnoreOverride, Plan, TargetOs,
     },
 };
 use kiban_engine::{
@@ -52,18 +52,31 @@ fn parse_audit_level_arg(raw: Option<&str>) -> Result<Option<AuditLevel>> {
 }
 
 pub(super) fn run_check_cmd(
-    mut args: CheckArgs,
+    args: &CheckArgs,
     explicit_format: Option<FormatName>,
 ) -> Result<CliOutput> {
-    let repo_root = resolve_root(args.dir.take())?;
+    let repo_root = resolve_root(args.dir.clone())?;
     let selectors: Vec<Selector> = args
         .selectors
         .iter()
         .map(|raw| Selector::parse(raw))
         .collect();
+    let config_req = if args.artifacts.is_empty() {
+        ConfigRequirement::Required
+    } else {
+        ConfigRequirement::Optional
+    };
+    let artifacts_override = (!args.artifacts.is_empty())
+        .then(|| {
+            args.artifacts
+                .clone()
+                .into_overrides()
+                .map_err(|err| usage_error(err.to_string()))
+        })
+        .transpose()?;
 
     let pack_source = CompositePackSource::for_repo(&repo_root);
-    let plan = load_check_plan(&repo_root, &selectors, &pack_source)?;
+    let plan = load_check_plan(&repo_root, &selectors, config_req, &pack_source)?;
 
     let fallback_format = resolve_fallback_format(&plan, args.profile.as_deref(), explicit_format)?;
 
@@ -80,10 +93,11 @@ pub(super) fn run_check_cmd(
         return Err(usage_error("--co-change-window must be an integer >= 1"));
     }
     let options = build_check_options(
-        &args,
+        args,
         scope.clone(),
         selectors.clone(),
         nested_ignore.clone(),
+        artifacts_override.clone(),
     )?;
     let history_overrides = HistoryCliOverrides::from(args.history);
     let evidence_policy = if args.require_evidence {
@@ -126,6 +140,7 @@ pub(super) fn run_check_cmd(
     let arch_opts = ArchCheckOptions {
         diff_target,
         history: history_overrides,
+        artifacts_override: artifacts_override.as_ref(),
         evidence_policy,
     };
     run_arch_for_check(&repo_root, &plan, &selectors, &arch_opts, &mut report)?;
@@ -143,6 +158,7 @@ fn build_check_options(
     scope: FileScope,
     selectors: Vec<Selector>,
     nested_ignore: NestedIgnoreOverride,
+    artifacts_override: Option<ArtifactsCliOverrides>,
 ) -> Result<CheckOptions> {
     let cache_mode = if args.no_cache { CacheMode::Disabled } else { CacheMode::Enabled };
     let cache_write = if args.cache_write {
@@ -175,16 +191,21 @@ fn build_check_options(
         .maybe_on_unused_disable(on_unused_disable)
         .nested_ignore(nested_ignore)
         .ratchet_mode(ratchet_mode)
-        .maybe_baseline_from_ref(args.baseline_from_ref.clone());
+        .maybe_baseline_from_ref(args.baseline_from_ref.clone())
+        .maybe_artifacts_override(artifacts_override);
     let options = if args.generated {
         options.include_generated()
     } else {
         options.without_include_generated()
     };
     let options = if args.timings { options.timings() } else { options.without_timings() };
+    let options = if args.require_evidence {
+        options.require_evidence()
+    } else {
+        options.without_require_evidence()
+    };
     Ok(options.build())
 }
-
 fn resolve_diff_target<'a>(options: &'a CheckOptions, plan: &'a Plan) -> CheckDiffTarget<'a> {
     if let Some(git_ref) = options.baseline_from_ref.as_deref() {
         return CheckDiffTarget::GitRef(git_ref);
@@ -200,12 +221,19 @@ fn resolve_diff_target<'a>(options: &'a CheckOptions, plan: &'a Plan) -> CheckDi
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConfigRequirement {
+    Required,
+    Optional,
+}
+
 fn load_check_plan(
     repo_root: &Path,
     selectors: &[Selector],
+    requirement: ConfigRequirement,
     pack_source: &dyn PackSource,
 ) -> Result<Plan, KibanError> {
-    if selectors.is_empty() {
+    if selectors.is_empty() && requirement == ConfigRequirement::Required {
         evaluate_plan(repo_root, pack_source)
     } else {
         load_optional_plan(repo_root, pack_source)

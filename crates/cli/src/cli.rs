@@ -28,11 +28,11 @@ use kiban_luau::loader::has_config;
 
 pub use self::{
     args::{
-        ArchArgs, ArchDsmArgs, ArchSubcommand, AstArgs, CheckArgs, CheckSizeArgs, Cli, Command,
-        CommitMsgArgs, FixArgs, HookArgs, HookCommand, HookCommonArgs, HookLockfileArgs,
-        HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs, LspBridgeArgs, LuauApiArgs,
-        MapArgs, McpArgs, NestedIgnoreArgs, PlanArgs, PreflightArgs, RefactorArgs, RewriteArgs,
-        SearchArgs, TestRuleArgs, TrustArgs,
+        ArchArgs, ArchDsmArgs, ArchSubcommand, ArtifactArgs, AstArgs, CheckArgs, CheckSizeArgs,
+        Cli, Command, CommitMsgArgs, FixArgs, HookArgs, HookCommand, HookCommonArgs,
+        HookLockfileArgs, HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs,
+        LspBridgeArgs, LuauApiArgs, MapArgs, McpArgs, NestedIgnoreArgs, PlanArgs, PreflightArgs,
+        RefactorArgs, RewriteArgs, SearchArgs, TestRuleArgs, TrustArgs,
     },
     output::{CheckOutcome, CliOutput, DiagnosticsOutcome, EmptyOutcome, FixOutcome, TrustOutcome},
     size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMetricReport},
@@ -105,7 +105,7 @@ pub(crate) fn is_mcp_server_active() -> bool {
 pub fn execute(cli: Cli) -> Result<CliOutput> {
     let Cli { output, command } = cli;
     match command {
-        Command::Check(args) => run_check_cmd(args, output.format),
+        Command::Check(args) => run_check_cmd(&args, output.format),
         Command::Fix(args) => run_fix_cmd(args),
         Command::CommitMsg(args) => run_commit_msg_cmd(args),
         Command::Hook(args) => run_hook_cmd(args),

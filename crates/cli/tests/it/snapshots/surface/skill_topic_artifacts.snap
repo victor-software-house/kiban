@@ -1,0 +1,18 @@
+---
+source: crates/cli/tests/it/surface.rs
+expression: __ctl_rendered
+---
+# kiban skill: artifacts
+
+Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates
+
+## Offline build artifacts
+
+Configure offline artifact ingestion in `.kiban/init.luau` under `artifacts { ... }` or pass repeatable CLI flags on `kiban check` and `kiban arch`. Every long option also binds `KIBAN_<LONG>` (for example `KIBAN_ON_STALE_ARTIFACT`).
+
+- `--scip <path>` and `artifacts.scip` stream `index.scip` files into `kiban-index` without starting a language server.
+- `--lookup-table <path>` and `artifacts.lookup_tables` load compact JSON symbol and subtype lookup tables.
+- `--compiler-json <format>:<path>` and `artifacts.compiler_json` ingest `cargo`, `tsc`, `go`, `custom` JSON diagnostic logs through ignores, inline disables, `.kiban/baseline.toml` (`[diagnostics]`), and `--format sarif`.
+- `--on-stale-artifact`, `--on-missing-artifact`, and `--require-evidence` enforce BLAKE3 hash, mtime, and line-bound freshness checks.
+
+[kiban:skill:artifacts] end of topic v<VERSION>

@@ -3,24 +3,26 @@
 
 mod git_diff;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use kiban_arch::{
-    ArchConfig, ArchitectureReport, AuditDiffContext, CO_CHANGE_RULE_ID, DsmMatrix, DsmOptions,
-    EvidencePolicy, MIGRATION_HEURISTIC_RULE_ID, MIGRATION_RULE_ID, ModuleGraph,
-    SHALLOW_HISTORY_RULE_ID, StubEdgeCache, build_dsm, render_dsm_ascii, render_dsm_html,
-    run_architecture_audit,
+    ArchConfig, ArchitectureReport, AuditArtifactContext, AuditDiffContext, CO_CHANGE_RULE_ID,
+    DsmMatrix, DsmOptions, EvidencePolicy, MIGRATION_HEURISTIC_RULE_ID, MIGRATION_RULE_ID,
+    ModuleGraph, SHALLOW_HISTORY_RULE_ID, StubEdgeCache, build_dsm, render_dsm_ascii,
+    render_dsm_html, run_architecture_audit_with_artifacts,
 };
 use kiban_core::{
     diagnostic::{Diagnostic, Span, sort_diagnostics},
-    plan::{EvidenceStatus, HistoryCliOverrides, Plan, Severity},
+    plan::{ArtifactsCliOverrides, EvidenceStatus, HistoryCliOverrides, Plan, Severity},
 };
 use kiban_engine::{
+    artifacts::{ArtifactLoadOutcome, EvidenceRequirement, load_index_artifacts},
     checks::{Selector, rule_selected},
     engine::CheckReport,
     files::{FileScope, discover_files},
 };
+use kiban_index::FileIndexEntry;
 use kiban_lsp_client::ExecutionSurface;
 use serde::Serialize;
 
@@ -28,7 +30,7 @@ use self::git_diff::{
     build_git_ref_graph, collect_changed_paths, read_git_diff, resolve_merge_base,
 };
 use crate::{
-    cli::{ArchArgs, ArchSubcommand, CliOutput, resolve_root, usage_error},
+    cli::{ArchArgs, ArchDsmArgs, ArchSubcommand, CliOutput, resolve_root, usage_error},
     commands::{
         index_cache::{load_or_refresh_index, load_plan_or_default},
         lsp_bridge::{enrich_arch_report, open_cli_bridge},
@@ -71,50 +73,21 @@ pub struct DsmOutcome {
 
 pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
     if let Some(ArchSubcommand::Dsm(dsm_args)) = args.subcommand {
-        let repo_root = resolve_root(dsm_args.dir.or(args.dir))?;
-        let plan = load_plan_or_default(&repo_root)?;
-        let (index, _) = load_or_refresh_index(&repo_root, &plan)?;
-        let entries: Vec<_> = index.entries().cloned().collect();
-        let mut cache = StubEdgeCache::default();
-        let graph = ModuleGraph::build(&repo_root, &entries, &mut cache);
-        let mut opts = DsmOptions {
-            depth: dsm_args.depth,
-            ..DsmOptions::default()
-        };
-        if let Some(focus) = dsm_args.focus {
-            opts.focus = Some(focus);
-        }
-        if dsm_args.cycles_only {
-            opts.cycles_only = true;
-        }
-        let matrix = build_dsm(&graph, &opts);
-        let format = match dsm_args.render.as_str() {
-            "json" => DsmFormat::Json,
-            "ascii" => DsmFormat::Ascii,
-            "html" => DsmFormat::Html,
-            other => {
-                return Err(usage_error(format!(
-                    "invalid --render {other:?} (expected json, ascii, or html)"
-                )));
-            }
-        };
-        let rendered_text = match format {
-            DsmFormat::Json => serde_json::to_string_pretty(&matrix)?,
-            DsmFormat::Ascii => render_dsm_ascii(&matrix),
-            DsmFormat::Html => render_dsm_html(&matrix),
-        };
-        return Ok(CliOutput::Dsm(Box::new(DsmOutcome {
-            matrix,
-            format,
-            rendered_text,
-        })));
+        return run_arch_dsm_cmd(dsm_args, args.dir);
     }
 
     let repo_root = resolve_root(args.dir)?;
     let plan = load_plan_or_default(&repo_root)?;
     let arch_cfg = ArchConfig::from_plan(&plan)?;
-    let (index, _) = load_or_refresh_index(&repo_root, &plan)?;
-    let entries: Vec<_> = index.entries().cloned().collect();
+    let cli_overrides = (!args.artifacts.is_empty())
+        .then(|| {
+            args.artifacts
+                .into_overrides()
+                .map_err(|err| usage_error(err.to_string()))
+        })
+        .transpose()?;
+    let artifact_load = load_arch_artifacts(&repo_root, &plan, cli_overrides.as_ref())?;
+    let entries = load_entries_with_overlay(&repo_root, &plan, artifact_load.as_ref())?;
     let md_paths = discover_markdown_files(&repo_root, &plan)?;
     let mut cache = StubEdgeCache::default();
 
@@ -122,32 +95,29 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
         args.changed
             .then(|| plan.repo.default_branch.as_deref().unwrap_or("main"))
     });
-    let resolved_base = diff_ref.and_then(|git_ref| resolve_merge_base(&repo_root, git_ref));
-    let baseline_graph = resolved_base
-        .as_deref()
-        .and_then(|base| build_git_ref_graph(&repo_root, base));
-    let unified_diff = resolved_base
-        .as_deref()
-        .and_then(|base| read_git_diff(&repo_root, base));
-    let changed_paths = diff_ref.map(|git_ref| {
-        let base = resolved_base.as_deref().unwrap_or(git_ref);
-        collect_changed_paths(&repo_root, base)
-    });
-    let diff_ctx = AuditDiffContext {
-        baseline_graph: baseline_graph.as_ref(),
-        unified_diff: unified_diff.as_deref(),
-        changed_paths: changed_paths.as_deref(),
-        base_ref: resolved_base.as_deref(),
-    };
+    let diff_inputs = load_diff_inputs(&repo_root, diff_ref);
+    let diff_ctx = diff_inputs.as_context();
+    let artifact_ctx = build_artifact_context(artifact_load.as_ref());
 
     let policy = if args.require_evidence {
         EvidencePolicy::RequireStrict
     } else {
         EvidencePolicy::FromConfig
     };
-    let mut report = run_architecture_audit(
-        &repo_root, &entries, &md_paths, &arch_cfg, &mut cache, &diff_ctx, policy,
+    let mut report = run_architecture_audit_with_artifacts(
+        &repo_root,
+        &entries,
+        &md_paths,
+        &arch_cfg,
+        &mut cache,
+        &diff_ctx,
+        &artifact_ctx,
+        policy,
     )?;
+    if let Some(loaded) = artifact_load {
+        report.diagnostics.extend(loaded.diagnostics);
+        sort_diagnostics(&mut report.diagnostics);
+    }
     let mut bridge = open_cli_bridge(&repo_root, &plan, ExecutionSurface::CliCheck, args.lsp)?;
     enrich_arch_report(&repo_root, &mut bridge, &mut report, &entries);
 
@@ -155,6 +125,125 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
         report,
         explain: args.explain,
     })))
+}
+
+fn run_arch_dsm_cmd(dsm_args: ArchDsmArgs, parent_dir: Option<PathBuf>) -> Result<CliOutput> {
+    let repo_root = resolve_root(dsm_args.dir.or(parent_dir))?;
+    let plan = load_plan_or_default(&repo_root)?;
+    let (index, _) = load_or_refresh_index(&repo_root, &plan)?;
+    let entries: Vec<_> = index.entries().cloned().collect();
+    let mut cache = StubEdgeCache::default();
+    let graph = ModuleGraph::build(&repo_root, &entries, &mut cache);
+    let mut opts = DsmOptions {
+        depth: dsm_args.depth,
+        ..DsmOptions::default()
+    };
+    if let Some(focus) = dsm_args.focus {
+        opts.focus = Some(focus);
+    }
+    if dsm_args.cycles_only {
+        opts.cycles_only = true;
+    }
+    let matrix = build_dsm(&graph, &opts);
+    let format = match dsm_args.render.as_str() {
+        "json" => DsmFormat::Json,
+        "ascii" => DsmFormat::Ascii,
+        "html" => DsmFormat::Html,
+        other => {
+            return Err(usage_error(format!(
+                "invalid --render {other:?} (expected json, ascii, or html)"
+            )));
+        }
+    };
+    let rendered_text = match format {
+        DsmFormat::Json => serde_json::to_string_pretty(&matrix)?,
+        DsmFormat::Ascii => render_dsm_ascii(&matrix),
+        DsmFormat::Html => render_dsm_html(&matrix),
+    };
+    Ok(CliOutput::Dsm(Box::new(DsmOutcome {
+        matrix,
+        format,
+        rendered_text,
+    })))
+}
+
+fn load_arch_artifacts(
+    repo_root: &Path,
+    plan: &Plan,
+    cli_overrides: Option<&ArtifactsCliOverrides>,
+) -> Result<Option<ArtifactLoadOutcome>> {
+    let mut artifacts_cfg = plan.resolve_artifacts()?;
+    if let Some(ov) = cli_overrides {
+        artifacts_cfg = artifacts_cfg.with_cli_overrides(ov.clone());
+    }
+    if artifacts_cfg.scip.is_empty() && artifacts_cfg.lookup_tables.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(load_index_artifacts(
+        repo_root,
+        &artifacts_cfg,
+        EvidenceRequirement::FromPolicy,
+    )?))
+}
+
+fn load_entries_with_overlay(
+    repo_root: &Path,
+    plan: &Plan,
+    artifact_load: Option<&ArtifactLoadOutcome>,
+) -> Result<Vec<FileIndexEntry>> {
+    let (mut index, _) = load_or_refresh_index(repo_root, plan)?;
+    if let Some(loaded) = artifact_load {
+        index.merge_artifact_overlay(loaded.overlay.clone());
+    }
+    Ok(index.entries().cloned().collect())
+}
+
+struct OwnedDiffInputs {
+    resolved_base: Option<String>,
+    baseline_graph: Option<ModuleGraph>,
+    unified_diff: Option<String>,
+    changed_paths: Option<Vec<String>>,
+}
+
+impl OwnedDiffInputs {
+    fn as_context(&self) -> AuditDiffContext<'_> {
+        AuditDiffContext {
+            baseline_graph: self.baseline_graph.as_ref(),
+            unified_diff: self.unified_diff.as_deref(),
+            changed_paths: self.changed_paths.as_deref(),
+            base_ref: self.resolved_base.as_deref(),
+        }
+    }
+}
+
+fn load_diff_inputs(repo_root: &Path, diff_ref: Option<&str>) -> OwnedDiffInputs {
+    let resolved_base = diff_ref.and_then(|git_ref| resolve_merge_base(repo_root, git_ref));
+    let baseline_graph = resolved_base
+        .as_deref()
+        .and_then(|base| build_git_ref_graph(repo_root, base));
+    let unified_diff = resolved_base
+        .as_deref()
+        .and_then(|base| read_git_diff(repo_root, base));
+    let changed_paths = diff_ref.map(|git_ref| {
+        let base = resolved_base.as_deref().unwrap_or(git_ref);
+        collect_changed_paths(repo_root, base)
+    });
+    OwnedDiffInputs {
+        resolved_base,
+        baseline_graph,
+        unified_diff,
+        changed_paths,
+    }
+}
+
+fn build_artifact_context(artifact_load: Option<&ArtifactLoadOutcome>) -> AuditArtifactContext<'_> {
+    artifact_load.map_or_else(AuditArtifactContext::default, |loaded| {
+        AuditArtifactContext {
+            overlay: Some(&loaded.overlay),
+            stale_artifacts: &loaded.summary.stale_artifacts,
+            missing_artifacts: &loaded.summary.missing_artifacts,
+        }
+    })
 }
 
 /// Optional Git ref diff target passed from `kiban check`.
@@ -169,6 +258,7 @@ pub(crate) enum CheckDiffTarget<'a> {
 pub(crate) struct ArchCheckOptions<'a> {
     pub(crate) diff_target: CheckDiffTarget<'a>,
     pub(crate) history: HistoryCliOverrides,
+    pub(crate) artifacts_override: Option<&'a ArtifactsCliOverrides>,
     pub(crate) evidence_policy: EvidencePolicy,
 }
 
@@ -246,43 +336,33 @@ pub(crate) fn run_arch_for_check(
         }
     }
 
-    let entries: Vec<_> =
-        if has_explicit_arch_cfg || has_diff_ref || arch_cfg.history.migrations.enabled {
-            load_or_refresh_index(repo_root, plan)?
-                .0
-                .entries()
-                .cloned()
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-    let mut cache = StubEdgeCache::default();
-    let resolved_base = diff_ref.and_then(|git_ref| resolve_merge_base(repo_root, git_ref));
-    let baseline_graph = resolved_base
-        .as_deref()
-        .and_then(|base| build_git_ref_graph(repo_root, base));
-    let unified_diff = resolved_base
-        .as_deref()
-        .and_then(|base| read_git_diff(repo_root, base));
-    let changed_paths = diff_ref.map(|git_ref| {
-        let base = resolved_base.as_deref().unwrap_or(git_ref);
-        collect_changed_paths(repo_root, base)
-    });
-    let diff_ctx = AuditDiffContext {
-        baseline_graph: baseline_graph.as_ref(),
-        unified_diff: unified_diff.as_deref(),
-        changed_paths: changed_paths.as_deref(),
-        base_ref: resolved_base.as_deref(),
+    let needs_entries =
+        has_explicit_arch_cfg || has_diff_ref || arch_cfg.history.migrations.enabled;
+    let artifact_load = if needs_entries {
+        load_arch_artifacts(repo_root, plan, opts.artifacts_override)?
+    } else {
+        None
     };
 
-    let arch_report = run_architecture_audit(
+    let entries = if needs_entries {
+        load_entries_with_overlay(repo_root, plan, artifact_load.as_ref())?
+    } else {
+        Vec::new()
+    };
+
+    let mut cache = StubEdgeCache::default();
+    let diff_inputs = load_diff_inputs(repo_root, diff_ref);
+    let diff_ctx = diff_inputs.as_context();
+    let artifact_ctx = build_artifact_context(artifact_load.as_ref());
+
+    let arch_report = run_architecture_audit_with_artifacts(
         repo_root,
         &entries,
         &md_paths,
         &arch_cfg,
         &mut cache,
         &diff_ctx,
+        &artifact_ctx,
         opts.evidence_policy,
     )?;
 

@@ -7,7 +7,8 @@ expression: api_out
 export type Severity = "error" | "warn" | "warning" | "off"
 export type AuditLevel = "ignore" | "warn" | "warning" | "error"
 export type TargetOs = "macos" | "linux"
-export type OutputFormat = "terminal" | "github" | "json"
+export type OutputFormat = "terminal" | "github" | "json" | "sarif"
+export type CompilerJsonFormat = "cargo" | "tsc" | "go" | "custom"
 export type StringOrList = string | { string }
 
 export type RepoSpec = {
@@ -106,6 +107,32 @@ export type SanitySpec = {
         max_total_per_file: number?,
 }
 
+export type CompilerJsonMapping = {
+        path: string,
+        line: string?,
+        col: string?,
+        code: string?,
+        severity: string?,
+        message: string,
+}
+
+export type CompilerJsonSpec = {
+        path: string,
+        format: CompilerJsonFormat,
+        mapping: CompilerJsonMapping?,
+        severity_map: { [string]: Severity }?,
+}
+
+export type ArtifactsSpec = {
+        scip: StringOrList?,
+        lookup_tables: StringOrList?,
+        compiler_json: { CompilerJsonSpec }?,
+        on_stale: AuditLevel?,
+        on_missing: AuditLevel?,
+        max_artifact_bytes: number?,
+        trust_unverified_hashes: boolean?,
+}
+
 export type SyntaxNode = {
         text: (self: SyntaxNode) -> string,
         line_count: (self: SyntaxNode) -> number,
@@ -168,6 +195,7 @@ declare function overlay(name: string): (spec: OverlaySpec) -> ()
 declare function size_budget(spec: SizeBudgetSpec): ()
 declare function ignore(entries: { string | IgnoreSpec } & IgnoreOptions): ()
 declare function sanity(spec: SanitySpec): ()
+declare function artifacts(spec: ArtifactsSpec): ()
 
 declare git: GitApi
 declare fs: FsApi
@@ -204,6 +232,22 @@ size_budget {
   unpacked_max_bytes = 12000000,
   compression_level = 9,
   warn_ratio = 0.90,
+}
+
+artifacts {
+  scip = { "index.scip" },
+  lookup_tables = { "target/symbols.lookup.json" },
+  compiler_json = {
+    {
+      path = "target/cargo-check.json",
+      format = "cargo",
+      severity_map = { warning = "warn" },
+    },
+  },
+  on_stale = "warn",
+  on_missing = "warn",
+  max_artifact_bytes = 134217728,
+  trust_unverified_hashes = false,
 }
 
 configure "duplicates" {

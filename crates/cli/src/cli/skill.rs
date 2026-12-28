@@ -32,7 +32,8 @@ pub(super) fn skill_doc() -> SkillDoc {
                 }
                 li {
                     "Pass " code("--format json") " (or " code("--json")
-                    ") for machine-readable diagnostics without ANSI escapes."
+                    ") or " code("--format sarif")
+                    " for machine-readable diagnostics without ANSI escapes."
                 }
                 li {
                     "Long CLI options bind " code("KIBAN_<OPTION>")
@@ -50,6 +51,7 @@ pub(super) fn skill_doc() -> SkillDoc {
             "Inspect active configuration and required tools" => "kiban plan --profile pre-push --tools --json",
             "Evaluate active rules and Luau checks as JSON" => "kiban check --format json",
             "Run check with root ignore rules only, skipping nested ignore files" => "kiban check --no-nested-ignore",
+            "Ingest offline SCIP and compiler JSON logs with SARIF output" => "kiban check --scip index.scip --compiler-json cargo:target/check.json --format sarif",
             "Seed or prune count-ratchet suppressions" => "kiban check --suppress-all && kiban check --prune-suppressions",
             "Gate new findings against a git ref" => "kiban check --baseline-from-ref origin/main",
             "Run bounded git co-change and migration guards in strict CI" => "kiban check --changed --co-change --migration-guard --require-evidence",
@@ -209,6 +211,50 @@ pub(super) fn skill_doc() -> SkillDoc {
                         "Override from the CLI or environment with "
                         code(["--nested-ignore", "--no-nested-ignore", "--nested-ignore-file", "--nested-ignore-max-depth"])
                         " (" code(["KIBAN_NESTED_IGNORE_FILE", "KIBAN_NESTED_IGNORE_MAX_DEPTH"]) ")."
+                    }
+                }
+            }
+        }
+
+        topic("artifacts") {
+            summary: "Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates",
+            aliases: ["scip"],
+            keywords: ["compiler-json", "sarif", "require-evidence"],
+
+            section("Offline build artifacts") {
+                p {
+                    "Configure offline artifact ingestion in "
+                    code(".kiban/init.luau") " under " code("artifacts { ... }")
+                    " or pass repeatable CLI flags on " code("kiban check") " and "
+                    code("kiban arch") ". Every long option also binds "
+                    code("KIBAN_<LONG>") " (for example "
+                    code("KIBAN_ON_STALE_ARTIFACT") ")."
+                }
+                ul {
+                    li {
+                        code("--scip <path>") " and " code("artifacts.scip")
+                        " stream " code("index.scip")
+                        " files into " code("kiban-index")
+                        " without starting a language server."
+                    }
+                    li {
+                        code("--lookup-table <path>") " and "
+                        code("artifacts.lookup_tables")
+                        " load compact JSON symbol and subtype lookup tables."
+                    }
+                    li {
+                        code("--compiler-json <format>:<path>") " and "
+                        code("artifacts.compiler_json")
+                        " ingest " code(["cargo", "tsc", "go", "custom"])
+                        " JSON diagnostic logs through ignores, inline disables, "
+                        code(".kiban/baseline.toml") " (" code("[diagnostics]")
+                        "), and " code("--format sarif") "."
+                    }
+                    li {
+                        code("--on-stale-artifact") ", "
+                        code("--on-missing-artifact") ", and "
+                        code("--require-evidence")
+                        " enforce BLAKE3 hash, mtime, and line-bound freshness checks."
                     }
                 }
             }

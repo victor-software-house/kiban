@@ -13,7 +13,10 @@ use kiban_core::{
 use mlua::{Error as LuaError, Lua, Table, Value};
 use serde_json::Value as JsonValue;
 
-use super::builders::{read_luau_string_list, read_string_or_list};
+use super::{
+    artifacts_builder::bind_artifacts,
+    builders::{read_luau_string_list, read_string_or_list},
+};
 use crate::sandbox::PlanBuilder;
 
 pub(super) fn bind_policy_builders(
@@ -23,6 +26,7 @@ pub(super) fn bind_policy_builders(
     bind_ignore(lua, state)?;
     bind_legacy_exclude_rejection(lua)?;
     bind_sanity(lua, state)?;
+    bind_artifacts(lua, state)?;
     Ok(())
 }
 

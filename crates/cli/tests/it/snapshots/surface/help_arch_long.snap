@@ -13,49 +13,67 @@ Commands
 └──────┴─────────────────────────────────────────────────────────────────┘
 
 Options
-┌──┬─────────────────────┬─────────┬──────────────────────────────────────────┐
-│  ┆ --dir               ┆ PATH    ┆ Repo root path (defaults to current dir) │
-│  ┆                     ┆         ┆ [env: KIBAN_DIR]                         │
-│  ┆ --require-evidence  ┆         ┆ Exit non-zero when parse errors or       │
-│  ┆                     ┆         ┆ dynamic imports degrade evidence [env:   │
-│  ┆                     ┆         ┆ KIBAN_REQUIRE_EVIDENCE]                  │
-│  ┆ --changed           ┆         ┆ Diff observed boundaries and guards      │
-│  ┆                     ┆         ┆ against the default branch [env:         │
-│  ┆                     ┆         ┆ KIBAN_CHANGED]                           │
-│  ┆ --baseline-from-ref ┆ GIT_REF ┆ Diff observed boundaries and guards      │
-│  ┆                     ┆         ┆ against a Git ref [env:                  │
-│  ┆                     ┆         ┆ KIBAN_BASELINE_FROM_REF]                 │
-│  ┆ --explain           ┆         ┆ Print step-by-step dead-code confidence  │
-│  ┆                     ┆         ┆ math and health score details [env:      │
-│  ┆                     ┆         ┆ KIBAN_EXPLAIN]                           │
-│  ┆ --lsp               ┆         ┆ Enable external language server          │
-│  ┆                     ┆         ┆ enrichment for candidate spans [env:     │
-│  ┆                     ┆         ┆ KIBAN_LSP]                               │
-│  ┆ --no-lsp            ┆         ┆ Disable external language server         │
-│  ┆                     ┆         ┆ attachment                               │
-│  ┆ --deep              ┆         ┆ Enable deep semantic enrichment via      │
-│  ┆                     ┆         ┆ installed language servers [env:         │
-│  ┆                     ┆         ┆ KIBAN_DEEP]                              │
-└──┴─────────────────────┴─────────┴──────────────────────────────────────────┘
+┌──┬───────────────────────┬─────────────┬─────────────────────────────────────┐
+│  ┆ --dir                 ┆ PATH        ┆ Repo root path (defaults to current │
+│  ┆                       ┆             ┆ dir) [env: KIBAN_DIR]               │
+│  ┆ --require-evidence    ┆             ┆ Exit non-zero when parse errors or  │
+│  ┆                       ┆             ┆ dynamic imports degrade evidence    │
+│  ┆                       ┆             ┆ [env: KIBAN_REQUIRE_EVIDENCE]       │
+│  ┆ --changed             ┆             ┆ Diff observed boundaries and guards │
+│  ┆                       ┆             ┆ against the default branch [env:    │
+│  ┆                       ┆             ┆ KIBAN_CHANGED]                      │
+│  ┆ --baseline-from-ref   ┆ GIT_REF     ┆ Diff observed boundaries and guards │
+│  ┆                       ┆             ┆ against a Git ref [env:             │
+│  ┆                       ┆             ┆ KIBAN_BASELINE_FROM_REF]            │
+│  ┆ --explain             ┆             ┆ Print step-by-step dead-code        │
+│  ┆                       ┆             ┆ confidence math and health score    │
+│  ┆                       ┆             ┆ details [env: KIBAN_EXPLAIN]        │
+│  ┆ --scip                ┆ PATH        ┆ Offline `index.scip` path or glob   │
+│  ┆                       ┆             ┆ (repeatable) [env: KIBAN_SCIP]      │
+│  ┆ --lookup-table        ┆ PATH        ┆ Offline lookup table path or glob   │
+│  ┆                       ┆             ┆ for symbols and subtypes            │
+│  ┆                       ┆             ┆ (repeatable) [env:                  │
+│  ┆                       ┆             ┆ KIBAN_LOOKUP_TABLE]                 │
+│  ┆ --compiler-json       ┆ FORMAT:PATH ┆ Offline compiler JSON log           │
+│  ┆                       ┆             ┆ `<format>:<path>` (`cargo`, `tsc`,  │
+│  ┆                       ┆             ┆ or `go`; repeatable) [env:          │
+│  ┆                       ┆             ┆ KIBAN_COMPILER_JSON]                │
+│  ┆ --on-stale-artifact   ┆ LEVEL       ┆ Override stale-artifact policy      │
+│  ┆                       ┆             ┆ (`ignore`, `warn`, or `error`)      │
+│  ┆                       ┆             ┆ [env: KIBAN_ON_STALE_ARTIFACT]      │
+│  ┆ --on-missing-artifact ┆ LEVEL       ┆ Override missing-artifact policy    │
+│  ┆                       ┆             ┆ (`ignore`, `warn`, or `error`)      │
+│  ┆                       ┆             ┆ [env: KIBAN_ON_MISSING_ARTIFACT]    │
+│  ┆ --lsp                 ┆             ┆ Enable external language server     │
+│  ┆                       ┆             ┆ enrichment for candidate spans      │
+│  ┆                       ┆             ┆ [env: KIBAN_LSP]                    │
+│  ┆ --no-lsp              ┆             ┆ Disable external language server    │
+│  ┆                       ┆             ┆ attachment                          │
+│  ┆ --deep                ┆             ┆ Enable deep semantic enrichment via │
+│  ┆                       ┆             ┆ installed language servers [env:    │
+│  ┆                       ┆             ┆ KIBAN_DEEP]                         │
+└──┴───────────────────────┴─────────────┴─────────────────────────────────────┘
 
 Output
-┌────┬────────────┬───────────────────────────┬───────────────────────────────┐
-│ -f ┆ --format   ┆ [json|terminal|github|ai] ┆ Output representation [env:   │
-│    ┆            ┆                           ┆ KIBAN_FORMAT]                 │
-│ -c ┆ --color    ┆ [auto|always|never]       ┆ Pretty-output colour policy.  │
-│    ┆            ┆                           ┆ JSON never contains ANSI      │
-│    ┆            ┆                           ┆ [default: auto] [env:         │
-│    ┆            ┆                           ┆ KIBAN_COLOR]                  │
-│    ┆ --no-color ┆                           ┆ Force colourless pretty       │
-│    ┆            ┆                           ┆ output. Wins over `--color`   │
-│ -q ┆ --quiet    ┆                           ┆ Suppress successful pretty    │
-│    ┆            ┆                           ┆ output [env: KIBAN_QUIET]     │
-│    ┆ --stream   ┆                           ┆ Write each record when the    │
-│    ┆            ┆                           ┆ command produces it [env:     │
-│    ┆            ┆                           ┆ KIBAN_STREAM]                 │
-│    ┆ --json     ┆                           ┆ Shorthand for `--format json` │
-│    ┆            ┆                           ┆ [env: KIBAN_JSON]             │
-└────┴────────────┴───────────────────────────┴───────────────────────────────┘
+┌────┬────────────┬─────────────────────────────────┬──────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|github|ai|sarif] ┆ Output representation    │
+│    ┆            ┆                                 ┆ [env: KIBAN_FORMAT]      │
+│ -c ┆ --color    ┆ [auto|always|never]             ┆ Pretty-output colour     │
+│    ┆            ┆                                 ┆ policy. JSON never       │
+│    ┆            ┆                                 ┆ contains ANSI [default:  │
+│    ┆            ┆                                 ┆ auto] [env: KIBAN_COLOR] │
+│    ┆ --no-color ┆                                 ┆ Force colourless pretty  │
+│    ┆            ┆                                 ┆ output. Wins over        │
+│    ┆            ┆                                 ┆ `--color`                │
+│ -q ┆ --quiet    ┆                                 ┆ Suppress successful      │
+│    ┆            ┆                                 ┆ pretty output [env:      │
+│    ┆            ┆                                 ┆ KIBAN_QUIET]             │
+│    ┆ --stream   ┆                                 ┆ Write each record when   │
+│    ┆            ┆                                 ┆ the command produces it  │
+│    ┆            ┆                                 ┆ [env: KIBAN_STREAM]      │
+│    ┆ --json     ┆                                 ┆ Shorthand for `--format  │
+│    ┆            ┆                                 ┆ json` [env: KIBAN_JSON]  │
+└────┴────────────┴─────────────────────────────────┴──────────────────────────┘
 
 Input
 ┌──┬────────────────┬────────┬────────────────────────────────────────────────┐

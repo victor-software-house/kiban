@@ -45,6 +45,7 @@ use self::{
 };
 use crate::{
     adapters::run_adapters_on_files,
+    artifacts::{EvidenceRequirement, load_all_artifacts},
     baseline_ref::filter_diagnostics_against_ref,
     checks::{Selector, evaluate_native_checks, rule_selected},
     files::{DiscoveredFile, FileScope},
@@ -92,6 +93,7 @@ fn aggregate_outcomes(
             elapsed_micros: 0,
             diagnostics: Vec::new(),
             rule_timings_micros: BTreeMap::new(),
+            artifacts: None,
         },
         cache_state: CacheState::Clean,
         live_paths: BTreeSet::new(),
@@ -340,6 +342,33 @@ fn run_workspace_checks(
         TrustLevel::Trusted,
         None,
     )?);
+
+    let mut artifacts_cfg = plan.resolve_artifacts()?;
+    if let Some(cli_ov) = &options.artifacts_override {
+        artifacts_cfg = artifacts_cfg.with_cli_overrides(cli_ov.clone());
+    }
+    if !artifacts_cfg.is_empty() {
+        let ignore_cfg = effective_ignore_config(plan, options);
+        let requirement = if options.require_evidence {
+            EvidenceRequirement::RequireEvidence
+        } else {
+            EvidenceRequirement::FromPolicy
+        };
+        let loaded = load_all_artifacts(
+            repo_root,
+            &artifacts_cfg,
+            &ignore_cfg,
+            disable_cfg,
+            requirement,
+        )?;
+        collect_selected_diagnostics(
+            &mut pass.report.diagnostics,
+            loaded.diagnostics,
+            plan,
+            &options.selectors,
+        );
+        pass.report.artifacts = Some(loaded.summary);
+    }
     Ok(())
 }
 

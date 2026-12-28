@@ -19,7 +19,7 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 - Keep Phase 1 files (`.config/kiban.luau`, `.config/kiban/*.luau`, `kiban.luau`, `.kiban/*.luau`) pure and free of IO.
 - Built-in `@std/*` packs always win over external packs with the same name.
 - Run `kiban trust` before repo-local Phase 2 callbacks execute inside `kiban lsp`.
-- Pass `--format json` (or `--json`) for machine-readable diagnostics without ANSI escapes.
+- Pass `--format json` (or `--json`) or `--format sarif` for machine-readable diagnostics without ANSI escapes.
 - Long CLI options bind `KIBAN_<OPTION>` environment variables (for example `KIBAN_NESTED_IGNORE_FILE`); flags win over env vars and `--no-*` flags stay unbound.
 
 ## Commands
@@ -58,6 +58,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | Inspect active configuration and required tools                     | `kiban plan --profile pre-push --tools --json`                                                       |
 | Evaluate active rules and Luau checks as JSON                       | `kiban check --format json`                                                                          |
 | Run check with root ignore rules only, skipping nested ignore files | `kiban check --no-nested-ignore`                                                                     |
+| Ingest offline SCIP and compiler JSON logs with SARIF output        | `kiban check --scip index.scip --compiler-json cargo:target/check.json --format sarif`               |
 | Seed or prune count-ratchet suppressions                            | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
 | Gate new findings against a git ref                                 | `kiban check --baseline-from-ref origin/main`                                                        |
 | Run bounded git co-change and migration guards in strict CI         | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
@@ -86,10 +87,11 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Topics
 
-| Topic    | Command              | Summary                                                                       |
-| -------- | -------------------- | ----------------------------------------------------------------------------- |
-| `packs`  | `kiban skill packs`  | External pack search paths, @std precedence, and plan inspection              |
-| `ide`    | `kiban skill ide`    | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
-| `ignore` | `kiban skill ignore` | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
+| Topic       | Command                 | Summary                                                                       |
+| ----------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `packs`     | `kiban skill packs`     | External pack search paths, @std precedence, and plan inspection              |
+| `ide`       | `kiban skill ide`       | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
+| `ignore`    | `kiban skill ignore`    | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
+| `artifacts` | `kiban skill artifacts` | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates  |
 
 [kiban:skill] end of guide v<VERSION>

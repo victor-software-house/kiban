@@ -37,6 +37,7 @@ check "ssot/introspect" {
 				size_budget = type(size_budget) == "function",
 				ignore = type(ignore) == "function",
 				sanity = type(sanity) == "function",
+				artifacts = type(artifacts) == "function",
 			},
 		}
 

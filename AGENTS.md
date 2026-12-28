@@ -22,6 +22,9 @@
    Keep `crates/cli/src/cli/skill.rs`, `docs/`, and `openspec/specs/template-rule-parity/spec.md` in sync whenever pack rules or knobs change.
 8. **Git co-change and migration guards:** history checks live in `kiban-arch` (`crates/arch/src/observed/history.rs`), configured through `configure "history" { ... }` in `kiban-core` and cached under `.kiban/cache/cochange-<hash>.bin`.
    Keep `crates/cli/src/cli/skill.rs` and [history-guards.md](docs/history-guards.md) aligned when adding flags or thresholds.
+9. **Offline build artifacts:** `kiban-index` reads `index.scip` with a small wire reader and checks disk hashes before raising dead-code scores.
+   `kiban-engine` reads `cargo`, `tsc`, `go`, and `custom` compiler JSON logs through ignores, inline mutes, baselines, and Static Analysis Results Interchange Format (SARIF) output.
+   Keep `crates/cli/src/cli/skill.rs` and [offline-artifacts.md](docs/offline-artifacts.md) in sync when artifact flags or keys change.
 
 ## Releases
 

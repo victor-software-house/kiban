@@ -26,6 +26,10 @@ pub struct BaselineFile {
     /// Copy caps per clone group, keyed by `<lang>:<hash>`.
     #[serde(default)]
     pub duplicates: BTreeMap<String, usize>,
+    /// Diagnostic count caps keyed by `<path>::<rule_id>` (for example
+    /// `src/lib.rs::compiler/cargo/dead_code`).
+    #[serde(default)]
+    pub diagnostics: BTreeMap<String, usize>,
 }
 
 impl BaselineFile {
@@ -38,6 +42,7 @@ impl BaselineFile {
             directories: _,
             test_files: _,
             duplicates: _,
+            diagnostics: _,
         } = Self::default();
 
         let schema = json!({
@@ -79,6 +84,14 @@ impl BaselineFile {
                         "type": "integer",
                         "minimum": 2
                     }
+                },
+                "diagnostics": {
+                    "type": "object",
+                    "description": "Per-file diagnostic count caps keyed by <path>::<rule_id>.",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
                 }
             }
         });
@@ -118,6 +131,7 @@ pub(crate) fn load_baseline(repo_root: &Path, out: &mut Vec<Diagnostic>) -> Base
         && parsed.directories.is_empty()
         && parsed.test_files.is_empty()
         && parsed.duplicates.is_empty()
+        && parsed.diagnostics.is_empty()
     {
         out.push(structure_diag(
             BASELINE_REL_PATH,
@@ -141,6 +155,7 @@ fn parse_baseline_toml(raw: &str) -> Result<BaselineFile, String> {
             "directories" => &mut parsed.directories,
             "test_files" => &mut parsed.test_files,
             "duplicates" => &mut parsed.duplicates,
+            "diagnostics" => &mut parsed.diagnostics,
             other => return Err(format!("unknown field `{other}`")),
         };
         let Some(entries) = value.as_table() else {
@@ -159,6 +174,15 @@ fn parse_baseline_toml(raw: &str) -> Result<BaselineFile, String> {
         }
     }
     Ok(parsed)
+}
+
+/// Loads the `[diagnostics]` cap map from `.kiban/baseline.toml` if present.
+pub(crate) fn load_diagnostic_baselines(repo_root: &Path) -> BTreeMap<String, usize> {
+    let baseline_path = repo_root.join(BASELINE_REL_PATH);
+    fs::read_to_string(&baseline_path)
+        .ok()
+        .and_then(|raw| parse_baseline_toml(&raw).ok())
+        .map_or_default(|parsed| parsed.diagnostics)
 }
 
 /// Scope of line-limit evaluation (production source files vs test files).

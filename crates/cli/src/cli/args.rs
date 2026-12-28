@@ -1,5 +1,7 @@
 //! Clap command grammar for `kiban`.
 
+mod artifacts;
+
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -13,6 +15,7 @@ use kiban_core::plan::{
 };
 use kiban_lsp_client::CliLspOverride;
 
+pub use self::artifacts::ArtifactArgs;
 use super::usage_error;
 
 /// Single-pass repo rule runner, LSP server, and pack runtime.
@@ -256,13 +259,16 @@ pub struct CheckArgs {
     /// baseline file.
     #[arg(long, value_name = "GIT_REF")]
     pub baseline_from_ref: Option<String>,
-    /// Fail when parse errors, dynamic imports, or shallow history reduce
-    /// coverage.
+    /// Fail when parse errors, dynamic imports, shallow history, or
+    /// stale/missing offline artifacts reduce coverage.
     #[arg(long)]
     pub require_evidence: bool,
     /// Git co-change and unfinished-migration guard flags.
     #[command(flatten)]
     pub history: HistoryGuardArgs,
+    /// Offline `index.scip`, lookup-table, and compiler JSON artifact flags.
+    #[command(flatten)]
+    pub artifacts: ArtifactArgs,
     /// External language server flags.
     #[command(flatten)]
     pub lsp: LspBridgeArgs,
@@ -612,6 +618,9 @@ pub struct ArchArgs {
     /// Print step-by-step dead-code confidence math and health score details.
     #[arg(long)]
     pub explain: bool,
+    /// Offline `index.scip` and lookup-table artifact flags.
+    #[command(flatten)]
+    pub artifacts: ArtifactArgs,
     /// External language server flags.
     #[command(flatten)]
     pub lsp: LspBridgeArgs,

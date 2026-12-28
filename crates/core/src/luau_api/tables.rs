@@ -1,6 +1,9 @@
 use super::{
     LuauField, LuauTable,
-    phase1::{check, component, ignore, overlay, profile, repo, rule, sanity, size_budget, tool},
+    phase1::{
+        artifacts, check, compiler_json, compiler_json_mapping, component, ignore, overlay,
+        profile, repo, rule, sanity, size_budget, tool,
+    },
     phase2::{
         cargo, check_ctx, diag_input, env, fs, git, json, proc, proc_result, syntax_node, toml,
         yaml,
@@ -299,6 +302,89 @@ pub const LUAU_TABLES: &[LuauTable] = &[
             LuauField {
                 name: sanity::MAX_TOTAL_PER_FILE,
                 annotation: "number?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "CompilerJsonMapping",
+        fields: &[
+            LuauField {
+                name: compiler_json_mapping::PATH,
+                annotation: "string",
+            },
+            LuauField {
+                name: compiler_json_mapping::LINE,
+                annotation: "string?",
+            },
+            LuauField {
+                name: compiler_json_mapping::COL,
+                annotation: "string?",
+            },
+            LuauField {
+                name: compiler_json_mapping::CODE,
+                annotation: "string?",
+            },
+            LuauField {
+                name: compiler_json_mapping::SEVERITY,
+                annotation: "string?",
+            },
+            LuauField {
+                name: compiler_json_mapping::MESSAGE,
+                annotation: "string",
+            },
+        ],
+    },
+    LuauTable {
+        name: "CompilerJsonSpec",
+        fields: &[
+            LuauField {
+                name: compiler_json::PATH,
+                annotation: "string",
+            },
+            LuauField {
+                name: compiler_json::FORMAT,
+                annotation: "CompilerJsonFormat",
+            },
+            LuauField {
+                name: compiler_json::MAPPING,
+                annotation: "CompilerJsonMapping?",
+            },
+            LuauField {
+                name: compiler_json::SEVERITY_MAP,
+                annotation: "{ [string]: Severity }?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "ArtifactsSpec",
+        fields: &[
+            LuauField {
+                name: artifacts::SCIP,
+                annotation: "StringOrList?",
+            },
+            LuauField {
+                name: artifacts::LOOKUP_TABLES,
+                annotation: "StringOrList?",
+            },
+            LuauField {
+                name: artifacts::COMPILER_JSON,
+                annotation: "{ CompilerJsonSpec }?",
+            },
+            LuauField {
+                name: artifacts::ON_STALE,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: artifacts::ON_MISSING,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: artifacts::MAX_ARTIFACT_BYTES,
+                annotation: "number?",
+            },
+            LuauField {
+                name: artifacts::TRUST_UNVERIFIED_HASHES,
+                annotation: "boolean?",
             },
         ],
     },

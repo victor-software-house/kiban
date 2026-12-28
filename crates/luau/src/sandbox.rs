@@ -1,5 +1,6 @@
 //! Runs Phase 1 Luau files in a pure sandbox to build a [`Plan`].
 
+mod artifacts_builder;
 pub(crate) mod builders;
 mod policy_builders;
 #[cfg(test)]

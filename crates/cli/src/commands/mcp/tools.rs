@@ -112,6 +112,8 @@ fn run_tool_check(
         ratchet_mode: RatchetMode::Check,
         timings: false,
         baseline_from_ref: baseline_from_ref.clone(),
+        artifacts_override: None,
+        require_evidence: false,
     };
 
     let mut report = run_check(repo_root, plan, &options)?;
@@ -121,6 +123,7 @@ fn run_tool_check(
     let arch_opts = ArchCheckOptions {
         diff_target,
         history: HistoryCliOverrides::default(),
+        artifacts_override: None,
         evidence_policy: EvidencePolicy::FromConfig,
     };
     run_arch_for_check(repo_root, plan, &selectors, &arch_opts, &mut report)?;

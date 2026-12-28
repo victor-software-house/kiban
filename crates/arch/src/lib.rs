@@ -18,9 +18,9 @@ use std::path::Path;
 use kiban_core::{
     diagnostic::{Diagnostic, Span},
     error::KibanError,
-    plan::{EvidenceStatus, HealthReport, PillarEvidence, compute_health_score},
+    plan::{EvidenceStatus, HealthConfig, HealthReport, PillarEvidence, compute_health_score},
 };
-use kiban_index::FileIndexEntry;
+use kiban_index::{ArtifactOverlay, FileIndexEntry};
 use serde::{Deserialize, Serialize};
 
 pub use self::{
@@ -47,7 +47,7 @@ pub use self::{
     reachability::{
         BaseScores, ConfidenceStep, DeadSymbolClass, DualParamFixes, PenaltySignal, PenaltyTable,
         ReachabilityClass, ReachabilityConfig, ReachabilityFinding, ReachabilityReport,
-        analyze_reachability,
+        SCIP_ARTIFACT_CONFIDENCE_LIFT, analyze_reachability, analyze_reachability_with_overlay,
     },
 };
 
@@ -87,6 +87,18 @@ pub struct AuditDiffContext<'a> {
     pub base_ref: Option<&'a str>,
 }
 
+/// Optional offline artifact overlay and staleness metadata for an audit run.
+#[derive(Debug, Default)]
+pub struct AuditArtifactContext<'a> {
+    /// Verified `EvidenceSource::ScipArtifact` overlay merged from `index.scip`
+    /// and lookup tables.
+    pub overlay: Option<&'a ArtifactOverlay>,
+    /// Configured artifacts whose documents failed freshness verification.
+    pub stale_artifacts: &'a [String],
+    /// Configured artifact paths or globs that matched no files on disk.
+    pub missing_artifacts: &'a [String],
+}
+
 /// Controls whether degraded evidence fails the architecture audit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvidencePolicy {
@@ -111,7 +123,47 @@ pub fn run_architecture_audit(
     diff_ctx: &AuditDiffContext<'_>,
     evidence_policy: EvidencePolicy,
 ) -> Result<ArchitectureReport, KibanError> {
+    run_architecture_audit_with_artifacts(
+        repo_root,
+        entries,
+        markdown_paths,
+        config,
+        cache,
+        diff_ctx,
+        &AuditArtifactContext::default(),
+        evidence_policy,
+    )
+}
+
+/// Runs all enabled `kiban-arch` checks with optional offline artifact overlay
+/// and staleness tracking.
+///
+/// # Errors
+///
+/// Fails with [`KibanError::Plan`] when a rule pattern or example fails.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "audit entry point takes explicit repo, config, cache, diff, artifact, and evidence contexts"
+)]
+pub fn run_architecture_audit_with_artifacts(
+    repo_root: &Path,
+    entries: &[FileIndexEntry],
+    markdown_paths: &[String],
+    config: &ArchConfig,
+    cache: &mut StubEdgeCache,
+    diff_ctx: &AuditDiffContext<'_>,
+    artifact_ctx: &AuditArtifactContext<'_>,
+    evidence_policy: EvidencePolicy,
+) -> Result<ArchitectureReport, KibanError> {
     let mut graph = ModuleGraph::build(repo_root, entries, cache);
+    graph
+        .evidence
+        .stale_artifacts
+        .extend(artifact_ctx.stale_artifacts.iter().cloned());
+    graph
+        .evidence
+        .missing_artifacts
+        .extend(artifact_ctx.missing_artifacts.iter().cloned());
     let (mut diagnostics, degraded_checks) = evaluate_contracts(&graph, config)?;
     graph.evidence.degraded_checks.extend(degraded_checks);
 
@@ -140,7 +192,13 @@ pub fn run_architecture_audit(
     let drift = analyze_intent_drift(repo_root, entries, &config.drift);
     diagnostics.extend(drift.diagnostics.iter().cloned());
 
-    let reachability = analyze_reachability(repo_root, entries, &graph, &config.reachability);
+    let reachability = analyze_reachability_with_overlay(
+        repo_root,
+        entries,
+        &graph,
+        &config.reachability,
+        artifact_ctx.overlay,
+    );
     diagnostics.extend(reachability.diagnostics.iter().cloned());
 
     let history = analyze_history(
@@ -161,35 +219,12 @@ pub fn run_architecture_audit(
             .push("history/co-change".to_owned());
     }
 
-    let analyzed_lines = estimate_workspace_lines(entries);
-    let coverage_ratio = if graph.evidence.parsed_files == 0 {
-        1.0
-    } else {
-        let parsed = f64::from(u32::try_from(graph.evidence.parsed_files).unwrap_or(u32::MAX));
-        let bad = f64::from(u32::try_from(graph.evidence.parse_errors.len()).unwrap_or(u32::MAX));
-        ((parsed - bad).max(0.0) / parsed).clamp(0.0, 1.0)
-    };
-    let health = compute_health_score(
-        &[
-            PillarEvidence {
-                name: "arch".to_owned(),
-                findings: arch_base_count,
-                analyzed_lines,
-                coverage_ratio,
-            },
-            PillarEvidence {
-                name: "drift".to_owned(),
-                findings: drift.diagnostics.len(),
-                analyzed_lines,
-                coverage_ratio,
-            },
-            PillarEvidence {
-                name: "reachability".to_owned(),
-                findings: reachability.diagnostics.len(),
-                analyzed_lines,
-                coverage_ratio,
-            },
-        ],
+    let health = compute_arch_health(
+        entries,
+        &graph.evidence,
+        arch_base_count,
+        drift.diagnostics.len(),
+        reachability.diagnostics.len(),
         &config.health,
     );
 
@@ -207,6 +242,47 @@ pub fn run_architecture_audit(
         evidence: graph.evidence,
         evidence_failed,
     })
+}
+
+fn compute_arch_health(
+    entries: &[FileIndexEntry],
+    evidence: &EvidenceSummary,
+    arch_findings: usize,
+    drift_findings: usize,
+    reachability_findings: usize,
+    health_cfg: &HealthConfig,
+) -> HealthReport {
+    let analyzed_lines = estimate_workspace_lines(entries);
+    let coverage_ratio = if evidence.parsed_files == 0 {
+        1.0
+    } else {
+        let parsed = f64::from(u32::try_from(evidence.parsed_files).unwrap_or(u32::MAX));
+        let bad = f64::from(u32::try_from(evidence.parse_errors.len()).unwrap_or(u32::MAX));
+        ((parsed - bad).max(0.0) / parsed).clamp(0.0, 1.0)
+    };
+    compute_health_score(
+        &[
+            PillarEvidence {
+                name: "arch".to_owned(),
+                findings: arch_findings,
+                analyzed_lines,
+                coverage_ratio,
+            },
+            PillarEvidence {
+                name: "drift".to_owned(),
+                findings: drift_findings,
+                analyzed_lines,
+                coverage_ratio,
+            },
+            PillarEvidence {
+                name: "reachability".to_owned(),
+                findings: reachability_findings,
+                analyzed_lines,
+                coverage_ratio,
+            },
+        ],
+        health_cfg,
+    )
 }
 
 fn estimate_workspace_lines(entries: &[FileIndexEntry]) -> usize {
