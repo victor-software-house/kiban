@@ -14,7 +14,7 @@ use kiban_arch::{
 };
 use kiban_core::{
     cache::CacheMode,
-    plan::{EditPlan, Plan},
+    plan::{EditPlan, HistoryCliOverrides, Plan},
 };
 use kiban_duplicates::refactor::RefactorConfig;
 use kiban_engine::{
@@ -39,7 +39,7 @@ use super::McpConfig;
 use crate::{
     cli::formats::render_ai_diagnostics,
     commands::{
-        arch::{CheckDiffTarget, run_arch_for_check},
+        arch::{ArchCheckOptions, CheckDiffTarget, run_arch_for_check},
         refactor::{resolve_refactor_config, run_clone_refactor},
     },
 };
@@ -117,7 +117,12 @@ fn run_tool_check(
     let diff_target = baseline_from_ref
         .as_deref()
         .map_or(CheckDiffTarget::None, CheckDiffTarget::GitRef);
-    run_arch_for_check(repo_root, plan, &selectors, diff_target, &mut report)?;
+    let arch_opts = ArchCheckOptions {
+        diff_target,
+        history: HistoryCliOverrides::default(),
+        evidence_policy: EvidencePolicy::FromConfig,
+    };
+    run_arch_for_check(repo_root, plan, &selectors, &arch_opts, &mut report)?;
 
     let text = render_ai_diagnostics(&report.diagnostics, 3_200);
     let structured = json!({
@@ -491,10 +496,7 @@ fn run_tool_architecture(
         })
         .map(|f| f.display_path)
         .collect();
-    let diff_ctx = AuditDiffContext {
-        baseline_graph: None,
-        unified_diff: None,
-    };
+    let diff_ctx = AuditDiffContext::default();
     let policy = if args
         .get("require_evidence")
         .and_then(Value::as_bool)

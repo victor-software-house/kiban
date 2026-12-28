@@ -44,6 +44,7 @@ pub(super) fn skill_doc() -> SkillDoc {
             "Evaluate active rules and Luau checks as JSON" => "kiban check --format json",
             "Seed or prune count-ratchet suppressions" => "kiban check --suppress-all && kiban check --prune-suppressions",
             "Gate new findings against a git ref" => "kiban check --baseline-from-ref origin/main",
+            "Run bounded git co-change and migration guards in strict CI" => "kiban check --changed --co-change --migration-guard --require-evidence",
             "Render a token-capped workspace map with utility hotspots" => "kiban map --tokens 1024 --json",
             "Run a pre-write clash, clone, boundary, and blast-radius gate" => "kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json",
             "Search or preview syntax template rewrites with safe auto-parens" => "kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run",
@@ -127,6 +128,24 @@ pub(super) fn skill_doc() -> SkillDoc {
                         "Audit module boundaries, cycles, containment, and `#L` links with "
                         code("kiban arch") ", or render a dependency matrix with "
                         code("kiban arch dsm --render ascii|json|html") "."
+                    }
+                    li {
+                        "Enable bounded git co-change partner checks and unfinished-migration guards in "
+                        code(r#"configure "history" { ... }"#)
+                        " or via "
+                        code(["--co-change", "--no-co-change", "--co-change-window", "--migration-guard", "--no-migration-guard"])
+                        ", and pass "
+                        code("--require-evidence")
+                        " in CI to fail on shallow git clones."
+                    }
+                    li {
+                        "Long CLI options bind "
+                        code("KIBAN_<FLAG>")
+                        " environment variables (for example "
+                        code("KIBAN_CO_CHANGE")
+                        " and "
+                        code("KIBAN_CO_CHANGE_WINDOW")
+                        "); explicit CLI flags win over environment variables and config."
                     }
                     li {
                         "Start the embedded symbolic MCP server over stdio with "

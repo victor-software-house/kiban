@@ -6,7 +6,7 @@ mod tests;
 
 use kiban_core::{
     error::KibanError,
-    plan::{HealthConfig, Plan, Severity},
+    plan::{HealthConfig, HistoryConfig, Plan, Severity},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -335,6 +335,10 @@ pub struct ArchConfig {
     pub reachability: ReachabilityConfig,
     /// Health score settings.
     pub health: HealthConfig,
+    /// Git co-change, migration guard, and shallow-history settings.
+    pub history: HistoryConfig,
+    /// Ordered repository `ignore` globs forwarded to git history mining.
+    pub repo_ignore_patterns: Vec<String>,
 }
 
 impl Default for ArchConfig {
@@ -364,13 +368,16 @@ impl Default for ArchConfig {
             drift: DriftConfig::default(),
             reachability: ReachabilityConfig::default(),
             health: HealthConfig::default(),
+            history: HistoryConfig::default(),
+            repo_ignore_patterns: Vec::new(),
         }
     }
 }
 
 impl ArchConfig {
     /// Loads `ArchConfig` from `plan.overrides` (`architecture`, `containment`,
-    /// `docs/line-anchor`, `intent_drift`, `reachability`, and `health`).
+    /// `docs/line-anchor`, `intent_drift`, `reachability`, `health`, and
+    /// `history`).
     ///
     /// # Errors
     ///
@@ -387,6 +394,12 @@ impl ArchConfig {
                 severity: heuristic_severity,
                 ..ReachabilityConfig::default()
             },
+            repo_ignore_patterns: plan
+                .ignore
+                .entries
+                .iter()
+                .flat_map(|entry| entry.paths.iter().cloned())
+                .collect(),
             ..Self::default()
         };
         if let Some(raw) = plan.overrides.get("architecture") {
@@ -405,6 +418,7 @@ impl ArchConfig {
             cfg.reachability = cfg.reachability.apply_json_override(raw)?;
         }
         cfg.health = HealthConfig::from_plan(plan)?;
+        cfg.history = HistoryConfig::from_plan(plan)?;
         Ok(cfg)
     }
 

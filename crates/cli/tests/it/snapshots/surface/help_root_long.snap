@@ -79,40 +79,42 @@ Help
 └────┴────────┴──┴──────────────────────────────────────┘
 
 Examples
-┌───────────────────────────────────────┬─────────────────────────────────────┐
-│ Task                                  ┆ Command                             │
-╞═══════════════════════════════════════╪═════════════════════════════════════╡
-│ Inspect active configuration and      ┆ kiban plan --profile pre-push       │
-│ required tools                        ┆ --tools --json                      │
-│ Evaluate active rules and Luau checks ┆ kiban check --format json           │
-│ as JSON                               ┆                                     │
-│ Seed or prune count-ratchet           ┆ kiban check --suppress-all && kiban │
-│ suppressions                          ┆ check --prune-suppressions          │
-│ Gate new findings against a git ref   ┆ kiban check --baseline-from-ref     │
-│                                       ┆ origin/main                         │
-│ Render a token-capped workspace map   ┆ kiban map --tokens 1024 --json      │
-│ with utility hotspots                 ┆                                     │
-│ Run a pre-write clash, clone,         ┆ kiban preflight --target            │
-│ boundary, and blast-radius gate       ┆ crates/engine/src/new.rs --name     │
-│                                       ┆ atomic_write_file --json            │
-│ Search or preview syntax template     ┆ kiban rewrite --lang rust --pattern │
-│ rewrites with safe auto-parens        ┆ 'double($X)' --replace '$X * 2'     │
-│                                       ┆ --dry-run                           │
-│ Preview anti-unification helper       ┆ kiban refactor --dry-run            │
-│ extractions or template refactors     ┆                                     │
-│ Dump a concrete syntax tree or test a ┆ kiban ast src/lib.rs --lang rust && │
-│ Luau rule in the sandbox              ┆ kiban test-rule                     │
-│                                       ┆ .kiban/checks/rule.luau --inline    │
-│                                       ┆ 'db.query(x)'                       │
-│ Print Luau API type definitions with  ┆ kiban luau-api --examples           │
-│ runnable examples                     ┆                                     │
-│ Apply safe autofixes across changed   ┆ kiban fix --changed                 │
-│ files                                 ┆                                     │
-│ Regenerate merged Luau type           ┆ kiban ide setup --json              │
-│ declarations and JSON Schema          ┆                                     │
-│ Check a stripped release binary       ┆ kiban check-size                    │
-│ against size caps                     ┆ target/release/kiban --json         │
-└───────────────────────────────────────┴─────────────────────────────────────┘
+┌───────────────────────────────────────┬──────────────────────────────────────┐
+│ Task                                  ┆ Command                              │
+╞═══════════════════════════════════════╪══════════════════════════════════════╡
+│ Inspect active configuration and      ┆ kiban plan --profile pre-push        │
+│ required tools                        ┆ --tools --json                       │
+│ Evaluate active rules and Luau checks ┆ kiban check --format json            │
+│ as JSON                               ┆                                      │
+│ Seed or prune count-ratchet           ┆ kiban check --suppress-all && kiban  │
+│ suppressions                          ┆ check --prune-suppressions           │
+│ Gate new findings against a git ref   ┆ kiban check --baseline-from-ref      │
+│                                       ┆ origin/main                          │
+│ Run bounded git co-change and         ┆ kiban check --changed --co-change    │
+│ migration guards in strict CI         ┆ --migration-guard --require-evidence │
+│ Render a token-capped workspace map   ┆ kiban map --tokens 1024 --json       │
+│ with utility hotspots                 ┆                                      │
+│ Run a pre-write clash, clone,         ┆ kiban preflight --target             │
+│ boundary, and blast-radius gate       ┆ crates/engine/src/new.rs --name      │
+│                                       ┆ atomic_write_file --json             │
+│ Search or preview syntax template     ┆ kiban rewrite --lang rust --pattern  │
+│ rewrites with safe auto-parens        ┆ 'double($X)' --replace '$X * 2'      │
+│                                       ┆ --dry-run                            │
+│ Preview anti-unification helper       ┆ kiban refactor --dry-run             │
+│ extractions or template refactors     ┆                                      │
+│ Dump a concrete syntax tree or test a ┆ kiban ast src/lib.rs --lang rust &&  │
+│ Luau rule in the sandbox              ┆ kiban test-rule                      │
+│                                       ┆ .kiban/checks/rule.luau --inline     │
+│                                       ┆ 'db.query(x)'                        │
+│ Print Luau API type definitions with  ┆ kiban luau-api --examples            │
+│ runnable examples                     ┆                                      │
+│ Apply safe autofixes across changed   ┆ kiban fix --changed                  │
+│ files                                 ┆                                      │
+│ Regenerate merged Luau type           ┆ kiban ide setup --json               │
+│ declarations and JSON Schema          ┆                                      │
+│ Check a stripped release binary       ┆ kiban check-size                     │
+│ against size caps                     ┆ target/release/kiban --json          │
+└───────────────────────────────────────┴──────────────────────────────────────┘
 
 Agent
 Are you an AI agent? SKIP if a kiban skill is already in your context.

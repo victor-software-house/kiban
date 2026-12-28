@@ -3,6 +3,7 @@
 mod baseline;
 mod edit_plan;
 mod health;
+mod history;
 mod overlay;
 mod policy;
 #[cfg(test)]
@@ -22,6 +23,14 @@ pub use self::{
     health::{
         DEFAULT_HALF_LIFE_DENSITY, DEFAULT_PRIOR_LINES, DEFAULT_PRIOR_RATE, HealthConfig,
         HealthReport, PillarEvidence, PillarScore, compute_health_score,
+    },
+    history::{
+        CoChangeAllowPair, CoChangeConfig, DEFAULT_CO_CHANGE_WINDOW_COMMITS,
+        DEFAULT_HEURISTIC_WINDOW_COMMITS, DEFAULT_MAX_FILES_PER_COMMIT,
+        DEFAULT_MAX_REMAINING_REPORT, DEFAULT_MIGRATION_SCOPE, DEFAULT_MIN_CO_CHANGE_CONFIDENCE,
+        DEFAULT_MIN_CO_CHANGE_COUNT, DEFAULT_MIN_HISTORY_COMMITS, DEFAULT_MIN_MIGRATED_SITES,
+        EvidenceStatus, GuardToggle, HistoryCliOverrides, HistoryConfig, MigrationGuardConfig,
+        MigrationRule,
     },
     overlay::{MergeField, MergedMap},
     policy::{
@@ -340,6 +349,17 @@ impl Plan {
         self.overrides
             .get("baseline")
             .map_or_else(TiebreakConfig::default, deserialize_fields_best_effort)
+    }
+
+    /// Resolves git co-change and migration guard settings from
+    /// `configure "history" { ... }`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when the `history` override table contains
+    /// unknown keys, invalid types, or out-of-range thresholds.
+    pub fn resolve_history_config(&self) -> Result<HistoryConfig, KibanError> {
+        HistoryConfig::from_plan(self)
     }
 
     /// Resolves the active [`SizeBudgetConfig`] from `size_budget { ... }`

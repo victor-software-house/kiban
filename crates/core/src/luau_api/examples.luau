@@ -58,6 +58,34 @@ configure "mcp" {
   default_page_tokens = 1200,
 }
 
+configure "history" {
+  on_shallow_history = "warn",
+  co_change = {
+    enabled = true,
+    severity = "warn",
+    window_commits = 500,
+    min_history_commits = 20,
+    max_files_per_commit = 30,
+    min_co_change_count = 5,
+    min_confidence = 0.70,
+    ignore_paths = { "Cargo.lock" },
+    allow_pairs = {
+      { a = "Cargo.toml", b = "README.md", reason = "independent edits" },
+    },
+  },
+  migrations = {
+    enabled = true,
+    severity = "warn",
+    heuristic_enabled = false,
+    heuristic_window_commits = 50,
+    min_migrated_sites = 3,
+    max_remaining_report = 20,
+    rules = {
+      { from = "legacy_parse", to = "parse_v2", allow_remaining = 0, scope = "crates/**/*.rs" },
+    },
+  },
+}
+
 rule "custom/no-raw-query" {
   lang = "rust",
   files = { "crates/**/*.rs" },

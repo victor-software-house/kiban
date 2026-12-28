@@ -7,6 +7,7 @@ use ctl_core::{
     completion::CompletionCommand,
     prelude::{EnvPrefix as _, OutputArgs},
 };
+use kiban_core::plan::{GuardToggle, HistoryCliOverrides};
 use kiban_lsp_client::CliLspOverride;
 
 /// Single-pass repo rule runner, LSP server, and pack runtime.
@@ -99,6 +100,50 @@ impl From<LspBridgeArgs> for CliLspOverride {
     }
 }
 
+/// Flags controlling bounded git co-change and unfinished-migration guards.
+#[derive(Debug, Clone, Copy, Default, Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Clap boolean flags for git co-change and migration guards"
+)]
+pub struct HistoryGuardArgs {
+    /// Enable bounded git co-change partner checks on diff runs.
+    #[arg(long, overrides_with = "no_co_change")]
+    pub co_change: bool,
+    /// Disable git co-change partner checks.
+    #[arg(long, overrides_with = "co_change")]
+    pub no_co_change: bool,
+    /// Override maximum non-merge commits mined for co-change history.
+    #[arg(long, value_name = "N")]
+    pub co_change_window: Option<usize>,
+    /// Enable declarative and heuristic unfinished-migration guards.
+    #[arg(long, overrides_with = "no_migration_guard")]
+    pub migration_guard: bool,
+    /// Disable unfinished-migration guards.
+    #[arg(long, overrides_with = "migration_guard")]
+    pub no_migration_guard: bool,
+}
+
+impl From<HistoryGuardArgs> for HistoryCliOverrides {
+    fn from(flags: HistoryGuardArgs) -> Self {
+        let co_change = match (flags.no_co_change, flags.co_change) {
+            (true, _) => GuardToggle::ForceOff,
+            (false, true) => GuardToggle::ForceOn,
+            (false, false) => GuardToggle::Inherit,
+        };
+        let migration_guard = match (flags.no_migration_guard, flags.migration_guard) {
+            (true, _) => GuardToggle::ForceOff,
+            (false, true) => GuardToggle::ForceOn,
+            (false, false) => GuardToggle::Inherit,
+        };
+        Self {
+            co_change,
+            co_change_window: flags.co_change_window,
+            migration_guard,
+        }
+    }
+}
+
 /// Arguments for `kiban check`.
 #[derive(Debug, Args)]
 #[expect(
@@ -164,6 +209,13 @@ pub struct CheckArgs {
     /// baseline file.
     #[arg(long, value_name = "GIT_REF")]
     pub baseline_from_ref: Option<String>,
+    /// Fail when parse errors, dynamic imports, or shallow history reduce
+    /// coverage.
+    #[arg(long)]
+    pub require_evidence: bool,
+    /// Git co-change and unfinished-migration guard flags.
+    #[command(flatten)]
+    pub history: HistoryGuardArgs,
     /// External language server flags.
     #[command(flatten)]
     pub lsp: LspBridgeArgs,

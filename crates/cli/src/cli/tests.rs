@@ -4,11 +4,14 @@ use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt as _;
 use std::{fs, path::Path};
 
-use clap::CommandFactory as _;
+use clap::{CommandFactory as _, Parser as _};
 use ctl_core::{fixture::Suite, parser};
+use kiban_core::plan::{GuardToggle, HistoryCliOverrides};
+use rstest::rstest;
 
 use super::{
-    Cli, GitPresence, WalkBoundaries, WalkPosition, build_app, discover_repo_root, private_io,
+    Cli, Command, GitPresence, WalkBoundaries, WalkPosition, build_app, discover_repo_root,
+    private_io,
 };
 
 #[test]
@@ -19,6 +22,54 @@ fn cli_debug_assert_and_catalog() {
     assert_eq!(catalog.name, "kiban", "catalog carries binary name");
     assert!(catalog.command(&["check"]).is_some(), "check in catalog");
     assert!(catalog.command(&["plan"]).is_some(), "plan in catalog");
+}
+
+#[rstest]
+#[case::defaults(
+    &["kiban", "check"],
+    HistoryCliOverrides {
+        co_change: GuardToggle::Inherit,
+        co_change_window: None,
+        migration_guard: GuardToggle::Inherit,
+    },
+    false
+)]
+#[case::enable_all(
+    &["kiban", "check", "--co-change", "--co-change-window", "200", "--migration-guard", "--require-evidence"],
+    HistoryCliOverrides {
+        co_change: GuardToggle::ForceOn,
+        co_change_window: Some(200),
+        migration_guard: GuardToggle::ForceOn,
+    },
+    true
+)]
+#[case::disable_overrides_enable(
+    &["kiban", "check", "--co-change", "--no-co-change", "--migration-guard", "--no-migration-guard"],
+    HistoryCliOverrides {
+        co_change: GuardToggle::ForceOff,
+        co_change_window: None,
+        migration_guard: GuardToggle::ForceOff,
+    },
+    false
+)]
+fn check_history_cli_flags_parse_with_override_order(
+    #[case] argv: &[&str],
+    #[case] expected: HistoryCliOverrides,
+    #[case] expected_require_evidence: bool,
+) {
+    let parsed = Cli::try_parse_from(argv).expect("parse check history flags");
+    let Command::Check(check_args) = parsed.command else {
+        panic!("expected Check command");
+    };
+    assert_eq!(
+        HistoryCliOverrides::from(check_args.history),
+        expected,
+        "history overrides"
+    );
+    assert_eq!(
+        check_args.require_evidence, expected_require_evidence,
+        "require_evidence flag"
+    );
 }
 
 #[test]

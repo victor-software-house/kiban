@@ -19,6 +19,8 @@
    See [template-cutover.md](docs/template-cutover.md) for the staged template rollout.
 7. **Configurable `@std/rust` rules:** every native Rust hygiene rule honors `disable`, `severity`, `allow`, and typed threshold overrides via `configure "rust/<rule>" { ... }`.
    Keep `crates/cli/src/cli/skill.rs`, `docs/`, and `openspec/specs/template-rule-parity/spec.md` in sync whenever pack rules or knobs change.
+8. **Git co-change and migration guards:** history checks live in `kiban-arch` (`crates/arch/src/observed/history.rs`), configured through `configure "history" { ... }` in `kiban-core` and cached under `.kiban/cache/cochange-<hash>.bin`.
+   Keep `crates/cli/src/cli/skill.rs` and [history-guards.md](docs/history-guards.md) aligned when adding flags or thresholds.
 
 ## Releases
 

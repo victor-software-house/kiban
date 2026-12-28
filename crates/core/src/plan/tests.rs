@@ -2,8 +2,12 @@ use rstest::rstest;
 use serde_json::json;
 
 use super::{
-    CheckSpec, ComponentSpec, LspPolicyConfig, OverlaySpec, Plan, PlanFilter, ProfileSpec,
-    Severity, SizeBudgetOverride, TargetOs, ToolAdapterSpec,
+    AuditLevel, CheckSpec, CoChangeAllowPair, ComponentSpec, DEFAULT_CO_CHANGE_WINDOW_COMMITS,
+    DEFAULT_HEURISTIC_WINDOW_COMMITS, DEFAULT_MAX_FILES_PER_COMMIT, DEFAULT_MAX_REMAINING_REPORT,
+    DEFAULT_MIN_CO_CHANGE_CONFIDENCE, DEFAULT_MIN_CO_CHANGE_COUNT, DEFAULT_MIN_HISTORY_COMMITS,
+    DEFAULT_MIN_MIGRATED_SITES, GuardToggle, HistoryCliOverrides, HistoryConfig, LspPolicyConfig,
+    MigrationRule, OverlaySpec, Plan, PlanFilter, ProfileSpec, Severity, SizeBudgetOverride,
+    TargetOs, ToolAdapterSpec,
 };
 use crate::error::KibanError;
 
@@ -377,4 +381,165 @@ fn required_tools_rejects_unknown_references(
     };
     assert_eq!(category, expected_category, "reference category");
     assert_eq!(name, expected_name, "reference name");
+}
+
+#[test]
+fn history_config_defaults() {
+    let plan = Plan::default();
+    let defaults = plan.resolve_history_config().expect("default history cfg");
+    assert!(!defaults.co_change.enabled, "co_change defaults off");
+    assert_eq!(defaults.co_change.severity, AuditLevel::Warn, "warn");
+    assert_eq!(
+        defaults.co_change.window_commits, DEFAULT_CO_CHANGE_WINDOW_COMMITS,
+        "window_commits default"
+    );
+    assert_eq!(
+        defaults.co_change.min_history_commits, DEFAULT_MIN_HISTORY_COMMITS,
+        "min_history_commits default"
+    );
+    assert_eq!(
+        defaults.co_change.max_files_per_commit, DEFAULT_MAX_FILES_PER_COMMIT,
+        "max_files_per_commit default"
+    );
+    assert_eq!(
+        defaults.co_change.min_co_change_count, DEFAULT_MIN_CO_CHANGE_COUNT,
+        "min_co_change_count default"
+    );
+    assert_eq!(
+        defaults.co_change.min_confidence.to_bits(),
+        DEFAULT_MIN_CO_CHANGE_CONFIDENCE.to_bits(),
+        "min_confidence default"
+    );
+    assert_eq!(
+        defaults.co_change.decay_half_life_commits, None,
+        "decay default None"
+    );
+    assert!(!defaults.migrations.enabled, "migrations defaults off");
+    assert_eq!(defaults.migrations.severity, AuditLevel::Warn, "warn");
+    assert!(
+        !defaults.migrations.heuristic_enabled,
+        "heuristic defaults off"
+    );
+    assert_eq!(
+        defaults.migrations.heuristic_window_commits, DEFAULT_HEURISTIC_WINDOW_COMMITS,
+        "heuristic window default"
+    );
+    assert_eq!(
+        defaults.migrations.min_migrated_sites, DEFAULT_MIN_MIGRATED_SITES,
+        "min_migrated_sites default"
+    );
+    assert_eq!(
+        defaults.migrations.max_remaining_report, DEFAULT_MAX_REMAINING_REPORT,
+        "max_remaining_report default"
+    );
+    assert_eq!(
+        defaults.on_shallow_history,
+        AuditLevel::Warn,
+        "on_shallow_history default"
+    );
+}
+
+#[test]
+fn history_config_overrides_and_cli_precedence() {
+    let mut custom_plan = Plan::default();
+    custom_plan.overrides.insert(
+        "history".to_owned(),
+        json!({
+            "on_shallow_history": "error",
+            "co_change": {
+                "enabled": true,
+                "severity": "error",
+                "window_commits": 250,
+                "min_history_commits": 10,
+                "max_files_per_commit": 25,
+                "min_co_change_count": 3,
+                "min_confidence": 0.80,
+                "decay_half_life_commits": 50,
+                "ignore_paths": {},
+                "allow_pairs": [
+                    { "a": "Cargo.toml", "b": "README.md", "reason": "independent edits" }
+                ],
+            },
+            "migrations": {
+                "enabled": true,
+                "severity": "ignore",
+                "heuristic_enabled": true,
+                "heuristic_window_commits": 30,
+                "min_migrated_sites": 2,
+                "max_remaining_report": 10,
+                "rules": [
+                    { "from": "legacy_parse", "to": "parse_v2" }
+                ],
+            },
+        }),
+    );
+
+    let mut resolved = custom_plan
+        .resolve_history_config()
+        .expect("custom history config");
+    assert_eq!(resolved.on_shallow_history, AuditLevel::Error, "shallow");
+    assert!(resolved.co_change.enabled, "co_change enabled");
+    assert_eq!(resolved.co_change.window_commits, 250, "window");
+    assert_eq!(
+        resolved.co_change.decay_half_life_commits,
+        Some(50),
+        "decay"
+    );
+    assert!(
+        resolved.co_change.ignore_paths.is_empty(),
+        "empty Luau table"
+    );
+    assert_eq!(
+        resolved.co_change.allow_pairs,
+        vec![CoChangeAllowPair {
+            a: "Cargo.toml".to_owned(),
+            b: "README.md".to_owned(),
+            reason: Some("independent edits".to_owned()),
+        }],
+        "allow_pairs parsed"
+    );
+    assert_eq!(
+        resolved.migrations.rules,
+        vec![MigrationRule {
+            from: "legacy_parse".to_owned(),
+            to: "parse_v2".to_owned(),
+            allow_remaining: 0,
+            scope: "**".to_owned(),
+            reason: None,
+        }],
+        "migration rule defaults applied"
+    );
+
+    resolved
+        .apply_cli_overrides(HistoryCliOverrides {
+            co_change: GuardToggle::ForceOff,
+            co_change_window: Some(120),
+            migration_guard: GuardToggle::ForceOff,
+        })
+        .expect("CLI overrides applied");
+    assert!(!resolved.co_change.enabled, "CLI ForceOff wins");
+    assert_eq!(resolved.co_change.window_commits, 120, "CLI window wins");
+    assert!(!resolved.migrations.enabled, "CLI ForceOff wins");
+}
+
+#[rstest]
+#[case::zero_window(json!({"co_change": {"window_commits": 0}}))]
+#[case::zero_min_history(json!({"co_change": {"min_history_commits": 0}}))]
+#[case::zero_max_files(json!({"co_change": {"max_files_per_commit": 0}}))]
+#[case::zero_min_count(json!({"co_change": {"min_co_change_count": 0}}))]
+#[case::confidence_zero(json!({"co_change": {"min_confidence": 0.0}}))]
+#[case::confidence_above_one(json!({"co_change": {"min_confidence": 1.1}}))]
+#[case::zero_decay(json!({"co_change": {"decay_half_life_commits": 0}}))]
+#[case::empty_allow_pair(json!({"co_change": {"allow_pairs": [{"a": "", "b": "README.md"}]}}))]
+#[case::empty_migration_from(json!({"migrations": {"rules": [{"from": "", "to": "v2"}]}}))]
+#[case::zero_heuristic_window(json!({"migrations": {"heuristic_window_commits": 0}}))]
+#[case::zero_min_migrated(json!({"migrations": {"min_migrated_sites": 0}}))]
+#[case::zero_max_remaining(json!({"migrations": {"max_remaining_report": 0}}))]
+#[case::unknown_key(json!({"unknown_knob": true}))]
+#[case::non_object(json!("bad"))]
+fn history_config_rejects_invalid_settings(#[case] payload: serde_json::Value) {
+    assert!(
+        HistoryConfig::from_json_override(&payload).is_err(),
+        "invalid history config must fail: {payload}"
+    );
 }

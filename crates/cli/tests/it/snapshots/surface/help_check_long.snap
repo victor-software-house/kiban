@@ -63,6 +63,20 @@ Options
 │  ┆ --baseline-from-ref  ┆ GIT_REF ┆ Gate only findings new relative to a Git │
 │  ┆                      ┆         ┆ ref without a committed baseline file    │
 │  ┆                      ┆         ┆ [env: KIBAN_BASELINE_FROM_REF]           │
+│  ┆ --require-evidence   ┆         ┆ Fail when parse errors, dynamic imports, │
+│  ┆                      ┆         ┆ or shallow history reduce coverage [env: │
+│  ┆                      ┆         ┆ KIBAN_REQUIRE_EVIDENCE]                  │
+│  ┆ --co-change          ┆         ┆ Enable bounded git co-change partner     │
+│  ┆                      ┆         ┆ checks on diff runs [env:                │
+│  ┆                      ┆         ┆ KIBAN_CO_CHANGE]                         │
+│  ┆ --no-co-change       ┆         ┆ Disable git co-change partner checks     │
+│  ┆ --co-change-window   ┆ N       ┆ Override maximum non-merge commits mined │
+│  ┆                      ┆         ┆ for co-change history [env:              │
+│  ┆                      ┆         ┆ KIBAN_CO_CHANGE_WINDOW]                  │
+│  ┆ --migration-guard    ┆         ┆ Enable declarative and heuristic         │
+│  ┆                      ┆         ┆ unfinished-migration guards [env:        │
+│  ┆                      ┆         ┆ KIBAN_MIGRATION_GUARD]                   │
+│  ┆ --no-migration-guard ┆         ┆ Disable unfinished-migration guards      │
 │  ┆ --lsp                ┆         ┆ Enable external language server          │
 │  ┆                      ┆         ┆ enrichment for candidate spans [env:     │
 │  ┆                      ┆         ┆ KIBAN_LSP]                               │

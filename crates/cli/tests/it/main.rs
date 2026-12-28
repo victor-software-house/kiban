@@ -11,6 +11,7 @@ mod consumers_gate;
 mod drift_and_reachability;
 mod duplicates_and_rules;
 mod engine_rules;
+mod history_guards;
 mod hooks_and_rust;
 mod index_and_ignore;
 mod lsp_and_ide;

@@ -11,6 +11,7 @@ use std::{
     path::Path,
 };
 
+use kiban_core::plan::EvidenceStatus;
 use kiban_index::FileIndexEntry;
 use kiban_syntax::{Parser, lang::Language};
 use serde::{Deserialize, Serialize};
@@ -85,15 +86,20 @@ pub struct EvidenceSummary {
     pub unresolved_dynamic_imports: Vec<String>,
     /// Absence-based checks whose soundness dropped due to incomplete evidence.
     pub degraded_checks: Vec<String>,
+    /// Coverage state for parse health and git history.
+    #[serde(default)]
+    pub status: EvidenceStatus,
 }
 
 impl EvidenceSummary {
-    /// Returns `true` when any parse error or dynamic import degraded evidence.
+    /// Returns `true` when parse errors, dynamic imports, or shallow git
+    /// history degraded evidence.
     #[must_use]
     pub fn is_degraded(&self) -> bool {
         !self.parse_errors.is_empty()
             || !self.unresolved_dynamic_imports.is_empty()
             || !self.degraded_checks.is_empty()
+            || self.status != EvidenceStatus::Complete
     }
 }
 
@@ -229,9 +235,11 @@ impl ModuleGraph {
 
             if !parse_healthy {
                 evidence.parse_errors.push(entry.path.clone());
+                evidence.status = EvidenceStatus::DegradedStatic;
             }
             if raws.iter().any(|r| r.is_dynamic) {
                 evidence.unresolved_dynamic_imports.push(entry.path.clone());
+                evidence.status = EvidenceStatus::DegradedStatic;
             }
             path_to_id.insert(entry.path.clone(), id);
             nodes.push(ModuleNode {
