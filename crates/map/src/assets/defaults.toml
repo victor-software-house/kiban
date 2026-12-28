@@ -1,6 +1,5 @@
-# Compile-time defaults for `kiban-map` PageRank, symbol clashes, and preflight.
-# Compiled via `#[derive(bok::Defaults)]`; override via `.kiban/init.luau` or
-# CLI flags.
+# Default values for `kiban-map` rank, clash, and preflight settings.
+# Override any field in `.kiban/init.luau` or with CLI flags.
 
 [weights]
 mentioned = 10.0

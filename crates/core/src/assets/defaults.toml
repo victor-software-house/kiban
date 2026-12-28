@@ -1,6 +1,5 @@
-# Compile-time defaults for `kiban-core` plan configuration types.
-# Compiled via `#[derive(bok::Defaults)]`; all values are overridable via
-# `.kiban/init.luau` or CLI flags.
+# Default values for `kiban-core` plan settings.
+# Override any field in `.kiban/init.luau` or with CLI flags.
 
 [health]
 prior_lines = 2000.0

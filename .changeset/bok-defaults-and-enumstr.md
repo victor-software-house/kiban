@@ -8,4 +8,5 @@
 "kiban": patch
 ---
 
-Replace 10 hand-written string enum parsers with `bok::EnumStr`, compile declarative TOML defaults at compile time with `bok::Defaults` + `bok::With` (removing runtime `toml::from_str` / `LazyLock` overhead and hardcoded default tables across `kiban-core`, `kiban-syntax`, `kiban-arch`, and `kiban-map`), and narrow `bok` feature activation per crate.
+Derive `bok::EnumStr` for ten string enums and `bok::Defaults` for TOML config defaults.
+Drop runtime default TOML parsing in `kiban-arch` and scope `bok` features per crate.

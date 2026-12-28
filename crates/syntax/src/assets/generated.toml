@@ -1,6 +1,5 @@
-# Compile-time defaults for generated and minified file skip filters.
-# Compiled via `#[derive(bok::Defaults)]`; override via `.kiban/init.luau` or
-# `--generated`.
+# Default rules for skipping generated and minified files.
+# Override any field in `.kiban/init.luau` or pass `--generated`.
 
 [generated]
 skip_generated = true
