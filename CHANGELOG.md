@@ -1,5 +1,31 @@
 # Changelog
 
+## kiban [0.1.0-rc.4](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.3...v0.1.0-rc.4) - 2026-12-28
+
+- Improve clone groups, drift alerts, and preflight caller impact ([`bc891cb`](https://github.com/victor-software-house/kiban/commit/bc891cbb1ce5811bc35328e59e4e9caba2dc2a4e)):
+
+  - Merge overlapping spans inside each file for Tier-2 and Tier-3 clones before counting hits.
+  - Skip test files, usage-only tags, and common stdlib calls in `arch/drift/outlier-call` by default, with overrides in `.kiban/init.luau`.
+  - Skip Rust `..base` struct updates and handle shorthand fields in `arch/drift/sibling-omission`.
+  - Scope `kiban preflight` caller impact by language, export state, and symbol spread.
+  - Keep `rust/no-passthrough-wrapper` active on module paths such as `std::str::from_utf8` while skipping bare primitive types.
+- Add `kiban refactor extract-file` and lazy `kiban lsp` move actions.
+  It moves top-level items to new or existing files.
+  It splits imports, copies top headers, widens access, adds Rust `mod` lines, updates callers, and checks `kiban-arch` rules ([`13eb66b`](https://github.com/victor-software-house/kiban/commit/13eb66bddde59b4f82c6e9ad2f5d3423ab06c519)).
+- Add opt-in dynamic Tree-sitter grammars.
+  Users can load local shared libraries with SHA-256 pins, ABI checks, custom syntax rules, CLI flags, and `kiban lsp` trust checks ([`f75574f`](https://github.com/victor-software-house/kiban/commit/f75574f52ea7172cb94189da1be08076124503d9)).
+- Add git co-change checks and migration guards with a `.kiban/cache/` pair cache.
+  Expose `configure "history" { ... }` plus `kiban check` flags `--co-change`, `--no-co-change`, `--co-change-window`, `--migration-guard`, `--no-migration-guard`, and `--require-evidence` ([`eeec87e`](https://github.com/victor-software-house/kiban/commit/eeec87eb3fdf2e40db0f46ce94f7b77643a9d455)).
+- Check suppression `task` links in root ignores, nested `.kibanignore` files, and inline `kiban-disable` lines.
+  Read local YAML or JSON files with content-hash caching, CLI and env flags, live LSP refresh, and `kiban trust` gating for Phase-2 Luau hooks ([`05916b1`](https://github.com/victor-software-house/kiban/commit/05916b15bc7677563eb51008321c0a5b3ca26eb9)).
+- Add nested `.kibanignore` walking with deepest-wins rules and `!` look-ahead.
+  Audit `# reason:`, `# task:`, and `# on-unused:` comment tags, cache frames per folder, and share the stack across CLI and LSP ([`ed93a83`](https://github.com/victor-software-house/kiban/commit/ed93a83b8dc9ce0966dade08f1b620454b6f50c4)).
+- Add offline `index.scip`, lookup table, and compiler JSON log reading.
+  This supports `cargo`, `tsc`, `go`, and `custom` maps with hash checks and `--format sarif` ([`1d48ed3`](https://github.com/victor-software-house/kiban/commit/1d48ed35946ae0958d96ff8af8f40076dac6833c)).
+- Add style-preserving import sorting and cycle-safe auto-import ranking.
+  Wire both into `kiban check`, `kiban fix`, and `kiban lsp` (`source.organizeImports`).
+  Expose all knobs in `.kiban/init.luau` and via `--organize-imports`, `--import-groups`, and `--import-sort` ([`6511c93`](https://github.com/victor-software-house/kiban/commit/6511c9395c9b34d27e14ac2b2c9bae61939abf6f)).
+
 ## kiban [0.1.0-rc.3](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.2...v0.1.0-rc.3) - 2026-12-28
 
 - Add 10 native Rust rules to `@std/rust` with full `configure` support.
