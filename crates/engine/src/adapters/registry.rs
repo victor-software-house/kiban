@@ -1,5 +1,7 @@
 //! Built-in Tier 3 adapter identifiers, defaults, and fixed root configs.
 
+use bok::EnumStr;
+
 use crate::checks::normalize_id;
 
 /// Repo-root configs owned by upstream LSPs without `--config`.
@@ -21,7 +23,8 @@ pub const FIXED_ROOT_CONFIGS: &[&str] = &[
 
 /// Supported Tier 3 external tool adapters invoked with hashed `--config`
 /// files.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 pub enum AdapterId {
     /// Spelling checker (`typos`).
     Typos,
@@ -34,6 +37,7 @@ pub enum AdapterId {
     /// Shell script formatter (`shfmt`).
     Shfmt,
     /// GitHub Actions workflow linter (`arbitre`).
+    #[bok(alias = "jactionlint")]
     Arbitre,
     /// Luau formatter (`stylua`).
     Stylua,
@@ -59,32 +63,7 @@ impl AdapterId {
     pub fn parse(raw: &str) -> Option<Self> {
         let normalized = normalize_id(raw);
         let head = normalized.split('/').next().unwrap_or(&normalized);
-        match head {
-            "typos" => Some(Self::Typos),
-            "rumdl" => Some(Self::Rumdl),
-            "hakkiri" => Some(Self::Hakkiri),
-            "shellcheck" => Some(Self::Shellcheck),
-            "shfmt" => Some(Self::Shfmt),
-            "arbitre" | "jactionlint" => Some(Self::Arbitre),
-            "stylua" => Some(Self::Stylua),
-            "nixfmt" => Some(Self::Nixfmt),
-            _ => None,
-        }
-    }
-
-    /// Canonical adapter ID string.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Typos => "typos",
-            Self::Rumdl => "rumdl",
-            Self::Hakkiri => "hakkiri",
-            Self::Shellcheck => "shellcheck",
-            Self::Shfmt => "shfmt",
-            Self::Arbitre => "arbitre",
-            Self::Stylua => "stylua",
-            Self::Nixfmt => "nixfmt",
-        }
+        Self::parse_str(head)
     }
 
     /// Canonical adapter ID followed by any supported legacy aliases.

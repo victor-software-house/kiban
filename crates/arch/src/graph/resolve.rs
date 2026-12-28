@@ -489,7 +489,7 @@ pub(super) fn add_cargo_manifest_edges_with(
         let Some(text) = read_file(&manifest_rel) else {
             continue;
         };
-        let Ok(parsed) = toml::from_str::<toml::Value>(&text) else {
+        let Ok(parsed) = toml::from_str::<TomlValue>(&text) else {
             continue;
         };
         let src_lib = if meta.dir.is_empty() {

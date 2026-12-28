@@ -1,0 +1,22 @@
+# Compile-time defaults for `kiban-core` plan configuration types.
+# Compiled via `#[derive(bok::Defaults)]`; all values are overridable via
+# `.kiban/init.luau` or CLI flags.
+
+[health]
+prior_lines = 2000.0
+prior_rate = 0.005
+half_life_density = 0.02
+
+[health.pillar_weights]
+lint = 1.0
+clones = 1.0
+arch = 1.0
+drift = 0.8
+reachability = 0.8
+
+[task_queue.schema]
+id_field = "id"
+status_field = "status"
+criteria_field = "acceptance_criteria"
+open_statuses = ["open", "queued", "in_progress", "blocked"]
+closed_statuses = ["done", "closed", "cancelled", "wontfix"]

@@ -703,3 +703,40 @@ fn task_queue_config_rejects_invalid_overrides(#[case] payload: Value) {
         "invalid task_queue override must fail: {payload}"
     );
 }
+
+#[test]
+fn task_queue_partial_overlay_preserves_prior_optional_fields() {
+    let mut cfg = TaskQueueConfig::default();
+    cfg.apply_json_override(&json!({
+        "enabled": true,
+        "sources": ["first.yaml"],
+        "removal_criteria_pattern": "remove-after-v2",
+    }))
+    .expect("first task_queue overlay");
+
+    cfg.apply_json_override(&json!({
+        "on_closed_task": "warn",
+        "id_field": "key",
+    }))
+    .expect("second partial overlay");
+
+    assert_eq!(cfg.enabled, Some(true), "omitted enabled preserved");
+    assert_eq!(
+        cfg.sources.as_deref(),
+        Some(&["first.yaml".to_owned()][..]),
+        "omitted sources preserved"
+    );
+    assert_eq!(
+        cfg.removal_criteria_pattern.as_deref(),
+        Some("remove-after-v2"),
+        "omitted removal_criteria_pattern preserved"
+    );
+    assert_eq!(cfg.on_closed_task, AuditLevel::Warn);
+    assert_eq!(cfg.schema.id_field, "key");
+
+    cfg.apply_json_override(&json!({
+        "removal_criteria_pattern": "   ",
+    }))
+    .expect("blank pattern clears removal_criteria_pattern");
+    assert_eq!(cfg.removal_criteria_pattern, None);
+}

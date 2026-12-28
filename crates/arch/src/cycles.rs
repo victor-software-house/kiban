@@ -346,7 +346,7 @@ pub fn check_cargo_features(repo_root: &Path, config: &CargoFeatureConfig) -> Ve
 
 fn collect_prod_test_feature_diags(
     rel_path: &str,
-    parsed: &toml::Value,
+    parsed: &TomlValue,
     test_globs: &GlobSet,
     severity: Severity,
     diags: &mut Vec<Diagnostic>,
@@ -393,7 +393,7 @@ fn collect_prod_test_feature_diags(
 }
 
 fn collect_feature_cycle_diags(
-    manifests: &[(String, toml::Value)],
+    manifests: &[(String, TomlValue)],
     severity: Severity,
     diags: &mut Vec<Diagnostic>,
 ) {
@@ -492,13 +492,13 @@ fn collect_feature_cycle_diags(
     }
 }
 
-fn collect_workspace_manifests(repo_root: &Path) -> Vec<(String, toml::Value)> {
+fn collect_workspace_manifests(repo_root: &Path) -> Vec<(String, TomlValue)> {
     let mut out = Vec::new();
     let root_path = repo_root.join("Cargo.toml");
     let Ok(root_text) = fs::read_to_string(&root_path) else {
         return out;
     };
-    let Ok(root_val) = toml::from_str::<toml::Value>(&root_text) else {
+    let Ok(root_val) = toml::from_str::<TomlValue>(&root_text) else {
         return out;
     };
     out.push(("Cargo.toml".to_owned(), root_val.clone()));
@@ -515,7 +515,7 @@ fn collect_workspace_manifests(repo_root: &Path) -> Vec<(String, toml::Value)> {
             let Ok(text) = fs::read_to_string(repo_root.join(&rel_manifest)) else {
                 continue;
             };
-            if let Ok(parsed) = toml::from_str::<toml::Value>(&text) {
+            if let Ok(parsed) = toml::from_str::<TomlValue>(&text) {
                 out.push((rel_manifest, parsed));
             }
         }

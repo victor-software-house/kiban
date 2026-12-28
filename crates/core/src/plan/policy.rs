@@ -1,5 +1,6 @@
 //! Policy settings for ignores, inline mutes, breakers, and count ratchets.
 
+use bok::EnumStr;
 use serde::{Deserialize, Serialize};
 
 use super::Severity;
@@ -90,15 +91,18 @@ pub fn validate_metadata_key(raw: &str) -> Result<String, KibanError> {
 }
 
 /// Audit mode for unused ignores, missing reasons, and unused mutes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
 #[serde(rename_all = "lowercase")]
+#[bok(rename_all = "lowercase", copy)]
 pub enum AuditLevel {
     /// Skip this audit check.
     #[serde(alias = "off")]
+    #[bok(alias = "off")]
     Ignore,
     /// Report a warning and keep the check passing.
     #[default]
     #[serde(alias = "warning")]
+    #[bok(alias = "warning")]
     Warn,
     /// Report an error and fail `kiban check`.
     Error,
@@ -125,16 +129,9 @@ impl AuditLevel {
     /// Returns [`KibanError::InvalidSetting`] when `raw` is not a recognized
     /// audit level.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw {
-            "ignore" | "off" => Ok(Self::Ignore),
-            "warn" | "warning" => Ok(Self::Warn),
-            "error" => Ok(Self::Error),
-            other => Err(KibanError::invalid_setting(
-                "audit level",
-                other,
-                r#""ignore", "warn", or "error""#,
-            )),
-        }
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting("audit level", raw, r#""ignore", "warn", or "error""#)
+        })
     }
 }
 

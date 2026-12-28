@@ -6,7 +6,7 @@ use std::{
     io::{self, Error, Write},
 };
 
-use bok::Builder;
+use bok::{Builder, EnumStr};
 use serde::{Deserialize, Serialize};
 
 use crate::{VERSION, error::KibanError, plan::Severity};
@@ -87,7 +87,8 @@ pub fn sort_diagnostics(diagnostics: &mut [Diagnostic]) {
 }
 
 /// Output format for `kiban check`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy)]
 pub enum OutputFormat {
     /// Plain `path:line:col: severity [rule]: message` lines.
     #[default]
@@ -102,7 +103,7 @@ pub enum OutputFormat {
 
 impl OutputFormat {
     /// Accepted Luau string literals for `OutputFormat`.
-    pub const LUAU_LITERALS: &[&str] = &["terminal", "github", "json", "sarif"];
+    pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
     /// Parses a format flag (`terminal`, `github`, `json`, or `sarif`).
     ///
@@ -111,17 +112,13 @@ impl OutputFormat {
     /// Fails with [`KibanError::InvalidSetting`] when the format name is
     /// unknown.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw {
-            "terminal" => Ok(Self::Terminal),
-            "github" => Ok(Self::Github),
-            "json" => Ok(Self::Json),
-            "sarif" => Ok(Self::Sarif),
-            other => Err(KibanError::invalid_setting(
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting(
                 "format",
-                other,
+                raw,
                 r#""terminal", "github", "json", or "sarif""#,
-            )),
-        }
+            )
+        })
     }
 }
 

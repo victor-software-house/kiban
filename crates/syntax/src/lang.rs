@@ -2,30 +2,39 @@
 
 use std::{fmt, path::Path};
 
+use bok::EnumStr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tree_sitter::Language as TsLanguage;
 
 /// Source language backed by a compiled-in Tree-sitter C grammar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, EnumStr,
+)]
 #[serde(rename_all = "lowercase")]
+#[bok(rename_all = "lowercase", case_insensitive, copy)]
 pub enum Language {
     /// Rust (`*.rs`).
+    #[bok(alias = "rs")]
     Rust,
     /// POSIX shell and Bash (`*.sh`, `*.bash`, or shell shebang).
+    #[bok(alias = "sh", alias = "shell")]
     Bash,
     /// Nix (`*.nix`).
     Nix,
     /// TOML (`*.toml`).
     Toml,
     /// YAML (`*.yml`, `*.yaml`).
+    #[bok(alias = "yml")]
     Yaml,
     /// Luau (`*.luau`).
     Luau,
     /// Swift (`*.swift`).
     Swift,
     /// Go (`*.go`).
+    #[bok(alias = "golang")]
     Go,
     /// TypeScript (`*.ts`, `*.mts`, `*.cts`).
+    #[bok(alias = "ts")]
     TypeScript,
     /// TypeScript XML syntax (`*.tsx`).
     Tsx,
@@ -49,19 +58,7 @@ impl Language {
     /// Looks up a language from a rule's `lang = "..."` key.
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
-        match key.to_ascii_lowercase().as_str() {
-            "rust" | "rs" => Some(Self::Rust),
-            "bash" | "sh" | "shell" => Some(Self::Bash),
-            "nix" => Some(Self::Nix),
-            "toml" => Some(Self::Toml),
-            "yaml" | "yml" => Some(Self::Yaml),
-            "luau" => Some(Self::Luau),
-            "swift" => Some(Self::Swift),
-            "go" | "golang" => Some(Self::Go),
-            "typescript" | "ts" => Some(Self::TypeScript),
-            "tsx" => Some(Self::Tsx),
-            _ => None,
-        }
+        Self::parse_str(key)
     }
 
     /// Detects a language from a file extension or leading shebang line.
@@ -222,18 +219,7 @@ impl Language {
     /// Returns the short canonical key for diagnostics and rule routing.
     #[must_use]
     pub const fn as_key(self) -> &'static str {
-        match self {
-            Self::Rust => "rust",
-            Self::Bash => "bash",
-            Self::Nix => "nix",
-            Self::Toml => "toml",
-            Self::Yaml => "yaml",
-            Self::Luau => "luau",
-            Self::Swift => "swift",
-            Self::Go => "go",
-            Self::TypeScript => "typescript",
-            Self::Tsx => "tsx",
-        }
+        self.as_str()
     }
 
     /// Returns the default Tree-sitter statement-container node names for this

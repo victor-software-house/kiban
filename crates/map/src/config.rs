@@ -3,18 +3,22 @@
 #[cfg(test)]
 mod tests;
 
+use bok::{Defaults, EnumStr, With};
 use kiban_core::error::KibanError;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
 /// Token counter mode for `--tokens` caps.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, EnumStr)]
 #[serde(rename_all = "snake_case")]
+#[bok(rename_all = "snake_case", copy)]
 pub enum TokenCounterMode {
     /// Approximate token count as `ceil(chars / 4)`.
     #[default]
+    #[bok(rename = "chars_div_4", alias = "chars")]
     CharsDiv4,
     /// Approximate token count by splitting whitespace and punctuation runs.
+    #[bok(alias = "words")]
     WordSymbol,
 }
 
@@ -25,20 +29,15 @@ impl TokenCounterMode {
     ///
     /// Returns [`KibanError`] when `raw` is not recognized.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
-        match raw {
-            "chars_div_4" | "chars" => Ok(Self::CharsDiv4),
-            "word_symbol" | "words" => Ok(Self::WordSymbol),
-            other => Err(KibanError::invalid_setting(
-                "map.token_mode",
-                other,
-                r#""chars_div_4" or "word_symbol""#,
-            )),
-        }
+        Self::parse_str(raw).ok_or_else(|| {
+            KibanError::invalid_setting("map.token_mode", raw, r#""chars_div_4" or "word_symbol""#)
+        })
     }
 }
 
 /// Edge and node weights for `PageRank`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Defaults, With)]
+#[bok(defaults(file = "src/assets/defaults.toml", section = "weights"))]
 pub struct RankWeights {
     /// Boost for names passed to `--focus` or query args.
     pub mentioned: f64,
@@ -54,21 +53,9 @@ pub struct RankWeights {
     pub explicit_edge: f64,
 }
 
-impl Default for RankWeights {
-    fn default() -> Self {
-        Self {
-            mentioned: 10.0,
-            compound: 10.0,
-            private: 0.1,
-            overdefined: 0.1,
-            focus: 50.0,
-            explicit_edge: 2.0,
-        }
-    }
-}
-
 /// Settings for `PageRank` and skeleton maps.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Defaults, With)]
+#[bok(defaults(file = "src/assets/defaults.toml", section = "map"))]
 pub struct MapConfig {
     /// Damping factor in `(0.0, 1.0)` (default `0.85`).
     pub damping: f64,
@@ -79,8 +66,10 @@ pub struct MapConfig {
     /// Default token cap when `--tokens` is omitted (default `2048`).
     pub default_tokens: usize,
     /// Token estimation mode (default `CharsDiv4`).
+    #[bok(defaults(skip))]
     pub token_mode: TokenCounterMode,
     /// Ranking edge and personalization multipliers.
+    #[bok(defaults(skip), with(nested))]
     pub weights: RankWeights,
     /// Minimum identifier byte length for compound boosts (default `8`).
     pub compound_min_len: usize,
@@ -90,23 +79,6 @@ pub struct MapConfig {
     pub hotspots_limit: usize,
     /// Minimum distinct calling files to qualify as a shared utility hotspot.
     pub hotspots_min_callers: usize,
-}
-
-impl Default for MapConfig {
-    fn default() -> Self {
-        Self {
-            damping: 0.85,
-            epsilon: 1e-6,
-            max_iters: 50,
-            default_tokens: 2048,
-            token_mode: TokenCounterMode::CharsDiv4,
-            weights: RankWeights::default(),
-            compound_min_len: 8,
-            overdefined_max_definers: 5,
-            hotspots_limit: 10,
-            hotspots_min_callers: 2,
-        }
-    }
 }
 
 impl MapConfig {
@@ -215,7 +187,8 @@ fn parse_weights_override(val: &JsonValue, weights: &mut RankWeights) -> Result<
 }
 
 /// Settings for cross-case symbol clash checks.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Defaults, With)]
+#[bok(defaults(file = "src/assets/defaults.toml", section = "collisions"))]
 pub struct CollisionConfig {
     /// Minimum blended similarity score in `[0.0, 1.0]` (default `0.72`).
     pub min_score: f64,
@@ -232,20 +205,6 @@ pub struct CollisionConfig {
     pub max_edits: usize,
     /// Minimum non-stopword stem count required to flag a pair (default `2`).
     pub min_stems: usize,
-}
-
-impl Default for CollisionConfig {
-    fn default() -> Self {
-        Self {
-            min_score: 0.72,
-            strip_affixes: default_affixes(),
-            stopwords: default_stopwords(),
-            include_tests: false,
-            allow: Vec::new(),
-            max_edits: 2,
-            min_stems: 2,
-        }
-    }
 }
 
 impl CollisionConfig {
@@ -312,7 +271,8 @@ pub struct DeclaredBoundaryRule {
 }
 
 /// Settings for `kiban preflight`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Defaults, With)]
+#[bok(defaults(file = "src/assets/defaults.toml", section = "preflight"))]
 pub struct PreflightConfig {
     /// Maximum clash or clone results returned per section (default `10`).
     pub max_results: usize,
@@ -322,18 +282,8 @@ pub struct PreflightConfig {
     /// Maximum caller graph hops for blast-radius traversal (default `4`).
     pub blast_radius_max_depth: usize,
     /// Optional declared boundary rules checked ahead of edits.
+    #[bok(defaults(skip))]
     pub declared_boundaries: Vec<DeclaredBoundaryRule>,
-}
-
-impl Default for PreflightConfig {
-    fn default() -> Self {
-        Self {
-            max_results: 10,
-            observed_boundaries: true,
-            blast_radius_max_depth: 4,
-            declared_boundaries: Vec::new(),
-        }
-    }
 }
 
 impl PreflightConfig {
@@ -441,29 +391,6 @@ fn parse_declared_boundaries(val: &JsonValue) -> Result<Vec<DeclaredBoundaryRule
         rules.push(DeclaredBoundaryRule { from, deny, reason });
     }
     Ok(rules)
-}
-
-fn default_affixes() -> Vec<String> {
-    [
-        "is_", "get_", "set_", "to_", "from_", "has_", "_file", "_text", "_str", "_fn", "_impl",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect()
-}
-
-fn default_stopwords() -> Vec<String> {
-    [
-        "new", "default", "parse", "run", "build", "init", "from", "into", "get", "set", "check",
-        "test", "main", "fmt", "len", "empty", "clone", "drop", "read", "write", "load", "save",
-        "open", "close", "start", "stop", "next", "push", "pop", "add", "remove", "clear", "reset",
-        "update", "handle", "process", "execute", "create", "delete", "find", "list", "show",
-        "print", "render", "format", "encode", "decode", "apply", "resolve", "collect", "extract",
-        "merge", "split", "filter", "sort", "map", "eval", "visit", "walk",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect()
 }
 
 fn require_f64(val: &JsonValue, section: &str, key: &str) -> Result<f64, KibanError> {
