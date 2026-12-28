@@ -9,8 +9,6 @@ note: >-
   line. Guarded match arms lower to identical MIR and LLVM IR with flatter control
   flow.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   all:

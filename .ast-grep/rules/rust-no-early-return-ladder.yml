@@ -10,9 +10,6 @@ note: >-
   matches), `Option`/`Result` combinators (`.and_then`, `.map`, `.transpose`,
   `?`), or a small focused helper.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   all:

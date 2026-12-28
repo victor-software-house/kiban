@@ -39,7 +39,7 @@
 
 - [x] 4.1 Update `SkillDoc` in [skill.rs][skill], `CommandMeta`, [AGENTS.md][agents], `docs/`, rustdoc, and add a `.changeset/` note in lockstep.
   Verify `mise run verify` and `mise run specs` pass with zero warnings.
-  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [history-guards.md][history-doc], [examples.luau][luau-examples], rustdoc, and [changeset][changeset].
+  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [history-guards.md][history-doc], [examples.luau][luau-examples], rustdoc, and `.changeset/git-co-change-and-migration-guard.md`.
     Local static checks and `mise run specs` passed; `mise run verify` and snapshots run in CI.
 
 [agents]: ../../../AGENTS.md
@@ -47,7 +47,6 @@
 [arch-graph]: ../../../crates/arch/src/graph.rs
 [arch-history-tests]: ../../../crates/arch/src/observed/history/tests.rs
 [arch-migrations]: ../../../crates/arch/src/observed/history/migrations.rs
-[changeset]: ../../../.changeset/git-co-change-and-migration-guard.md
 [cli-arch]: ../../../crates/cli/src/commands/arch.rs
 [cli-args]: ../../../crates/cli/src/cli/args.rs
 [cli-check]: ../../../crates/cli/src/cli/check.rs

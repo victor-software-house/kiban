@@ -16,8 +16,6 @@ ignores:
   - "**/tests/it/common/**"
   - "**/fixture.rs"
   - "**/ctl-fixture/**"
-  - "crates/cli/tests/fixtures/**"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 utils:
   test-fn-attr:

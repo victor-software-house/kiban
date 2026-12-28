@@ -441,6 +441,7 @@ version = "0.1.0-rc.3"
 dependencies = [
  "kiban-core",
  "serde",
+ "thiserror",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-go",

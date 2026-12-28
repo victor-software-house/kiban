@@ -48,7 +48,6 @@ jobs:
       coverage-min-lines: "80"
       coverage-min-regions: "75"
       coverage-min-diff: "85"
-      coverage-generated-paths: '["crates/cli/tests/fixtures/**"]'
       timeout-minutes: 8
       build-runner: '["ubuntu-26.04"]'
       read-only-runner: '["ubuntu-26.04"]'

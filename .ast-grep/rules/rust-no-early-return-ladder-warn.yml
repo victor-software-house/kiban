@@ -9,9 +9,6 @@ note: >-
   `Option`/`Result` combinator chain (`.and_then`, `.transpose`, `?`). Three
   or more guards in one block fail under `no-early-return-ladder`.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   all:

@@ -20,9 +20,7 @@ ignore:
     reason: Copier writes it.
   - paths:
       - "CHANGELOG.md"
-      - "crates/cli/tests/fixtures/**"
     reason: A tool writes it, and nobody edits it by hand.
   - paths:
-      - "tests/fixtures/**"
       - "crates/*/tests/fixtures/**"
     reason: A test fixture keeps the text its test needs.

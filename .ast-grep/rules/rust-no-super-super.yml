@@ -9,9 +9,6 @@ note: >-
   In Rust, descendant modules can name private items of any ancestor through
   `crate::...` directly without widening visibility.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   any:

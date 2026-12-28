@@ -10,8 +10,6 @@ note: >-
 ignores:
   - "**/benches/**"
   - "**/examples/**"
-  - "crates/cli/tests/fixtures/**"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 utils:
   doctest-attr:

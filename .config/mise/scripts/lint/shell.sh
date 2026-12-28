@@ -15,8 +15,6 @@ shebang="^#!${ws}*(/usr/bin/env${ws}+(-S${ws}+)?|/(usr/)?(local/)?bin/)(ba)?sh($
 generated_globs=(
   'target/*'
   'CHANGELOG.md'
-  'crates/cli/tests/fixtures/*'
-  'tests/fixtures/*'
   'crates/*/tests/fixtures/*'
 )
 # Reads names that each end in a zero byte, and prints the shell scripts.
@@ -62,8 +60,6 @@ else
   git ls-files -z -- \
     ':(exclude,glob)target/**' \
     ':(exclude,glob)CHANGELOG.md' \
-    ':(exclude,glob)crates/cli/tests/fixtures/**' \
-    ':(exclude,glob)tests/fixtures/**' \
     ':(exclude,glob)crates/*/tests/fixtures/**' >"$list"
   while IFS= read -r -d '' file; do
     files+=("$file")

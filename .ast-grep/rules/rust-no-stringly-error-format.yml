@@ -10,9 +10,6 @@ note: >-
   `#[error("... {field} ...")]` so callers and tests match on data rather than
   substrings.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   kind: call_expression

@@ -9,9 +9,6 @@ note: >-
   every branch aligned, removes repeated comparisons, and lets the compiler
   build a jump table or binary search.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 utils:
   literal-eq:

@@ -32,6 +32,11 @@ highlight = "all"
 deny = [
     { crate = "openssl", reason = "TLS is rustls" },
     { crate = "native-tls", reason = "TLS is rustls" },
+    { crate = "miette", reason = "use thiserror 2 and annotate-snippets" },
+    { crate = "snafu", reason = "use thiserror 2 (avoids syn 2)" },
+    { crate = "color-eyre", reason = "use ctl-core and annotate-snippets" },
+    { crate = "ariadne", reason = "use annotate-snippets (shares anstyle)" },
+    { crate = "codespan-reporting", reason = "use annotate-snippets (shares anstyle)" },
     { crate = "tokio", reason = "kiban stays synchronous with zero async runtime" },
     { crate = "reqwest", reason = "kiban performs zero network IO in check/plan/lsp" },
     { crate = "rustls", reason = "kiban embeds no TLS stack" },
