@@ -1,0 +1,6 @@
+---
+source: crates/arch/src/observed/history/tests.rs
+expression: rendered
+---
+src/a.rs:2:5 [arch/history/migration] unfinished migration: replace `legacy_parse` with `parse_v2` (2 remaining, allow_remaining=0)
+src/b.rs:2:5 [arch/history/migration] unfinished migration: replace `legacy_parse` with `parse_v2` (2 remaining, allow_remaining=0)

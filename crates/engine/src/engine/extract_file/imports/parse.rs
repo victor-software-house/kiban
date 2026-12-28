@@ -8,11 +8,14 @@ use std::{
 use kiban_syntax::{Node, Tree, lang::Language};
 
 use super::{
-    GoImportSpec, ImportStmtShape, ParsedImportStmt, RustUseMode, TsBinding, TsImportMode,
+    GoImportAlias, GoImportSpec, ImportStmtShape, ParsedImportStmt, RustUseMode, TsBinding,
+    TsImportMode, go_import_dedup_key,
 };
+use crate::engine::extract_file::visibility::parse_rust_module;
 
 pub(super) fn collect_existing_import_keys(
     lang: Language,
+    file_path: &str,
     text: &str,
     tree: &Tree,
 ) -> BTreeSet<String> {
@@ -25,17 +28,23 @@ pub(super) fn collect_existing_import_keys(
                 mode,
             } => {
                 if mode == RustUseMode::Glob {
-                    keys.insert(format!("rust:{}", stmt.raw_line));
+                    let canonical = adjust_rust_use_for_target(file_path, &stmt.raw_line);
+                    keys.insert(format!("rust:{canonical}"));
                 }
                 for (path, _) in leaves {
-                    keys.insert(format!("rust:{path}"));
+                    let canonical = resolve_rust_relative_path(file_path, &path);
+                    keys.insert(format!("rust:{canonical}"));
                 }
             }
             ImportStmtShape::TsNamed {
                 mode: _,
+                default_binding,
                 specifier,
                 bindings,
             } => {
+                if let Some(def) = default_binding {
+                    keys.insert(format!("ts:{specifier}:{def}"));
+                }
                 for b in bindings {
                     keys.insert(format!("ts:{specifier}:{}", b.local_name));
                 }
@@ -52,7 +61,7 @@ pub(super) fn collect_existing_import_keys(
             } => {}
             ImportStmtShape::GoImport { specs } => {
                 for s in specs {
-                    keys.insert(format!("go:{}", s.pkg_path));
+                    keys.insert(go_import_dedup_key(&s));
                 }
             }
         }
@@ -209,30 +218,30 @@ fn parse_ts_import_stmt(raw: &str) -> Option<ImportStmtShape> {
     let clause = clause.trim();
 
     if clause.starts_with('{') && clause.ends_with('}') {
-        let inner = clause.get(1..clause.len().saturating_sub(1)).unwrap_or("");
-        let bindings: Vec<TsBinding> = inner
-            .split(',')
-            .filter_map(|item| {
-                let clean = item.trim();
-                if clean.is_empty() {
-                    return None;
-                }
-                let no_type = clean.strip_prefix("type ").unwrap_or(clean).trim();
-                let local_name = no_type
-                    .rsplit_once(" as ")
-                    .map_or(no_type, |(_, alias)| alias.trim())
-                    .to_owned();
-                Some(TsBinding {
-                    raw: clean.to_owned(),
-                    local_name,
-                })
-            })
-            .collect();
         return Some(ImportStmtShape::TsNamed {
             mode,
+            default_binding: None,
             specifier,
-            bindings,
+            bindings: parse_ts_named_bindings(clause),
         });
+    }
+
+    if let Some((default_part, named_part)) = clause.split_once(',') {
+        let default_name = default_part.trim();
+        let named = named_part.trim();
+        if !default_name.is_empty()
+            && !default_name.contains('{')
+            && !default_name.contains('*')
+            && named.starts_with('{')
+            && named.ends_with('}')
+        {
+            return Some(ImportStmtShape::TsNamed {
+                mode,
+                default_binding: Some(default_name.to_owned()),
+                specifier,
+                bindings: parse_ts_named_bindings(named),
+            });
+        }
     }
 
     let local_name = clause.strip_prefix("* as ").map_or_else(
@@ -244,6 +253,28 @@ fn parse_ts_import_stmt(raw: &str) -> Option<ImportStmtShape> {
         local_name,
         specifier,
     })
+}
+
+fn parse_ts_named_bindings(braced: &str) -> Vec<TsBinding> {
+    let inner = braced.get(1..braced.len().saturating_sub(1)).unwrap_or("");
+    inner
+        .split(',')
+        .filter_map(|item| {
+            let clean = item.trim();
+            if clean.is_empty() {
+                return None;
+            }
+            let no_type = clean.strip_prefix("type ").unwrap_or(clean).trim();
+            let local_name = no_type
+                .rsplit_once(" as ")
+                .map_or(no_type, |(_, alias)| alias.trim())
+                .to_owned();
+            Some(TsBinding {
+                raw: clean.to_owned(),
+                local_name,
+            })
+        })
+        .collect()
 }
 
 fn parse_go_import_stmt(raw: &str) -> Option<ImportStmtShape> {
@@ -271,17 +302,39 @@ fn parse_go_import_spec(line: &str) -> Option<GoImportSpec> {
     let tail = clean.get(quote_start + 1..)?;
     let quote_end = tail.find('"')?;
     let pkg_path = tail.get(..quote_end)?.to_owned();
-    let alias = clean.get(..quote_start).unwrap_or("").trim();
-    let local_name = if !alias.is_empty() && alias != "_" && alias != "." {
-        alias.to_owned()
-    } else {
-        pkg_path.rsplit('/').next().unwrap_or(&pkg_path).to_owned()
+    let raw_alias = clean.get(..quote_start).unwrap_or("").trim();
+    let (alias, local_name) = match raw_alias {
+        "." => (GoImportAlias::Dot, ".".to_owned()),
+        "_" => (GoImportAlias::Blank, "_".to_owned()),
+        "" => (GoImportAlias::Named, go_default_package_name(&pkg_path)),
+        explicit => (GoImportAlias::Named, explicit.to_owned()),
     };
     Some(GoImportSpec {
         raw_spec: clean.to_owned(),
         pkg_path,
         local_name,
+        alias,
     })
+}
+
+fn go_default_package_name(pkg_path: &str) -> String {
+    let mut parts: Vec<&str> = pkg_path.split('/').filter(|s| !s.is_empty()).collect();
+    if parts.len() > 1 && parts.last().is_some_and(|seg| is_go_major_version_seg(seg)) {
+        let _ = parts.pop();
+    }
+    let last = parts.last().copied().unwrap_or(pkg_path);
+    let stripped = last
+        .rsplit_once(".v")
+        .filter(|(base, ver)| {
+            !base.is_empty() && !ver.is_empty() && ver.bytes().all(|b| b.is_ascii_digit())
+        })
+        .map_or(last, |(base, _)| base);
+    stripped.to_owned()
+}
+
+fn is_go_major_version_seg(seg: &str) -> bool {
+    seg.strip_prefix('v')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Rewrites a TypeScript relative import path from `source_path` to
@@ -330,37 +383,80 @@ pub(crate) fn relative_ts_module_spec(from_file: &str, to_file: &str) -> String 
     }
 }
 
-pub(super) fn adjust_rust_path_for_target(
-    source_path: &str,
-    target_path: &str,
-    use_path: &str,
-) -> String {
-    if let Some(rest) = use_path.strip_prefix("self::")
-        && is_direct_rust_child(source_path, target_path)
-    {
-        return format!("super::{rest}");
-    }
-    use_path.to_owned()
+pub(super) fn adjust_rust_path_for_target(source_path: &str, use_path: &str) -> String {
+    resolve_rust_relative_path(source_path, use_path)
 }
 
-pub(super) fn adjust_rust_use_for_target(
-    source_path: &str,
-    target_path: &str,
-    raw_use: &str,
-) -> String {
-    if is_direct_rust_child(source_path, target_path) {
-        return raw_use.replace("use self::", "use super::");
+pub(super) fn adjust_rust_use_for_target(source_path: &str, raw_use: &str) -> String {
+    let parsed = raw_use.trim().strip_suffix(';').and_then(|no_semi| {
+        let (vis, rest) = split_rust_vis_prefix(no_semi.trim());
+        rest.strip_prefix("use ").map(|body| (vis, body.trim()))
+    });
+    let Some((vis, body)) = parsed else {
+        return raw_use.to_owned();
+    };
+    let adjusted = resolve_rust_relative_path(source_path, body);
+    if vis.is_empty() {
+        format!("use {adjusted};")
+    } else {
+        format!("{vis} use {adjusted};")
     }
-    raw_use.to_owned()
 }
 
-fn is_direct_rust_child(source_path: &str, target_path: &str) -> bool {
-    let src_is_root = source_path.ends_with("/lib.rs")
-        || source_path == "lib.rs"
-        || source_path.ends_with("/main.rs")
-        || source_path == "main.rs"
-        || source_path.ends_with("/mod.rs");
-    src_is_root && Path::new(source_path).parent() == Path::new(target_path).parent()
+fn resolve_rust_relative_path(file_path: &str, use_path: &str) -> String {
+    let trimmed = use_path.trim();
+    let (path_part, alias_part) = if trimmed.contains('{') {
+        (trimmed, None)
+    } else {
+        trimmed
+            .split_once(" as ")
+            .map_or((trimmed, None), |(lhs, rhs)| (lhs.trim(), Some(rhs.trim())))
+    };
+    let is_relative = path_part == "self"
+        || path_part == "super"
+        || path_part.starts_with("self::")
+        || path_part.starts_with("super::");
+    if !is_relative {
+        return use_path.to_owned();
+    }
+
+    let loc = parse_rust_module(file_path);
+    let mut base: Vec<&str> = loc.segments.iter().map(String::as_str).collect();
+    let mut rest = path_part;
+    loop {
+        if rest == "self" {
+            rest = "";
+            break;
+        }
+        if rest == "super" {
+            if base.pop().is_none() {
+                return use_path.to_owned();
+            }
+            rest = "";
+            break;
+        }
+        if let Some(tail) = rest.strip_prefix("self::") {
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("super::") {
+            if base.pop().is_none() {
+                return use_path.to_owned();
+            }
+            rest = tail;
+        } else {
+            break;
+        }
+    }
+
+    let resolved = match (base.is_empty(), rest.is_empty()) {
+        (true, true) => "crate".to_owned(),
+        (true, false) => format!("crate::{rest}"),
+        (false, true) => format!("crate::{}", base.join("::")),
+        (false, false) => format!("crate::{}::{rest}", base.join("::")),
+    };
+    match alias_part {
+        Some(alias) => format!("{resolved} as {alias}"),
+        None => resolved,
+    }
 }
 
 fn strip_ts_ext(path: &str) -> String {

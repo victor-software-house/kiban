@@ -1,0 +1,8 @@
+---
+source: crates/cli/tests/it/task_queue.rs
+---
+.kiban/init.luau:1:1: error [kiban/unknown-task]: suppression cites unknown task "T-999"
+pkg/.kibanignore:3:1: error [kiban/closed-task]: task "T-104" is closed (status "done"); remove this suppression
+src/parser.rs:1:1: error [kiban/closed-task]: task "T-104" is closed (status "done"); remove this suppression
+src/protected.rs:1:1: error [kiban/missing-task-link]: inline suppression for "arch/layers" requires an open task link
+src/warn.rs:1:1: warning [kiban/missing-removal-criteria]: open task "T-202" lacks removal criteria for this suppression

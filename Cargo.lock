@@ -583,6 +583,7 @@ dependencies = [
  "globset",
  "ignore",
  "indoc",
+ "insta",
  "kiban-core",
  "kiban-duplicates",
  "kiban-index",
@@ -630,6 +631,7 @@ version = "0.1.0-rc.3"
 dependencies = [
  "blake3",
  "indoc",
+ "insta",
  "kiban-core",
  "mlua",
  "rstest",

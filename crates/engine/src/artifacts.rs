@@ -395,7 +395,8 @@ const DEFAULT_SKIPPED_WALK_DIRS: &[&str] = &[".git", "target", "node_modules", "
 ///
 /// Each glob starts at its fixed dir prefix so `target/scip/*.scip` scans only
 /// `target/scip`. Repo-wide globs skip `.git`, `target`, `node_modules`, and
-/// `.pm`. Globs that share a root run in one `GlobSet` walk.
+/// `.pm` unless a pattern in that walk group names that dir. Globs that share
+/// a root run in one `GlobSet` walk.
 ///
 /// # Errors
 ///
@@ -444,8 +445,25 @@ pub fn expand_artifact_patterns(
         let glob_set = builder
             .build()
             .map_err(|err| KibanError::invalid_pattern("artifact glob set", "*", err))?;
+        let skipped_dirs: Vec<&str> = DEFAULT_SKIPPED_WALK_DIRS
+            .iter()
+            .copied()
+            .filter(|dir_name| {
+                !group.iter().any(|(pat_idx, _)| {
+                    patterns
+                        .get(*pat_idx)
+                        .is_some_and(|raw| raw.contains(dir_name))
+                })
+            })
+            .collect();
         let mut group_hits: Vec<BTreeMap<String, PathBuf>> = vec![BTreeMap::new(); group.len()];
-        walk_matching_globset(repo_root, &walk_root, &glob_set, &mut group_hits);
+        walk_matching_globset(
+            repo_root,
+            &walk_root,
+            &glob_set,
+            &skipped_dirs,
+            &mut group_hits,
+        );
         for ((pat_idx, _), hits) in group.into_iter().zip(group_hits) {
             if let Some(slot) = per_pattern_hits.get_mut(pat_idx) {
                 for (rel, abs) in hits {
@@ -491,6 +509,7 @@ fn walk_matching_globset(
     repo_root: &Path,
     dir: &Path,
     glob_set: &GlobSet,
+    skipped_dirs: &[&str],
     group_hits: &mut [BTreeMap<String, PathBuf>],
 ) {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -505,9 +524,9 @@ fn walk_matching_globset(
             let is_skipped = entry
                 .file_name()
                 .to_str()
-                .is_some_and(|name| DEFAULT_SKIPPED_WALK_DIRS.contains(&name));
+                .is_some_and(|name| skipped_dirs.contains(&name));
             if !is_skipped {
-                walk_matching_globset(repo_root, &path, glob_set, group_hits);
+                walk_matching_globset(repo_root, &path, glob_set, skipped_dirs, group_hits);
             }
         } else if file_type.is_file() {
             let rel = path

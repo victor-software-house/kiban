@@ -497,54 +497,18 @@ fn prune_unused_entries(
                 }
                 kept.push(entry);
             }
-            ImportBindings::RustUse {
-                visibility,
-                prefix,
-                members,
-                mergeable: true,
-            } => {
-                let prev_len = members.len();
-                members.retain(|member| rust_use_member_is_used(member, used));
-                if members.is_empty() {
-                    continue;
-                }
-                if members.len() != prev_len {
-                    members.sort_by(|a, b| compare_paths(a, b, spec_cmp));
-                    entry.statement_text = render_rust_use(visibility, prefix, members);
-                }
-                kept.push(entry);
-            }
-            ImportBindings::Opaque { bound_names } if !bound_names.is_empty() => {
-                if bound_names.iter().any(|name| used.contains(name)) {
-                    kept.push(entry);
-                }
-            }
+            // Skip Rust `use` and opaque imports because text checks miss trait
+            // methods and `pub use` links.
             ImportBindings::RustUse {
                 visibility: _,
                 prefix: _,
                 members: _,
-                mergeable: false,
+                mergeable: _,
             }
             | ImportBindings::Opaque { bound_names: _ } => kept.push(entry),
         }
     }
     kept
-}
-
-fn rust_use_member_is_used(member: &str, used: &BTreeSet<String>) -> bool {
-    let trimmed = member.trim();
-    if trimmed == "self" || trimmed == "*" || trimmed.ends_with(" as _") {
-        return true;
-    }
-    let local = trimmed
-        .split(" as ")
-        .last()
-        .unwrap_or(trimmed)
-        .rsplit("::")
-        .next()
-        .unwrap_or(trimmed)
-        .trim();
-    used.contains(local)
 }
 
 fn sort_ts_specifiers(specifiers: &mut [TsSpecifier], comparator: ImportComparator) {

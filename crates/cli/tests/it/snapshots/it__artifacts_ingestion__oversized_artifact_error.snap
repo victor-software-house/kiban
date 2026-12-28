@@ -1,0 +1,4 @@
+---
+source: crates/cli/tests/it/artifacts_ingestion.rs
+---
+kiban: artifact `<REPO>/index.scip` size `75` out of range: exceeds max_artifact_bytes cap (16)

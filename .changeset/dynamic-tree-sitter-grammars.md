@@ -1,5 +1,5 @@
 ---
-"kiban": minor
+"kiban": patch
 ---
 
 Add opt-in dynamic Tree-sitter grammars.

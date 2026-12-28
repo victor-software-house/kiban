@@ -84,7 +84,8 @@ pub fn serve_connection(connection: &Connection, options: &LspOptions) -> Result
         .map_err(|err| KibanError::parse("LSP InitializeParams", err))?;
 
     let root = resolve_workspace_root(&init_params, options.root_override.as_deref())?;
-    let mut session = LspSession::new(root, options)?;
+    let file_create_support = init_params.file_create_support();
+    let mut session = LspSession::new(root, options, file_create_support)?;
     session.run(connection)
 }
 

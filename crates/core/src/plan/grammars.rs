@@ -219,8 +219,12 @@ pub struct GrammarsCliOverrides {
     pub on_missing: Option<AuditLevel>,
 }
 
+const EXPLICIT_ON_MISSING: u8 = 1 << 0;
+const EXPLICIT_ON_ABI_MISMATCH: u8 = 1 << 1;
+const EXPLICIT_DISABLE_DYNAMIC: u8 = 1 << 2;
+
 /// Top-level `grammars { ... }` and `configure "grammars"` settings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Eq, Serialize)]
 pub struct GrammarsConfig {
     /// Ordered local folders searched for bare library names.
     pub search_paths: Vec<String>,
@@ -232,6 +236,19 @@ pub struct GrammarsConfig {
     pub on_abi_mismatch: AuditLevel,
     /// Turns off all dynamic grammar loading when `true` (default `false`).
     pub disable_dynamic: bool,
+    /// Bitmask of scalar fields explicitly set by a parsed config layer.
+    #[serde(skip)]
+    explicit_scalars: u8,
+}
+
+impl PartialEq for GrammarsConfig {
+    fn eq(&self, other: &Self) -> bool {
+        self.search_paths == other.search_paths
+            && self.dynamic == other.dynamic
+            && self.on_missing == other.on_missing
+            && self.on_abi_mismatch == other.on_abi_mismatch
+            && self.disable_dynamic == other.disable_dynamic
+    }
 }
 
 impl Default for GrammarsConfig {
@@ -242,6 +259,7 @@ impl Default for GrammarsConfig {
             on_missing: AuditLevel::Warn,
             on_abi_mismatch: AuditLevel::Warn,
             disable_dynamic: false,
+            explicit_scalars: 0,
         }
     }
 }
@@ -283,14 +301,17 @@ impl GrammarsConfig {
                 }
                 "on_missing" => {
                     cfg.on_missing = parse_audit_level("grammars", key, field_val)?;
+                    cfg.explicit_scalars |= EXPLICIT_ON_MISSING;
                 }
                 "on_abi_mismatch" => {
                     cfg.on_abi_mismatch = parse_audit_level("grammars", key, field_val)?;
+                    cfg.explicit_scalars |= EXPLICIT_ON_ABI_MISMATCH;
                 }
                 "disable_dynamic" => {
                     cfg.disable_dynamic = field_val.as_bool().ok_or_else(|| {
                         KibanError::invalid_option("grammars", key, "must be a boolean")
                     })?;
+                    cfg.explicit_scalars |= EXPLICIT_DISABLE_DYNAMIC;
                 }
                 other => {
                     return Err(KibanError::invalid_option(
@@ -324,6 +345,8 @@ impl GrammarsConfig {
     }
 
     /// Merges another validated [`GrammarsConfig`] onto `self`.
+    ///
+    /// Scalar fields omitted from `other` keep their existing values on `self`.
     pub fn merge_from(&mut self, other: Self) {
         for path in other.search_paths {
             if !self.search_paths.contains(&path) {
@@ -331,9 +354,18 @@ impl GrammarsConfig {
             }
         }
         self.dynamic.extend(other.dynamic);
-        self.on_missing = other.on_missing;
-        self.on_abi_mismatch = other.on_abi_mismatch;
-        self.disable_dynamic = self.disable_dynamic || other.disable_dynamic;
+        if (other.explicit_scalars & EXPLICIT_ON_MISSING) != 0 {
+            self.on_missing = other.on_missing;
+            self.explicit_scalars |= EXPLICIT_ON_MISSING;
+        }
+        if (other.explicit_scalars & EXPLICIT_ON_ABI_MISMATCH) != 0 {
+            self.on_abi_mismatch = other.on_abi_mismatch;
+            self.explicit_scalars |= EXPLICIT_ON_ABI_MISMATCH;
+        }
+        if (other.explicit_scalars & EXPLICIT_DISABLE_DYNAMIC) != 0 {
+            self.disable_dynamic = other.disable_dynamic;
+            self.explicit_scalars |= EXPLICIT_DISABLE_DYNAMIC;
+        }
     }
 
     /// Applies CLI flag overrides on top of configured values.

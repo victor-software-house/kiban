@@ -1,8 +1,12 @@
 //! Access widening, sibling imports, re-exports, and Rust `mod` lines.
 
+#[cfg(test)]
+mod tests;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
+    str::Chars,
 };
 
 use kiban_core::plan::{ByteEdit, ExtractToFileConfig, ReexportPolicy, VisibilityPromotion};
@@ -168,6 +172,52 @@ pub(crate) fn parent_has_mod_decl(parent_source: &str, mod_name: &str) -> bool {
     })
 }
 
+/// Updates bracket, paren, and brace depth across one line of a Rust `#![...]`
+/// inner attribute, skipping string literals, char literals, and `//` comments.
+#[must_use]
+pub(crate) fn advance_rust_attr_depth(line: &str, mut depth: usize) -> usize {
+    let mut chars = line.chars();
+    let mut in_string = false;
+    let mut escaped = false;
+
+    while let Some(ch) = chars.next() {
+        if in_string {
+            match (escaped, ch) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                (false, _) => {}
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '/' if chars.as_str().starts_with('/') => break,
+            '\'' => skip_rust_char_literal(&mut chars),
+            '[' | '(' | '{' => depth += 1,
+            ']' | ')' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    depth
+}
+
+fn skip_rust_char_literal(chars: &mut Chars<'_>) {
+    let mut lookahead = chars.clone();
+    match (lookahead.next(), lookahead.next(), lookahead.next()) {
+        (Some('\\'), Some(_), Some('\'')) => {
+            let _ = chars.next();
+            let _ = chars.next();
+            let _ = chars.next();
+        }
+        (Some(ch), Some('\''), _) if ch != '\'' => {
+            let _ = chars.next();
+            let _ = chars.next();
+        }
+        _ => {}
+    }
+}
+
 /// Builds a [`ByteEdit`] that adds `mod_decl` to a Rust parent file
 /// right after existing `mod` lines or top comments.
 #[must_use]
@@ -176,19 +226,35 @@ pub(crate) fn rust_mod_insertion_edit(parent_source: &str, mod_decl: &str) -> By
     let mut header_end = 0usize;
     let mut offset = 0usize;
     let mut in_leading_header = true;
+    let mut attr_depth = 0usize;
 
     for raw_line in parent_source.split_inclusive('\n') {
         let trimmed = raw_line.trim();
         let line_end = offset + raw_line.len();
-        if is_rust_mod_decl_line(trimmed) {
-            last_mod_end = Some(line_end);
-            in_leading_header = false;
-        } else if in_leading_header
-            && (trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("#!["))
-        {
-            header_end = line_end;
-        } else if !trimmed.is_empty() {
-            in_leading_header = false;
+        match (attr_depth > 0, is_rust_mod_decl_line(trimmed)) {
+            (true, _) => {
+                attr_depth = advance_rust_attr_depth(trimmed, attr_depth);
+                if attr_depth == 0 {
+                    header_end = line_end;
+                }
+            }
+            (false, true) => {
+                last_mod_end = Some(line_end);
+                in_leading_header = false;
+            }
+            (false, false) if in_leading_header && trimmed.starts_with("#![") => {
+                attr_depth = advance_rust_attr_depth(trimmed, 0);
+                if attr_depth == 0 {
+                    header_end = line_end;
+                }
+            }
+            (false, false) if in_leading_header && is_rust_header_comment_or_blank(trimmed) => {
+                header_end = line_end;
+            }
+            (false, false) if !trimmed.is_empty() => {
+                in_leading_header = false;
+            }
+            (false, false) => {}
         }
         offset = line_end;
     }
@@ -236,6 +302,7 @@ pub(crate) fn plan_cross_references(
     let mut plan = CrossRefPlan::default();
     let go_same_package =
         lang == Language::Go && Path::new(source_path).parent() == Path::new(target_path).parent();
+    let mut go_widening_needed = false;
 
     // 1. Pick moved items that need source re-exports.
     for decl in moved_decls {
@@ -252,6 +319,7 @@ pub(crate) fn plan_cross_references(
         }
         if !go_same_package && decl.visibility == DeclVisibility::Private {
             widen_moved_decl(lang, source_path, target_path, decl, config, &mut plan)?;
+            go_widening_needed |= lang == Language::Go;
         }
         plan.reexported_names.insert(decl.name.clone());
     }
@@ -264,6 +332,7 @@ pub(crate) fn plan_cross_references(
         }
         if decl.visibility == DeclVisibility::Private {
             widen_moved_decl(lang, source_path, target_path, decl, config, &mut plan)?;
+            go_widening_needed |= lang == Language::Go;
         }
         let rust_reexport_brings_into_scope =
             lang == Language::Rust && plan.reexported_names.contains(&decl.name);
@@ -278,28 +347,14 @@ pub(crate) fn plan_cross_references(
         if decl.is_inherent_impl || !used_by_moved.contains(&decl.name) || go_same_package {
             continue;
         }
-        let needs_widening = match lang {
-            Language::Rust => {
-                decl.visibility == DeclVisibility::Private
-                    && !is_rust_child_of(target_path, source_path)
-            }
-            Language::TypeScript | Language::Tsx | Language::Go => {
-                decl.visibility == DeclVisibility::Private
-            }
-            Language::Bash
-            | Language::Nix
-            | Language::Toml
-            | Language::Yaml
-            | Language::Luau
-            | Language::Swift => false,
-        };
-        if needs_widening {
+        if kept_decl_needs_widening(lang, decl, source_path, target_path) {
             if config.visibility_promotion == VisibilityPromotion::None {
                 return Err(format!(
                     r#"moved code references private kept item `{}` in `{source_path}` while visibility_promotion is "none""#,
                     decl.name
                 ));
             }
+            go_widening_needed |= lang == Language::Go;
             if let Some(prefix) = visibility_prefix_for(lang, source_path, target_path) {
                 plan.kept_visibility_edits.push(ByteEdit {
                     start: decl.decl_start,
@@ -331,8 +386,19 @@ pub(crate) fn plan_cross_references(
             &target_import_names,
             &mut plan,
         ),
-        Language::Go
-        | Language::Bash
+        Language::Go => {
+            if !go_same_package
+                && (!source_import_names.is_empty()
+                    || !target_import_names.is_empty()
+                    || go_widening_needed
+                    || !plan.reexported_names.is_empty())
+            {
+                return Err(format!(
+                    "cross-package Go extraction from `{source_path}` to `{target_path}` requiring cross-package imports, re-exports, or identifier export renaming is not supported"
+                ));
+            }
+        }
+        Language::Bash
         | Language::Nix
         | Language::Toml
         | Language::Yaml
@@ -341,6 +407,29 @@ pub(crate) fn plan_cross_references(
     }
 
     Ok(plan)
+}
+
+fn kept_decl_needs_widening(
+    lang: Language,
+    decl: &TopLevelDecl,
+    source_path: &str,
+    target_path: &str,
+) -> bool {
+    match lang {
+        Language::Rust => {
+            decl.visibility == DeclVisibility::Private
+                && !is_rust_child_of(target_path, source_path)
+        }
+        Language::TypeScript | Language::Tsx | Language::Go => {
+            decl.visibility == DeclVisibility::Private
+        }
+        Language::Bash
+        | Language::Nix
+        | Language::Toml
+        | Language::Yaml
+        | Language::Luau
+        | Language::Swift => false,
+    }
 }
 
 fn widen_moved_decl(
@@ -517,6 +606,12 @@ fn is_rust_child_of(child_path: &str, parent_path: &str) -> bool {
     child.crate_prefix == parent.crate_prefix
         && child.segments.len() == parent.segments.len() + 1
         && child.segments.starts_with(&parent.segments)
+}
+
+fn is_rust_header_comment_or_blank(trimmed: &str) -> bool {
+    trimmed.is_empty()
+        || trimmed.starts_with("//!")
+        || (trimmed.starts_with("//") && !trimmed.starts_with("///"))
 }
 
 fn is_rust_mod_decl_line(trimmed: &str) -> bool {

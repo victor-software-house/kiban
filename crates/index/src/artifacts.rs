@@ -214,7 +214,11 @@ impl ArtifactOverlay {
                 .extend(paths);
         }
         self.subtype_edges.extend(other.subtype_edges);
-        self.reference_edges.extend(other.reference_edges);
+        if !other.reference_edges.is_empty() {
+            self.reference_edges.extend(other.reference_edges);
+            self.reference_edges.sort();
+            self.reference_edges.dedup();
+        }
         self.stale_notices.extend(other.stale_notices);
         self.fresh_documents += other.fresh_documents;
         self.total_occurrences += other.total_occurrences;
@@ -227,6 +231,7 @@ impl ArtifactOverlay {
         verification: ConfidenceVerification,
     ) {
         let rel_path = normalize_rel_path(&doc.relative_path);
+        let had_existing_file = self.files.contains_key(&rel_path);
         let entry = self.files.entry(rel_path.clone()).or_default();
         entry.source = EvidenceSource::ScipArtifact;
         entry.confidence_verified |= verification.is_verified();
@@ -235,12 +240,13 @@ impl ArtifactOverlay {
         self.total_occurrences += doc.occurrences.len();
         self.total_symbols += doc.symbols.len();
 
+        let mut seen_refs: BTreeSet<&str> = BTreeSet::new();
         for occ in &doc.occurrences {
             if occ.symbol.is_empty() {
                 continue;
             }
-            let short = extract_short_symbol_name(&occ.symbol);
             if occ.is_definition() {
+                let short = extract_short_symbol_name(&occ.symbol);
                 record_symbol_keys(
                     &occ.symbol,
                     short,
@@ -248,7 +254,8 @@ impl ArtifactOverlay {
                     &mut entry.defined_symbols,
                     &mut self.symbol_to_files,
                 );
-            } else {
+            } else if seen_refs.insert(occ.symbol.as_str()) {
+                let short = extract_short_symbol_name(&occ.symbol);
                 record_symbol_keys(
                     &occ.symbol,
                     short,
@@ -259,6 +266,10 @@ impl ArtifactOverlay {
                 self.reference_edges
                     .push((rel_path.clone(), occ.symbol.clone()));
             }
+        }
+        if had_existing_file && !seen_refs.is_empty() {
+            self.reference_edges.sort();
+            self.reference_edges.dedup();
         }
 
         for sym in &doc.symbols {

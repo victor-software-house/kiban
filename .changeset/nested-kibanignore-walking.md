@@ -1,5 +1,5 @@
 ---
-"kiban": minor
+"kiban": patch
 ---
 
 Add nested `.kibanignore` walking with deepest-wins rules and `!` look-ahead.

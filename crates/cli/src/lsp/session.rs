@@ -25,14 +25,16 @@ use kiban_engine::{
 use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 use lsp_server::{Connection, Message, Notification};
 
+use self::documents::TaskEditTrigger;
 use super::{
     LspOptions,
     bridge::SessionLspBridge,
     convert::{path_to_uri, rel_path_for_uri, to_lsp_diagnostic},
     ignore::LspIgnoreState,
     proto::{
-        DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-        DidSaveTextDocumentParams, LspDiagnostic, METHOD_DID_CHANGE, METHOD_DID_CLOSE,
+        ClientFileCreateSupport, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
+        DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+        LspDiagnostic, METHOD_DID_CHANGE, METHOD_DID_CHANGE_WATCHED_FILES, METHOD_DID_CLOSE,
         METHOD_DID_OPEN, METHOD_DID_SAVE, Uri,
     },
     task_queue::LspTaskQueueState,
@@ -114,10 +116,15 @@ pub(super) struct LspSession {
     pending_peer_deadline: Option<Instant>,
     published_closed_peers: BTreeMap<String, Vec<LspDiagnostic>>,
     lsp_bridge: SessionLspBridge,
+    file_create_support: ClientFileCreateSupport,
 }
 
 impl LspSession {
-    pub(super) fn new(repo_root: PathBuf, options: &LspOptions) -> Result<Self, KibanError> {
+    pub(super) fn new(
+        repo_root: PathBuf,
+        options: &LspOptions,
+        file_create_support: ClientFileCreateSupport,
+    ) -> Result<Self, KibanError> {
         let (pack_source, plan) = load_workspace_plan(&repo_root, &options.nested_ignore);
         let ignore = LspIgnoreState::from_plan(&plan, options.nested_ignore.clone());
         let task_queue = LspTaskQueueState::from_plan(&plan, options.task_queue.clone());
@@ -155,6 +162,7 @@ impl LspSession {
             pending_peer_deadline: None,
             published_closed_peers: BTreeMap::new(),
             lsp_bridge: SessionLspBridge::default(),
+            file_create_support,
         })
     }
 
@@ -359,57 +367,14 @@ impl LspSession {
                 else {
                     return Ok(());
                 };
-                let key = params.text_document.uri.as_str().to_owned();
-                if let Some(closed) = self.documents.remove(&key) {
-                    if self.task_queue.is_task_source_path(&closed.rel_path) {
-                        let trust = self.trust_level();
-                        let _ = self.task_queue.on_source_edit(
-                            &self.repo_root,
-                            &closed.rel_path,
-                            None,
-                            &self.plan,
-                            &self.pack_source,
-                            trust,
-                        );
-                        publish_diagnostics(
-                            connection,
-                            params.text_document.uri,
-                            None,
-                            Vec::new(),
-                        )?;
-                        self.refresh_open_non_task_documents(connection)?;
-                        return Ok(());
-                    }
-                    if self.ignore.is_nested_ignore_path(&closed.rel_path) {
-                        let (folder, _) =
-                            self.ignore
-                                .on_nested_edit(&self.repo_root, &closed.rel_path, None);
-                        publish_diagnostics(
-                            connection,
-                            params.text_document.uri,
-                            None,
-                            Vec::new(),
-                        )?;
-                        self.refresh_subtree_documents(connection, &folder)?;
-                        return Ok(());
-                    }
-                    if self.ignore.is_ignored(&self.repo_root, &closed.rel_path) {
-                        self.pool.remove_file(&closed.rel_path);
-                    } else {
-                        self.pool.reload_from_disk(
-                            &self.repo_root,
-                            &self.plan,
-                            self.duplicate_runner.as_ref(),
-                            &self.dynamic.registry,
-                            &closed.rel_path,
-                        );
-                    }
-                }
-                publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
-                if self.duplicate_runner.is_some() {
-                    let delay = Duration::from_millis(self.lsp_policy.debounce_ms);
-                    self.pending_peer_deadline = Some(Instant::now() + delay);
-                }
+                self.handle_close(connection, params)?;
+            }
+            METHOD_DID_CHANGE_WATCHED_FILES => {
+                let Ok(params) = serde_json::from_value::<DidChangeWatchedFilesParams>(not.params)
+                else {
+                    return Ok(());
+                };
+                self.handle_watched_files_changed(connection, params)?;
             }
             _ => {}
         }
@@ -427,14 +392,7 @@ impl LspSession {
         match rel.as_deref() {
             Some(path) if is_kiban_config_path(path) => {
                 self.reload_plan();
-                let uris: Vec<(Uri, String, Option<i32>)> = self
-                    .documents
-                    .values()
-                    .map(|doc| (doc.uri.clone(), doc.text.clone(), doc.version))
-                    .collect();
-                for (uri, text, ver) in uris {
-                    self.open_or_update(connection, uri, text, ver, EvalMode::Full)?;
-                }
+                self.refresh_all_open_documents(connection)?;
             }
             Some(path) if self.task_queue.is_task_source_path(path) => {
                 let live_text = params
@@ -446,6 +404,7 @@ impl LspSession {
                     path.to_owned(),
                     live_text,
                     version,
+                    TaskEditTrigger::Save,
                 )?;
             }
             Some(path) if self.ignore.is_nested_ignore_path(path) => {
@@ -503,9 +462,14 @@ impl LspSession {
             return Ok(());
         };
         match self.classify_document(&rel_path) {
-            DocumentRole::TaskSource => {
-                self.handle_task_source_document(connection, uri, rel_path, Some(text), version)
-            }
+            DocumentRole::TaskSource => self.handle_task_source_document(
+                connection,
+                uri,
+                rel_path,
+                Some(text),
+                version,
+                TaskEditTrigger::OpenOrChange,
+            ),
             DocumentRole::NestedIgnore => {
                 self.handle_nested_ignore_document(connection, uri, rel_path, Some(text), version)
             }

@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use indoc::indoc;
+use insta::assert_snapshot;
 use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan, Severity};
 
 use super::simulate_extract_boundaries;
@@ -83,14 +84,13 @@ fn detects_new_layer_violation_introduced_by_extract_plan() {
         !result.is_clean(),
         "moving cli -> helper call into core must violate app-layers"
     );
-    assert!(
-        result
-            .violations
-            .iter()
-            .any(|d| d.rule_id == "arch/layer" && d.message.contains("app-layers")),
-        "violation must name app-layers: {:?}",
-        result.violations
-    );
+    let rendered = result
+        .violations
+        .iter()
+        .map(|d| format!("{} [{}] {}", d.path, d.rule_id, d.message))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_snapshot!("extract_layer_violation", rendered);
 }
 
 #[test]

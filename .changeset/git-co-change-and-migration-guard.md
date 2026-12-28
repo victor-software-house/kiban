@@ -1,5 +1,5 @@
 ---
-"kiban": minor
+"kiban": patch
 ---
 
 Add git co-change checks and migration guards with a `.kiban/cache/` pair cache.

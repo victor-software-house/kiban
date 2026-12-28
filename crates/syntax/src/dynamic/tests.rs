@@ -18,6 +18,7 @@ use super::{
     DYNAMIC_GRAMMAR_MISSING_RULE, DYNAMIC_GRAMMAR_UNTRUSTED_RULE, DynamicGrammarRegistry,
     DynamicLoadPolicy,
     sha256::{format_hex, sha256_bytes, sha256_file_hex},
+    stage_verified_library,
 };
 use crate::{
     Parser,
@@ -62,26 +63,24 @@ fn dynamic_registry_loads_valid_library_with_sha256_and_parses_inline_disables()
     let lib_path = sandbox.compile_fixture(&lib_dir, "sql_grammar.c", "tree_sitter_sql", None);
     let digest = sha256_file_hex(&lib_path).expect("hash compiled library");
 
-    let cfg = GrammarsConfig {
-        search_paths: vec!["grammars".to_owned()],
-        dynamic: BTreeMap::from([(
-            "sql".to_owned(),
-            DynamicGrammarSpec {
-                library: GrammarLibrarySpec::Path(lib_filename("tree_sitter_sql")),
-                symbol: None,
-                extensions: vec!["sql".to_owned()],
-                filenames: Vec::new(),
-                sha256: Some(digest),
-                statement_containers: vec!["program".to_owned()],
-                comment_prefixes: vec!["--".to_owned()],
-                delimiters: vec![",".to_owned(), ";".to_owned()],
-                ignored_nodes: vec!["comment".to_owned()],
-            },
-        )]),
-        on_missing: AuditLevel::Error,
-        on_abi_mismatch: AuditLevel::Error,
-        disable_dynamic: false,
-    };
+    let mut cfg = GrammarsConfig::default();
+    cfg.search_paths = vec!["grammars".to_owned()];
+    cfg.dynamic = BTreeMap::from([(
+        "sql".to_owned(),
+        DynamicGrammarSpec {
+            library: GrammarLibrarySpec::Path(lib_filename("tree_sitter_sql")),
+            symbol: None,
+            extensions: vec!["sql".to_owned()],
+            filenames: Vec::new(),
+            sha256: Some(digest),
+            statement_containers: vec!["program".to_owned()],
+            comment_prefixes: vec!["--".to_owned()],
+            delimiters: vec![",".to_owned(), ";".to_owned()],
+            ignored_nodes: vec!["comment".to_owned()],
+        },
+    )]);
+    cfg.on_missing = AuditLevel::Error;
+    cfg.on_abi_mismatch = AuditLevel::Error;
 
     let report = DynamicGrammarRegistry::load(sandbox.path(), &cfg, DynamicLoadPolicy::Allow);
     assert!(
@@ -148,13 +147,11 @@ fn dynamic_registry_rejects_bad_hash_missing_symbol_bad_abi_and_untrusted_loads(
     let missing_sym_lib =
         sandbox.compile_fixture(sandbox.path(), "missing_sym.c", "missing_sym_sql", None);
 
-    let untrusted_cfg = GrammarsConfig {
-        dynamic: BTreeMap::from([(
-            "sql".to_owned(),
-            simple_spec(valid_lib.display().to_string(), "sql", None),
-        )]),
-        ..GrammarsConfig::default()
-    };
+    let mut untrusted_cfg = GrammarsConfig::default();
+    untrusted_cfg.dynamic = BTreeMap::from([(
+        "sql".to_owned(),
+        simple_spec(valid_lib.display().to_string(), "sql", None),
+    )]);
     let untrusted = DynamicGrammarRegistry::load(
         sandbox.path(),
         &untrusted_cfg,
@@ -171,13 +168,11 @@ fn dynamic_registry_rejects_bad_hash_missing_symbol_bad_abi_and_untrusted_loads(
         "untrusted load must never execute library constructor"
     );
 
-    let bad_hash_cfg = GrammarsConfig {
-        dynamic: BTreeMap::from([(
-            "sql".to_owned(),
-            simple_spec(valid_lib.display().to_string(), "sql", Some("0".repeat(64))),
-        )]),
-        ..GrammarsConfig::default()
-    };
+    let mut bad_hash_cfg = GrammarsConfig::default();
+    bad_hash_cfg.dynamic = BTreeMap::from([(
+        "sql".to_owned(),
+        simple_spec(valid_lib.display().to_string(), "sql", Some("0".repeat(64))),
+    )]);
     let bad_hash =
         DynamicGrammarRegistry::load(sandbox.path(), &bad_hash_cfg, DynamicLoadPolicy::Allow);
     assert!(bad_hash.registry.is_empty());
@@ -188,26 +183,23 @@ fn dynamic_registry_rejects_bad_hash_missing_symbol_bad_abi_and_untrusted_loads(
         "hash mismatch must block before dlopen runs constructor"
     );
 
-    let multi_cfg = GrammarsConfig {
-        search_paths: Vec::new(),
-        dynamic: BTreeMap::from([
-            (
-                "badabi".to_owned(),
-                simple_spec(bad_abi_lib.display().to_string(), "bad", None),
-            ),
-            (
-                "nosym".to_owned(),
-                simple_spec(missing_sym_lib.display().to_string(), "nosym", None),
-            ),
-            (
-                "absent".to_owned(),
-                simple_spec("does_not_exist.so".to_owned(), "abs", None),
-            ),
-        ]),
-        on_missing: AuditLevel::Warn,
-        on_abi_mismatch: AuditLevel::Error,
-        disable_dynamic: false,
-    };
+    let mut multi_cfg = GrammarsConfig::default();
+    multi_cfg.dynamic = BTreeMap::from([
+        (
+            "badabi".to_owned(),
+            simple_spec(bad_abi_lib.display().to_string(), "bad", None),
+        ),
+        (
+            "nosym".to_owned(),
+            simple_spec(missing_sym_lib.display().to_string(), "nosym", None),
+        ),
+        (
+            "absent".to_owned(),
+            simple_spec("does_not_exist.so".to_owned(), "abs", None),
+        ),
+    ]);
+    multi_cfg.on_missing = AuditLevel::Warn;
+    multi_cfg.on_abi_mismatch = AuditLevel::Error;
 
     let multi = DynamicGrammarRegistry::load(sandbox.path(), &multi_cfg, DynamicLoadPolicy::Allow);
     assert!(multi.registry.is_empty());
@@ -236,4 +228,53 @@ fn dynamic_registry_rejects_bad_hash_missing_symbol_bad_abi_and_untrusted_loads(
         "missing file warning expected: {:?}",
         multi.diagnostics
     );
+}
+
+#[test]
+fn staged_library_uses_unique_private_dir_and_cleans_up_on_drop() {
+    let sandbox = GrammarSandbox::new("stage-cleanup");
+    let lib_path = sandbox.compile_fixture(sandbox.path(), "sql_grammar.c", "stage_sql", None);
+    let digest = sha256_file_hex(&lib_path).expect("hash compiled library");
+
+    let first = stage_verified_library("sql", &lib_path, &digest).expect("stage first copy");
+    let second = stage_verified_library("sql", &lib_path, &digest).expect("stage second copy");
+    assert_ne!(
+        first.dir, second.dir,
+        "each staged load must allocate a fresh unpredictable directory"
+    );
+    assert!(first.file.is_file());
+    assert!(second.file.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir_mode = first
+            .dir
+            .metadata()
+            .expect("stage dir meta")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700, "staging directory must be owner-only 0700");
+    }
+
+    let first_dir = first.dir.clone();
+    let first_file = first.file.clone();
+    first.finish_after_load();
+    #[cfg(unix)]
+    {
+        assert!(
+            !first_file.exists(),
+            "staged file must unlink after load on unix"
+        );
+        assert!(
+            !first_dir.exists(),
+            "staged dir must be removed after load on unix"
+        );
+    }
+
+    let second_dir = second.dir.clone();
+    let second_file = second.file.clone();
+    drop(second);
+    assert!(!second_file.exists(), "staged file must clean up on drop");
+    assert!(!second_dir.exists(), "staged dir must clean up on drop");
 }

@@ -1,0 +1,7 @@
+---
+source: crates/luau/src/sandbox/tests.rs
+---
+<REPO>/kiban.luau: runtime error: imports.organize.min_sort_confidence `0.25` out of range: must lie within [0.5, 1.0]
+stack traceback:
+	[C]: in ?
+	kiban.luau:1: in function <kiban.luau:1>

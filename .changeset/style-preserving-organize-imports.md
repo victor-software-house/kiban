@@ -1,5 +1,5 @@
 ---
-"kiban": minor
+"kiban": patch
 ---
 
 Add style-preserving import sorting and cycle-safe auto-import ranking.

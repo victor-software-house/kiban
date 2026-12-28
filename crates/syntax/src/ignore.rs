@@ -636,12 +636,7 @@ fn parse_structured_body(rest: &str, form: StructuredForm, span: Span) -> Parsed
     if task.is_none()
         && let Some(reason_text) = reason.as_deref()
     {
-        task = reason_text
-            .split(|ch: char| {
-                ch.is_ascii_whitespace() || matches!(ch, ',' | ';' | '(' | ')' | '[' | ']')
-            })
-            .find_map(extract_task_token)
-            .map(ToOwned::to_owned);
+        task = extract_task_from_reason(reason_text).map(ToOwned::to_owned);
     }
 
     if rule_ids.is_empty() {
@@ -728,6 +723,21 @@ fn extract_task_token(raw: &str) -> Option<&str> {
         .or_else(|| raw.strip_prefix("task:"))?;
     let trimmed = body.trim_end_matches(['.', ',', ';', ')', ']']);
     (!trimmed.is_empty()).then_some(trimmed)
+}
+
+fn extract_task_from_reason(reason_text: &str) -> Option<&str> {
+    reason_text
+        .split(|ch: char| ch.is_ascii_whitespace() || matches!(ch, ',' | ';'))
+        .find_map(|raw| {
+            let no_punct = raw.trim_end_matches(['.', ',', ';']);
+            let wrapped = (no_punct.starts_with('(') && no_punct.ends_with(')'))
+                || (no_punct.starts_with('[') && no_punct.ends_with(']'));
+            let value = extract_task_token(no_punct.trim_matches(['(', ')', '[', ']']))?;
+            let looks_like_id = value
+                .bytes()
+                .any(|b| b.is_ascii_digit() || matches!(b, b'-' | b'_'));
+            (wrapped || looks_like_id).then_some(value)
+        })
 }
 
 fn is_rule_id_token(token: &str) -> bool {

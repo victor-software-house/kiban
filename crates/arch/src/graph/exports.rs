@@ -45,10 +45,15 @@ pub struct CanonicalExportIndex {
     by_exported_name: BTreeMap<String, Vec<ExportCandidate>>,
 }
 
+type DirectEdgeMap<'a> = BTreeMap<usize, Vec<(&'a str, usize)>>;
+
 #[derive(Debug, Clone)]
 enum ReexportLink {
     Wildcard {
         target_path: String,
+    },
+    Namespace {
+        exported_name: String,
     },
     Named {
         target_path: String,
@@ -79,6 +84,7 @@ impl CanonicalExportIndex {
     ) -> Self {
         let mut resolved: BTreeMap<String, BTreeSet<ExportCandidate>> = BTreeMap::new();
         let mut reexports: BTreeMap<String, Vec<ReexportLink>> = BTreeMap::new();
+        let direct_edges = build_direct_edge_map(graph);
 
         for entry in entries {
             let bucket = resolved.entry(entry.path.clone()).or_default();
@@ -96,7 +102,7 @@ impl CanonicalExportIndex {
             if let Some(builtin) = entry.lang.as_builtin()
                 && let Some(src) = sources.get(&entry.path)
             {
-                let links = extract_reexports(&entry.path, builtin, src, graph);
+                let links = extract_reexports(&entry.path, builtin, src, graph, &direct_edges);
                 if !links.is_empty() {
                     reexports.insert(entry.path.clone(), links);
                 }
@@ -178,6 +184,15 @@ fn collect_reexport_additions(
                     }
                 }
             }
+            ReexportLink::Namespace { exported_name } => {
+                additions.push(ExportCandidate {
+                    module_path: module_path.to_owned(),
+                    exported_name: exported_name.clone(),
+                    canonical_declaring_path: module_path.to_owned(),
+                    canonical_name: exported_name.clone(),
+                    is_barrel: false,
+                });
+            }
             ReexportLink::Named {
                 target_path,
                 imported_name,
@@ -244,15 +259,31 @@ fn assemble_index(resolved: BTreeMap<String, BTreeSet<ExportCandidate>>) -> Cano
     }
 }
 
+fn build_direct_edge_map(graph: &ModuleGraph) -> DirectEdgeMap<'_> {
+    let mut by_source: DirectEdgeMap<'_> = BTreeMap::new();
+    for edge in &graph.edges {
+        if !edge.is_indirect {
+            by_source
+                .entry(edge.from)
+                .or_default()
+                .push((edge.raw_specifier.as_str(), edge.to));
+        }
+    }
+    by_source
+}
+
 fn extract_reexports(
     module_path: &str,
     lang: Language,
     source: &str,
     graph: &ModuleGraph,
+    direct_edges: &DirectEdgeMap<'_>,
 ) -> Vec<ReexportLink> {
     match lang {
-        Language::TypeScript | Language::Tsx => extract_ts_reexports(module_path, source, graph),
-        Language::Rust => extract_rust_reexports(module_path, source, graph),
+        Language::TypeScript | Language::Tsx => {
+            extract_ts_reexports(module_path, source, graph, direct_edges)
+        }
+        Language::Rust => extract_rust_reexports(module_path, source, graph, direct_edges),
         Language::Bash
         | Language::Nix
         | Language::Toml
@@ -263,7 +294,12 @@ fn extract_reexports(
     }
 }
 
-fn extract_ts_reexports(module_path: &str, source: &str, graph: &ModuleGraph) -> Vec<ReexportLink> {
+fn extract_ts_reexports(
+    module_path: &str,
+    source: &str,
+    graph: &ModuleGraph,
+    direct_edges: &DirectEdgeMap<'_>,
+) -> Vec<ReexportLink> {
     let mut links = Vec::new();
     for raw_line in source.lines() {
         let line = raw_line.trim();
@@ -274,14 +310,30 @@ fn extract_ts_reexports(module_path: &str, source: &str, graph: &ModuleGraph) ->
         else {
             continue;
         };
-        let Some(target_path) =
-            first_quoted(rhs).and_then(|spec| resolve_reexport_target(module_path, &spec, graph))
+        let Some(target_path) = first_quoted(rhs)
+            .and_then(|spec| resolve_reexport_target(module_path, &spec, graph, direct_edges))
         else {
             continue;
         };
         let lhs_trim = lhs.trim();
-        if lhs_trim.starts_with("export *") {
-            links.push(ReexportLink::Wildcard { target_path });
+        let after_export = lhs_trim.strip_prefix("export ").unwrap_or("").trim();
+        let after_type = after_export
+            .strip_prefix("type ")
+            .map_or(after_export, str::trim);
+        if let Some(after_star) = after_type.strip_prefix('*') {
+            let tail = after_star.trim();
+            if tail.is_empty() {
+                links.push(ReexportLink::Wildcard { target_path });
+            } else if let Some(alias) = tail
+                .strip_prefix("as")
+                .filter(|rest| rest.starts_with(char::is_whitespace))
+                .map(str::trim)
+                .filter(|name| is_valid_ts_ident(name))
+            {
+                links.push(ReexportLink::Namespace {
+                    exported_name: alias.to_owned(),
+                });
+            }
         } else if let Some(open) = lhs_trim.find('{')
             && let Some(close) = lhs_trim.rfind('}')
             && close > open
@@ -296,10 +348,18 @@ fn extract_ts_reexports(module_path: &str, source: &str, graph: &ModuleGraph) ->
     links
 }
 
+fn is_valid_ts_ident(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$'))
+}
+
 fn extract_rust_reexports(
     module_path: &str,
     source: &str,
     graph: &ModuleGraph,
+    direct_edges: &DirectEdgeMap<'_>,
 ) -> Vec<ReexportLink> {
     let mut links = Vec::new();
     for raw_line in source.lines() {
@@ -310,7 +370,8 @@ fn extract_rust_reexports(
         else {
             continue;
         };
-        let Some(target_path) = resolve_reexport_target(module_path, prefix, graph) else {
+        let Some(target_path) = resolve_reexport_target(module_path, prefix, graph, direct_edges)
+        else {
             continue;
         };
         if tail == "*" {
@@ -348,14 +409,15 @@ fn resolve_reexport_target(
     module_path: &str,
     specifier: &str,
     graph: &ModuleGraph,
+    direct_edges: &DirectEdgeMap<'_>,
 ) -> Option<String> {
-    if let Some(src_id) = graph.id_for_path(module_path) {
-        for edge in &graph.edges {
-            if edge.from == src_id
-                && !edge.is_indirect
-                && (edge.raw_specifier == specifier
-                    || edge.raw_specifier.starts_with(&format!("{specifier}::")))
-                && let Some(dst) = graph.nodes.get(edge.to)
+    if let Some(src_id) = graph.id_for_path(module_path)
+        && let Some(edges) = direct_edges.get(&src_id)
+    {
+        let scoped_prefix = format!("{specifier}::");
+        for &(raw_specifier, target_id) in edges {
+            if (raw_specifier == specifier || raw_specifier.starts_with(&scoped_prefix))
+                && let Some(dst) = graph.nodes.get(target_id)
             {
                 return Some(dst.path.clone());
             }
@@ -400,3 +462,6 @@ fn first_quoted(text: &str) -> Option<String> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests;

@@ -92,6 +92,14 @@ impl LspIgnoreState {
         (folder, diags)
     }
 
+    /// Drops cached folder frames for `rel_path`'s folder and all child folders
+    /// after an on-disk ignore file change, returning the reset folder path.
+    pub(super) fn invalidate_on_disk_change(&mut self, rel_path: &str) -> String {
+        let folder = folder_for_file(rel_path);
+        let _ = self.stack.invalidate_subtree(&folder);
+        folder
+    }
+
     /// Returns [`SuppressionSite`] items for a single nested ignore file.
     pub(super) fn suppression_sites_for_nested_file(
         &mut self,

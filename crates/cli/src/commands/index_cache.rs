@@ -107,7 +107,16 @@ pub(crate) fn load_or_refresh_index_with_grammars(
 
     let stale: Vec<String> = index
         .entries()
-        .filter(|entry| !seen_paths.contains(&entry.path))
+        .filter(|entry| {
+            !seen_paths.contains(&entry.path)
+                && match &entry.lang {
+                    LanguageId::Builtin(_) => true,
+                    LanguageId::Dynamic(name) => {
+                        dynamic_grammars.get(name).is_some()
+                            || !repo_root.join(&entry.path).is_file()
+                    }
+                }
+        })
         .map(|entry| entry.path.clone())
         .collect();
     for path in stale {

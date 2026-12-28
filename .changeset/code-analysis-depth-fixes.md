@@ -1,10 +1,5 @@
 ---
-patch:
-  - kiban
-  - kiban-arch
-  - kiban-duplicates
-  - kiban-map
-  - kiban-engine
+"kiban": patch
 ---
 
 Improve clone groups, drift alerts, and preflight caller impact:

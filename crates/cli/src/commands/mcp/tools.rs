@@ -14,19 +14,22 @@ use kiban_arch::{
 };
 use kiban_core::{
     cache::CacheMode,
+    pack::CompositePackSource,
     plan::{
-        EditPlan, GrammarsCliOverrides, HistoryCliOverrides, NestedIgnoreOverride, Plan,
-        TaskQueueOverride,
+        DynamicGrammarMode, EditPlan, GrammarsCliOverrides, HistoryCliOverrides, Plan,
+        ResolvedTaskRow,
     },
+    trust::{TrustLevel, TrustStore, default_trust_file},
 };
 use kiban_duplicates::refactor::RefactorConfig;
 use kiban_engine::{
     checks::Selector,
     engine::{CheckOptions, run_check},
     files::{FileScope, discover_files},
-    suppressions::RatchetMode,
+    task_queue::UNKNOWN_TASK_RULE,
 };
 use kiban_index::{IndexConfig, IndexedSymbol, WorkspaceIndex};
+use kiban_luau::worker::{Phase2Budget, TaskResolverRequest, run_task_queue_resolvers};
 use kiban_map::{
     CacheWarmth, CollisionConfig, MapConfig, MapQuery, PreflightConfig, PreflightQuery,
     build_map_report, find_all_clashes, render_map_text, render_preflight_text, run_preflight,
@@ -101,28 +104,37 @@ fn run_tool_check(
     } else {
         FileScope::All
     };
+    let trust = default_trust_file()
+        .as_deref()
+        .map_or_else(TrustStore::new, TrustStore::load)
+        .level_for(repo_root);
+    let (extra_task_rows, resolver_blocked) = match resolve_mcp_task_rows(repo_root, plan, trust) {
+        McpTaskRows::Complete(rows) => (rows, false),
+        McpTaskRows::ResolverBlocked => (Vec::new(), true),
+    };
+    let grammars = GrammarsCliOverrides {
+        mode: match trust {
+            TrustLevel::Trusted => DynamicGrammarMode::Inherit,
+            TrustLevel::Untrusted => DynamicGrammarMode::Disabled,
+        },
+        ..GrammarsCliOverrides::default()
+    };
     let options = CheckOptions {
         scope,
         cache_mode: CacheMode::Disabled,
-        cache_file: None,
-        remote_cache: None,
         selectors: selectors.clone(),
-        include_generated: false,
-        on_unused_ignore: None,
-        on_missing_reason: None,
-        on_unused_disable: None,
-        nested_ignore: NestedIgnoreOverride::default(),
-        task_queue: TaskQueueOverride::default(),
-        extra_task_rows: Vec::new(),
-        grammars: GrammarsCliOverrides::default(),
-        ratchet_mode: RatchetMode::Check,
-        timings: false,
+        extra_task_rows,
+        grammars,
         baseline_from_ref: baseline_from_ref.clone(),
-        artifacts_override: None,
-        require_evidence: false,
+        ..CheckOptions::default()
     };
 
     let mut report = run_check(repo_root, plan, &options)?;
+    if resolver_blocked {
+        report
+            .diagnostics
+            .retain(|diag| diag.rule_id != UNKNOWN_TASK_RULE);
+    }
     let diff_target = baseline_from_ref
         .as_deref()
         .map_or(CheckDiffTarget::None, CheckDiffTarget::GitRef);
@@ -161,10 +173,7 @@ fn run_tool_map(
         Some(val) => CollisionConfig::from_json_override(val)?,
         None => CollisionConfig::default(),
     };
-    let tokens = args
-        .get("tokens")
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok());
+    let tokens = usize_arg(args, "tokens");
     let query = MapQuery {
         tokens,
         focus: string_vec_arg(args, "focus"),
@@ -217,11 +226,7 @@ fn run_tool_preflight(
         Some(val) => PreflightConfig::from_json_override(val)?,
         None => PreflightConfig::default(),
     };
-    if let Some(max_res) = args
-        .get("max_results")
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-    {
+    if let Some(max_res) = usize_arg(args, "max_results") {
         pre_cfg.max_results = max_res;
     }
     let query = PreflightQuery {
@@ -282,16 +287,8 @@ fn run_tool_symbols(
         .get("query")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("`kiban_symbols` requires `query`"))?;
-    let max_results = args
-        .get("max_results")
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-        .unwrap_or(cfg.max_search_results);
-    let max_edits = args
-        .get("max_edits")
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-        .unwrap_or(1);
+    let max_results = usize_arg(args, "max_results").unwrap_or(cfg.max_search_results);
+    let max_edits = usize_arg(args, "max_edits").unwrap_or(1);
 
     let idx_cfg = IndexConfig::default();
     let candidates = index.candidate_files_for_query(query, max_edits, &idx_cfg);
@@ -366,17 +363,10 @@ fn run_tool_callers(
         .get("symbol")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("`kiban_callers` requires `symbol`"))?;
-    let max_tokens = args
-        .get("max_tokens")
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
+    let max_tokens = usize_arg(args, "max_tokens")
         .filter(|&v| v > 0)
         .unwrap_or(cfg.default_page_tokens);
-    let cursor = args
-        .get("cursor")
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-        .unwrap_or(0);
+    let cursor = usize_arg(args, "cursor").unwrap_or(0);
 
     let (container_hint, member_name) = split_symbolic_member(raw_symbol);
     let definition = index.get_by_path(target_path).and_then(|entry| {
@@ -474,11 +464,7 @@ fn run_tool_architecture(
     if want_dsm {
         let graph = ModuleGraph::build(repo_root, &entries, &mut cache);
         let opts = DsmOptions {
-            depth: args
-                .get("depth")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok())
-                .unwrap_or(2),
+            depth: usize_arg(args, "depth").unwrap_or(2),
             focus: args
                 .get("focus")
                 .and_then(Value::as_str)
@@ -668,18 +654,10 @@ fn run_tool_refactor(
     if let Some(mult) = args.get("roi_multiplier").and_then(Value::as_f64) {
         rcfg.roi_multiplier = mult;
     }
-    if let Some(cap) = args
-        .get("max_total_params")
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-    {
+    if let Some(cap) = usize_arg(args, "max_total_params") {
         rcfg.max_total_params = cap;
     }
-    if let Some(cap) = args
-        .get("max_divergence_params")
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-    {
+    if let Some(cap) = usize_arg(args, "max_divergence_params") {
         rcfg.max_divergence_params = cap;
     }
     let helper_name = args
@@ -699,6 +677,36 @@ fn run_tool_refactor(
         "edit_plan": outcome.edit_plan
     });
     Ok((diff, structured))
+}
+
+enum McpTaskRows {
+    Complete(Vec<ResolvedTaskRow>),
+    ResolverBlocked,
+}
+
+fn resolve_mcp_task_rows(repo_root: &Path, plan: &Plan, trust: TrustLevel) -> McpTaskRows {
+    if !plan.task_queue.is_enabled() || !plan.task_queue.has_resolver {
+        return McpTaskRows::Complete(Vec::new());
+    }
+    if trust != TrustLevel::Trusted {
+        return McpTaskRows::ResolverBlocked;
+    }
+    let pack_source = CompositePackSource::for_repo(repo_root);
+    let sources = plan.task_queue.effective_sources();
+    run_task_queue_resolvers(&TaskResolverRequest {
+        repo_root,
+        plan,
+        pack_source: &pack_source,
+        sources: &sources,
+        budget: Phase2Budget::default(),
+    })
+    .map_or(McpTaskRows::ResolverBlocked, McpTaskRows::Complete)
+}
+
+fn usize_arg(args: &Value, key: &str) -> Option<usize> {
+    args.get(key)
+        .and_then(Value::as_u64)
+        .and_then(|v| usize::try_from(v).ok())
 }
 
 fn split_symbolic_member(raw: &str) -> (Option<&str>, &str) {
