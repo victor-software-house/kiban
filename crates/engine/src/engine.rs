@@ -27,7 +27,7 @@ use kiban_core::{
     trust::TrustLevel,
 };
 use kiban_syntax::{
-    Parser,
+    Parser, Tree,
     generated::{GeneratedFilterConfig, classify_generated},
     ignore::{apply_suppressions_with_config, collect_suppressions_with_config},
     lang::Language,
@@ -653,63 +653,65 @@ fn evaluate_one_file(
         return Ok(None);
     }
     let digest = blake3::hash(&source).to_hex().to_string();
-    let outcome = match try_cached_outcome(ctx, file, lang, &digest) {
-        Some(cached) => cached,
-        None => {
-            parser
-                .set_language(&grammar)
-                .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
-            let tree = parser
-                .parse(&source, None)
-                .ok_or_else(|| KibanError::operation("tree-sitter parse", &file.display_path))?;
-
-            let structure = (lang == Language::Rust
-                && ctx.structure_mode == StructureMode::Enabled)
-                .then(|| summarize_rust_file(&file.display_path, &tree, &source));
-            let mut suppressions = collect_suppressions_with_config(
-                &file.display_path,
-                &tree,
-                &source,
-                ctx.disable_cfg,
-            );
-            let duplicates = ctx
-                .duplicate_runner
-                .filter(|runner| runner.accepts(lang, &file.display_path))
-                .map(|runner| {
-                    runner.extract(&file.display_path, lang, &tree, &source, &suppressions)
-                });
-            if ctx.duplicate_mode == DuplicateMode::Enabled {
-                strip_duplicate_suppressions(&mut suppressions);
-            }
-            let (raw_diags, timings) = if ctx.timings {
-                ctx.rules
-                    .evaluate_tree_timed(lang, &file.display_path, &tree, &source)
-            } else {
-                (
-                    ctx.rules
-                        .evaluate_tree(lang, &file.display_path, &tree, &source),
-                    BTreeMap::new(),
-                )
-            };
-            let diagnostics = apply_suppressions_with_config(
-                &file.display_path,
-                &suppressions,
-                raw_diags,
-                ctx.disable_cfg,
-            );
-            FileOutcome {
-                display_path: file.display_path.clone(),
-                blake3: digest,
-                diagnostics,
-                structure,
-                duplicates,
-                timings,
-                hit_cache: false,
-            }
-        }
+    let outcome = if let Some(cached) = try_cached_outcome(ctx, file, lang, &digest) {
+        cached
+    } else {
+        parser
+            .set_language(&grammar)
+            .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
+        let tree = parser
+            .parse(&source, None)
+            .ok_or_else(|| KibanError::operation("tree-sitter parse", &file.display_path))?;
+        evaluate_parsed_file(ctx, file, lang, &tree, &source, digest)
     };
 
     Ok(Some(outcome))
+}
+
+fn evaluate_parsed_file(
+    ctx: &EvalContext<'_>,
+    file: &DiscoveredFile,
+    lang: Language,
+    tree: &Tree,
+    source: &[u8],
+    digest: String,
+) -> FileOutcome {
+    let structure = (lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled)
+        .then(|| summarize_rust_file(&file.display_path, tree, source));
+    let mut suppressions =
+        collect_suppressions_with_config(&file.display_path, tree, source, ctx.disable_cfg);
+    let duplicates = ctx
+        .duplicate_runner
+        .filter(|runner| runner.accepts(lang, &file.display_path))
+        .map(|runner| runner.extract(&file.display_path, lang, tree, source, &suppressions));
+    if ctx.duplicate_mode == DuplicateMode::Enabled {
+        strip_duplicate_suppressions(&mut suppressions);
+    }
+    let (raw_diags, timings) = if ctx.timings {
+        ctx.rules
+            .evaluate_tree_timed(lang, &file.display_path, tree, source)
+    } else {
+        (
+            ctx.rules
+                .evaluate_tree(lang, &file.display_path, tree, source),
+            BTreeMap::new(),
+        )
+    };
+    let diagnostics = apply_suppressions_with_config(
+        &file.display_path,
+        &suppressions,
+        raw_diags,
+        ctx.disable_cfg,
+    );
+    FileOutcome {
+        display_path: file.display_path.clone(),
+        blake3: digest,
+        diagnostics,
+        structure,
+        duplicates,
+        timings,
+        hit_cache: false,
+    }
 }
 
 fn detect_active_language(
