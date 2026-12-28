@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{BufRead, BufReader},
+    io::{self, BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -199,7 +199,7 @@ pub fn load_or_mine_cochange_map(
         return (cached, CoChangeSource::CacheHit);
     }
 
-    let map = mine_git_history(
+    let (map, mine_ok) = mine_git_history(
         repo_root,
         &head_sha,
         &config_hash,
@@ -207,8 +207,16 @@ pub fn load_or_mine_cochange_map(
         config,
         repo_ignore_patterns,
     );
-    save_cached_map(&cache_path, &map);
+    if mine_ok == MineOutcome::Complete {
+        save_cached_map(&cache_path, &map);
+    }
     (map, CoChangeSource::Mined)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MineOutcome {
+    Complete,
+    Failed,
 }
 
 /// Evaluates shallow-history coverage and missing co-change partner alerts for
@@ -224,7 +232,11 @@ pub fn evaluate_cochange(
         load_or_mine_cochange_map(repo_root, &config.co_change, repo_ignore_patterns);
     let mut diagnostics = Vec::new();
 
-    let degraded = map.is_shallow || map.total_commits_seen < config.co_change.min_history_commits;
+    let required_commits = config
+        .co_change
+        .min_history_commits
+        .min(config.co_change.window_commits);
+    let degraded = map.is_shallow || map.total_commits_seen < required_commits;
     let evidence_status = if degraded {
         if config.on_shallow_history != AuditLevel::Ignore {
             let reason_prefix =
@@ -235,8 +247,8 @@ pub fn evaluate_cochange(
                 span: line_span(1),
                 severity: config.on_shallow_history.to_severity(),
                 message: format!(
-                    "{reason_prefix} ({} commit(s) observed, min_history_commits={}); co-change coverage is degraded",
-                    map.total_commits_seen, config.co_change.min_history_commits
+                    "{reason_prefix} ({} commit(s) observed, required={required_commits}); co-change coverage is degraded",
+                    map.total_commits_seen
                 ),
                 note: Some(
                     "fetch full history (for example `git fetch --unshallow`) or tune history.co_change.min_history_commits"
@@ -276,6 +288,14 @@ pub fn parse_git_log_stream<R: BufRead>(
     config: &CoChangeConfig,
     repo_ignore_patterns: &[String],
 ) -> CoChangeMap {
+    parse_git_log_stream_checked(reader, config, repo_ignore_patterns).unwrap_or_default()
+}
+
+fn parse_git_log_stream_checked<R: BufRead>(
+    reader: R,
+    config: &CoChangeConfig,
+    repo_ignore_patterns: &[String],
+) -> io::Result<CoChangeMap> {
     let repo_ignores = compile_ordered_ignores(repo_ignore_patterns);
     let extra_ignores = compile_plain_globs(&config.ignore_paths);
     let mut acc = CommitAccumulator {
@@ -290,9 +310,7 @@ pub fn parse_git_log_stream<R: BufRead>(
     let mut current_files: BTreeSet<String> = BTreeSet::new();
 
     for line_res in reader.lines() {
-        let Ok(raw_line) = line_res else {
-            break;
-        };
+        let raw_line = line_res?;
         let line = raw_line.trim();
         if line.is_empty() {
             continue;
@@ -301,12 +319,12 @@ pub fn parse_git_log_stream<R: BufRead>(
             acc.flush(&mut current_sha, &mut current_files);
             current_sha = Some(sha.trim().to_owned());
         } else if current_sha.is_some() {
-            current_files.insert(line.replace('\\', "/"));
+            current_files.insert(line.to_owned());
         }
     }
 
     acc.flush(&mut current_sha, &mut current_files);
-    acc.finish()
+    Ok(acc.finish())
 }
 
 struct CommitAccumulator<'a> {
@@ -471,11 +489,13 @@ fn mine_git_history(
     depth: RepoDepth,
     config: &CoChangeConfig,
     repo_ignore_patterns: &[String],
-) -> CoChangeMap {
+) -> (CoChangeMap, MineOutcome) {
     let window_arg = config.window_commits.to_string();
     let Ok(mut child) = Command::new("git")
         .current_dir(repo_root)
         .args([
+            "-c",
+            "core.quotePath=false",
             "log",
             "--no-merges",
             "--name-only",
@@ -487,25 +507,30 @@ fn mine_git_history(
         .stderr(Stdio::null())
         .spawn()
     else {
-        return CoChangeMap {
-            head_sha: head_sha.to_owned(),
-            config_hash: config_hash.to_owned(),
-            is_shallow: depth.is_shallow(),
-            ..CoChangeMap::default()
-        };
+        return (
+            CoChangeMap {
+                head_sha: head_sha.to_owned(),
+                config_hash: config_hash.to_owned(),
+                is_shallow: depth.is_shallow(),
+                ..CoChangeMap::default()
+            },
+            MineOutcome::Failed,
+        );
     };
 
-    let mut map = child
-        .stdout
-        .take()
-        .map_or_else(CoChangeMap::default, |stdout| {
-            parse_git_log_stream(BufReader::new(stdout), config, repo_ignore_patterns)
-        });
-    let _ = child.wait();
+    let parsed = child.stdout.take().map(|stdout| {
+        parse_git_log_stream_checked(BufReader::new(stdout), config, repo_ignore_patterns)
+    });
+    let exited_ok = child.wait().is_ok_and(|status| status.success());
+    let (mut map, outcome) = match parsed {
+        Some(Ok(mined)) if exited_ok => (mined, MineOutcome::Complete),
+        Some(Ok(mined)) => (mined, MineOutcome::Failed),
+        Some(Err(_)) | None => (CoChangeMap::default(), MineOutcome::Failed),
+    };
     head_sha.clone_into(&mut map.head_sha);
     config_hash.clone_into(&mut map.config_hash);
     map.is_shallow = depth.is_shallow();
-    map
+    (map, outcome)
 }
 
 fn load_cached_map(

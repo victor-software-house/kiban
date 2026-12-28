@@ -240,7 +240,7 @@ pub(crate) fn run_arch_for_check(
         // and #L line-anchor checks.
         arch_cfg.detect_cycles = false;
         arch_cfg.cargo_features.severity = Severity::Off;
-        if arch_cfg.history.is_active() {
+        if arch_cfg.history.is_active() && !has_diff_ref {
             arch_cfg.drift.enabled = false;
             arch_cfg.reachability.enabled = false;
         }
@@ -302,16 +302,22 @@ pub(crate) fn run_arch_for_check(
 }
 
 fn build_evidence_diagnostic(arch_report: &ArchitectureReport) -> Diagnostic {
-    let detail = match arch_report.evidence.status {
-        EvidenceStatus::DegradedHistory => format!(
+    let parse_errors = arch_report.evidence.parse_errors.len();
+    let dynamic_imports = arch_report.evidence.unresolved_dynamic_imports.len();
+    let has_static_gaps = parse_errors > 0 || dynamic_imports > 0;
+    let has_history_gap = arch_report.history.evidence_status == EvidenceStatus::DegradedHistory;
+    let detail = match (has_static_gaps, has_history_gap) {
+        (true, true) => format!(
+            "{parse_errors} parse errors, {dynamic_imports} unresolved dynamic imports, and degraded git history ({} commit(s) observed, shallow={})",
+            arch_report.history.observed_commits, arch_report.history.is_shallow
+        ),
+        (false, true) => format!(
             "coverage gap: degraded git history ({} commit(s) observed, shallow={})",
             arch_report.history.observed_commits, arch_report.history.is_shallow
         ),
-        EvidenceStatus::Complete | EvidenceStatus::DegradedStatic => format!(
-            "{} parse errors, {} unresolved dynamic imports",
-            arch_report.evidence.parse_errors.len(),
-            arch_report.evidence.unresolved_dynamic_imports.len(),
-        ),
+        (_, false) => {
+            format!("{parse_errors} parse errors, {dynamic_imports} unresolved dynamic imports")
+        }
     };
     Diagnostic {
         rule_id: "arch/evidence".to_owned(),

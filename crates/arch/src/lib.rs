@@ -152,7 +152,9 @@ pub fn run_architecture_audit(
     );
     diagnostics.extend(history.diagnostics.iter().cloned());
     if history.evidence_status == EvidenceStatus::DegradedHistory {
-        graph.evidence.status = EvidenceStatus::DegradedHistory;
+        if graph.evidence.status == EvidenceStatus::Complete {
+            graph.evidence.status = EvidenceStatus::DegradedHistory;
+        }
         graph
             .evidence
             .degraded_checks
