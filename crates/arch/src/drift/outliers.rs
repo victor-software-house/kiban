@@ -14,7 +14,7 @@ use kiban_core::{
     plan::Severity,
 };
 use kiban_index::FileIndexEntry;
-use kiban_syntax::{Node, Parser};
+use kiban_syntax::{Node, Parser, path::is_test_path};
 use serde::{Deserialize, Serialize};
 
 use super::config::DriftConfig;
@@ -93,9 +93,27 @@ impl OutlierFinding {
 /// Extracts syntax context bags for every call site in `entries`.
 #[must_use]
 pub fn extract_call_site_bags(repo_root: &Path, entries: &[FileIndexEntry]) -> Vec<CallSiteBag> {
+    let cfg = DriftConfig {
+        include_tests: true,
+        ..DriftConfig::default()
+    };
+    extract_call_site_bags_for_config(repo_root, entries, &cfg)
+}
+
+/// Extracts syntax context bags for `entries`, skipping test files when
+/// `config.include_tests` is `false`.
+#[must_use]
+pub(crate) fn extract_call_site_bags_for_config(
+    repo_root: &Path,
+    entries: &[FileIndexEntry],
+    config: &DriftConfig,
+) -> Vec<CallSiteBag> {
     let mut parser = Parser::new();
     let mut bags = Vec::new();
     for entry in entries {
+        if !config.include_tests && is_test_path(&entry.path) {
+            continue;
+        }
         let Ok(source) = fs::read_to_string(repo_root.join(&entry.path)) else {
             continue;
         };
@@ -179,8 +197,14 @@ pub fn detect_call_site_outliers(
     bags: &[CallSiteBag],
     config: &DriftConfig,
 ) -> Vec<OutlierFinding> {
+    let ignored: BTreeSet<&str> = config.ignore_callees.iter().map(String::as_str).collect();
     let mut by_symbol: BTreeMap<&str, Vec<&CallSiteBag>> = BTreeMap::new();
     for bag in bags {
+        if (!config.include_tests && is_test_path(&bag.path))
+            || ignored.contains(bag.symbol.as_str())
+        {
+            continue;
+        }
         by_symbol.entry(bag.symbol.as_str()).or_default().push(bag);
     }
 
@@ -201,7 +225,7 @@ pub fn detect_call_site_outliers(
             continue;
         }
 
-        let dominant_tags = majority_tags(dominant, &owned);
+        let dominant_tags = majority_tags(dominant, &owned, config);
         let Some(&peer_idx) = dominant.first() else {
             continue;
         };
@@ -340,7 +364,7 @@ fn complete_link_distance(ci: &[usize], cj: &[usize], dists: &[Vec<Option<f64>>]
     Some(max_d)
 }
 
-fn majority_tags(cluster: &[usize], sites: &[CallSiteBag]) -> Vec<String> {
+fn majority_tags(cluster: &[usize], sites: &[CallSiteBag], config: &DriftConfig) -> Vec<String> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for &idx in cluster {
         if let Some(site) = sites.get(idx) {
@@ -352,16 +376,17 @@ fn majority_tags(cluster: &[usize], sites: &[CallSiteBag]) -> Vec<String> {
     let threshold = (cluster.len() * 4).div_ceil(5);
     let mut out: Vec<String> = counts
         .into_iter()
-        .filter(|(tag, count)| {
-            *count >= threshold
-                && (tag.starts_with("WRAP:")
-                    || tag.starts_with("USAGE:")
-                    || tag.starts_with("CONTEXT:"))
-        })
+        .filter(|(tag, count)| *count >= threshold && is_reportable_tag(tag, config))
         .map(|(tag, _)| tag.to_owned())
         .collect();
     out.sort();
     out
+}
+
+fn is_reportable_tag(tag: &str, config: &DriftConfig) -> bool {
+    let is_safety_guard = tag.starts_with("WRAP:") || tag == "CONTEXT:try";
+    let is_position_tag = tag.starts_with("USAGE:") || tag.starts_with("CONTEXT:");
+    is_safety_guard || (config.include_usage_position && is_position_tag)
 }
 
 fn collect_call_bags(root: Node<'_>, path: &str, source: &str, out: &mut Vec<CallSiteBag>) {
@@ -514,30 +539,38 @@ fn extract_callee_name(node: Node<'_>, bytes: &[u8]) -> Option<String> {
     (!clean.is_empty()).then_some(clean)
 }
 
+const USAGE_PATTERNS: &[(&[&str], &str)] = &[
+    (&["return"], "return"),
+    (&["assign", "let"], "assign"),
+    (&["argument"], "arg"),
+];
+
+const CONTEXT_PATTERNS: &[(&[&str], &str)] = &[
+    (&["if_", "if_statement"], "if"),
+    (&["for", "while", "loop"], "loop"),
+    (&["try", "catch"], "try"),
+    (&["match", "switch"], "match"),
+];
+
 fn classify_usage(parent_kind: &str) -> &'static str {
-    if parent_kind.contains("return") {
-        "return"
-    } else if parent_kind.contains("assign") || parent_kind.contains("let") {
-        "assign"
-    } else if parent_kind.contains("argument") {
-        "arg"
-    } else {
-        "call"
-    }
+    USAGE_PATTERNS
+        .iter()
+        .find_map(|&(needles, label)| {
+            needles
+                .iter()
+                .any(|needle| parent_kind.contains(needle))
+                .then_some(label)
+        })
+        .unwrap_or("call")
 }
 
 fn classify_context(kind: &str) -> Option<&'static str> {
-    if kind.contains("if_") || kind == "if_statement" {
-        Some("if")
-    } else if kind.contains("for") || kind.contains("while") || kind.contains("loop") {
-        Some("loop")
-    } else if kind.contains("try") || kind.contains("catch") {
-        Some("try")
-    } else if kind.contains("match") || kind.contains("switch") {
-        Some("match")
-    } else {
-        None
-    }
+    CONTEXT_PATTERNS.iter().find_map(|&(needles, label)| {
+        needles
+            .iter()
+            .any(|needle| kind.contains(needle))
+            .then_some(label)
+    })
 }
 
 fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {

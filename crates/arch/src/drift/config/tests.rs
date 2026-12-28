@@ -8,6 +8,9 @@ use super::{CustomResourceRule, DriftConfig};
 fn from_json_override_parses_valid_config_and_custom_resources() {
     let cfg = DriftConfig::from_json_override(&json!({
         "enabled": false,
+        "include_tests": true,
+        "include_usage_position": true,
+        "ignore_callees": ["custom_noop"],
         "min_sites": 3,
         "dominant_ratio": 0.9,
         "distance_threshold": 0.25,
@@ -27,6 +30,16 @@ fn from_json_override_parses_valid_config_and_custom_resources() {
     .expect("valid drift override");
 
     assert!(!cfg.enabled, "enabled override");
+    assert!(cfg.include_tests, "include_tests override");
+    assert!(
+        cfg.include_usage_position,
+        "include_usage_position override"
+    );
+    assert_eq!(
+        cfg.ignore_callees,
+        vec!["custom_noop".to_owned()],
+        "ignore_callees override"
+    );
     assert_eq!(cfg.min_sites, 3, "min_sites override");
     assert_eq!(
         cfg.dominant_ratio.to_bits(),
@@ -71,6 +84,22 @@ fn from_json_override_rejects_non_object_and_bad_json_shape() {
     };
     assert_eq!(format, "intent_drift override", "parse format label");
     assert!(!detail.is_empty(), "parse detail non-empty");
+
+    let cleared = DriftConfig::from_json_override(&json!({
+        "ignore_callees": {},
+        "custom_resources": {}
+    }))
+    .expect("empty Luau tables must clear list fields");
+    assert!(cleared.ignore_callees.is_empty(), "ignore_callees cleared");
+    assert!(
+        cleared.custom_resources.is_empty(),
+        "custom_resources cleared"
+    );
+
+    assert!(
+        DriftConfig::from_json_override(&json!({"ignore_callees": {"bad": 1}})).is_err(),
+        "non-empty object must still fail list deserialization"
+    );
 }
 
 #[rstest]

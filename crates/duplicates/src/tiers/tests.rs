@@ -141,3 +141,59 @@ fn tier3_matches_reordered_units_prunes_boilerplate_and_ranks_canonical() {
         "exported shared core copy with high fan-in must win"
     );
 }
+
+#[test]
+fn overlapping_same_file_spans_collapse_in_tier2_and_tier3_clusters() {
+    let make_frag = |digest: &str, start: usize, end: usize, lines: usize| DuplicateFragment {
+        language: "rust".to_owned(),
+        digest: digest.to_owned(),
+        span: Span {
+            line: start,
+            column: 1,
+            end_line: end,
+            end_column: 1,
+            byte_start: start * 40,
+            byte_end: end * 40,
+        },
+        tokens: 55,
+        lines,
+        tier: 1,
+        scope: Some("helper".to_owned()),
+        is_exported: false,
+        ast_shape: 7,
+        subtree_hashes: vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        stmt_hashes: vec![10, 20, 30, 40, 50],
+    };
+
+    // File A has three nested spans that link through File B.
+    let a_outer = make_frag("aaaa1111aaaa1111aaaa1111aaaa1111", 1, 12, 11);
+    let a_mid = make_frag("aaaa2222aaaa2222aaaa2222aaaa2222", 2, 11, 9);
+    let a_inner = make_frag("aaaa3333aaaa3333aaaa3333aaaa3333", 3, 10, 7);
+    let mut b_copy = make_frag("bbbb1111bbbb1111bbbb1111bbbb1111", 20, 31, 11);
+    b_copy.subtree_hashes = vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 99];
+    b_copy.stmt_hashes = vec![10, 20, 999, 30, 40, 50];
+
+    let cfg = DuplicateConfig::default();
+    let files = [
+        ("crates/a/src/lib.rs", &[a_outer, a_mid, a_inner][..]),
+        ("crates/b/src/lib.rs", &[b_copy][..]),
+    ];
+
+    let tier2 = detect_tier2_gapped(&files, &cfg, &BTreeMap::new());
+    assert_eq!(tier2.len(), 1, "one Tier-2 cluster expected");
+    assert_eq!(
+        tier2[0].occurrences.len(),
+        2,
+        "overlapping same-file Tier-2 spans must collapse to one maximal occurrence per file"
+    );
+    assert_eq!(tier2[0].occurrences[0].fragment.span.line, 1);
+
+    let tier3 = detect_tier3_near_miss(&files, &cfg, &BTreeMap::new());
+    assert_eq!(tier3.len(), 1, "one Tier-3 cluster expected");
+    assert_eq!(
+        tier3[0].occurrences.len(),
+        2,
+        "overlapping same-file Tier-3 spans must collapse to one maximal occurrence per file"
+    );
+    assert_eq!(tier3[0].occurrences[0].fragment.span.line, 1);
+}

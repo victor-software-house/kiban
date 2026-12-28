@@ -10,7 +10,10 @@ use std::{cmp::Ordering, collections::BTreeMap};
 use blake3::Hasher;
 use kiban_core::cache::DuplicateFragment;
 
-use crate::config::{CanonicalWeights, DuplicateConfig};
+use crate::{
+    config::{CanonicalWeights, DuplicateConfig},
+    index::drop_overlapping,
+};
 
 /// One site inside a clone group.
 #[derive(Debug, Clone, Copy)]
@@ -530,27 +533,28 @@ fn cluster_mst_edges<'a>(
             continue;
         }
         let mut occs = Vec::with_capacity(members.len());
-        let mut lang = "";
-        let mut hasher = Hasher::new();
-        hasher.update(&[tier]);
         for &(_, idx) in members {
             let Some(&(path, frag)) = units.get(idx) else {
                 continue;
             };
-            if lang.is_empty() {
-                lang = frag.language.as_str();
-            }
-            hasher.update(frag.digest.as_bytes());
             occs.push(CloneOccurrence {
                 path,
                 fragment: frag,
             });
         }
-        occs.sort_unstable_by(|a, b| {
-            a.path
-                .cmp(b.path)
-                .then_with(|| a.fragment.span.byte_start.cmp(&b.fragment.span.byte_start))
-        });
+        let occs = drop_overlapping(occs);
+        if occs.len() < config.warn_occurrences {
+            continue;
+        }
+        let mut lang = "";
+        let mut hasher = Hasher::new();
+        hasher.update(&[tier]);
+        for occ in &occs {
+            if lang.is_empty() {
+                lang = occ.fragment.language.as_str();
+            }
+            hasher.update(occ.fragment.digest.as_bytes());
+        }
         let max_tokens = occs.iter().map(|o| o.fragment.tokens).max().unwrap_or(0);
         let max_lines = occs.iter().map(|o| o.fragment.lines).max().unwrap_or(0);
         let hex = hasher.finalize().to_hex();

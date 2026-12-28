@@ -289,7 +289,7 @@ fn match_slice_against_candidate(
     dup_cfg: &DuplicateConfig,
 ) -> Option<usize> {
     let cand_path = cand.entry.path.as_str();
-    // Stage 1: Run kiban-duplicates across precomputed AST fragments.
+    // Run kiban-duplicates across precomputed AST fragments.
     if !slice.fragments.is_empty() && !cand.fragments.is_empty() {
         let files = [
             (slice.virtual_path.as_str(), slice.fragments.as_slice()),

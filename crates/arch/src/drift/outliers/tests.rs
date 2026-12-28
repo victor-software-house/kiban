@@ -149,3 +149,36 @@ fn wrapper_tag_scan_is_ascii_case_insensitive(#[case] snippet: &str, #[case] exp
     collect_wrapper_tags(snippet, &mut tags);
     assert!(tags.contains(expected), "tags={tags:?}");
 }
+
+#[rstest]
+#[case::skips_generic_stdlib_callee("iter", "src/client.rs", &["WRAP:error_check"], false, false, false, 0)]
+#[case::skips_test_paths_by_default("http_fetch", "crates/cli/tests/it/http.rs", &["WRAP:timeout"], false, false, false, 0)]
+#[case::skips_pure_usage_position_by_default("http_fetch", "src/client.rs", &["USAGE:call"], false, false, false, 0)]
+#[case::opt_in_usage_position_flags_outlier("http_fetch", "src/client.rs", &["USAGE:call"], false, true, false, 1)]
+#[case::opt_in_tests_flags_test_outlier("http_fetch", "crates/cli/tests/it/http.rs", &["WRAP:timeout"], true, false, false, 1)]
+#[case::clear_ignore_callees_allows_iter("iter", "src/client.rs", &["WRAP:error_check"], false, false, true, 1)]
+fn outlier_precision_filters_respect_defaults_and_overrides(
+    #[case] symbol: &str,
+    #[case] path: &str,
+    #[case] dominant_tags: &[&str],
+    #[case] include_tests: bool,
+    #[case] include_usage_position: bool,
+    #[case] clear_ignores: bool,
+    #[case] expected: usize,
+) {
+    let mut bags: Vec<CallSiteBag> = (1..=8)
+        .map(|idx| make_bag(symbol, path, idx * 4, dominant_tags))
+        .collect();
+    bags.push(make_bag(symbol, path, 99, &["USAGE:assign"]));
+
+    let mut cfg = DriftConfig {
+        include_tests,
+        include_usage_position,
+        ..DriftConfig::default()
+    };
+    if clear_ignores {
+        cfg.ignore_callees.clear();
+    }
+    let outliers = detect_call_site_outliers(&bags, &cfg);
+    assert_eq!(outliers.len(), expected, "outliers={outliers:?}");
+}

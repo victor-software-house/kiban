@@ -9,7 +9,7 @@ use std::{
 
 use kiban_core::diagnostic::Span;
 use kiban_index::FileIndexEntry;
-use kiban_syntax::{Node, Parser};
+use kiban_syntax::{Node, Parser, path::is_test_path};
 use serde::{Deserialize, Serialize};
 
 use super::config::DriftConfig;
@@ -58,6 +58,9 @@ pub fn extract_resource_footprints(
     let mut parser = Parser::new();
     let mut footprints = Vec::new();
     for entry in entries {
+        if !config.include_tests && is_test_path(&entry.path) {
+            continue;
+        }
         let Ok(source) = fs::read_to_string(repo_root.join(&entry.path)) else {
             continue;
         };

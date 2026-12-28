@@ -48,7 +48,7 @@ pub fn analyze_intent_drift(
     if !config.enabled {
         return DriftReport::default();
     }
-    let bags = extract_call_site_bags(repo_root, entries);
+    let bags = outliers::extract_call_site_bags_for_config(repo_root, entries, config);
     let outliers = detect_call_site_outliers(&bags, config);
 
     let footprints = extract_resource_footprints(repo_root, entries, config);

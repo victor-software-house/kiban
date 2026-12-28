@@ -175,16 +175,23 @@ const PRIMITIVE_TYPES: &[&str] = &[
 ];
 
 fn is_reexportable_module_path(path: Node<'_>, source: &[u8]) -> bool {
-    !matches!(path.kind(), "generic_type" | "bracketed_type")
-        && path
-            .utf8_text(source)
-            .ok()
-            .and_then(|raw| raw.trim().rsplit("::").next())
-            .is_some_and(|seg| {
-                !seg.is_empty()
-                    && !seg.starts_with(|ch: char| ch.is_ascii_uppercase())
-                    && !PRIMITIVE_TYPES.contains(&seg)
-            })
+    !matches!(
+        path.kind(),
+        "generic_type" | "bracketed_type" | "primitive_type"
+    ) && path
+        .utf8_text(source)
+        .ok()
+        .map(str::trim)
+        .and_then(|raw| raw.rsplit("::").next().map(|seg| (raw, seg)))
+        .is_some_and(|(raw, seg)| {
+            let is_primitive_target = PRIMITIVE_TYPES.contains(&seg)
+                && (!raw.contains("::")
+                    || raw.contains("::primitive::")
+                    || raw.starts_with("primitive::"));
+            !seg.is_empty()
+                && !seg.starts_with(|ch: char| ch.is_ascii_uppercase())
+                && !is_primitive_target
+        })
 }
 
 fn unwrap_forwarding_call(body: Node<'_>) -> Option<Node<'_>> {

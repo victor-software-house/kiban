@@ -1,6 +1,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 //! Module rules, cycle breakers, matrix views, containment, and `#L` checks.
 
+mod assets;
 pub mod config;
 pub mod containment;
 pub mod contracts;

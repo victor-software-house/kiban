@@ -1,3 +1,4 @@
+use indoc::indoc;
 use kiban_index::{IndexConfig, WorkspaceIndex, extract_file_entry};
 use kiban_syntax::{Parser, lang::Language};
 
@@ -135,5 +136,61 @@ fn csr_dangling_nodes_preserve_probability_mass_and_hoist_picks_lowest_shared() 
         hoist.as_deref(),
         Some("crates/core"),
         "lowest shared non-cyclic crate selected for hoisting"
+    );
+}
+
+#[test]
+fn blast_radius_respects_visibility_language_and_overdefined_symbols() {
+    let mut index = WorkspaceIndex::new();
+    parse_and_insert(
+        &mut index,
+        "crates/engine/src/hygiene.rs",
+        indoc! {"
+            fn emit_diag() {}
+            pub fn new() {}
+        "},
+    );
+    parse_and_insert(
+        &mut index,
+        "crates/engine/src/rules.rs",
+        indoc! {"
+            pub fn run_engine_rules() { emit_diag(); }
+            pub fn new() {}
+        "},
+    );
+    // Other crate defines its own `new()` and names `emit_diag()`.
+    parse_and_insert(
+        &mut index,
+        "crates/arch/src/other.rs",
+        "pub fn unrelated_arch() { new(); emit_diag(); }",
+    );
+
+    // Luau config files must not link to Rust files.
+    let mut luau_parser = Parser::new();
+    luau_parser
+        .set_language(&Language::Luau.grammar())
+        .expect("luau grammar");
+    let luau_src = "local x = run_engine_rules()\n";
+    let luau_tree = luau_parser.parse(luau_src, None).expect("parse luau");
+    let _ = index.upsert_entry(extract_file_entry(
+        ".kiban/init.luau",
+        Language::Luau,
+        &luau_tree,
+        luau_src.as_bytes(),
+        &IndexConfig::default(),
+    ));
+
+    let graph = ReferenceGraph::build(&index, &MapConfig::default(), &[]);
+    let report = graph.blast_radius("crates/engine/src/hygiene.rs", "emit_diag", 3);
+
+    assert_eq!(
+        report.direct_callers,
+        vec!["crates/engine/src/rules.rs".to_owned()],
+        "private symbol blast radius stays within its crate"
+    );
+    assert!(
+        report.indirect_callers.is_empty(),
+        "unrelated crates and Luau files must not leak into indirect callers: {:?}",
+        report.indirect_callers
     );
 }

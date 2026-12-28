@@ -268,6 +268,15 @@ use crate::common::{Fixture, ReportExt as _, render_diagnostics};
     "rust/no-passthrough-wrapper",
     Some(Severity::Error)
 )]
+#[case::no_passthrough_wrapper_module_named_like_primitive(
+    indoc! {"
+        pub fn from_utf8(v: &[u8]) -> Result<&str, std::str::Utf8Error> {
+            std::str::from_utf8(v)
+        }
+    "},
+    "rust/no-passthrough-wrapper",
+    Some(Severity::Error)
+)]
 #[case::no_passthrough_wrapper_async_return(
     indoc! {"
         pub(crate) async fn load(id: u64) -> u64 {
@@ -290,6 +299,7 @@ use crate::common::{Fixture, ReportExt as _, render_diagnostics};
         pub fn default() -> Thing { Thing::default() }
         pub fn new() -> Vec<u8> { Vec::<u8>::new() }
         pub fn max(a: u32, b: u32) -> u32 { u32::max(a, b) }
+        pub fn min(a: u32, b: u32) -> u32 { core::primitive::u32::min(a, b) }
         impl S {
             pub fn method(x: i32) -> i32 { inner::method(x) }
         }

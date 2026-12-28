@@ -3,9 +3,13 @@
 #[cfg(test)]
 mod tests;
 
+use std::sync::LazyLock;
+
 use kiban_core::{define_overlay_struct, error::KibanError, plan::Severity};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
+
+use crate::assets::DEFAULT_IGNORE_CALLEES_TOML;
 
 /// Default minimum callers before outlier checks run on a symbol.
 pub const DEFAULT_MIN_SITES: usize = 5;
@@ -34,11 +38,37 @@ pub struct CustomResourceRule {
     pub default_name: Option<String>,
 }
 
+/// Default generic callee names excluded from `arch/drift/outlier-call`.
+#[derive(Debug, Deserialize)]
+struct DefaultIgnoreCalleesFile {
+    callees: Vec<String>,
+}
+
+static DEFAULT_IGNORE_CALLEES: LazyLock<Vec<String>> = LazyLock::new(|| {
+    toml::from_str::<DefaultIgnoreCalleesFile>(DEFAULT_IGNORE_CALLEES_TOML)
+        .map_or_default(|parsed| parsed.callees)
+});
+
+/// Returns the default generic stdlib/collection callees skipped by
+/// `arch/drift/outlier-call`.
+#[must_use]
+pub fn default_ignore_callees() -> Vec<String> {
+    DEFAULT_IGNORE_CALLEES.clone()
+}
+
 define_overlay_struct! {
     /// Configurable thresholds and rules for intent-drift checks.
     pub struct DriftConfig / DriftOverlay {
         /// Master toggle for intent-drift checks.
         pub enabled: bool => bool = true,
+        /// Include unit/integration test files in drift checks (`default = false`).
+        pub include_tests: bool => bool = false,
+        /// Include pure syntactic position tags (`USAGE:*`, non-`try` `CONTEXT:*`)
+        /// in `arch/drift/outlier-call` (`default = false`, safety/guard tags only).
+        pub include_usage_position: bool => bool = false,
+        /// Callee names ignored by `arch/drift/outlier-call` (defaults loaded from
+        /// `default_ignore_callees.toml`; set `{}` to disable).
+        pub ignore_callees: Vec<String> => Vec<String> = default_ignore_callees(),
         /// Minimum callers before outlier checks run (`default = 5`).
         pub min_sites: usize => usize = DEFAULT_MIN_SITES,
         /// Minimum share held by the dominant cluster (`default = 0.80`).
@@ -81,7 +111,8 @@ impl DriftConfig {
                 "`intent_drift` override must be a table".to_owned(),
             ));
         }
-        let overlay: DriftOverlay = serde_json::from_value(val.clone())
+        let normalized = normalize_empty_luau_lists(val, &["ignore_callees", "custom_resources"]);
+        let overlay: DriftOverlay = serde_json::from_value(normalized)
             .map_err(|err| KibanError::parse("intent_drift override", err))?;
         let cfg = self.with_overlay(overlay);
         cfg.validate()?;
@@ -123,4 +154,20 @@ impl DriftConfig {
             _ => Ok(()),
         }
     }
+}
+
+/// Converts empty Luau tables (`{}`) on list fields into empty JSON arrays so
+/// `ignore_callees = {}` and `custom_resources = {}` deserialize cleanly.
+fn normalize_empty_luau_lists(val: &Value, list_fields: &[&str]) -> Value {
+    let mut cloned = val.clone();
+    if let Some(obj) = cloned.as_object_mut() {
+        for &field in list_fields {
+            if let Some(slot) = obj.get_mut(field)
+                && slot.as_object().is_some_and(Map::is_empty)
+            {
+                *slot = Value::Array(Vec::new());
+            }
+        }
+    }
+    cloned
 }
