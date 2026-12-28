@@ -33,7 +33,10 @@ pub(crate) use self::extract_file::{
     ExtractFileCliOutcome, execute_extract_file_plan, run_extract_file_cmd,
 };
 use crate::{
-    cli::{CliOutput, RefactorArgs, RefactorSubcommand, RewriteArgs, resolve_root, usage_error},
+    cli::{
+        CliOutput, DynamicGrammarArgs, RefactorArgs, RefactorSubcommand, RewriteArgs, resolve_root,
+        usage_error,
+    },
     commands::{
         index_cache::{load_or_refresh_index, load_plan_or_default},
         lsp_bridge::{enrich_refactor_outcome, open_cli_bridge},
@@ -73,6 +76,7 @@ pub(crate) fn run_refactor_cmd(args: RefactorArgs) -> Result<CliOutput> {
                 dry_run: !args.apply,
                 min_confidence: args.min_confidence,
                 no_auto_parens: false,
+                grammars: DynamicGrammarArgs::default(),
             });
         }
         (Some(_), None) | (None, Some(_)) => {
@@ -244,20 +248,23 @@ fn collect_workspace_fragments(
     let mut fragments_by_file = Vec::new();
 
     for entry in index.entries() {
+        let Some(builtin) = entry.lang.as_builtin() else {
+            continue;
+        };
         let abs_path = repo_root.join(&entry.path);
         let Ok(text) = fs::read_to_string(&abs_path) else {
             continue;
         };
-        if parser.set_language(&entry.lang.grammar()).is_err() {
+        if parser.set_language(&builtin.grammar()).is_err() {
             continue;
         }
         if let Some(tree) = parser.parse(&text, None) {
-            let frags = extract_fragments(&entry.path, entry.lang, &tree, text.as_bytes(), dup_cfg);
+            let frags = extract_fragments(&entry.path, builtin, &tree, text.as_bytes(), dup_cfg);
             if !frags.is_empty() {
                 fragments_by_file.push((entry.path.clone(), frags));
             }
         }
-        sources.insert(entry.path.clone(), (entry.lang, text));
+        sources.insert(entry.path.clone(), (builtin, text));
     }
 
     (sources, fragments_by_file)

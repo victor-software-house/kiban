@@ -11,9 +11,10 @@ use kiban_core::{
 };
 use kiban_syntax::{
     Parser,
+    dynamic::{DynamicGrammarRegistry, LoadedDynamicGrammar},
     generated::{GeneratedFilterConfig, classify_generated},
-    ignore::{apply_suppressions_with_config, collect_suppressions_with_config},
-    lang::Language,
+    ignore::{apply_suppressions_with_config, collect_suppressions_with_syntax},
+    lang::{Language, LanguageId},
 };
 
 use super::{
@@ -53,6 +54,32 @@ pub fn evaluate_in_process_buffer(
     source: &str,
     selectors: &[Selector],
 ) -> Result<Vec<Diagnostic>, KibanError> {
+    evaluate_in_process_buffer_with_grammars(
+        repo_root,
+        plan,
+        rules,
+        &DynamicGrammarRegistry::empty(),
+        rel_path,
+        source,
+        selectors,
+    )
+}
+
+/// Runs in-process Tree-sitter and native policy checks on one buffer using
+/// both built-in languages and any dynamic grammars loaded in `registry`.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] if a grammar or internal regex fails to load.
+pub fn evaluate_in_process_buffer_with_grammars(
+    repo_root: &Path,
+    plan: &Plan,
+    rules: &CompiledRules,
+    registry: &DynamicGrammarRegistry,
+    rel_path: &str,
+    source: &str,
+    selectors: &[Selector],
+) -> Result<Vec<Diagnostic>, KibanError> {
     let duplicate_runner = DuplicateRunner::from_plan(plan, selectors)?;
     let strip_dup_ignores = is_duplicates_enabled(plan);
     let disable_cfg = effective_disable_from_plan(plan);
@@ -61,6 +88,7 @@ pub fn evaluate_in_process_buffer(
     let organize_severity = if plan.is_strict() { Severity::Error } else { Severity::Warn };
     let mut diagnostics = evaluate_tree_sitter_buffer(
         rules,
+        registry,
         duplicate_runner.as_ref(),
         if strip_dup_ignores {
             DuplicateIgnoreMode::StripCrossFile
@@ -152,8 +180,10 @@ pub fn format_buffer(
     }
 
     let disabled_organize = OrganizeImportsConfig::default();
+    let empty_registry = DynamicGrammarRegistry::empty();
     let diags = evaluate_tree_sitter_buffer(
         rules,
+        &empty_registry,
         None,
         DuplicateIgnoreMode::KeepAll,
         &disable_cfg,
@@ -211,8 +241,10 @@ pub fn format_buffer_with_adapters(
     }
 
     let disabled_organize = OrganizeImportsConfig::default();
+    let empty_registry = DynamicGrammarRegistry::empty();
     let diags = evaluate_tree_sitter_buffer(
         rules,
+        &empty_registry,
         None,
         DuplicateIgnoreMode::KeepAll,
         &disable_cfg,
@@ -248,10 +280,11 @@ enum DuplicateIgnoreMode {
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "single-buffer evaluation passes explicit rule, filter, and selector context"
+    reason = "single-buffer evaluation passes explicit rule, grammar, filter, and selector context"
 )]
 fn evaluate_tree_sitter_buffer(
     rules: &CompiledRules,
+    registry: &DynamicGrammarRegistry,
     duplicate_runner: Option<&DuplicateRunner>,
     dup_ignores: DuplicateIgnoreMode,
     disable_cfg: &DisableConfig,
@@ -270,13 +303,18 @@ fn evaluate_tree_sitter_buffer(
                 rel_path,
                 source,
                 rules,
+                registry,
                 duplicate_runner,
                 organize_cfg,
                 selectors,
             )
         })
         .flatten()
-        .and_then(|lang| lang.try_grammar().map(|grammar| (lang, grammar)))
+        .and_then(|lang| {
+            registry
+                .language_for_id(&lang)
+                .map(|grammar| (lang, grammar))
+        })
     else {
         return Ok(Vec::new());
     };
@@ -287,11 +325,14 @@ fn evaluate_tree_sitter_buffer(
     let tree = parser
         .parse(bytes, None)
         .ok_or_else(|| KibanError::operation("tree-sitter parse", rel_path))?;
-    let mut suppressions = collect_suppressions_with_config(rel_path, &tree, bytes, disable_cfg);
-    let mut raw_diags = rules.evaluate_tree(lang, rel_path, &tree, bytes);
+    let syntax = registry.comment_syntax_for(&lang);
+    let mut suppressions =
+        collect_suppressions_with_syntax(rel_path, &tree, bytes, disable_cfg, syntax);
+    let mut raw_diags = rules.evaluate_tree_for_id(&lang, rel_path, &tree, bytes);
     if organize_cfg.enabled
+        && let LanguageId::Builtin(builtin) = lang
         && let Some(outcome) =
-            organize_imports_in_tree(lang, rel_path, &tree, source, organize_cfg)?
+            organize_imports_in_tree(builtin, rel_path, &tree, source, organize_cfg)?
     {
         raw_diags.push(organize_imports_diagnostic(
             rel_path,
@@ -301,7 +342,12 @@ fn evaluate_tree_sitter_buffer(
         ));
     }
     if let Some(runner) = duplicate_runner {
-        let mut dup_diags = runner.detect_buffer(rel_path, lang, &tree, bytes);
+        let mut dup_diags = match &lang {
+            LanguageId::Builtin(builtin) => runner.detect_buffer(rel_path, *builtin, &tree, bytes),
+            LanguageId::Dynamic(name) => registry.get(name).map_or_else(Vec::new, |loaded| {
+                runner.detect_buffer_dynamic(rel_path, loaded, &tree, bytes)
+            }),
+        };
         dup_diags.retain(|diag| {
             !suppressions.entries.iter().any(|entry| {
                 entry.covers_line(diag.span.line)
@@ -325,37 +371,55 @@ fn detect_buffer_language(
     rel_path: &str,
     source: &str,
     rules: &CompiledRules,
+    registry: &DynamicGrammarRegistry,
     duplicate_runner: Option<&DuplicateRunner>,
     organize_cfg: &OrganizeImportsConfig,
     selectors: &[Selector],
-) -> Option<Language> {
+) -> Option<LanguageId> {
     let path = Path::new(rel_path);
     let organize_active = organize_cfg.enabled
         && (selectors.is_empty()
             || selectors
                 .iter()
                 .any(|sel| sel.matches_id(ORGANIZE_IMPORTS_RULE)));
-    if let Some(lang) = Language::from_path(path) {
-        let active = rules.may_match_selectors(lang, selectors)
-            || duplicate_runner.is_some_and(|runner| runner.accepts(lang, rel_path))
-            || (organize_active
-                && matches!(
-                    lang,
-                    Language::TypeScript
-                        | Language::Tsx
-                        | Language::Rust
-                        | Language::Go
-                        | Language::Swift
-                        | Language::Luau
-                ));
-        return active.then_some(lang);
+    let detected = Language::from_path(path)
+        .map(LanguageId::Builtin)
+        .or_else(|| {
+            registry
+                .detect_path(path)
+                .map(LoadedDynamicGrammar::language_id)
+        });
+
+    if let Some(lang_id) = detected {
+        let active = match &lang_id {
+            LanguageId::Builtin(lang) => {
+                rules.may_match_selectors_for_id(&lang_id, selectors)
+                    || duplicate_runner.is_some_and(|runner| runner.accepts(*lang, rel_path))
+                    || (organize_active
+                        && matches!(
+                            lang,
+                            Language::TypeScript
+                                | Language::Tsx
+                                | Language::Rust
+                                | Language::Go
+                                | Language::Swift
+                                | Language::Luau
+                        ))
+            }
+            LanguageId::Dynamic(_) => {
+                rules.may_match_selectors_for_id(&lang_id, selectors)
+                    || duplicate_runner.is_some_and(|runner| runner.accepts_dynamic_path(rel_path))
+            }
+        };
+        return active.then_some(lang_id);
     }
-    let bash_needed = rules.may_match_selectors(Language::Bash, selectors)
-        || duplicate_runner.is_some_and(|runner| runner.accepts(Language::Bash, rel_path));
-    if path.extension().is_some() || !bash_needed {
-        return None;
-    }
-    Language::from_shebang(source.as_bytes())
+
+    let bash_needed = path.extension().is_none()
+        && (rules.may_match_selectors(Language::Bash, selectors)
+            || duplicate_runner.is_some_and(|runner| runner.accepts(Language::Bash, rel_path)));
+    bash_needed
+        .then(|| Language::from_shebang(source.as_bytes()).map(LanguageId::Builtin))
+        .flatten()
 }
 
 fn script_mode_for_path(repo_root: &Path, rel_path: &str, source: &str) -> ScriptMode {

@@ -89,6 +89,8 @@ pub mod phase1 {
     pub const ORGANIZE_IMPORTS: &str = "organize_imports";
     /// Global `task_queue { ... }`.
     pub const TASK_QUEUE: &str = "task_queue";
+    /// Global `grammars { ... }`.
+    pub const GRAMMARS: &str = "grammars";
 
     /// Keys accepted by `RepoSpec`.
     pub mod repo {
@@ -338,6 +340,39 @@ pub mod phase1 {
         /// Optional Phase-2 Luau resolver callback returning task rows.
         pub const RESOLVE: &str = "resolve";
     }
+
+    /// Keys accepted by `GrammarsSpec` and `DynamicGrammarSpec`.
+    pub mod grammars {
+        /// Ordered local directories searched for dynamic grammar libraries.
+        pub const SEARCH_PATHS: &str = "search_paths";
+        /// Map of dynamic language IDs to grammar specs.
+        pub const DYNAMIC: &str = "dynamic";
+        /// Audit level when a configured library file is missing.
+        pub const ON_MISSING: &str = "on_missing";
+        /// Audit level when a loaded grammar exports an unsupported ABI.
+        pub const ON_ABI_MISMATCH: &str = "on_abi_mismatch";
+        /// Disables dynamic grammar loading when `true`.
+        pub const DISABLE_DYNAMIC: &str = "disable_dynamic";
+        /// Explicit file path, filename, or platform map for a grammar library.
+        pub const LIBRARY: &str = "library";
+        /// Exported C symbol name (defaults to `tree_sitter_<lang_id>`).
+        pub const SYMBOL: &str = "symbol";
+        /// File extensions matched by a dynamic grammar.
+        pub const EXTENSIONS: &str = "extensions";
+        /// Exact basenames matched by a dynamic grammar.
+        pub const FILENAMES: &str = "filenames";
+        /// Optional hex SHA-256 hash verified before opening the library.
+        pub const SHA256: &str = "sha256";
+        /// Statement container node kinds for clones and indexing.
+        pub const STATEMENT_CONTAINERS: &str = "statement_containers";
+        /// Single-line comment prefixes for inline disables.
+        pub const COMMENT_PREFIXES: &str = "comment_prefixes";
+        /// Punctuation or delimiter node kinds zero-weighted in clones.
+        pub const DELIMITER_KINDS: &str = "delimiter_kinds";
+        /// Comment or trivia node kinds ignored in clones and scanned for
+        /// inline disables.
+        pub const IGNORE_NODE_KINDS: &str = "ignore_node_kinds";
+    }
 }
 
 /// Phase 2 host globals, methods, and payload keys.
@@ -576,6 +611,11 @@ pub const PHASE1_FUNCTIONS: &[LuauFunctionDecl] = &[
     LuauFunctionDecl {
         name: phase1::TASK_QUEUE,
         params: "spec: TaskQueueSpec",
+        returns: "()",
+    },
+    LuauFunctionDecl {
+        name: phase1::GRAMMARS,
+        params: "spec: GrammarsSpec",
         returns: "()",
     },
 ];

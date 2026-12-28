@@ -3,13 +3,20 @@
 #[cfg(test)]
 mod tests;
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use kiban_core::{
     error::KibanError,
     plan::{ByteEdit, EditPlan, FileEditPlan},
 };
-use kiban_syntax::{Parser, lang::Language};
+use kiban_syntax::{
+    Parser,
+    dynamic::DynamicGrammarRegistry,
+    lang::{Language, LanguageId},
+};
 
 use crate::{
     config::StmConfig,
@@ -57,23 +64,48 @@ pub fn render_rewrite(
     config: &StmConfig,
     transform_luau: Option<&str>,
 ) -> Result<RenderedRewrite, KibanError> {
+    render_rewrite_with_registry(
+        &LanguageId::Builtin(lang),
+        &DynamicGrammarRegistry::empty(),
+        replacement_template,
+        captures,
+        config,
+        transform_luau,
+    )
+}
+
+/// Renders `replacement_template` for one match using any built-in or dynamic
+/// grammar resolved from `registry`.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] when an optional Luau `transform` hook fails.
+pub fn render_rewrite_with_registry(
+    lang: &LanguageId,
+    registry: &DynamicGrammarRegistry,
+    replacement_template: &str,
+    captures: &BTreeMap<String, CaptureSpan>,
+    config: &StmConfig,
+    transform_luau: Option<&str>,
+) -> Result<RenderedRewrite, KibanError> {
     let text = match transform_luau {
         Some(luau_body) => {
             eval_luau_transform(luau_body, captures, config.luau_predicate_timeout_ms)?
         }
-        None => render_template_text(lang, replacement_template, captures, config),
+        None => render_template_text(lang, registry, replacement_template, captures, config),
     };
-    let confidence = if parses_cleanly(lang, &text) { 0.95 } else { 0.50 };
+    let confidence = if parses_cleanly(lang, registry, &text) { 0.95 } else { 0.50 };
     Ok(RenderedRewrite { text, confidence })
 }
 
 fn render_template_text(
-    lang: Language,
+    lang: &LanguageId,
+    registry: &DynamicGrammarRegistry,
     replacement_template: &str,
     captures: &BTreeMap<String, CaptureSpan>,
     config: &StmConfig,
 ) -> String {
-    let (single_sigil, variadic_sigil) = config.sigils_for(lang);
+    let (single_sigil, variadic_sigil) = config.sigils_for_id(lang);
     let (plain, placements) = substitute_with_spans(
         replacement_template,
         single_sigil,
@@ -91,7 +123,7 @@ fn render_template_text(
         .enumerate()
         .filter(|(_, placement)| {
             !placement.is_variadic
-                && !capture_stays_intact(lang, &plain, placement.start, placement.end)
+                && !capture_stays_intact(lang, registry, &plain, placement.start, placement.end)
         })
         .map(|(slot_idx, _)| slot_idx)
         .collect();
@@ -110,6 +142,76 @@ fn render_template_text(
     }
 }
 
+/// Parameters controlling rewrite plan generation for a built-in or dynamic
+/// language grammar.
+#[derive(Debug, Clone)]
+pub struct DynamicRewriteRequest<'a> {
+    /// Stable rule or rewrite plan ID.
+    pub id: &'a str,
+    /// Human-readable summary of the rewrite.
+    pub summary: &'a str,
+    /// Target language identifier (built-in or dynamic).
+    pub lang: &'a LanguageId,
+    /// Repository-relative file path.
+    pub file_path: &'a Path,
+    /// Replacement template (using `$VAR` / `$$$ARGS` or configured sigils).
+    pub replacement_template: &'a str,
+    /// Optional pure Luau transform body overriding template rendering.
+    pub transform_luau: Option<&'a str>,
+}
+
+trait RewriteParams {
+    fn id(&self) -> &str;
+    fn summary(&self) -> &str;
+    fn file_path(&self) -> &Path;
+    fn replacement_template(&self) -> &str;
+    fn transform_luau(&self) -> Option<&str>;
+}
+
+impl RewriteParams for RewriteRequest<'_> {
+    fn id(&self) -> &str {
+        self.id
+    }
+
+    fn summary(&self) -> &str {
+        self.summary
+    }
+
+    fn file_path(&self) -> &Path {
+        &self.file_path
+    }
+
+    fn replacement_template(&self) -> &str {
+        self.replacement_template
+    }
+
+    fn transform_luau(&self) -> Option<&str> {
+        self.transform_luau
+    }
+}
+
+impl RewriteParams for DynamicRewriteRequest<'_> {
+    fn id(&self) -> &str {
+        self.id
+    }
+
+    fn summary(&self) -> &str {
+        self.summary
+    }
+
+    fn file_path(&self) -> &Path {
+        self.file_path
+    }
+
+    fn replacement_template(&self) -> &str {
+        self.replacement_template
+    }
+
+    fn transform_luau(&self) -> Option<&str> {
+        self.transform_luau
+    }
+}
+
 /// Builds an [`EditPlan`] for non-overlapping matches in one file.
 ///
 /// # Errors
@@ -117,6 +219,40 @@ fn render_template_text(
 /// Fails with [`KibanError`] when rewrite or edit checks fail.
 pub fn build_edit_plan_for_file(
     request: &RewriteRequest<'_>,
+    original: &str,
+    matches: &[MatchResult],
+    config: &StmConfig,
+) -> Result<EditPlan, KibanError> {
+    build_edit_plan_inner(
+        request,
+        &LanguageId::Builtin(request.lang),
+        &DynamicGrammarRegistry::empty(),
+        original,
+        matches,
+        config,
+    )
+}
+
+/// Builds an [`EditPlan`] for non-overlapping matches in one file using any
+/// built-in or dynamically loaded grammar from `registry`.
+///
+/// # Errors
+///
+/// Fails with [`KibanError`] when rewrite or edit checks fail.
+pub fn build_edit_plan_for_file_with_registry(
+    request: &DynamicRewriteRequest<'_>,
+    registry: &DynamicGrammarRegistry,
+    original: &str,
+    matches: &[MatchResult],
+    config: &StmConfig,
+) -> Result<EditPlan, KibanError> {
+    build_edit_plan_inner(request, request.lang, registry, original, matches, config)
+}
+
+fn build_edit_plan_inner(
+    request: &dyn RewriteParams,
+    lang: &LanguageId,
+    registry: &DynamicGrammarRegistry,
     original: &str,
     matches: &[MatchResult],
     config: &StmConfig,
@@ -136,12 +272,13 @@ pub fn build_edit_plan_for_file(
         if matched.byte_start < cursor {
             continue;
         }
-        let rendered = render_rewrite(
-            request.lang,
-            request.replacement_template,
+        let rendered = render_rewrite_with_registry(
+            lang,
+            registry,
+            request.replacement_template(),
             &matched.captures,
             config,
-            request.transform_luau,
+            request.transform_luau(),
         )?;
         min_conf = min_conf.min(rendered.confidence);
         edits.push(ByteEdit {
@@ -156,15 +293,15 @@ pub fn build_edit_plan_for_file(
         Vec::new()
     } else {
         vec![FileEditPlan::new(
-            request.file_path.clone(),
+            request.file_path().to_path_buf(),
             original,
             edits,
         )?]
     };
 
     Ok(EditPlan {
-        id: request.id.to_owned(),
-        summary: request.summary.to_owned(),
+        id: request.id().to_owned(),
+        summary: request.summary().to_owned(),
         confidence: if files.is_empty() { 1.0 } else { min_conf },
         files,
         evidence: None,
@@ -263,15 +400,15 @@ fn scan_upper_name(bytes: &[u8], start: usize) -> usize {
     len
 }
 
-fn parser_for_lang(lang: Language) -> Option<Parser> {
-    let grammar = lang.try_grammar()?;
+fn parser_for_lang(lang: &LanguageId, registry: &DynamicGrammarRegistry) -> Option<Parser> {
+    let grammar = registry.language_for_id(lang)?;
     let mut parser = Parser::new();
     parser.set_language(&grammar).ok()?;
     Some(parser)
 }
 
-fn parses_cleanly(lang: Language, snippet: &str) -> bool {
-    let Some(mut parser) = parser_for_lang(lang) else {
+fn parses_cleanly(lang: &LanguageId, registry: &DynamicGrammarRegistry, snippet: &str) -> bool {
+    let Some(mut parser) = parser_for_lang(lang, registry) else {
         return false;
     };
     wrap_snippet_for_lang(lang, snippet)
@@ -284,11 +421,17 @@ fn parses_cleanly(lang: Language, snippet: &str) -> bool {
 }
 
 /// Checks if `[cap_start..cap_end]` in `rendered` still parses as one node.
-fn capture_stays_intact(lang: Language, rendered: &str, cap_start: usize, cap_end: usize) -> bool {
+fn capture_stays_intact(
+    lang: &LanguageId,
+    registry: &DynamicGrammarRegistry,
+    rendered: &str,
+    cap_start: usize,
+    cap_end: usize,
+) -> bool {
     if cap_start >= cap_end {
         return true;
     }
-    parser_for_lang(lang).is_none_or(|mut parser| {
+    parser_for_lang(lang, registry).is_none_or(|mut parser| {
         wrap_snippet_for_lang(lang, rendered)
             .into_iter()
             .find_map(|(wrapped, base_offset, _)| {

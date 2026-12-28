@@ -1,0 +1,48 @@
+---
+source: crates/cli/tests/it/dynamic_grammars.rs
+expression: tree_text
+---
+program [0..246]
+  comment [0..57] "-- kiban-disable-next-line sql/select-star -- legacy view"
+  statement [58..86]
+    identifier [58..64] "SELECT"
+    star [65..66] "*"
+    identifier [67..71] "FROM"
+    identifier [72..85] "archive_users"
+    ; [85..86] ";"
+  statement [87..128]
+    identifier [87..93] "SELECT"
+    identifier [94..96] "id"
+    , [96..97] ","
+    identifier [98..103] "email"
+    , [103..104] ","
+    identifier [105..109] "role"
+    identifier [110..114] "FROM"
+    identifier [115..127] "active_users"
+    ; [127..128] ";"
+  statement [129..174]
+    identifier [129..135] "SELECT"
+    identifier [136..138] "id"
+    , [138..139] ","
+    identifier [140..145] "title"
+    , [145..146] ","
+    identifier [147..152] "owner"
+    identifier [153..157] "FROM"
+    identifier [158..173] "active_projects"
+    ; [173..174] ";"
+  statement [175..218]
+    identifier [175..181] "SELECT"
+    identifier [182..184] "id"
+    , [184..185] ","
+    identifier [186..191] "label"
+    , [191..192] ","
+    identifier [193..199] "status"
+    identifier [200..204] "FROM"
+    identifier [205..217] "active_tasks"
+    ; [217..218] ";"
+  statement [219..245]
+    identifier [219..225] "SELECT"
+    star [226..227] "*"
+    identifier [228..232] "FROM"
+    identifier [233..244] "live_orders"
+    ; [244..245] ";"

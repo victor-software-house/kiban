@@ -15,7 +15,10 @@ pub mod tables;
 
 use std::collections::BTreeMap;
 
-use kiban_syntax::lang::Language;
+use kiban_syntax::{
+    dynamic::DynamicGrammarRegistry,
+    lang::{Language, LanguageId},
+};
 use serde::{Deserialize, Serialize};
 
 pub use self::{
@@ -49,7 +52,11 @@ pub struct IndexConfig {
     pub max_query_ngram_len: usize,
     /// Optional per-language statement container overrides.
     #[serde(default)]
-    pub statement_containers: BTreeMap<Language, Vec<String>>,
+    pub statement_containers: BTreeMap<LanguageId, Vec<String>>,
+    /// Optional per-language comment or trivia node names skipped during
+    /// indexing.
+    #[serde(default)]
+    pub ignored_nodes: BTreeMap<LanguageId, Vec<String>>,
 }
 
 impl Default for IndexConfig {
@@ -58,11 +65,31 @@ impl Default for IndexConfig {
             min_ngram_len: 3,
             max_query_ngram_len: 16,
             statement_containers: BTreeMap::new(),
+            ignored_nodes: BTreeMap::new(),
         }
     }
 }
 
 impl IndexConfig {
+    /// Builds an [`IndexConfig`] pre-populated with statement containers and
+    /// ignored node names from all loaded dynamic grammars.
+    #[must_use]
+    pub fn from_dynamic_registry(registry: &DynamicGrammarRegistry) -> Self {
+        let mut cfg = Self::default();
+        for grammar in registry.iter() {
+            let lang_id = grammar.language_id();
+            if !grammar.spec.statement_containers.is_empty() {
+                cfg.statement_containers
+                    .insert(lang_id.clone(), grammar.spec.statement_containers.clone());
+            }
+            if !grammar.spec.ignored_nodes.is_empty() {
+                cfg.ignored_nodes
+                    .insert(lang_id, grammar.spec.ignored_nodes.clone());
+            }
+        }
+        cfg
+    }
+
     /// Returns the slab n-gram bounds derived from this config.
     #[must_use]
     pub const fn slab_config(&self) -> SlabConfig {
@@ -74,10 +101,27 @@ impl IndexConfig {
 
     /// Returns whether `node_name` is a statement container for `lang`.
     #[must_use]
-    pub fn is_statement_container(&self, lang: Language, node_name: &str) -> bool {
-        if let Some(custom) = self.statement_containers.get(&lang) {
+    pub fn is_statement_container(&self, lang: impl Into<LanguageId>, node_name: &str) -> bool {
+        let id = lang.into();
+        if let Some(custom) = self.statement_containers.get(&id) {
             return custom.iter().any(|entry| entry == node_name);
         }
-        lang.default_statement_containers().contains(&node_name)
+        id.default_statement_containers().contains(&node_name)
+    }
+
+    /// Returns whether `node_name` is an extra ignored node name for `lang`.
+    #[must_use]
+    pub fn is_ignored_node(&self, lang: &LanguageId, node_name: &str) -> bool {
+        self.ignored_nodes
+            .get(lang)
+            .is_some_and(|names| names.iter().any(|entry| entry == node_name))
+    }
+}
+
+impl IndexConfig {
+    /// Inserts custom statement container names for a built-in [`Language`].
+    pub fn set_statement_containers(&mut self, lang: Language, containers: Vec<String>) {
+        self.statement_containers
+            .insert(LanguageId::Builtin(lang), containers);
     }
 }

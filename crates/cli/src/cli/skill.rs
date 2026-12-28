@@ -27,7 +27,7 @@ pub(super) fn skill_doc() -> SkillDoc {
                 }
                 li {
                     "Run " code("kiban trust")
-                    " before repo-local Phase 2 callbacks execute inside "
+                    " before repo-local Phase 2 callbacks or dynamic Tree-sitter grammars load inside "
                     code("kiban lsp") "."
                 }
                 li {
@@ -316,6 +316,56 @@ pub(super) fn skill_doc() -> SkillDoc {
                         " hooks run in " code("kiban check")
                         " and stay blocked in " code("kiban lsp")
                         " until " code("kiban trust") " runs."
+                    }
+                }
+            }
+        }
+
+        topic("grammars") {
+            summary: "Opt-in dynamic Tree-sitter shared libraries, hash pins, custom profiles, and LSP trust",
+            aliases: ["tree-sitter"],
+            keywords: ["dynamic", "abi", "sha256"],
+
+            section("Dynamic Tree-sitter grammars") {
+                p {
+                    "Declare local prebuilt shared libraries ("
+                    code([".so", ".dylib", ".dll"])
+                    ") in " code("grammars { ... }")
+                    " inside " code(".kiban/init.luau")
+                    " so " code(["kiban check", "kiban ast", "kiban test-rule", "kiban search", "kiban rewrite"])
+                    ", and " code("kiban lsp")
+                    " parse extra languages without growing the core binary."
+                }
+                ul {
+                    li {
+                        "Set " code("search_paths")
+                        " and per-language " code("dynamic.<lang_id>")
+                        " entries with " code("library")
+                        " (file path, filename, or platform map such as "
+                        code(["darwin_arm64", "linux_x64", "linux_arm64", "windows_x64"])
+                        "), optional " code("symbol") ", " code("sha256")
+                        " pin, " code("extensions") ", " code("filenames")
+                        ", and profile lists ("
+                        code(["statement_containers", "comment_prefixes", "delimiter_kinds", "ignore_node_kinds"])
+                        ")."
+                    }
+                    li {
+                        "Control missing-file and ABI checks with "
+                        code(["on_missing", "on_abi_mismatch"])
+                        " (" code(["ignore", "warn", "error"])
+                        ") and " code("disable_dynamic") "."
+                    }
+                    li {
+                        "Override from the CLI or environment with "
+                        code(["--grammar-dir", "--no-dynamic-grammars", "--on-missing-grammar"])
+                        " (" code(["KIBAN_GRAMMAR_DIR", "KIBAN_ON_MISSING_GRAMMAR"]) ")."
+                    }
+                    li {
+                        "Manual CLI runs load declared grammars directly unless "
+                        code("--no-dynamic-grammars")
+                        " is set. Inside " code("kiban lsp")
+                        ", untrusted repos skip all native loads until "
+                        code("kiban trust") " runs."
                     }
                 }
             }

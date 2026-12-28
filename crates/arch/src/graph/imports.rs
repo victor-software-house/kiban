@@ -35,15 +35,17 @@ pub(super) fn extract_raw_imports_from_source(
         return out;
     }
 
-    match entry.lang {
-        Language::Rust => extract_rust_imports(source, &mut out),
-        Language::TypeScript | Language::Tsx => extract_ts_imports(source, &mut out),
-        Language::Go => extract_go_imports(source, &mut out),
-        Language::Swift => extract_swift_imports(source, &mut out),
-        Language::Nix => extract_nix_imports(source, &mut out),
-        Language::Bash => extract_shell_imports(source, &mut out),
-        Language::Luau => extract_luau_imports(source, &mut out),
-        Language::Toml | Language::Yaml => {}
+    if let Some(builtin) = entry.lang.as_builtin() {
+        match builtin {
+            Language::Rust => extract_rust_imports(source, &mut out),
+            Language::TypeScript | Language::Tsx => extract_ts_imports(source, &mut out),
+            Language::Go => extract_go_imports(source, &mut out),
+            Language::Swift => extract_swift_imports(source, &mut out),
+            Language::Nix => extract_nix_imports(source, &mut out),
+            Language::Bash => extract_shell_imports(source, &mut out),
+            Language::Luau => extract_luau_imports(source, &mut out),
+            Language::Toml | Language::Yaml => {}
+        }
     }
 
     // Merge any stub-level imports not caught by the line scanner.

@@ -48,7 +48,6 @@ where
 
     deserializer.deserialize_any(LuauVecVisitor(PhantomData))
 }
-
 /// Reads `null`, a JSON array, or an empty Luau table (`{}`) into
 /// `Option<Vec<T>>`.
 ///

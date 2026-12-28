@@ -1,7 +1,7 @@
 use super::{
     LuauField, LuauTable,
     phase1::{
-        artifacts, check, compiler_json, compiler_json_mapping, component, ignore,
+        artifacts, check, compiler_json, compiler_json_mapping, component, grammars, ignore,
         organize_imports, overlay, profile, repo, rule, sanity, size_budget, task_queue, tool,
     },
     phase2::{
@@ -599,6 +599,72 @@ pub const LUAU_TABLES: &[LuauTable] = &[
             LuauField {
                 name: task_queue::RESOLVE,
                 annotation: "((ctx: TaskResolverContext) -> { TaskRow })?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "DynamicGrammarSpec",
+        fields: &[
+            LuauField {
+                name: grammars::LIBRARY,
+                annotation: "string | { [string]: string }",
+            },
+            LuauField {
+                name: grammars::SYMBOL,
+                annotation: "string?",
+            },
+            LuauField {
+                name: grammars::EXTENSIONS,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: grammars::FILENAMES,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: grammars::SHA256,
+                annotation: "string?",
+            },
+            LuauField {
+                name: grammars::STATEMENT_CONTAINERS,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: grammars::COMMENT_PREFIXES,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: grammars::DELIMITER_KINDS,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: grammars::IGNORE_NODE_KINDS,
+                annotation: "{ string }?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "GrammarsSpec",
+        fields: &[
+            LuauField {
+                name: grammars::SEARCH_PATHS,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: grammars::DYNAMIC,
+                annotation: "{ [string]: DynamicGrammarSpec }?",
+            },
+            LuauField {
+                name: grammars::ON_MISSING,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: grammars::ON_ABI_MISMATCH,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: grammars::DISABLE_DYNAMIC,
+                annotation: "boolean?",
             },
         ],
     },

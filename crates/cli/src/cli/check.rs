@@ -14,8 +14,9 @@ use kiban_core::{
     error::KibanError,
     pack::{CompositePackSource, PackSource},
     plan::{
-        ArtifactsCliOverrides, AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, HistoryCliOverrides,
-        NestedIgnoreOverride, Plan, ResolvedTaskRow, TargetOs, TaskQueueOverride,
+        ArtifactsCliOverrides, AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, GrammarsCliOverrides,
+        HistoryCliOverrides, NestedIgnoreOverride, Plan, ResolvedTaskRow, TargetOs,
+        TaskQueueOverride,
     },
 };
 use kiban_engine::{
@@ -54,6 +55,17 @@ fn parse_audit_level_arg(raw: Option<&str>) -> Result<Option<AuditLevel>> {
         .transpose()
 }
 
+fn resolve_artifacts_override(args: &CheckArgs) -> Result<Option<ArtifactsCliOverrides>> {
+    (!args.artifacts.is_empty())
+        .then(|| {
+            args.artifacts
+                .clone()
+                .into_overrides()
+                .map_err(|err| usage_error(err.to_string()))
+        })
+        .transpose()
+}
+
 pub(super) fn run_check_cmd(
     args: &CheckArgs,
     explicit_format: Option<FormatName>,
@@ -69,14 +81,7 @@ pub(super) fn run_check_cmd(
     } else {
         ConfigRequirement::Optional
     };
-    let artifacts_override = (!args.artifacts.is_empty())
-        .then(|| {
-            args.artifacts
-                .clone()
-                .into_overrides()
-                .map_err(|err| usage_error(err.to_string()))
-        })
-        .transpose()?;
+    let artifacts_override = resolve_artifacts_override(args)?;
 
     let import_override = args
         .imports
@@ -100,6 +105,7 @@ pub(super) fn run_check_cmd(
     let nested_ignore = args.nested_ignore.resolve_override()?;
     let task_queue = args.task_queue.resolve_override()?;
     let extra_task_rows = resolve_cli_task_rows(&repo_root, &plan, &pack_source, &task_queue)?;
+    let grammars = args.grammars.resolve_override()?;
     if args.history.co_change_window == Some(0) {
         return Err(usage_error("--co-change-window must be an integer >= 1"));
     }
@@ -112,6 +118,7 @@ pub(super) fn run_check_cmd(
             artifacts_override: artifacts_override.clone(),
             task_queue,
             extra_task_rows,
+            grammars,
         },
     )?;
 
@@ -198,6 +205,7 @@ struct CheckRuntimeInputs {
     artifacts_override: Option<ArtifactsCliOverrides>,
     task_queue: TaskQueueOverride,
     extra_task_rows: Vec<ResolvedTaskRow>,
+    grammars: GrammarsCliOverrides,
 }
 
 fn build_check_options(args: &CheckArgs, inputs: CheckRuntimeInputs) -> Result<CheckOptions> {
@@ -233,6 +241,7 @@ fn build_check_options(args: &CheckArgs, inputs: CheckRuntimeInputs) -> Result<C
         .nested_ignore(inputs.nested_ignore)
         .task_queue(inputs.task_queue)
         .extra_task_rows(inputs.extra_task_rows)
+        .grammars(inputs.grammars)
         .ratchet_mode(ratchet_mode)
         .maybe_baseline_from_ref(args.baseline_from_ref.clone())
         .maybe_artifacts_override(inputs.artifacts_override);

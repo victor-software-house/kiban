@@ -30,7 +30,14 @@ impl SessionLspBridge {
         rel_path: &str,
         source: &str,
     ) -> Vec<Diagnostic> {
-        let Some(lang) = Language::from_path(Path::new(rel_path)) else {
+        let lang_key = Language::from_path(Path::new(rel_path))
+            .map(Language::as_key)
+            .or_else(|| {
+                plan.grammars
+                    .find_by_path(Path::new(rel_path))
+                    .map(|(id, _)| id)
+            });
+        let Some(lang_key) = lang_key else {
             return Vec::new();
         };
         let needs_rebuild = !matches!(self.active, Some((cached, _)) if cached == trust_level);
@@ -49,6 +56,6 @@ impl SessionLspBridge {
         let Some((_, bridge)) = self.active.as_mut() else {
             return Vec::new();
         };
-        bridge.pull_diagnostics(lang.as_key(), rel_path, source)
+        bridge.pull_diagnostics(lang_key, rel_path, source)
     }
 }

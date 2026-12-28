@@ -1,7 +1,10 @@
 use std::path::Path;
 
 use kiban_core::plan::Plan;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{
+    dynamic::DynamicGrammarRegistry,
+    lang::{Language, LanguageId},
+};
 
 use super::{SyntaxErrorPolicy, WorkspacePool, detect_language};
 
@@ -9,10 +12,12 @@ use super::{SyntaxErrorPolicy, WorkspacePool, detect_language};
 fn workspace_pool_handles_syntax_errors_shebangs_and_missing_disk_files() {
     let mut pool = WorkspacePool::new();
     let plan = Plan::default();
+    let empty_registry = DynamicGrammarRegistry::empty();
     let broken = pool
         .update_buffer(
             &plan,
             None,
+            &empty_registry,
             "src/bad.rs",
             "pub fn broken( {",
             SyntaxErrorPolicy::SkipPeers,
@@ -26,6 +31,7 @@ fn workspace_pool_handles_syntax_errors_shebangs_and_missing_disk_files() {
         .update_buffer(
             &plan,
             None,
+            &empty_registry,
             "src/ok.rs",
             "pub fn ok() -> i32 { 1 }",
             SyntaxErrorPolicy::IncludePeers,
@@ -36,11 +42,12 @@ fn workspace_pool_handles_syntax_errors_shebangs_and_missing_disk_files() {
         Path::new("/nonexistent-kiban-dir"),
         &plan,
         None,
+        &empty_registry,
         "src/ok.rs",
     );
     assert_eq!(
-        detect_language("bin/tool", b"#!/usr/bin/env bash\n"),
-        Some(Language::Bash),
+        detect_language("bin/tool", b"#!/usr/bin/env bash\n", &empty_registry),
+        Some(LanguageId::Builtin(Language::Bash)),
         "shebang detects bash"
     );
 }

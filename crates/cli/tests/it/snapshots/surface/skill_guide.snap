@@ -10,7 +10,7 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 
 - Keep Phase 1 files (`.config/kiban.luau`, `.config/kiban/*.luau`, `kiban.luau`, `.kiban/*.luau`) pure and free of IO.
 - Built-in `@std/*` packs always win over external packs with the same name.
-- Run `kiban trust` before repo-local Phase 2 callbacks execute inside `kiban lsp`.
+- Run `kiban trust` before repo-local Phase 2 callbacks or dynamic Tree-sitter grammars load inside `kiban lsp`.
 - Pass `--format json` (or `--json`) or `--format sarif` for machine-readable diagnostics without ANSI escapes.
 - Long CLI options bind `KIBAN_<OPTION>` environment variables (for example `KIBAN_NESTED_IGNORE_FILE`); flags win over env vars and `--no-*` flags stay unbound.
 
@@ -82,12 +82,13 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Topics
 
-| Topic        | Command                  | Summary                                                                        |
-| ------------ | ------------------------ | ------------------------------------------------------------------------------ |
-| `packs`      | `kiban skill packs`      | External pack search paths, @std precedence, and plan inspection               |
-| `ide`        | `kiban skill ide`        | IDE setup, LSP server, callback trust, Git hooks, and MCP                      |
-| `ignore`     | `kiban skill ignore`     | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates  |
-| `artifacts`  | `kiban skill artifacts`  | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates   |
-| `task-queue` | `kiban skill task-queue` | Suppression task-link validation against local manifests and Phase-2 resolvers |
+| Topic        | Command                  | Summary                                                                                |
+| ------------ | ------------------------ | -------------------------------------------------------------------------------------- |
+| `packs`      | `kiban skill packs`      | External pack search paths, @std precedence, and plan inspection                       |
+| `ide`        | `kiban skill ide`        | IDE setup, LSP server, callback trust, Git hooks, and MCP                              |
+| `ignore`     | `kiban skill ignore`     | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates          |
+| `artifacts`  | `kiban skill artifacts`  | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates           |
+| `task-queue` | `kiban skill task-queue` | Suppression task-link validation against local manifests and Phase-2 resolvers         |
+| `grammars`   | `kiban skill grammars`   | Opt-in dynamic Tree-sitter shared libraries, hash pins, custom profiles, and LSP trust |
 
 [kiban:skill] end of guide v<VERSION>

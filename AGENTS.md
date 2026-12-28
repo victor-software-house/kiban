@@ -11,7 +11,7 @@
 3. **Zero CLI and editor drift:** any check, ignore stack, or tool config that `kiban` owns runs the same way in `kiban check`, `kiban fix`, `kiban map`, and `kiban lsp`.
    Keep fixed repo-root configs in place when upstream LSPs take no `--config` flag (`tombi.toml`, `Cargo.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`).
    See [nested-ignore.md](docs/nested-ignore.md) for the per-folder `.kibanignore` stack and subtree cache contract.
-4. **Workspace trust in `kiban lsp`:** do not run repo `.kiban/checks/*.luau` hooks that use `proc` or `fs` until the repo is trusted.
+4. **Workspace trust in `kiban lsp`:** do not run repo `.kiban/checks/*.luau` hooks that use `proc` or `fs`, and do not open dynamic Tree-sitter shared libraries, until the repo is trusted.
 5. **Two-phase Luau isolation:** Phase 1 runs in a pure sandbox (`10 ms` cap, no I/O) and emits a `Plan`.
    Phase 2 workers re-run compiled chunks under Phase 1, stop on check-ID drift, and bind runtime helpers only inside callbacks.
 6. **Strict checks:** `kiban check` never edits or deletes tracked files.
@@ -31,6 +31,8 @@
     See [organize-imports.md](docs/organize-imports.md) for all `.kiban/init.luau` and CLI knobs.
 12. **Task-queue suppression checks:** task manifest indexing and audits live in `kiban-engine` (`crates/engine/src/suppressions/task_queue.rs`), configured via `task_queue { ... }` in `kiban-core` and `kiban-luau`.
     Keep local manifest checks offline in CLI and LSP, gate Phase-2 `resolve` hooks behind `kiban trust` in `kiban lsp`, and update `crates/cli/src/cli/skill.rs` and [task-queue.md](docs/task-queue.md) in lockstep.
+13. **Dynamic Tree-sitter grammars:** `kiban-syntax` loads local shared libraries (`crates/syntax/src/dynamic.rs`) with config in `crates/core/src/plan/grammars.rs`.
+    Update `crates/cli/src/cli/skill.rs` and [dynamic-grammars.md](docs/dynamic-grammars.md) when keys, flags, or trust rules change.
 
 ## Releases
 

@@ -18,9 +18,10 @@ use kiban_engine::{
 use kiban_index::{IndexConfig, UpsertDelta, WorkspaceIndex, extract_file_entry};
 use kiban_syntax::{
     Parser,
+    dynamic::{DynamicGrammarRegistry, LoadedDynamicGrammar},
     generated::{GeneratedFilterConfig, classify_generated},
-    ignore::collect_suppressions_with_config,
-    lang::Language,
+    ignore::collect_suppressions_with_syntax,
+    lang::{Language, LanguageId},
 };
 
 /// Completed background warmup snapshot of workspace index and clone fragments.
@@ -79,6 +80,7 @@ impl WorkspacePool {
         &mut self,
         plan: &Plan,
         runner: Option<&DuplicateRunner>,
+        dynamic_grammars: &DynamicGrammarRegistry,
         rel_path: &str,
         text: &str,
         skip_on_error: SyntaxErrorPolicy,
@@ -89,9 +91,10 @@ impl WorkspacePool {
             self.fragments.remove(rel_path);
             return None;
         }
-        let lang = detect_language(rel_path, bytes)?;
+        let lang = detect_language(rel_path, bytes, dynamic_grammars)?;
+        let grammar = dynamic_grammars.language_for_id(&lang)?;
         let mut parser = Parser::new();
-        parser.set_language(&lang.grammar()).ok()?;
+        parser.set_language(&grammar).ok()?;
         let tree = parser.parse(bytes, None)?;
         let has_syntax_error = tree.root_node().has_error();
         if has_syntax_error && skip_on_error == SyntaxErrorPolicy::SkipPeers {
@@ -104,12 +107,28 @@ impl WorkspacePool {
                 },
             });
         }
-        let entry = extract_file_entry(rel_path, lang, &tree, bytes, &IndexConfig::default());
+        let idx_cfg = IndexConfig::from_dynamic_registry(dynamic_grammars);
+        let entry = extract_file_entry(rel_path, lang.clone(), &tree, bytes, &idx_cfg);
         let delta = self.index.upsert_entry(entry);
         if let Some(dup_runner) = runner {
-            let suppressions =
-                collect_suppressions_with_config(rel_path, &tree, bytes, &plan.disable_config);
-            let frags = dup_runner.extract(rel_path, lang, &tree, bytes, &suppressions);
+            let syntax = dynamic_grammars.comment_syntax_for(&lang);
+            let suppressions = collect_suppressions_with_syntax(
+                rel_path,
+                &tree,
+                bytes,
+                &plan.disable_config,
+                syntax,
+            );
+            let frags = match &lang {
+                LanguageId::Builtin(builtin) => {
+                    dup_runner.extract(rel_path, *builtin, &tree, bytes, &suppressions)
+                }
+                LanguageId::Dynamic(name) => {
+                    dynamic_grammars.get(name).map_or_else(Vec::new, |loaded| {
+                        dup_runner.extract_dynamic(rel_path, loaded, &tree, bytes, &suppressions)
+                    })
+                }
+            };
             self.fragments.insert(rel_path.to_owned(), frags);
         } else {
             self.fragments.remove(rel_path);
@@ -132,6 +151,7 @@ impl WorkspacePool {
         repo_root: &Path,
         plan: &Plan,
         runner: Option<&DuplicateRunner>,
+        dynamic_grammars: &DynamicGrammarRegistry,
         rel_path: &str,
     ) {
         let full = repo_root.join(rel_path);
@@ -143,6 +163,7 @@ impl WorkspacePool {
         let _ = self.update_buffer(
             plan,
             runner,
+            dynamic_grammars,
             rel_path,
             &text,
             SyntaxErrorPolicy::IncludePeers,
@@ -175,18 +196,26 @@ pub(super) enum SyntaxErrorPolicy {
 
 /// Spawns a background warmup thread that scans the workspace into a
 /// [`WarmupSnapshot`] without blocking LSP `initialize`.
-pub(super) fn spawn_warmup(repo_root: PathBuf, plan: Plan) -> Receiver<WarmupSnapshot> {
+pub(super) fn spawn_warmup(
+    repo_root: PathBuf,
+    plan: Plan,
+    dynamic_grammars: DynamicGrammarRegistry,
+) -> Receiver<WarmupSnapshot> {
     let (tx, rx) = sync_channel(1);
     let _ = Builder::new()
         .name("kiban-lsp-warmup".to_owned())
         .spawn(move || {
-            let snapshot = build_warmup_snapshot(&repo_root, &plan);
+            let snapshot = build_warmup_snapshot(&repo_root, &plan, &dynamic_grammars);
             let _ = tx.send(snapshot);
         });
     rx
 }
 
-fn build_warmup_snapshot(repo_root: &Path, plan: &Plan) -> WarmupSnapshot {
+fn build_warmup_snapshot(
+    repo_root: &Path,
+    plan: &Plan,
+    dynamic_grammars: &DynamicGrammarRegistry,
+) -> WarmupSnapshot {
     let mut index = WorkspaceIndex::new();
     let mut fragments = BTreeMap::new();
     let runner = DuplicateRunner::from_plan(plan, &[]).ok().flatten();
@@ -199,7 +228,7 @@ fn build_warmup_snapshot(repo_root: &Path, plan: &Plan) -> WarmupSnapshot {
         return WarmupSnapshot { index, fragments };
     };
     let generated_cfg = GeneratedFilterConfig::default();
-    let index_cfg = IndexConfig::default();
+    let index_cfg = IndexConfig::from_dynamic_registry(dynamic_grammars);
     let mut parser = Parser::new();
 
     for file in discovered {
@@ -209,25 +238,45 @@ fn build_warmup_snapshot(repo_root: &Path, plan: &Plan) -> WarmupSnapshot {
         if classify_generated(&file.display_path, &bytes, &generated_cfg).is_some() {
             continue;
         }
-        let Some(lang) = detect_language(&file.display_path, &bytes) else {
+        let Some(lang) = detect_language(&file.display_path, &bytes, dynamic_grammars) else {
             continue;
         };
-        if parser.set_language(&lang.grammar()).is_err() {
+        let Some(grammar) = dynamic_grammars.language_for_id(&lang) else {
+            continue;
+        };
+        if parser.set_language(&grammar).is_err() {
             continue;
         }
         let Some(tree) = parser.parse(&bytes, None) else {
             continue;
         };
-        let entry = extract_file_entry(&file.display_path, lang, &tree, &bytes, &index_cfg);
+        let entry = extract_file_entry(&file.display_path, lang.clone(), &tree, &bytes, &index_cfg);
         index.upsert_entry(entry);
         if let Some(dup_runner) = runner.as_ref() {
-            let suppressions = collect_suppressions_with_config(
+            let syntax = dynamic_grammars.comment_syntax_for(&lang);
+            let suppressions = collect_suppressions_with_syntax(
                 &file.display_path,
                 &tree,
                 &bytes,
                 &plan.disable_config,
+                syntax,
             );
-            let frags = dup_runner.extract(&file.display_path, lang, &tree, &bytes, &suppressions);
+            let frags = match &lang {
+                LanguageId::Builtin(builtin) => {
+                    dup_runner.extract(&file.display_path, *builtin, &tree, &bytes, &suppressions)
+                }
+                LanguageId::Dynamic(name) => {
+                    dynamic_grammars.get(name).map_or_else(Vec::new, |loaded| {
+                        dup_runner.extract_dynamic(
+                            &file.display_path,
+                            loaded,
+                            &tree,
+                            &bytes,
+                            &suppressions,
+                        )
+                    })
+                }
+            };
             if !frags.is_empty() {
                 fragments.insert(file.display_path, frags);
             }
@@ -237,13 +286,23 @@ fn build_warmup_snapshot(repo_root: &Path, plan: &Plan) -> WarmupSnapshot {
     WarmupSnapshot { index, fragments }
 }
 
-fn detect_language(rel_path: &str, bytes: &[u8]) -> Option<Language> {
+fn detect_language(
+    rel_path: &str,
+    bytes: &[u8],
+    dynamic_grammars: &DynamicGrammarRegistry,
+) -> Option<LanguageId> {
     let path = Path::new(rel_path);
-    if let Some(lang) = Language::from_path(path) {
-        return Some(lang);
-    }
-    if path.extension().is_none() {
-        return Language::from_shebang(bytes);
-    }
-    None
+    Language::from_path(path)
+        .map(LanguageId::Builtin)
+        .or_else(|| {
+            dynamic_grammars
+                .detect_path(path)
+                .map(LoadedDynamicGrammar::language_id)
+        })
+        .or_else(|| {
+            path.extension()
+                .is_none()
+                .then(|| Language::from_shebang(bytes).map(LanguageId::Builtin))
+                .flatten()
+        })
 }

@@ -7,6 +7,7 @@ pub mod fix;
 pub mod ide;
 pub mod imports;
 mod options;
+mod peers;
 mod remote_cache;
 
 use std::{
@@ -27,12 +28,14 @@ use kiban_core::{
 };
 use kiban_syntax::{
     Parser, Tree,
+    dynamic::{DynamicGrammarRegistry, DynamicLoadPolicy, LoadedDynamicGrammar},
     generated::{GeneratedFilterConfig, classify_generated},
-    ignore::{apply_suppressions_with_config, collect_suppressions_with_config},
-    lang::Language,
+    ignore::{apply_suppressions_with_config, collect_suppressions_with_syntax},
+    lang::{Language, LanguageId},
 };
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
 
+pub(crate) use self::options::effective_generated_from_plan;
 pub use self::options::{
     CheckOptions, CheckOptionsBuilder, CheckReport, effective_disable_from_plan,
 };
@@ -45,8 +48,9 @@ use self::{
     },
     options::{
         CacheState, DuplicateMode, StructureMode, effective_disable_config,
-        effective_generated_config, effective_generated_from_plan, effective_ignore_config,
+        effective_generated_config, effective_ignore_config,
     },
+    peers::{duplicate_accepts_lang, extract_fragments_for_id, populate_unchanged_fragments},
     remote_cache::{open_check_cache, save_cache_if_needed},
 };
 use crate::{
@@ -55,10 +59,7 @@ use crate::{
     baseline_ref::filter_diagnostics_against_ref,
     checks::{Selector, evaluate_native_checks, rule_selected},
     files::{DiscoveredFile, FileScope},
-    ignore_eval::{
-        DiscoveredWithSuppressions, discover_and_filter_files,
-        discover_and_filter_with_suppressions,
-    },
+    ignore_eval::{DiscoveredWithSuppressions, discover_and_filter_with_suppressions},
     rules::CompiledRules,
     structure::{
         CODE_STRUCTURE_RULE, RUST_STRUCTURE_RULE, evaluate_polyglot_structure,
@@ -177,15 +178,14 @@ pub fn run_check(
     options: &CheckOptions,
 ) -> Result<CheckReport, KibanError> {
     let start = Instant::now();
-    let rules = CompiledRules::from_plan(plan)?;
+    let grammars_cfg = plan.resolve_grammars_config(&options.grammars)?;
+    let dynamic_load =
+        DynamicGrammarRegistry::load(repo_root, &grammars_cfg, DynamicLoadPolicy::Allow);
+    let rules = CompiledRules::from_plan_with_grammars(plan, &dynamic_load.registry)?;
     let organize_cfg = plan.resolve_imports_config()?.organize;
     let organize_severity = if plan.is_strict() { Severity::Error } else { Severity::Warn };
     let structure_mode = resolve_structure_mode(plan, options);
-    let duplicate_mode = if is_duplicates_enabled(plan) {
-        DuplicateMode::Enabled
-    } else {
-        DuplicateMode::Disabled
-    };
+    let duplicate_mode = resolve_duplicate_mode(plan);
     let duplicate_runner = DuplicateRunner::from_plan(plan, &options.selectors)?;
     let (task_queue_cfg, task_scan_mode) = resolve_task_queue_mode(plan, options)?;
     let DiscoveredWithSuppressions {
@@ -200,6 +200,7 @@ pub fn run_check(
 
     let file_eval_ctx = FileEvalContext {
         rules: &rules,
+        dynamic_grammars: &dynamic_load.registry,
         selectors: &options.selectors,
         structure_mode,
         duplicate_mode,
@@ -226,6 +227,7 @@ pub fn run_check(
         cache_handles.source,
         &mut cache_handles.cache,
     );
+    pass.report.diagnostics.extend(dynamic_load.diagnostics);
     pass.report.diagnostics.extend(ignore_diags);
     if task_scan_mode == TaskScanMode::Enabled {
         apply_task_queue_audit(
@@ -244,6 +246,7 @@ pub fn run_check(
         &discovered,
         structure_mode,
         duplicate_runner.as_ref(),
+        &dynamic_load.registry,
         &cache_handles.cache,
         &generated_cfg,
         &disable_cfg,
@@ -341,6 +344,7 @@ fn run_workspace_checks(
     discovered: &[DiscoveredFile],
     structure_mode: StructureMode,
     duplicate_runner: Option<&DuplicateRunner>,
+    dynamic_grammars: &DynamicGrammarRegistry,
     cache: &EvalCache,
     generated_cfg: &GeneratedFilterConfig,
     disable_cfg: &DisableConfig,
@@ -383,6 +387,7 @@ fn run_workspace_checks(
                 plan,
                 options,
                 runner,
+                dynamic_grammars,
                 cache,
                 generated_cfg,
                 disable_cfg,
@@ -448,85 +453,9 @@ fn run_workspace_checks(
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "hydrates unchanged peer fragments for --changed cross-file clone checks"
-)]
-fn populate_unchanged_fragments(
-    repo_root: &Path,
-    plan: &Plan,
-    options: &CheckOptions,
-    runner: &DuplicateRunner,
-    cache: &EvalCache,
-    generated_cfg: &GeneratedFilterConfig,
-    disable_cfg: &DisableConfig,
-    changed_paths: &BTreeSet<String>,
-    fragments: &mut BTreeMap<String, Vec<DuplicateFragment>>,
-) -> Result<(), KibanError> {
-    if fragments.is_empty() {
-        return Ok(());
-    }
-    let active_langs: BTreeSet<Language> = changed_paths
-        .iter()
-        .filter_map(|path| Language::from_path(Path::new(path)))
-        .collect();
-    if active_langs.is_empty() {
-        return Ok(());
-    }
-    let ignore_cfg = effective_ignore_config(plan, options);
-    let (kept_files, _) = discover_and_filter_files(
-        repo_root,
-        &plan.repo.generated,
-        &ignore_cfg,
-        &FileScope::All,
-    )?;
-    let mut parser = Parser::new();
-    for file in kept_files {
-        if changed_paths.contains(&file.display_path) {
-            continue;
-        }
-        let Some(lang) = Language::from_path(&file.path) else {
-            continue;
-        };
-        if !active_langs.contains(&lang) || !runner.accepts(lang, &file.display_path) {
-            continue;
-        }
-        let Ok(source) = fs::read(&file.path) else {
-            continue;
-        };
-        if classify_generated(&file.display_path, &source, generated_cfg).is_some() {
-            continue;
-        }
-        let digest = blake3::hash(&source).to_hex().to_string();
-        if let Some(cached) = cache.lookup_full(&file.display_path, &digest)
-            && let Some(frags) = cached.duplicates
-        {
-            if !frags.is_empty() {
-                fragments.insert(file.display_path, frags.to_vec());
-            }
-            continue;
-        }
-        let Some(grammar) = lang.try_grammar() else {
-            continue;
-        };
-        if parser.set_language(&grammar).is_err() {
-            continue;
-        }
-        let Some(tree) = parser.parse(&source, None) else {
-            continue;
-        };
-        let suppressions =
-            collect_suppressions_with_config(&file.display_path, &tree, &source, disable_cfg);
-        let frags = runner.extract(&file.display_path, lang, &tree, &source, &suppressions);
-        if !frags.is_empty() {
-            fragments.insert(file.display_path, frags);
-        }
-    }
-    Ok(())
-}
-
 struct FileEvalContext<'a> {
     rules: &'a CompiledRules,
+    dynamic_grammars: &'a DynamicGrammarRegistry,
     selectors: &'a [Selector],
     structure_mode: StructureMode,
     duplicate_mode: DuplicateMode,
@@ -538,6 +467,14 @@ struct FileEvalContext<'a> {
     generated_cfg: &'a GeneratedFilterConfig,
     disable_cfg: &'a DisableConfig,
     timings: bool,
+}
+
+fn resolve_duplicate_mode(plan: &Plan) -> DuplicateMode {
+    if is_duplicates_enabled(plan) {
+        DuplicateMode::Enabled
+    } else {
+        DuplicateMode::Disabled
+    }
 }
 
 fn resolve_structure_mode(plan: &Plan, options: &CheckOptions) -> StructureMode {
@@ -570,17 +507,17 @@ fn collect_selected_diagnostics(
 fn try_cached_outcome(
     ctx: &FileEvalContext<'_>,
     file: &DiscoveredFile,
-    lang: Language,
+    lang: &LanguageId,
     digest: &str,
 ) -> Option<FileOutcome> {
     if ctx.timings || ctx.organize_cfg.enabled {
         return None;
     }
     let cached = ctx.cache.lookup_full(&file.display_path, digest)?;
-    let needs_summary = lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled;
+    let needs_summary = *lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled;
     let needs_dups = ctx
         .duplicate_runner
-        .is_some_and(|r| r.accepts(lang, &file.display_path));
+        .is_some_and(|r| duplicate_accepts_lang(r, lang, &file.display_path));
     ((!needs_summary || cached.structure.is_some()) && (!needs_dups || cached.duplicates.is_some()))
         .then(|| FileOutcome {
             display_path: file.display_path.clone(),
@@ -600,7 +537,11 @@ fn evaluate_one_file(
     ctx: &FileEvalContext<'_>,
 ) -> Result<Option<FileOutcome>, KibanError> {
     let Some((lang, grammar)) = detect_active_language(&file.path, &file.display_path, ctx)?
-        .and_then(|lang| lang.try_grammar().map(|grammar| (lang, grammar)))
+        .and_then(|lang| {
+            ctx.dynamic_grammars
+                .language_for_id(&lang)
+                .map(|grammar| (lang, grammar))
+        })
     else {
         return Ok(None);
     };
@@ -610,7 +551,7 @@ fn evaluate_one_file(
         return Ok(None);
     }
     let digest = blake3::hash(&source).to_hex().to_string();
-    let outcome = if let Some(mut cached) = try_cached_outcome(ctx, file, lang, &digest) {
+    let outcome = if let Some(mut cached) = try_cached_outcome(ctx, file, &lang, &digest) {
         if ctx.task_scan_mode == TaskScanMode::Enabled
             && source_may_contain_suppression(&source, &ctx.disable_cfg.prefix)
         {
@@ -618,11 +559,13 @@ fn evaluate_one_file(
                 .set_language(&grammar)
                 .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
             if let Some(tree) = parser.parse(&source, None) {
-                let sup = collect_suppressions_with_config(
+                let comment_syntax = ctx.dynamic_grammars.comment_syntax_for(&lang);
+                let sup = collect_suppressions_with_syntax(
                     &file.display_path,
                     &tree,
                     &source,
                     ctx.disable_cfg,
+                    comment_syntax,
                 );
                 cached.inline_suppressions =
                     collect_inline_suppression_sites(&file.display_path, &sup);
@@ -636,7 +579,7 @@ fn evaluate_one_file(
         let tree = parser
             .parse(&source, None)
             .ok_or_else(|| KibanError::operation("tree-sitter parse", &file.display_path))?;
-        evaluate_parsed_file(ctx, file, lang, &tree, &source, digest)
+        evaluate_parsed_file(ctx, file, &lang, &tree, &source, digest)
     };
 
     Ok(Some(outcome))
@@ -645,15 +588,21 @@ fn evaluate_one_file(
 fn evaluate_parsed_file(
     ctx: &FileEvalContext<'_>,
     file: &DiscoveredFile,
-    lang: Language,
+    lang: &LanguageId,
     tree: &Tree,
     source: &[u8],
     digest: String,
 ) -> FileOutcome {
-    let structure = (lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled)
+    let structure = (*lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled)
         .then(|| summarize_rust_file(&file.display_path, tree, source));
-    let mut suppressions =
-        collect_suppressions_with_config(&file.display_path, tree, source, ctx.disable_cfg);
+    let comment_syntax = ctx.dynamic_grammars.comment_syntax_for(lang);
+    let mut suppressions = collect_suppressions_with_syntax(
+        &file.display_path,
+        tree,
+        source,
+        ctx.disable_cfg,
+        comment_syntax,
+    );
     let inline_suppressions = if ctx.task_scan_mode == TaskScanMode::Enabled {
         collect_inline_suppression_sites(&file.display_path, &suppressions)
     } else {
@@ -661,29 +610,41 @@ fn evaluate_parsed_file(
     };
     let duplicates = ctx
         .duplicate_runner
-        .filter(|runner| runner.accepts(lang, &file.display_path))
-        .map(|runner| runner.extract(&file.display_path, lang, tree, source, &suppressions));
+        .filter(|runner| duplicate_accepts_lang(runner, lang, &file.display_path))
+        .map(|runner| {
+            extract_fragments_for_id(
+                runner,
+                ctx.dynamic_grammars,
+                &file.display_path,
+                lang,
+                tree,
+                source,
+                &suppressions,
+            )
+        });
     if ctx.duplicate_mode == DuplicateMode::Enabled {
         strip_duplicate_suppressions(&mut suppressions);
     }
     let (mut raw_diags, timings) = if ctx.timings {
         ctx.rules
-            .evaluate_tree_timed(lang, &file.display_path, tree, source)
+            .evaluate_tree_timed_for_id(lang, &file.display_path, tree, source)
     } else {
         (
             ctx.rules
-                .evaluate_tree(lang, &file.display_path, tree, source),
+                .evaluate_tree_for_id(lang, &file.display_path, tree, source),
             BTreeMap::new(),
         )
     };
-    if let Some(diag) = maybe_organize_imports_diagnostic(
-        lang,
-        &file.display_path,
-        tree,
-        source,
-        ctx.organize_cfg,
-        ctx.organize_severity,
-    ) {
+    if let LanguageId::Builtin(builtin) = lang
+        && let Some(diag) = maybe_organize_imports_diagnostic(
+            *builtin,
+            &file.display_path,
+            tree,
+            source,
+            ctx.organize_cfg,
+            ctx.organize_severity,
+        )
+    {
         raw_diags.push(diag);
     }
     let diagnostics = apply_suppressions_with_config(
@@ -708,23 +669,47 @@ fn detect_active_language(
     path: &Path,
     display_path: &str,
     ctx: &FileEvalContext<'_>,
-) -> Result<Option<Language>, KibanError> {
+) -> Result<Option<LanguageId>, KibanError> {
     let organize_active = ctx.organize_cfg.enabled
         && (ctx.selectors.is_empty()
             || ctx
                 .selectors
                 .iter()
                 .any(|sel| sel.matches_id(ORGANIZE_IMPORTS_RULE)));
-    if let Some(lang) = Language::from_path(path) {
-        let active = ctx.task_scan_mode == TaskScanMode::Enabled
-            || ctx.rules.may_match_selectors(lang, ctx.selectors)
-            || (lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled)
-            || ctx
-                .duplicate_runner
-                .is_some_and(|runner| runner.accepts(lang, display_path))
-            || (organize_active && supports_import_organization(lang));
-        return Ok(active.then_some(lang));
+    let detected = Language::from_path(path)
+        .map(LanguageId::Builtin)
+        .or_else(|| {
+            ctx.dynamic_grammars
+                .detect_path(path)
+                .map(LoadedDynamicGrammar::language_id)
+        });
+
+    if let Some(lang_id) = detected {
+        let active = match &lang_id {
+            LanguageId::Builtin(lang) => {
+                ctx.task_scan_mode == TaskScanMode::Enabled
+                    || ctx
+                        .rules
+                        .may_match_selectors_for_id(&lang_id, ctx.selectors)
+                    || (*lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled)
+                    || ctx
+                        .duplicate_runner
+                        .is_some_and(|runner| runner.accepts(*lang, display_path))
+                    || (organize_active && supports_import_organization(*lang))
+            }
+            LanguageId::Dynamic(_) => {
+                ctx.task_scan_mode == TaskScanMode::Enabled
+                    || ctx
+                        .rules
+                        .may_match_selectors_for_id(&lang_id, ctx.selectors)
+                    || ctx
+                        .duplicate_runner
+                        .is_some_and(|runner| runner.accepts_dynamic_path(display_path))
+            }
+        };
+        return Ok(active.then_some(lang_id));
     }
+
     let bash_needed = ctx.task_scan_mode == TaskScanMode::Enabled
         || ctx.rules.may_match_selectors(Language::Bash, ctx.selectors)
         || ctx
@@ -738,5 +723,8 @@ fn detect_active_language(
     let n = handle
         .read(&mut buf)
         .map_err(|err| KibanError::io(path, err))?;
-    Ok(buf.get(..n).and_then(Language::from_shebang))
+    Ok(buf
+        .get(..n)
+        .and_then(Language::from_shebang)
+        .map(LanguageId::Builtin))
 }

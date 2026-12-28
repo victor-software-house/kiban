@@ -22,7 +22,11 @@ use kiban_core::{
 };
 #[cfg(any(feature = "rust", feature = "nix", feature = "swift"))]
 use kiban_syntax::{Node, node_span};
-use kiban_syntax::{Tree, lang::Language};
+use kiban_syntax::{
+    Tree,
+    dynamic::DynamicGrammarRegistry,
+    lang::{Language, LanguageId},
+};
 use serde_json::Value;
 
 #[cfg(feature = "luau")]
@@ -70,7 +74,7 @@ pub struct CompiledRules {
     nix: NixRules,
     #[cfg(feature = "swift")]
     swift: SwiftRules,
-    custom_by_lang: BTreeMap<Language, Vec<RuleEnum>>,
+    custom_by_lang: BTreeMap<LanguageId, Vec<RuleEnum>>,
     rule_allows: BTreeMap<String, Vec<String>>,
     sanity: SanityConfig,
 }
@@ -83,6 +87,20 @@ impl CompiledRules {
     /// Fails with [`KibanError::Eval`] when a custom rule names an unknown
     /// language or invalid file glob.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
+        Self::from_plan_with_grammars(plan, &DynamicGrammarRegistry::empty())
+    }
+
+    /// Compiles built-in pack rules and declarative custom rules from `plan`,
+    /// resolving dynamic language node IDs through `registry`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`KibanError`] when a custom rule names an unknown language
+    /// or invalid file glob.
+    pub fn from_plan_with_grammars(
+        plan: &Plan,
+        registry: &DynamicGrammarRegistry,
+    ) -> Result<Self, KibanError> {
         #[cfg(feature = "rust")]
         let rust = RustRules::from_plan(plan)?;
         #[cfg(feature = "rust")]
@@ -96,7 +114,7 @@ impl CompiledRules {
         let nix = NixRules::from_plan(plan);
         #[cfg(feature = "swift")]
         let swift = SwiftRules::from_plan(plan)?;
-        let mut custom_by_lang: BTreeMap<Language, Vec<RuleEnum>> = BTreeMap::new();
+        let mut custom_by_lang: BTreeMap<LanguageId, Vec<RuleEnum>> = BTreeMap::new();
         let mut rule_allows: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (rule_id, cfg) in &plan.overrides {
             let Some(arr) = cfg.get("allow").and_then(Value::as_array) else {
@@ -124,7 +142,7 @@ impl CompiledRules {
             let Some(lang_key) = &spec.lang else {
                 continue;
             };
-            let lang = Language::from_key(lang_key).ok_or_else(|| {
+            let lang_id = resolve_rule_lang_id(lang_key, plan, registry).ok_or_else(|| {
                 KibanError::grammar(
                     lang_key,
                     format!("unsupported language referenced by rule `{}`", spec.id),
@@ -143,13 +161,13 @@ impl CompiledRules {
             if let Some(extra) = rule_allows.get(&normalize_id(&spec.id)) {
                 allow.extend(extra.iter().cloned());
             }
-            let selector_kind_id = lang.try_grammar().and_then(|grammar| {
+            let selector_kind_id = registry.language_for_id(&lang_id).and_then(|grammar| {
                 let raw_id = grammar.id_for_node_kind(selector, true);
                 (raw_id != 0).then_some(raw_id)
             });
             let diagnostic = DiagnosticTemplate::new(spec.id.clone(), spec.severity, message);
             custom_by_lang
-                .entry(lang)
+                .entry(lang_id)
                 .or_default()
                 .push(RuleEnum::from_payload(DeclarativeRulePayload {
                     diagnostic,
@@ -184,11 +202,20 @@ impl CompiledRules {
     /// Returns true when at least one rule targets `lang`.
     #[must_use]
     pub fn has_rules_for(&self, lang: Language) -> bool {
-        (self.comments.is_active() && is_code_language(lang))
-            || self.has_builtin_for(lang)
+        self.has_rules_for_id(&LanguageId::Builtin(lang))
+    }
+
+    /// Returns true when at least one rule targets built-in or dynamic `lang`.
+    #[must_use]
+    pub fn has_rules_for_id(&self, lang: &LanguageId) -> bool {
+        let builtin_hit = lang
+            .as_builtin()
+            .is_some_and(|builtin| self.has_builtin_for(builtin));
+        (self.comments.is_active() && is_code_language_id(lang))
+            || builtin_hit
             || self
                 .custom_by_lang
-                .get(&lang)
+                .get(lang)
                 .is_some_and(|list| !list.is_empty())
     }
 
@@ -196,24 +223,34 @@ impl CompiledRules {
     /// `selectors` (or any rule targets `lang` when `selectors` is empty).
     #[must_use]
     pub fn may_match_selectors(&self, lang: Language, selectors: &[Selector]) -> bool {
+        self.may_match_selectors_for_id(&LanguageId::Builtin(lang), selectors)
+    }
+
+    /// Returns true when at least one active rule for built-in or dynamic
+    /// `lang` can match `selectors`.
+    #[must_use]
+    pub fn may_match_selectors_for_id(&self, lang: &LanguageId, selectors: &[Selector]) -> bool {
         if selectors.is_empty() {
-            return self.has_rules_for(lang);
+            return self.has_rules_for_id(lang);
         }
+        let builtin_hit = lang.as_builtin().is_some_and(|builtin| {
+            self.has_builtin_for(builtin)
+                && builtin_namespace(builtin)
+                    .is_some_and(|ns| selectors.iter().any(|sel| sel.matches_namespace(ns)))
+        });
         (self.comments.is_active()
-            && is_code_language(lang)
+            && is_code_language_id(lang)
             && selectors.iter().any(|sel| {
                 sel.matches_namespace("comments") || sel.matches_id(COMMENTS_NO_HISTORY_RULE)
             }))
-            || self.custom_by_lang.get(&lang).is_some_and(|list| {
+            || self.custom_by_lang.get(lang).is_some_and(|list| {
                 list.iter().any(|rule| {
                     selectors
                         .iter()
                         .any(|sel| sel.matches_id(rule.as_declarative().id()))
                 })
             })
-            || (self.has_builtin_for(lang)
-                && builtin_namespace(lang)
-                    .is_some_and(|ns| selectors.iter().any(|sel| sel.matches_namespace(ns))))
+            || builtin_hit
     }
 
     #[cfg_attr(
@@ -268,8 +305,21 @@ impl CompiledRules {
         tree: &Tree,
         source: &[u8],
     ) -> Vec<Diagnostic> {
-        let mut out = self.evaluate_builtins(lang, path, tree, source);
-        if let Some(lang_rules) = self.custom_by_lang.get(&lang)
+        self.evaluate_tree_for_id(&LanguageId::Builtin(lang), path, tree, source)
+    }
+
+    /// Evaluates every active rule for built-in or dynamic `lang` in one
+    /// `TreeCursor` pass.
+    #[must_use]
+    pub fn evaluate_tree_for_id(
+        &self,
+        lang: &LanguageId,
+        path: &str,
+        tree: &Tree,
+        source: &[u8],
+    ) -> Vec<Diagnostic> {
+        let mut out = self.evaluate_builtins_for_id(lang, path, tree, source);
+        if let Some(lang_rules) = self.custom_by_lang.get(lang)
             && !lang_rules.is_empty()
         {
             let file_node_ids = collect_tree_node_ids(tree);
@@ -291,9 +341,22 @@ impl CompiledRules {
         tree: &Tree,
         source: &[u8],
     ) -> (Vec<Diagnostic>, BTreeMap<String, u64>) {
-        let mut out = self.evaluate_builtins(lang, path, tree, source);
+        self.evaluate_tree_timed_for_id(&LanguageId::Builtin(lang), path, tree, source)
+    }
+
+    /// Evaluates every active rule for built-in or dynamic `lang` while
+    /// recording per-rule timing microseconds.
+    #[must_use]
+    pub fn evaluate_tree_timed_for_id(
+        &self,
+        lang: &LanguageId,
+        path: &str,
+        tree: &Tree,
+        source: &[u8],
+    ) -> (Vec<Diagnostic>, BTreeMap<String, u64>) {
+        let mut out = self.evaluate_builtins_for_id(lang, path, tree, source);
         let mut timings = BTreeMap::new();
-        if let Some(lang_rules) = self.custom_by_lang.get(&lang)
+        if let Some(lang_rules) = self.custom_by_lang.get(lang)
             && !lang_rules.is_empty()
         {
             let file_node_ids = collect_tree_node_ids(tree);
@@ -305,6 +368,35 @@ impl CompiledRules {
         let filtered = self.apply_rule_allows(source, out);
         let bounded = apply_sanity_breakers(path, tree, self.sanity, filtered);
         (bounded, timings)
+    }
+
+    fn evaluate_builtins_for_id(
+        &self,
+        lang: &LanguageId,
+        path: &str,
+        tree: &Tree,
+        source: &[u8],
+    ) -> Vec<Diagnostic> {
+        let Some(builtin) = lang.as_builtin() else {
+            if !self.comments.is_active() {
+                return Vec::new();
+            }
+            let mut out = Vec::new();
+            let mut cursor = tree.walk();
+            loop {
+                self.comments
+                    .check_node(path, cursor.node(), source, &mut out);
+                if cursor.goto_first_child() {
+                    continue;
+                }
+                while !cursor.goto_next_sibling() {
+                    if !cursor.goto_parent() {
+                        return out;
+                    }
+                }
+            }
+        };
+        self.evaluate_builtins(builtin, path, tree, source)
     }
 
     fn evaluate_builtins(
@@ -441,8 +533,30 @@ pub(super) fn rule_enabled(disabled: &BTreeSet<String>, id: &str) -> bool {
     !disabled.contains(id)
 }
 
+fn resolve_rule_lang_id(
+    lang_key: &str,
+    plan: &Plan,
+    registry: &DynamicGrammarRegistry,
+) -> Option<LanguageId> {
+    if let Some(builtin) = Language::from_key(lang_key) {
+        return Some(LanguageId::Builtin(builtin));
+    }
+    let normalized = lang_key.trim().to_ascii_lowercase();
+    if registry.get(&normalized).is_some() || plan.grammars.dynamic.contains_key(&normalized) {
+        return Some(LanguageId::Dynamic(normalized));
+    }
+    None
+}
+
 const fn is_code_language(lang: Language) -> bool {
     !matches!(lang, Language::Toml | Language::Yaml)
+}
+
+const fn is_code_language_id(lang: &LanguageId) -> bool {
+    match lang {
+        LanguageId::Builtin(builtin) => is_code_language(*builtin),
+        LanguageId::Dynamic(_) => true,
+    }
 }
 
 const fn builtin_namespace(lang: Language) -> Option<&'static str> {

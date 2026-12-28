@@ -203,6 +203,26 @@ export type TaskQueueSpec = {
         resolve: ((ctx: TaskResolverContext) -> { TaskRow })?,
 }
 
+export type DynamicGrammarSpec = {
+        library: string | { [string]: string },
+        symbol: string?,
+        extensions: { string }?,
+        filenames: { string }?,
+        sha256: string?,
+        statement_containers: { string }?,
+        comment_prefixes: { string }?,
+        delimiter_kinds: { string }?,
+        ignore_node_kinds: { string }?,
+}
+
+export type GrammarsSpec = {
+        search_paths: { string }?,
+        dynamic: { [string]: DynamicGrammarSpec }?,
+        on_missing: AuditLevel?,
+        on_abi_mismatch: AuditLevel?,
+        disable_dynamic: boolean?,
+}
+
 export type SyntaxNode = {
         text: (self: SyntaxNode) -> string,
         line_count: (self: SyntaxNode) -> number,
@@ -268,6 +288,7 @@ declare function sanity(spec: SanitySpec): ()
 declare function artifacts(spec: ArtifactsSpec): ()
 declare function organize_imports(spec: OrganizeImportsSpec): ()
 declare function task_queue(spec: TaskQueueSpec): ()
+declare function grammars(spec: GrammarsSpec): ()
 
 declare git: GitApi
 declare fs: FsApi
@@ -316,6 +337,27 @@ task_queue {
   require_task_for_rules = { "arch/*" },
   require_task_on_ignore = false,
   on_missing_source = "error",
+}
+
+grammars {
+  search_paths = { ".kiban/grammars" },
+  on_missing = "warn",
+  on_abi_mismatch = "error",
+  disable_dynamic = false,
+  dynamic = {
+    sql = {
+      library = {
+        darwin_arm64 = "libtree_sitter_sql.dylib",
+        linux_x64 = "libtree_sitter_sql.so",
+      },
+      symbol = "tree_sitter_sql",
+      extensions = { "sql" },
+      statement_containers = { "program", "statement" },
+      comment_prefixes = { "--" },
+      delimiter_kinds = { ",", ";" },
+      ignore_node_kinds = { "comment" },
+    },
+  },
 }
 
 size_budget {

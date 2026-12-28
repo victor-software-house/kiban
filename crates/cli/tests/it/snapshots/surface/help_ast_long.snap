@@ -12,12 +12,24 @@ Arguments
 └──┴──────┴──┴─────────────────────────────────────────────┘
 
 Options
-┌──┬─────────────┬──────┬───────────────────────────────────────────────────┐
-│  ┆ --lang      ┆ LANG ┆ Target Tree-sitter language key (inferred from    │
-│  ┆             ┆      ┆ extension when omitted) [env: KIBAN_LANG]         │
-│  ┆ --max-depth ┆ N    ┆ Optional maximum syntax tree depth to print [env: │
-│  ┆             ┆      ┆ KIBAN_MAX_DEPTH]                                  │
-└──┴─────────────┴──────┴───────────────────────────────────────────────────┘
+┌──┬───────────────────────┬───────┬───────────────────────────────────────────┐
+│  ┆ --dir                 ┆ PATH  ┆ Repo root path for loading                │
+│  ┆                       ┆       ┆ `.kiban/init.luau` dynamic grammars [env: │
+│  ┆                       ┆       ┆ KIBAN_DIR]                                │
+│  ┆ --lang                ┆ LANG  ┆ Target Tree-sitter language key (inferred │
+│  ┆                       ┆       ┆ from extension when omitted) [env:        │
+│  ┆                       ┆       ┆ KIBAN_LANG]                               │
+│  ┆ --max-depth           ┆ N     ┆ Optional maximum syntax tree depth to     │
+│  ┆                       ┆       ┆ print [env: KIBAN_MAX_DEPTH]              │
+│  ┆ --grammar-dir         ┆ DIR   ┆ Local folder searched for dynamic         │
+│  ┆                       ┆       ┆ Tree-sitter shared libraries [env:        │
+│  ┆                       ┆       ┆ KIBAN_GRAMMAR_DIR]                        │
+│  ┆ --no-dynamic-grammars ┆       ┆ Skip loading dynamic Tree-sitter shared   │
+│  ┆                       ┆       ┆ libraries for this run                    │
+│  ┆ --on-missing-grammar  ┆ LEVEL ┆ Set missing grammar severity (`ignore`,   │
+│  ┆                       ┆       ┆ `warn`, or `error`) [env:                 │
+│  ┆                       ┆       ┆ KIBAN_ON_MISSING_GRAMMAR]                 │
+└──┴───────────────────────┴───────┴───────────────────────────────────────────┘
 
 Output
 ┌────┬────────────┬─────────────────────────────────┬──────────────────────────┐

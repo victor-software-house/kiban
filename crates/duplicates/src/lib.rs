@@ -18,7 +18,7 @@ pub mod tiers;
 use std::collections::BTreeMap;
 
 use kiban_core::diagnostic::Diagnostic;
-use kiban_syntax::{Tree, lang::Language};
+use kiban_syntax::{Tree, dynamic::LoadedDynamicGrammar, lang::Language};
 
 pub use self::{
     config::{
@@ -30,7 +30,7 @@ pub use self::{
         DUPLICATES_RULE, DuplicateConfig, DuplicateOptions, IdentifierMode, LiteralMode,
         NoiseGuards, SpaceConfig, TestScope,
     },
-    extract::extract_fragments,
+    extract::{extract_fragments, extract_fragments_for_dynamic},
     index::{
         CloneCluster, ClusterSite, SiteMetrics, detect_clone_clusters, detect_duplicates,
         detect_duplicates_with_fan_in,
@@ -49,6 +49,24 @@ pub fn detect_in_buffer(
     config: &DuplicateConfig,
 ) -> Vec<Diagnostic> {
     let fragments = extract_fragments(rel_path, lang, tree, source, config);
+    if fragments.is_empty() {
+        return Vec::new();
+    }
+    let files = [(rel_path, fragments.as_slice())];
+    detect_duplicates(&files, config, &BTreeMap::new())
+}
+
+/// Detects intra-file clones in one in-memory buffer backed by a dynamically
+/// loaded Tree-sitter grammar.
+#[must_use]
+pub fn detect_in_buffer_for_dynamic(
+    rel_path: &str,
+    grammar: &LoadedDynamicGrammar,
+    tree: &Tree,
+    source: &[u8],
+    config: &DuplicateConfig,
+) -> Vec<Diagnostic> {
+    let fragments = extract_fragments_for_dynamic(rel_path, grammar, tree, source, config);
     if fragments.is_empty() {
         return Vec::new();
     }

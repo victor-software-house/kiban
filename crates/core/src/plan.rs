@@ -4,6 +4,7 @@ mod artifacts;
 mod baseline;
 mod edit_plan;
 mod extract_file;
+mod grammars;
 mod health;
 mod history;
 mod imports;
@@ -31,6 +32,10 @@ pub use self::{
     extract_file::{
         BoundaryEnforcement, ExtractToFileConfig, ReexportPolicy, VisibilityPromotion,
         default_header_patterns,
+    },
+    grammars::{
+        DEFAULT_GRAMMAR_SYMBOL_PREFIX, DynamicGrammarMode, DynamicGrammarSpec, GrammarLibrarySpec,
+        GrammarsCliOverrides, GrammarsConfig, current_platform_key,
     },
     health::{
         DEFAULT_HALF_LIFE_DENSITY, DEFAULT_PRIOR_LINES, DEFAULT_PRIOR_RATE, HealthConfig,
@@ -326,6 +331,9 @@ pub struct Plan {
     /// Suppression task-queue validation settings.
     #[serde(default)]
     pub task_queue: TaskQueueConfig,
+    /// Dynamic Tree-sitter grammar loader configuration.
+    #[serde(default, skip_serializing_if = "GrammarsConfig::is_default")]
+    pub grammars: GrammarsConfig,
     /// Enabled pack references (`@std/...`, etc.).
     pub packs: Vec<String>,
     /// Disabled rule or check IDs.
@@ -425,6 +433,20 @@ impl Plan {
             cfg.apply_json_override(raw_direct)?;
         }
         Ok(cfg)
+    }
+
+    /// Resolves dynamic Tree-sitter grammar settings from `grammars { ... }`,
+    /// `configure "grammars" { ... }`, and CLI overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when the grammar configuration contains unknown
+    /// fields, invalid language IDs, or malformed SHA-256 digests.
+    pub fn resolve_grammars_config(
+        &self,
+        cli: &GrammarsCliOverrides,
+    ) -> Result<GrammarsConfig, KibanError> {
+        GrammarsConfig::from_plan_with_cli(self, cli)
     }
 
     /// Resolves the active [`SizeBudgetConfig`] from `size_budget { ... }`

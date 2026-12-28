@@ -1,8 +1,8 @@
 //! Static Tree-sitter grammars and language detection.
 
-use std::path::Path;
+use std::{fmt, path::Path};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tree_sitter::Language as TsLanguage;
 
 /// Source language backed by a compiled-in Tree-sitter C grammar.
@@ -288,6 +288,100 @@ impl Language {
             Self::Toml => &["document", "table", "table_array_element"],
             Self::Yaml => &["block_mapping", "block_sequence", "stream"],
         }
+    }
+}
+
+/// Identifier for either a statically linked built-in [`Language`] or a
+/// dynamically loaded language declared in `.kiban/init.luau`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LanguageId {
+    /// One of the statically linked built-in languages.
+    Builtin(Language),
+    /// Canonical lowercase key for a dynamically loaded Tree-sitter grammar.
+    Dynamic(String),
+}
+
+impl LanguageId {
+    /// Resolves `key` into a built-in [`Language`] when recognized, or a
+    /// normalized lowercase [`Self::Dynamic`] identifier otherwise.
+    #[must_use]
+    pub fn from_key_or_dynamic(key: &str) -> Self {
+        Language::from_key(key).map_or_else(
+            || Self::Dynamic(key.trim().to_ascii_lowercase()),
+            Self::Builtin,
+        )
+    }
+
+    /// Returns the built-in [`Language`] when this ID refers to one.
+    #[must_use]
+    pub const fn as_builtin(&self) -> Option<Language> {
+        match self {
+            Self::Builtin(lang) => Some(*lang),
+            Self::Dynamic(_) => None,
+        }
+    }
+
+    /// Returns the canonical lowercase key for diagnostics, caches, and rules.
+    #[must_use]
+    pub fn as_key(&self) -> &str {
+        match self {
+            Self::Builtin(lang) => lang.as_key(),
+            Self::Dynamic(name) => name.as_str(),
+        }
+    }
+
+    /// Returns the static Tree-sitter grammar when this ID is a compiled-in
+    /// built-in language, or `None` for dynamic or disabled languages.
+    #[must_use]
+    pub fn try_grammar(&self) -> Option<TsLanguage> {
+        self.as_builtin().and_then(Language::try_grammar)
+    }
+
+    /// Returns built-in default statement containers, or an empty slice for
+    /// dynamic languages (whose containers come from `.kiban/init.luau`).
+    #[must_use]
+    pub const fn default_statement_containers(&self) -> &'static [&'static str] {
+        match self {
+            Self::Builtin(lang) => lang.default_statement_containers(),
+            Self::Dynamic(_) => &[],
+        }
+    }
+}
+
+impl From<Language> for LanguageId {
+    fn from(lang: Language) -> Self {
+        Self::Builtin(lang)
+    }
+}
+
+impl PartialEq<Language> for LanguageId {
+    fn eq(&self, other: &Language) -> bool {
+        matches!(self, Self::Builtin(lang) if lang == other)
+    }
+}
+
+impl PartialEq<LanguageId> for Language {
+    fn eq(&self, other: &LanguageId) -> bool {
+        matches!(other, LanguageId::Builtin(lang) if lang == self)
+    }
+}
+
+impl fmt::Display for LanguageId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_key())
+    }
+}
+
+impl Serialize for LanguageId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_key())
+    }
+}
+
+impl<'de> Deserialize<'de> for LanguageId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Ok(Self::from_key_or_dynamic(&raw))
     }
 }
 

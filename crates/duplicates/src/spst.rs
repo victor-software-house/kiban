@@ -21,7 +21,7 @@ use self::syntax::{
 };
 use crate::{
     config::{DuplicateConfig, IdentifierMode, LiteralMode},
-    profile::LanguageProfile,
+    profile::{LanguageProfile, ProfileView},
 };
 
 /// Five lexical pools used in SPST mode.
@@ -109,7 +109,20 @@ impl SpstToken<'_> {
 pub fn collect_spst_tokens<'a>(
     node: Node<'_>,
     lang: Language,
-    profile: &LanguageProfile,
+    profile: &'static LanguageProfile,
+    source: &'a [u8],
+    config: &DuplicateConfig,
+    enclosing_name: Option<&'a [u8]>,
+    out: &mut Vec<SpstToken<'a>>,
+) {
+    let view = profile.as_view();
+    collect_spst_tokens_view(node, Some(lang), &view, source, config, enclosing_name, out);
+}
+
+pub(crate) fn collect_spst_tokens_view<'a>(
+    node: Node<'_>,
+    lang: Option<Language>,
+    profile: &ProfileView<'_>,
     source: &'a [u8],
     config: &DuplicateConfig,
     enclosing_name: Option<&'a [u8]>,
@@ -124,7 +137,7 @@ pub fn collect_spst_tokens<'a>(
     }
 
     match (
-        lang == Language::Swift && kind == "parameter",
+        lang == Some(Language::Swift) && kind == "parameter",
         profile.is_literal(kind),
         node.child_count() == 0,
     ) {
@@ -143,7 +156,7 @@ pub fn collect_spst_tokens<'a>(
         (false, false, false) => {
             let mut cursor = node.walk();
             for child in node.children(&mut cursor) {
-                collect_spst_tokens(child, lang, profile, source, config, enclosing_name, out);
+                collect_spst_tokens_view(child, lang, profile, source, config, enclosing_name, out);
             }
         }
     }
@@ -151,8 +164,8 @@ pub fn collect_spst_tokens<'a>(
 
 fn should_skip_spst_node(
     node: Node<'_>,
-    lang: Language,
-    profile: &LanguageProfile,
+    lang: Option<Language>,
+    profile: &ProfileView<'_>,
     source: &[u8],
     config: &DuplicateConfig,
 ) -> bool {
@@ -161,15 +174,15 @@ fn should_skip_spst_node(
         || profile.is_skipped_subtree(kind)
         || (config.noise_guards.skip_docstrings && is_docstring_node(node, source))
         || (config.noise_guards.skip_constructors && is_constructor_node(node, source))
-        || (lang == Language::Swift
+        || (lang == Some(Language::Swift)
             && config.noise_guards.skip_swift_stored_props
             && is_swift_bodyless_property(node))
 }
 
 fn emit_leaf_token<'a>(
     node: Node<'_>,
-    lang: Language,
-    profile: &LanguageProfile,
+    lang: Option<Language>,
+    profile: &ProfileView<'_>,
     source: &'a [u8],
     config: &DuplicateConfig,
     enclosing_name: Option<&'a [u8]>,
@@ -181,7 +194,9 @@ fn emit_leaf_token<'a>(
     }
     let kind = node.kind();
     let token = if config.noise_guards.zero_weight_delimiters
-        && (is_delimiter_bytes(slice) || (lang == Language::Swift && is_swift_zero_weight(kind)))
+        && (is_delimiter_bytes(slice)
+            || profile.is_delimiter_node(kind)
+            || (lang == Some(Language::Swift) && is_swift_zero_weight(kind)))
     {
         SpstToken::Exact {
             syntax_id: node.kind_id(),
@@ -203,7 +218,7 @@ fn emit_leaf_token<'a>(
 
 fn classify_identifier_space(
     node: Node<'_>,
-    profile: &LanguageProfile,
+    profile: &ProfileView<'_>,
     raw: &[u8],
     config: &DuplicateConfig,
     enclosing_name: Option<&[u8]>,
@@ -272,8 +287,8 @@ fn classify_binary_op(op_str: &str, config: &DuplicateConfig) -> Option<BinaryNo
 
 fn emit_normalized_binary<'a>(
     node: Node<'_>,
-    lang: Language,
-    profile: &LanguageProfile,
+    lang: Option<Language>,
+    profile: &ProfileView<'_>,
     source: &'a [u8],
     config: &DuplicateConfig,
     enclosing_name: Option<&'a [u8]>,
@@ -320,7 +335,7 @@ fn emit_normalized_binary<'a>(
         BinaryNormalization::Commutative => {
             let mut lhs = Vec::new();
             let mut rhs = Vec::new();
-            collect_spst_tokens(
+            collect_spst_tokens_view(
                 left_node,
                 lang,
                 profile,
@@ -329,7 +344,7 @@ fn emit_normalized_binary<'a>(
                 enclosing_name,
                 &mut lhs,
             );
-            collect_spst_tokens(
+            collect_spst_tokens_view(
                 right_node,
                 lang,
                 profile,
@@ -413,26 +428,26 @@ fn emit_relational_pair<'a>(
     first: Node<'_>,
     second: Node<'_>,
     op_bytes: &'static [u8],
-    lang: Language,
-    profile: &LanguageProfile,
+    lang: Option<Language>,
+    profile: &ProfileView<'_>,
     source: &'a [u8],
     config: &DuplicateConfig,
     enclosing_name: Option<&'a [u8]>,
     out: &mut Vec<SpstToken<'a>>,
 ) {
-    collect_spst_tokens(first, lang, profile, source, config, enclosing_name, out);
+    collect_spst_tokens_view(first, lang, profile, source, config, enclosing_name, out);
     out.push(SpstToken::Exact {
         syntax_id: 0,
         raw: op_bytes,
         weight: 1,
     });
-    collect_spst_tokens(second, lang, profile, source, config, enclosing_name, out);
+    collect_spst_tokens_view(second, lang, profile, source, config, enclosing_name, out);
 }
 
 fn emit_swift_parameter<'a>(
     node: Node<'_>,
-    lang: Language,
-    profile: &LanguageProfile,
+    lang: Option<Language>,
+    profile: &ProfileView<'_>,
     source: &'a [u8],
     config: &DuplicateConfig,
     enclosing_name: Option<&'a [u8]>,
@@ -478,7 +493,7 @@ fn emit_swift_parameter<'a>(
                 }
             }
         } else {
-            collect_spst_tokens(child, lang, profile, source, config, enclosing_name, out);
+            collect_spst_tokens_view(child, lang, profile, source, config, enclosing_name, out);
         }
     }
 }

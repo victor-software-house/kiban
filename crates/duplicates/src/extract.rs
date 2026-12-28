@@ -7,16 +7,17 @@ use std::collections::BTreeSet;
 
 use kiban_core::{cache::DuplicateFragment, diagnostic::Span};
 use kiban_syntax::{
-    Node, Tree, lang::Language, node_line_count, node_span, path::is_test_path,
-    rust_scope::has_test_attribute,
+    Node, Tree, dynamic::LoadedDynamicGrammar, lang::Language, node_line_count, node_span,
+    path::is_test_path, rust_scope::has_test_attribute,
 };
 
 use crate::{
     config::{DuplicateConfig, TestScope},
-    profile::{LanguageProfile, profile_for},
+    profile::{ProfileView, profile_for},
     spst::{
-        SpstToken, collect_spst_tokens, compute_ast_shape, enclosing_decl_name, hash_spst_tokens,
-        hash_spst_u64, is_class_member_container, is_exported_node, weighted_token_len,
+        SpstToken, collect_spst_tokens_view, compute_ast_shape, enclosing_decl_name,
+        hash_spst_tokens, hash_spst_u64, is_class_member_container, is_exported_node,
+        weighted_token_len,
     },
 };
 
@@ -43,10 +44,12 @@ pub fn extract_fragments(
 
     let mut out = Vec::new();
     if !skip_file && let Some(profile) = profile_for(lang) {
+        let view = profile.as_view();
         let mut seen_spans = BTreeSet::new();
         let mut ctx = ExtractCtx {
-            lang,
-            profile,
+            lang: Some(lang),
+            lang_key: lang.as_key(),
+            profile: &view,
             source,
             config,
             seen_spans: &mut seen_spans,
@@ -57,9 +60,38 @@ pub fn extract_fragments(
     out
 }
 
+/// Extracts clone fragments from one source file parsed by a dynamic grammar.
+#[must_use]
+pub fn extract_fragments_for_dynamic(
+    rel_path: &str,
+    grammar: &LoadedDynamicGrammar,
+    tree: &Tree,
+    source: &[u8],
+    config: &DuplicateConfig,
+) -> Vec<DuplicateFragment> {
+    if config.test_scope == TestScope::SkipTests && is_test_path(rel_path) {
+        return Vec::new();
+    }
+    let view = ProfileView::for_dynamic(grammar);
+    let mut out = Vec::new();
+    let mut seen_spans = BTreeSet::new();
+    let mut ctx = ExtractCtx {
+        lang: None,
+        lang_key: grammar.id.as_str(),
+        profile: &view,
+        source,
+        config,
+        seen_spans: &mut seen_spans,
+        out: &mut out,
+    };
+    walk_node(tree.root_node(), &mut ctx);
+    out
+}
+
 struct ExtractCtx<'a> {
-    lang: Language,
-    profile: &'static LanguageProfile,
+    lang: Option<Language>,
+    lang_key: &'a str,
+    profile: &'a ProfileView<'a>,
     source: &'a [u8],
     config: &'a DuplicateConfig,
     seen_spans: &'a mut BTreeSet<(usize, usize)>,
@@ -71,7 +103,7 @@ fn walk_node(node: Node<'_>, ctx: &mut ExtractCtx<'_>) {
     if ctx.profile.is_comment(kind) || ctx.profile.is_skipped_subtree(kind) {
         return;
     }
-    if ctx.lang == Language::Rust
+    if ctx.lang == Some(Language::Rust)
         && ctx.config.test_scope == TestScope::SkipTests
         && is_rust_test_block(node, ctx.source)
     {
@@ -98,7 +130,7 @@ fn walk_node(node: Node<'_>, ctx: &mut ExtractCtx<'_>) {
 fn extract_candidate_unit(node: Node<'_>, lines: usize, ctx: &mut ExtractCtx<'_>) {
     let enc_bytes = enclosing_decl_name(node, ctx.source);
     let mut tokens = Vec::new();
-    collect_spst_tokens(
+    collect_spst_tokens_view(
         node,
         ctx.lang,
         ctx.profile,
@@ -116,7 +148,7 @@ fn extract_candidate_unit(node: Node<'_>, lines: usize, ctx: &mut ExtractCtx<'_>
         return;
     }
     let digest = hash_spst_tokens(
-        ctx.lang.as_key(),
+        ctx.lang_key,
         &tokens,
         ctx.config.identifier_mode,
         ctx.config.literal_mode,
@@ -132,7 +164,7 @@ fn extract_candidate_unit(node: Node<'_>, lines: usize, ctx: &mut ExtractCtx<'_>
     let stmt_hashes = collect_direct_stmt_hashes(node, ctx, enc_bytes);
 
     ctx.out.push(DuplicateFragment {
-        language: ctx.lang.as_key().to_owned(),
+        language: ctx.lang_key.to_owned(),
         digest,
         span,
         tokens: weight,
@@ -157,14 +189,14 @@ fn extract_statement_windows_prefix_sum(container: Node<'_>, ctx: &mut ExtractCt
         if ctx.profile.is_comment(kind) || ctx.profile.is_skipped_subtree(kind) {
             continue;
         }
-        if ctx.lang == Language::Rust
+        if ctx.lang == Some(Language::Rust)
             && ctx.config.test_scope == TestScope::SkipTests
             && is_rust_test_block(child, ctx.source)
         {
             continue;
         }
         let mut tokens = Vec::new();
-        collect_spst_tokens(
+        collect_spst_tokens_view(
             child,
             ctx.lang,
             ctx.profile,
@@ -178,7 +210,7 @@ fn extract_statement_windows_prefix_sum(container: Node<'_>, ctx: &mut ExtractCt
             continue;
         }
         let digest_u64 = hash_spst_u64(
-            ctx.lang.as_key(),
+            ctx.lang_key,
             &tokens,
             ctx.config.identifier_mode,
             ctx.config.literal_mode,
@@ -254,7 +286,7 @@ fn emit_full_container_fragment(
         all_toks.extend_from_slice(&stmt.tokens);
     }
     let digest = hash_spst_tokens(
-        ctx.lang.as_key(),
+        ctx.lang_key,
         &all_toks,
         ctx.config.identifier_mode,
         ctx.config.literal_mode,
@@ -267,7 +299,7 @@ fn emit_full_container_fragment(
         Vec::new()
     };
     ctx.out.push(DuplicateFragment {
-        language: ctx.lang.as_key().to_owned(),
+        language: ctx.lang_key.to_owned(),
         digest,
         span: full_span,
         tokens: total_w,
@@ -337,13 +369,13 @@ fn emit_two_pointer_windows(
                 }
             }
             let digest = hash_spst_tokens(
-                ctx.lang.as_key(),
+                ctx.lang_key,
                 &window_toks,
                 ctx.config.identifier_mode,
                 ctx.config.literal_mode,
             );
             ctx.out.push(DuplicateFragment {
-                language: ctx.lang.as_key().to_owned(),
+                language: ctx.lang_key.to_owned(),
                 digest,
                 span,
                 tokens: w,
@@ -373,7 +405,7 @@ fn collect_direct_stmt_hashes(
             continue;
         }
         let mut toks = Vec::new();
-        collect_spst_tokens(
+        collect_spst_tokens_view(
             child,
             ctx.lang,
             ctx.profile,
@@ -384,7 +416,7 @@ fn collect_direct_stmt_hashes(
         );
         if weighted_token_len(&toks) > 0 {
             hashes.push(hash_spst_u64(
-                ctx.lang.as_key(),
+                ctx.lang_key,
                 &toks,
                 ctx.config.identifier_mode,
                 ctx.config.literal_mode,
@@ -415,7 +447,7 @@ fn collect_unit_multiset(
             let child_count = cur.named_child_count();
             if (1..=8).contains(&child_count) && span_bytes <= MAX_UNIT_SPAN_BYTES {
                 toks.clear();
-                collect_spst_tokens(
+                collect_spst_tokens_view(
                     cur,
                     ctx.lang,
                     ctx.profile,
@@ -427,7 +459,7 @@ fn collect_unit_multiset(
                 let w = weighted_token_len(&toks);
                 if (2..=32).contains(&w) {
                     hashes.push(hash_spst_u64(
-                        ctx.lang.as_key(),
+                        ctx.lang_key,
                         &toks,
                         ctx.config.identifier_mode,
                         ctx.config.literal_mode,

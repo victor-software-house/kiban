@@ -5,22 +5,33 @@ use std::{
     fmt::Write as _,
     fs,
     io::{self, Read as _},
-    path::Path,
+    path::{Path, PathBuf},
     result::Result as StdResult,
     time::Instant,
 };
 
 use anyhow::{Result, anyhow};
 use kiban_core::{
+    diagnostic::Diagnostic,
     luau_api::{render_luau_examples, render_std_luau_defs},
-    plan::RuleSpec,
+    plan::{GrammarsCliOverrides, RuleSpec},
 };
 use kiban_luau::sandbox::evaluate_rule_source;
-use kiban_stm::{MatchResult, StmConfig, compile_template, find_matches};
-use kiban_syntax::{Node, Parser, lang::Language};
+use kiban_stm::{MatchResult, StmConfig, compile_template_with_registry, find_matches};
+use kiban_syntax::{
+    Node, Parser, TsLanguage,
+    dynamic::{DynamicGrammarRegistry, DynamicLoadPolicy},
+    lang::{Language, LanguageId},
+};
 use serde::{Serialize, Serializer, ser::SerializeStruct as _};
 
-use crate::cli::{AstArgs, CliOutput, LuauApiArgs, TestRuleArgs, usage_error};
+use crate::{
+    cli::{
+        AstArgs, CliOutput, LuauApiArgs, TestRuleArgs, discover_repo_root, resolve_root,
+        usage_error,
+    },
+    commands::index_cache::load_plan_or_default,
+};
 
 /// Structured output returned by `kiban ast`.
 #[derive(Debug, Clone, Serialize)]
@@ -145,11 +156,19 @@ pub(crate) fn run_ast_cmd(args: &AstArgs) -> Result<CliOutput> {
         (text, args.file.clone())
     };
 
-    let lang = resolve_ast_lang(args.lang.as_deref(), &args.file)?;
+    let grammars_cli = args.grammars.resolve_override()?;
+    let anchor = (args.file != "-")
+        .then(|| Path::new(&args.file).parent().map(Path::to_path_buf))
+        .flatten();
+    let (registry, load_diags) =
+        load_authoring_registry(args.dir.clone(), anchor.as_deref(), &grammars_cli)?;
+
+    let (lang_id, ts_lang) =
+        resolve_ast_lang(args.lang.as_deref(), &args.file, &registry, &load_diags)?;
     let mut parser = Parser::new();
     parser
-        .set_language(&lang.grammar())
-        .map_err(|err| anyhow!("grammar unavailable for {lang:?}: {err}"))?;
+        .set_language(&ts_lang)
+        .map_err(|err| anyhow!("grammar unavailable for {lang_id}: {err}"))?;
     let tree = parser
         .parse(&source, None)
         .ok_or_else(|| anyhow!("failed to parse {display_path}"))?;
@@ -167,7 +186,7 @@ pub(crate) fn run_ast_cmd(args: &AstArgs) -> Result<CliOutput> {
     );
 
     Ok(CliOutput::Ast(Box::new(AstOutcome {
-        lang: lang.as_key().to_owned(),
+        lang: lang_id.as_key().to_owned(),
         path: display_path,
         node_count,
         tree_text,
@@ -186,6 +205,10 @@ pub(crate) fn run_test_rule_cmd(args: &TestRuleArgs) -> Result<CliOutput> {
         )));
     }
 
+    let grammars_cli = args.grammars.resolve_override()?;
+    let (registry, load_diags) =
+        load_authoring_registry(args.dir.clone(), args.rule.parent(), &grammars_cli)?;
+
     let mut cases = Vec::new();
     if let Some(raw_inline) = args.inline.as_deref() {
         let snippet = if raw_inline == "-" {
@@ -195,8 +218,8 @@ pub(crate) fn run_test_rule_cmd(args: &TestRuleArgs) -> Result<CliOutput> {
         } else {
             raw_inline.to_owned()
         };
-        let lang = resolve_rule_lang(args.lang.as_deref(), &rules, None)?;
-        let hits = evaluate_rules_on_text(&rules, lang, &snippet)?;
+        let lang = resolve_rule_lang(args.lang.as_deref(), &rules, None, &registry, &load_diags)?;
+        let hits = evaluate_rules_on_text(&rules, &lang, &registry, &snippet)?;
         cases.push(RuleTestCase {
             name: "<inline>".to_owned(),
             expectation: "any".to_owned(),
@@ -204,7 +227,13 @@ pub(crate) fn run_test_rule_cmd(args: &TestRuleArgs) -> Result<CliOutput> {
             hits,
         });
     } else if let Some(fixture_dir) = args.fixture.as_deref() {
-        cases = evaluate_fixture_dir(&rules, fixture_dir, args.lang.as_deref())?;
+        cases = evaluate_fixture_dir(
+            &rules,
+            fixture_dir,
+            args.lang.as_deref(),
+            &registry,
+            &load_diags,
+        )?;
     } else {
         return Err(usage_error(
             "pass either `--inline <code|->` or `--fixture <dir>` to `kiban test-rule`",
@@ -235,41 +264,106 @@ pub(crate) fn run_luau_api_cmd(args: &LuauApiArgs) -> CliOutput {
     }))
 }
 
-fn resolve_ast_lang(explicit: Option<&str>, file: &str) -> Result<Language> {
+fn load_authoring_registry(
+    explicit_dir: Option<PathBuf>,
+    anchor_dir: Option<&Path>,
+    cli: &GrammarsCliOverrides,
+) -> Result<(DynamicGrammarRegistry, Vec<Diagnostic>)> {
+    let root = if let Some(dir) = explicit_dir {
+        dir
+    } else if let Some(anchor) = anchor_dir.filter(|p| !p.as_os_str().is_empty()) {
+        discover_repo_root(anchor)
+    } else {
+        resolve_root(None)?
+    };
+    let plan = load_plan_or_default(&root)?;
+    let cfg = plan.resolve_grammars_config(cli)?;
+    let load = DynamicGrammarRegistry::load(&root, &cfg, DynamicLoadPolicy::Allow);
+    Ok((load.registry, load.diagnostics))
+}
+
+fn resolve_ast_lang(
+    explicit: Option<&str>,
+    file: &str,
+    registry: &DynamicGrammarRegistry,
+    load_diags: &[Diagnostic],
+) -> Result<(LanguageId, TsLanguage)> {
     if let Some(key) = explicit {
-        return Language::from_key(key)
-            .ok_or_else(|| usage_error(format!("unknown language {key:?}")));
+        return registry.resolve_key(key).ok_or_else(|| {
+            load_diags
+                .iter()
+                .find(|d| {
+                    d.message
+                        .contains(&format!("`{}`", key.to_ascii_lowercase()))
+                })
+                .map_or_else(
+                    || usage_error(format!("unknown language {key:?}")),
+                    |diag| anyhow!("{}", diag.message),
+                )
+        });
     }
-    if file != "-"
-        && let Some(lang) = Language::from_path(Path::new(file))
-    {
-        return Ok(lang);
+    let from_file = (file != "-").then(|| {
+        let path = Path::new(file);
+        Language::from_path(path)
+            .map(|lang| (LanguageId::Builtin(lang), lang.grammar()))
+            .or_else(|| {
+                registry
+                    .detect_path(path)
+                    .map(|dynamic| (dynamic.language_id(), dynamic.language.clone()))
+            })
+    });
+    match from_file.flatten() {
+        Some(resolved) => Ok(resolved),
+        None if file != "-" => load_diags.first().map_or_else(
+            || {
+                Err(usage_error(
+                    "pass `--lang <lang>` when reading from stdin or an unrecognized extension",
+                ))
+            },
+            |diag| Err(anyhow!("{}", diag.message)),
+        ),
+        None => Err(usage_error(
+            "pass `--lang <lang>` when reading from stdin or an unrecognized extension",
+        )),
     }
-    Err(usage_error(
-        "pass `--lang <lang>` when reading from stdin or an unrecognized extension",
-    ))
 }
 
 fn resolve_rule_lang(
     explicit: Option<&str>,
     rules: &[RuleSpec],
     file_path: Option<&Path>,
-) -> Result<Language> {
+    registry: &DynamicGrammarRegistry,
+    load_diags: &[Diagnostic],
+) -> Result<LanguageId> {
     if let Some(key) = explicit {
-        return Language::from_key(key)
-            .ok_or_else(|| usage_error(format!("unknown language {key:?}")));
+        if let Some((lang_id, _)) = registry.resolve_key(key) {
+            return Ok(lang_id);
+        }
+        if let Some(diag) = load_diags.iter().find(|d| {
+            d.message
+                .contains(&format!("`{}`", key.to_ascii_lowercase()))
+        }) {
+            return Err(anyhow!("{}", diag.message));
+        }
+        return Err(usage_error(format!("unknown language {key:?}")));
     }
-    if let Some(path) = file_path
-        && let Some(lang) = Language::from_path(path)
-    {
-        return Ok(lang);
+    if let Some(path) = file_path {
+        if let Some(lang) = Language::from_path(path) {
+            return Ok(LanguageId::Builtin(lang));
+        }
+        if let Some(dynamic) = registry.detect_path(path) {
+            return Ok(dynamic.language_id());
+        }
     }
     for rule in rules {
         if let Some(key) = rule.lang.as_deref()
-            && let Some(lang) = Language::from_key(key)
+            && let Some((lang_id, _)) = registry.resolve_key(key)
         {
-            return Ok(lang);
+            return Ok(lang_id);
         }
+    }
+    if let Some(diag) = load_diags.first() {
+        return Err(anyhow!("{}", diag.message));
     }
     Err(usage_error(
         "cannot infer target language; pass `--lang <lang>` or set `lang` on the rule",
@@ -280,6 +374,8 @@ fn evaluate_fixture_dir(
     rules: &[RuleSpec],
     fixture_dir: &Path,
     explicit_lang: Option<&str>,
+    registry: &DynamicGrammarRegistry,
+    load_diags: &[Diagnostic],
 ) -> Result<Vec<RuleTestCase>> {
     let mut entries: Vec<_> = fs::read_dir(fixture_dir)
         .map_err(|err| anyhow!("cannot read fixture dir {}: {err}", fixture_dir.display()))?
@@ -297,8 +393,8 @@ fn evaluate_fixture_dir(
             .unwrap_or("fixture")
             .to_owned();
         let source = fs::read_to_string(&path)?;
-        let lang = resolve_rule_lang(explicit_lang, rules, Some(&path))?;
-        let hits = evaluate_rules_on_text(rules, lang, &source)?;
+        let lang = resolve_rule_lang(explicit_lang, rules, Some(&path), registry, load_diags)?;
+        let hits = evaluate_rules_on_text(rules, &lang, registry, &source)?;
         let (expectation, passed) = if name.starts_with("expect-violation") {
             ("violation".to_owned(), !hits.is_empty())
         } else if name.starts_with("expect-clean") {
@@ -318,12 +414,16 @@ fn evaluate_fixture_dir(
 
 fn evaluate_rules_on_text(
     rules: &[RuleSpec],
-    lang: Language,
+    lang: &LanguageId,
+    registry: &DynamicGrammarRegistry,
     source: &str,
 ) -> Result<Vec<RuleHit>> {
+    let grammar = registry
+        .language_for_id(lang)
+        .ok_or_else(|| anyhow!("grammar unavailable for {lang}"))?;
     let mut parser = Parser::new();
     parser
-        .set_language(&lang.grammar())
+        .set_language(&grammar)
         .map_err(|err| anyhow!("grammar error: {err}"))?;
     let Some(tree) = parser.parse(source, None) else {
         return Ok(Vec::new());
@@ -333,7 +433,7 @@ fn evaluate_rules_on_text(
     let mut hits = Vec::new();
     for rule in rules {
         if let Some(rule_lang) = rule.lang.as_deref()
-            && Language::from_key(rule_lang) != Some(lang)
+            && LanguageId::from_key_or_dynamic(rule_lang) != *lang
         {
             continue;
         }
@@ -342,7 +442,8 @@ fn evaluate_rules_on_text(
             .clone()
             .unwrap_or_else(|| format!("rule `{}` matched", rule.id));
         if let Some(pattern) = rule.pattern.as_deref() {
-            let template = compile_template(lang, pattern, &stm_cfg, &[])?;
+            let template =
+                compile_template_with_registry(lang.clone(), registry, pattern, &stm_cfg, &[])?;
             let report = find_matches(&template, &tree, source, &stm_cfg);
             for matched in report.matches {
                 hits.push(RuleHit {

@@ -4,15 +4,18 @@
 mod tests;
 
 use kiban_core::{error::KibanError, plan::DEFAULT_FIX_MIN_CONFIDENCE};
-use kiban_syntax::lang::Language;
+use kiban_syntax::{
+    dynamic::DynamicGrammarRegistry,
+    lang::{Language, LanguageId},
+};
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
 /// Per-language sigil override for single and list slots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SigilOverride {
-    /// Target language key.
-    pub lang: Language,
+    /// Target language key (built-in or dynamic).
+    pub lang: LanguageId,
     /// Prefix for single slots (for example `"@"` in Bash).
     pub single: String,
     /// Prefix for list slots (for example `"@@@"` in Bash).
@@ -82,7 +85,14 @@ impl StmConfig {
     /// Resolves `(single_sigil, variadic_sigil)` for `lang`.
     #[must_use]
     pub fn sigils_for(&self, lang: Language) -> (&str, &str) {
-        if let Some(entry) = self.per_lang_sigils.iter().find(|s| s.lang == lang) {
+        self.sigils_for_id(&LanguageId::Builtin(lang))
+    }
+
+    /// Resolves `(single_sigil, variadic_sigil)` for a built-in or dynamic
+    /// [`LanguageId`].
+    #[must_use]
+    pub fn sigils_for_id(&self, lang: &LanguageId) -> (&str, &str) {
+        if let Some(entry) = self.per_lang_sigils.iter().find(|s| &s.lang == lang) {
             return (&entry.single, &entry.variadic);
         }
         (&self.single_sigil, &self.variadic_sigil)
@@ -94,6 +104,19 @@ impl StmConfig {
     ///
     /// Returns [`KibanError`] for unknown fields or invalid values.
     pub fn from_json_override(val: &JsonValue) -> Result<Self, KibanError> {
+        Self::from_json_override_with_registry(val, &DynamicGrammarRegistry::empty())
+    }
+
+    /// Applies a `configure "stm" { ... }` JSON override allowing dynamic
+    /// language IDs present in `registry` inside `per_lang_sigils`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] for unknown fields or invalid values.
+    pub fn from_json_override_with_registry(
+        val: &JsonValue,
+        registry: &DynamicGrammarRegistry,
+    ) -> Result<Self, KibanError> {
         let mut cfg = Self::default();
         let Some(obj) = val.as_object() else {
             return Err(KibanError::invalid_option(
@@ -147,7 +170,7 @@ impl StmConfig {
                     cfg.min_confidence = f32::from(bps) / 10_000.0;
                 }
                 "per_lang_sigils" => {
-                    cfg.per_lang_sigils = parse_per_lang_sigils(entry)?;
+                    cfg.per_lang_sigils = parse_per_lang_sigils(entry, registry)?;
                 }
                 other => {
                     return Err(KibanError::unknown_option("stm", other));
@@ -158,7 +181,10 @@ impl StmConfig {
     }
 }
 
-fn parse_per_lang_sigils(val: &JsonValue) -> Result<Vec<SigilOverride>, KibanError> {
+fn parse_per_lang_sigils(
+    val: &JsonValue,
+    registry: &DynamicGrammarRegistry,
+) -> Result<Vec<SigilOverride>, KibanError> {
     let Some(obj) = val.as_object() else {
         return Err(KibanError::invalid_option(
             "stm",
@@ -168,8 +194,13 @@ fn parse_per_lang_sigils(val: &JsonValue) -> Result<Vec<SigilOverride>, KibanErr
     };
     let mut out = Vec::with_capacity(obj.len());
     for (lang_key, spec) in obj {
-        let lang = Language::from_key(lang_key)
-            .ok_or_else(|| KibanError::unknown_reference("language", lang_key.as_str()))?;
+        let lang = if let Some(builtin) = Language::from_key(lang_key) {
+            LanguageId::Builtin(builtin)
+        } else if let Some(loaded) = registry.get(lang_key) {
+            loaded.language_id()
+        } else {
+            return Err(KibanError::unknown_reference("language", lang_key.as_str()));
+        };
         let Some(sub) = spec.as_object() else {
             return Err(KibanError::invalid_option(
                 "stm.per_lang_sigils",

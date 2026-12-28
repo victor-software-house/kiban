@@ -7,16 +7,27 @@ Usage: kiban search [OPTIONS] --lang <LANG> --pattern <PATTERN>
 Search workspace files with concrete-syntax Tree-sitter templates
 
 Options
-┌──┬───────────┬─────────┬────────────────────────────────────────────────┐
-│  ┆ --dir     ┆ PATH    ┆ Repo root path (defaults to current dir) [env: │
-│  ┆           ┆         ┆ KIBAN_DIR]                                     │
-│  ┆ --lang    ┆ LANG    ┆ Target Tree-sitter language key (for example   │
-│  ┆           ┆         ┆ `rust`, `typescript`, `go`) [env: KIBAN_LANG]  │
-│  ┆ --pattern ┆ PATTERN ┆ Concrete-syntax pattern with `$VAR`, `$_`, and │
-│  ┆           ┆         ┆ `$$$ARGS` slots [env: KIBAN_PATTERN]           │
-│  ┆ --where   ┆ LUAU    ┆ Optional pure sandboxed Luau boolean filter    │
-│  ┆           ┆         ┆ receiving `captures` [env: KIBAN_WHERE]        │
-└──┴───────────┴─────────┴────────────────────────────────────────────────┘
+┌──┬───────────────────────┬─────────┬─────────────────────────────────────────┐
+│  ┆ --dir                 ┆ PATH    ┆ Repo root path (defaults to current     │
+│  ┆                       ┆         ┆ dir) [env: KIBAN_DIR]                   │
+│  ┆ --lang                ┆ LANG    ┆ Target Tree-sitter language key (for    │
+│  ┆                       ┆         ┆ example `rust`, `typescript`, `go`)     │
+│  ┆                       ┆         ┆ [env: KIBAN_LANG]                       │
+│  ┆ --pattern             ┆ PATTERN ┆ Concrete-syntax pattern with `$VAR`,    │
+│  ┆                       ┆         ┆ `$_`, and `$$$ARGS` slots [env:         │
+│  ┆                       ┆         ┆ KIBAN_PATTERN]                          │
+│  ┆ --where               ┆ LUAU    ┆ Optional pure sandboxed Luau boolean    │
+│  ┆                       ┆         ┆ filter receiving `captures` [env:       │
+│  ┆                       ┆         ┆ KIBAN_WHERE]                            │
+│  ┆ --grammar-dir         ┆ DIR     ┆ Local folder searched for dynamic       │
+│  ┆                       ┆         ┆ Tree-sitter shared libraries [env:      │
+│  ┆                       ┆         ┆ KIBAN_GRAMMAR_DIR]                      │
+│  ┆ --no-dynamic-grammars ┆         ┆ Skip loading dynamic Tree-sitter shared │
+│  ┆                       ┆         ┆ libraries for this run                  │
+│  ┆ --on-missing-grammar  ┆ LEVEL   ┆ Set missing grammar severity (`ignore`, │
+│  ┆                       ┆         ┆ `warn`, or `error`) [env:               │
+│  ┆                       ┆         ┆ KIBAN_ON_MISSING_GRAMMAR]               │
+└──┴───────────────────────┴─────────┴─────────────────────────────────────────┘
 
 Output
 ┌────┬────────────┬─────────────────────────────────┬──────────────────────────┐

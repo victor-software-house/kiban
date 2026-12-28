@@ -1,14 +1,16 @@
-//! Trust cache, config path checks, and diagnostic helpers for `kiban lsp`.
+//! Trust cache and helper checks for `kiban lsp`.
 
 use std::{fs, path::Path, time::SystemTime};
 
 use kiban_core::{
+    diagnostic::Diagnostic as KibanDiagnostic,
     error::KibanError,
     pack::CompositePackSource,
-    plan::{LspPolicyConfig, NestedIgnoreOverride, Plan, TargetOs},
+    plan::{GrammarsCliOverrides, LspPolicyConfig, NestedIgnoreOverride, Plan, TargetOs},
     trust::{TrustLevel, TrustStore, default_trust_file},
 };
 use kiban_luau::sandbox::evaluate_plan;
+use kiban_syntax::dynamic::{DynamicGrammarRegistry, DynamicLoadPolicy, DynamicLoadReport};
 use lsp_server::{Connection, Message, Notification};
 
 use super::proto::{LspDiagnostic, METHOD_PUBLISH_DIAGNOSTICS, PublishDiagnosticsParams, Uri};
@@ -96,6 +98,76 @@ pub(super) fn load_workspace_plan(
     let mut plan = evaluate_plan(repo_root, &pack_source).unwrap_or_default();
     plan.ignore.apply_nested_override(nested_override);
     (pack_source, plan)
+}
+
+/// Loaded dynamic grammars and trust level for one LSP session.
+pub(super) struct LspDynamicGrammars {
+    pub(super) registry: DynamicGrammarRegistry,
+    diagnostics: Vec<KibanDiagnostic>,
+    loaded_trust: TrustLevel,
+}
+
+impl LspDynamicGrammars {
+    /// Loads dynamic Tree-sitter grammars for `kiban lsp`.
+    /// Untrusted repos load no shared libraries.
+    pub(super) fn load(
+        repo_root: &Path,
+        plan: &Plan,
+        cli: &GrammarsCliOverrides,
+        trust: TrustLevel,
+    ) -> Self {
+        let report = plan.resolve_grammars_config(cli).map_or_else(
+            |_| DynamicLoadReport::default(),
+            |cfg| {
+                let policy = match trust {
+                    TrustLevel::Trusted => DynamicLoadPolicy::Allow,
+                    TrustLevel::Untrusted => DynamicLoadPolicy::RequireTrust,
+                };
+                DynamicGrammarRegistry::load(repo_root, &cfg, policy)
+            },
+        );
+        Self {
+            registry: report.registry,
+            diagnostics: report.diagnostics,
+            loaded_trust: trust,
+        }
+    }
+
+    pub(super) const fn trust_matches(&self, trust: TrustLevel) -> bool {
+        matches!(
+            (self.loaded_trust, trust),
+            (TrustLevel::Trusted, TrustLevel::Trusted)
+                | (TrustLevel::Untrusted, TrustLevel::Untrusted)
+        )
+    }
+
+    /// Returns dynamic grammar diagnostics when `rel_path` matches a dynamic
+    /// file or a kiban config file.
+    pub(super) fn diagnostics_for(
+        &self,
+        plan: &Plan,
+        cli: &GrammarsCliOverrides,
+        rel_path: &str,
+    ) -> Vec<KibanDiagnostic> {
+        if self.diagnostics.is_empty() {
+            return Vec::new();
+        }
+        let matches_config = is_kiban_config_path(rel_path);
+        let matches_dynamic = plan
+            .resolve_grammars_config(cli)
+            .is_ok_and(|cfg| cfg.find_by_path(Path::new(rel_path)).is_some());
+        if !matches_config && !matches_dynamic {
+            return Vec::new();
+        }
+        self.diagnostics
+            .iter()
+            .cloned()
+            .map(|mut diag| {
+                rel_path.clone_into(&mut diag.path);
+                diag
+            })
+            .collect()
+    }
 }
 
 pub(super) fn is_kiban_config_path(rel_path: &str) -> bool {

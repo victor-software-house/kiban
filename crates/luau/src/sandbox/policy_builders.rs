@@ -7,8 +7,8 @@ use kiban_core::{
     error::KibanError,
     luau_api::phase1::{self, ignore, rule, sanity},
     plan::{
-        AuditLevel, IgnoreConfig, IgnoreEntry, ImportsOverride, validate_metadata_key,
-        validate_nested_filename,
+        AuditLevel, GrammarsConfig, IgnoreConfig, IgnoreEntry, ImportsOverride,
+        validate_metadata_key, validate_nested_filename,
     },
 };
 use mlua::{Error as LuaError, Lua, Table, Value};
@@ -29,6 +29,7 @@ pub(super) fn bind_policy_builders(
     bind_sanity(lua, state)?;
     bind_artifacts(lua, state)?;
     bind_organize_imports(lua, state)?;
+    bind_grammars(lua, state)?;
     Ok(())
 }
 
@@ -213,6 +214,24 @@ fn bind_organize_imports(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<
                     .imports
                     .get_or_insert_with(ImportsOverride::default)
                     .merge_from(&parsed);
+                Ok(())
+            })
+            .map_err(|err| KibanError::luau(None, err.to_string()))?,
+        )
+        .map_err(|err| KibanError::luau(None, err.to_string()))
+}
+
+fn bind_grammars(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanError> {
+    let st = Rc::clone(state);
+    lua.globals()
+        .set(
+            phase1::GRAMMARS,
+            lua.create_function(move |_, tbl: Table| {
+                let mut visited = BTreeSet::new();
+                let json = lua_table_to_json(&tbl, 0, &mut visited)?;
+                let parsed = GrammarsConfig::from_json_override(&json)
+                    .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
+                st.borrow_mut().plan.grammars.merge_from(parsed);
                 Ok(())
             })
             .map_err(|err| KibanError::luau(None, err.to_string()))?,

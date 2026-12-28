@@ -5,7 +5,11 @@ mod tests;
 
 use kiban_core::error::KibanError;
 use kiban_index::{FileIndexEntry, IndexConfig};
-use kiban_syntax::{Node, Parser, lang::Language};
+use kiban_syntax::{
+    Node, Parser,
+    dynamic::DynamicGrammarRegistry,
+    lang::{Language, LanguageId},
+};
 
 use crate::config::{StmConfig, VariadicBounds};
 
@@ -49,8 +53,8 @@ pub enum PatternNode {
 /// Compiled syntax pattern ready for index checks and matching.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledTemplate {
-    /// Target language for this pattern.
-    pub lang: Language,
+    /// Target language for this pattern (built-in or dynamic).
+    pub lang: LanguageId,
     /// Raw source pattern text.
     pub raw_pattern: String,
     /// Root pattern node.
@@ -99,19 +103,42 @@ pub fn compile_template(
     config: &StmConfig,
     variadic_overrides: &[(String, VariadicBounds)],
 ) -> Result<CompiledTemplate, KibanError> {
-    let (single_sigil, variadic_sigil) = config.sigils_for(lang);
+    compile_template_with_registry(
+        LanguageId::Builtin(lang),
+        &DynamicGrammarRegistry::empty(),
+        pattern,
+        config,
+        variadic_overrides,
+    )
+}
+
+/// Compiles `pattern` for any built-in or dynamic [`LanguageId`] resolved
+/// through `registry`.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] when the grammar is unavailable or the pattern fails
+/// to parse in `lang`.
+pub fn compile_template_with_registry(
+    lang: LanguageId,
+    registry: &DynamicGrammarRegistry,
+    pattern: &str,
+    config: &StmConfig,
+    variadic_overrides: &[(String, VariadicBounds)],
+) -> Result<CompiledTemplate, KibanError> {
+    let (single_sigil, variadic_sigil) = config.sigils_for_id(&lang);
     let rewritten = rewrite_sigils_to_placeholders(pattern, single_sigil, variadic_sigil);
 
     let mut parser = Parser::new();
-    let grammar = lang
-        .try_grammar()
+    let grammar = registry
+        .language_for_id(&lang)
         .ok_or_else(|| KibanError::grammar(lang.as_key(), "grammar not enabled"))?;
     parser
         .set_language(&grammar)
         .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
 
     let (wrapped_src, tree, root_node_range) =
-        parse_template_snippet(&mut parser, lang, &rewritten)?;
+        parse_template_snippet(&mut parser, &lang, &rewritten)?;
     let root_node = locate_inner_root(tree.root_node(), root_node_range);
 
     let mut required_literals = Vec::new();
@@ -150,11 +177,14 @@ pub fn compile_template(
 
 /// Wraps a snippet in a minimal valid host construct for `lang` when bare
 /// parsing fails or produces errors.
-pub(crate) fn wrap_snippet_for_lang(lang: Language, snippet: &str) -> Vec<(String, usize, usize)> {
+pub(crate) fn wrap_snippet_for_lang(
+    lang: &LanguageId,
+    snippet: &str,
+) -> Vec<(String, usize, usize)> {
     let mut attempts = Vec::new();
     let trimmed = snippet.trim();
-    match lang {
-        Language::Rust => {
+    match lang.as_builtin() {
+        Some(Language::Rust) => {
             let prefix = "fn __kiban_tpl__() { ";
             let suffix = "; }";
             let full = format!("{prefix}{trimmed}{suffix}");
@@ -168,13 +198,13 @@ pub(crate) fn wrap_snippet_for_lang(lang: Language, snippet: &str) -> Vec<(Strin
                 prefix_no_semi.len() + trimmed.len(),
             ));
         }
-        Language::TypeScript | Language::Tsx => {
+        Some(Language::TypeScript | Language::Tsx) => {
             let prefix = "function __kiban_tpl__() { ";
             let suffix = "; }";
             let full = format!("{prefix}{trimmed}{suffix}");
             attempts.push((full, prefix.len(), prefix.len() + trimmed.len()));
         }
-        Language::Go => {
+        Some(Language::Go) => {
             let prefix = "package p; func __kiban_tpl__() { _ = ";
             let suffix = " }";
             let full = format!("{prefix}{trimmed}{suffix}");
@@ -183,13 +213,13 @@ pub(crate) fn wrap_snippet_for_lang(lang: Language, snippet: &str) -> Vec<(Strin
             let full2 = format!("{prefix_stmt}{trimmed}{suffix}");
             attempts.push((full2, prefix_stmt.len(), prefix_stmt.len() + trimmed.len()));
         }
-        Language::Swift => {
+        Some(Language::Swift) => {
             let prefix = "func __kiban_tpl__() { ";
             let suffix = " }";
             let full = format!("{prefix}{trimmed}{suffix}");
             attempts.push((full, prefix.len(), prefix.len() + trimmed.len()));
         }
-        Language::Luau => {
+        Some(Language::Luau) => {
             let prefix = "local function __kiban_tpl__() return ";
             let suffix = " end";
             let full = format!("{prefix}{trimmed}{suffix}");
@@ -198,7 +228,7 @@ pub(crate) fn wrap_snippet_for_lang(lang: Language, snippet: &str) -> Vec<(Strin
             let full2 = format!("{prefix2}{trimmed}{suffix}");
             attempts.push((full2, prefix2.len(), prefix2.len() + trimmed.len()));
         }
-        Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {}
+        Some(Language::Nix | Language::Bash | Language::Toml | Language::Yaml) | None => {}
     }
     attempts.push((trimmed.to_owned(), 0, trimmed.len()));
     attempts
@@ -206,7 +236,7 @@ pub(crate) fn wrap_snippet_for_lang(lang: Language, snippet: &str) -> Vec<(Strin
 
 fn parse_template_snippet(
     parser: &mut Parser,
-    lang: Language,
+    lang: &LanguageId,
     rewritten: &str,
 ) -> Result<(String, kiban_syntax::Tree, (usize, usize)), KibanError> {
     // Prefer direct top-level parse if clean and non-empty.

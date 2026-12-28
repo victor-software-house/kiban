@@ -673,6 +673,7 @@ dependencies = [
  "kiban-core",
  "rstest",
  "serde",
+ "thiserror",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-go",
