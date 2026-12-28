@@ -1,0 +1,7 @@
+---
+source: crates/cli/tests/it/nested_ignore.rs
+---
+crates/a/.kibanignore:6:1: warning [kiban/unused-ignore]: unused ignore pattern "unused_only/*.rs"
+crates/b/sample.tmp.rs:1:1: error [custom/no-todo]: no TODO comments
+fixtures/gold/valid.rs:1:1: error [custom/no-todo]: no TODO comments
+pkg/.kibanignore:1:1: error [kiban/missing-ignore-reason]: ignore pattern "legacy/*.rs" is missing `# reason:`

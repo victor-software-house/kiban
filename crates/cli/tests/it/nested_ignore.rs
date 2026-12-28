@@ -5,9 +5,11 @@ use std::{
 };
 
 use indoc::indoc;
+use insta::assert_snapshot;
+use rstest::rstest;
 use serde_json::{Value, json};
 
-use crate::common::{Suite, run_kiban_bin};
+use crate::common::{Suite, repo_filtered_settings, run_kiban_bin};
 
 const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
 
@@ -70,37 +72,18 @@ fn nested_kibanignore_precedence_audits_and_cli_env_override_order() {
         .expect("write pkg/legacy/old.rs");
 
     let dir_str = repo.path().display().to_string();
-    let (code, stdout, _stderr) =
-        run_kiban_bin(&["check", "--dir", &dir_str, "--no-cache", "--format", "json"]);
+    let (code, term_out, _stderr) = run_kiban_bin(&[
+        "check",
+        "--dir",
+        &dir_str,
+        "--no-cache",
+        "--format",
+        "terminal",
+        "--no-color",
+    ]);
     assert_eq!(code, ExitCode::FAILURE);
-    let parsed: Value = serde_json::from_str(&stdout).expect("valid json");
-    let diags = parsed["diagnostics"].as_array().expect("diagnostics");
-    let summary: Vec<(&str, u64, &str, &str)> = diags
-        .iter()
-        .map(|d| {
-            (
-                d["path"].as_str().unwrap_or(""),
-                d["span"]["line"].as_u64().unwrap_or(0),
-                d["severity"].as_str().unwrap_or(""),
-                d["rule_id"].as_str().unwrap_or(""),
-            )
-        })
-        .collect();
-    assert_eq!(
-        summary,
-        vec![
-            ("crates/a/.kibanignore", 6, "warn", "kiban/unused-ignore"),
-            ("crates/b/sample.tmp.rs", 1, "error", "custom/no-todo"),
-            ("fixtures/gold/valid.rs", 1, "error", "custom/no-todo"),
-            (
-                "pkg/.kibanignore",
-                1,
-                "error",
-                "kiban/missing-ignore-reason"
-            ),
-        ],
-        "expected exact deepest-wins hits, missing-reason line, and local # on-unused: warn"
-    );
+    repo_filtered_settings(repo.path())
+        .bind(|| assert_snapshot!("nested_ignore_audit_terminal", term_out.trim()));
 
     let (_code, no_nested_out, _err) = run_kiban_bin(&[
         "check",
@@ -120,7 +103,18 @@ fn nested_kibanignore_precedence_audits_and_cli_env_override_order() {
         ],
         "--no-nested-ignore must ignore .kibanignore files and apply only root rules"
     );
+}
 
+#[rstest]
+#[case::luau_default(None, None, &["packages/api/alt/b.rs", "packages/api/flag/c.rs"])]
+#[case::env_beats_luau(Some(".altignore"), None, &["packages/api/flag/c.rs", "packages/api/generated/a.rs"])]
+#[case::cli_flag_beats_env(Some(".altignore"), Some(".flagignore"), &["packages/api/alt/b.rs", "packages/api/generated/a.rs"])]
+fn nested_ignore_filename_override_precedence(
+    #[case] env_file: Option<&str>,
+    #[case] cli_file: Option<&str>,
+    #[case] expected_paths: &[&str],
+) {
+    let suite = Suite::new("f1-nested-override").expect("create suite");
     let custom = suite.scenario("custom-name").expect("custom scenario");
     custom
         .file(
@@ -160,7 +154,8 @@ fn nested_kibanignore_precedence_audits_and_cli_env_override_order() {
         .expect("write flag");
 
     let custom_dir = custom.path().display().to_string();
-    let (_c, luau_out, _e) = run_kiban_bin(&[
+    let mut cmd = Command::new(KIBAN_BIN);
+    cmd.args([
         "check",
         "--dir",
         &custom_dir,
@@ -168,55 +163,33 @@ fn nested_kibanignore_precedence_audits_and_cli_env_override_order() {
         "--format",
         "json",
     ]);
+    if let Some(env_val) = env_file {
+        cmd.env("KIBAN_NESTED_IGNORE_FILE", env_val);
+    }
+    if let Some(flag_val) = cli_file {
+        cmd.args(["--nested-ignore-file", flag_val]);
+    }
+    let out = cmd.output().expect("run check");
     assert_eq!(
-        diagnostic_paths(&luau_out),
-        vec!["packages/api/alt/b.rs", "packages/api/flag/c.rs"],
-        "Luau nested_filename = .lintignore skips generated/"
+        diagnostic_paths(&String::from_utf8_lossy(&out.stdout)),
+        expected_paths,
+        "override precedence must hold for env={env_file:?} cli={cli_file:?}"
     );
 
-    let env_output = Command::new(KIBAN_BIN)
-        .args([
-            "check",
-            "--dir",
-            &custom_dir,
-            "--no-cache",
-            "--format",
-            "json",
-        ])
-        .env("KIBAN_NESTED_IGNORE_FILE", ".altignore")
-        .output()
-        .expect("run with env");
-    assert_eq!(
-        diagnostic_paths(&String::from_utf8_lossy(&env_output.stdout)),
-        vec!["packages/api/flag/c.rs", "packages/api/generated/a.rs"],
-        "KIBAN_NESTED_IGNORE_FILE beats Luau config"
-    );
-
-    let flag_output = Command::new(KIBAN_BIN)
-        .args([
-            "check",
-            "--dir",
-            &custom_dir,
-            "--nested-ignore-file",
-            ".flagignore",
-            "--no-cache",
-            "--format",
-            "json",
-        ])
-        .env("KIBAN_NESTED_IGNORE_FILE", ".altignore")
-        .output()
-        .expect("run with flag + env");
-    assert_eq!(
-        diagnostic_paths(&String::from_utf8_lossy(&flag_output.stdout)),
-        vec!["packages/api/alt/b.rs", "packages/api/generated/a.rs"],
-        "CLI --nested-ignore-file beats KIBAN_NESTED_IGNORE_FILE"
-    );
-
-    let (_c, map_out, _e) = run_kiban_bin(&["map", "--dir", &custom_dir, "--format", "json"]);
-    assert!(
-        !map_out.contains("packages/api/generated/a.rs"),
-        "kiban map must exclude files ignored by nested .lintignore"
-    );
+    if env_file.is_none() && cli_file.is_none() {
+        let (_c, map_out, _e) = run_kiban_bin(&["map", "--dir", &custom_dir, "--format", "json"]);
+        let map_json: Value = serde_json::from_str(&map_out).expect("map json");
+        let files: Vec<&str> = map_json["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f["path"].as_str())
+            .collect();
+        assert!(
+            !files.contains(&"packages/api/generated/a.rs"),
+            "kiban map must exclude files ignored by nested .lintignore: {files:?}"
+        );
+    }
 }
 
 #[test]

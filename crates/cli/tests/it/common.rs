@@ -7,6 +7,7 @@ use std::{
 };
 
 use ctl_core::fixture::Suite as FixtureSuite;
+use insta::Settings;
 use kiban::{
     core::{
         cache::CacheMode,
@@ -22,6 +23,7 @@ use kiban::{
     },
     luau::{loader::has_config, sandbox::evaluate_plan},
 };
+use rstest::Context;
 
 pub(crate) fn fixture_dir(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -117,6 +119,43 @@ pub(crate) fn render_diagnostics(diagnostics: &[Diagnostic]) -> String {
         if let Some(fix) = &diag.fix {
             let _ = writeln!(out, "  fix: {}", fix.replacement);
         }
+    }
+    out
+}
+
+pub(crate) fn case_settings(ctx: &Context) -> Settings {
+    let mut settings = Settings::clone_current();
+    if let Some(desc) = ctx.description {
+        settings.set_snapshot_suffix(desc);
+    }
+    settings.set_omit_expression(true);
+    settings
+}
+
+pub(crate) fn repo_filtered_settings(repo_root: &Path) -> Settings {
+    let mut settings = Settings::clone_current();
+    let raw = repo_root.display().to_string();
+    settings.add_filter(&escape_regex_literal(&raw), "<REPO>");
+    if let Ok(canon) = fs::canonicalize(repo_root) {
+        let canon_str = canon.display().to_string();
+        if canon_str != raw {
+            settings.add_filter(&escape_regex_literal(&canon_str), "<REPO>");
+        }
+    }
+    settings.set_omit_expression(true);
+    settings
+}
+
+fn escape_regex_literal(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 8);
+    for ch in raw.chars() {
+        if matches!(
+            ch,
+            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
     }
     out
 }

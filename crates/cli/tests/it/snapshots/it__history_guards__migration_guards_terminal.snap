@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/it/history_guards.rs
+---
+src/lib.rs:5:22: warning [arch/history/migration]: unfinished migration: replace `legacy_parse` with `parse_v2` (2 remaining, allow_remaining=0)
+src/lib.rs:6:22: warning [arch/history/migration]: unfinished migration: replace `legacy_parse` with `parse_v2` (2 remaining, allow_remaining=0)
+src/lib.rs:10:15: warning [arch/history/migration-heuristic]: possible unfinished migration: `old_helper` replaced by `new_helper` at 3 site(s), but `old_helper` is still called here (1 remaining)

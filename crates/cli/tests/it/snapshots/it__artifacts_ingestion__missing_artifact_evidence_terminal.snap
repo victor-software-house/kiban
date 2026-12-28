@@ -1,0 +1,5 @@
+---
+source: crates/cli/tests/it/artifacts_ingestion.rs
+---
+index.scip:1:1: error [kiban/artifact-evidence]: evidence coverage gap: configured artifact `index.scip` is missing under --require-evidence
+index.scip:1:1: warning [kiban/missing-artifact]: configured artifact `index.scip` was not found

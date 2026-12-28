@@ -1,0 +1,22 @@
+---
+source: crates/cli/tests/it/organize_imports.rs
+---
+--- a/src/fenced.ts
++++ b/src/fenced.ts
+@@ -1,9 +1,9 @@
+-import z from "z-pkg";
+-import a from "a-pkg";
+-
+-import { late } from "./late";
+-import "./setup";
+-import { early } from "./early";
+-import { alpha } from "./alpha";
++import a from "a-pkg";
++import z from "z-pkg";
++
++import { late } from "./late";
++import "./setup";
++import { alpha } from "./alpha";
++import { early } from "./early";
+ 
+ export const out = [a, z, late, early, alpha];

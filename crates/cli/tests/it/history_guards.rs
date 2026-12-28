@@ -10,9 +10,10 @@ use std::{
 };
 
 use indoc::indoc;
+use insta::assert_snapshot;
 use serde_json::Value;
 
-use crate::common::{Scenario, Suite, run_kiban_bin};
+use crate::common::{Scenario, Suite, repo_filtered_settings, run_kiban_bin};
 
 fn run_git(repo: &Path, args: &[&str]) -> io::Result<()> {
     let out = Command::new("git")
@@ -328,43 +329,14 @@ fn declarative_and_heuristic_migration_guards_report_remaining_sites() {
         "--dir",
         &dir_str,
         "--changed",
-        "--json",
+        "--format",
+        "terminal",
+        "--no-color",
         "--no-cache",
     ]);
     assert_eq!(code, ExitCode::SUCCESS, "warn exits 0; stderr={stderr}");
-    let parsed: Value = serde_json::from_str(&stdout).expect("migration json");
-    let diags = parsed["diagnostics"].as_array().expect("diagnostics");
-
-    let decl_hits: Vec<&Value> = diags
-        .iter()
-        .filter(|d| d["rule_id"].as_str() == Some("arch/history/migration"))
-        .collect();
-    assert_eq!(
-        decl_hits.len(),
-        2,
-        "expected both remaining legacy_parse call sites: {decl_hits:?}"
-    );
-    assert!(
-        decl_hits.iter().all(|d| d["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("parse_v2"))),
-        "declarative hits must name parse_v2: {decl_hits:?}"
-    );
-
-    let heur_hits: Vec<&Value> = diags
-        .iter()
-        .filter(|d| d["rule_id"].as_str() == Some("arch/history/migration-heuristic"))
-        .collect();
-    assert_eq!(
-        heur_hits.len(),
-        1,
-        "expected 1 remaining old_helper site: {heur_hits:?}"
-    );
-    assert_eq!(
-        heur_hits[0]["span"]["line"].as_u64(),
-        Some(10),
-        "remaining old_helper site on line 10: {heur_hits:?}"
-    );
+    repo_filtered_settings(repo.path())
+        .bind(|| assert_snapshot!("migration_guards_terminal", stdout.trim()));
 }
 
 #[test]

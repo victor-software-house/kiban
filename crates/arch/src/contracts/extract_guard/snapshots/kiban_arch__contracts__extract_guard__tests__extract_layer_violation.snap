@@ -1,0 +1,5 @@
+---
+source: crates/arch/src/contracts/extract_guard/tests.rs
+expression: rendered
+---
+src/core/moved.ts [arch/layer] layer contract "app-layers" forbids src/core/moved.ts importing src/cli/helper.ts

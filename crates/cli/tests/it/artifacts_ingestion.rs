@@ -1,10 +1,11 @@
 use std::{fs, io, path::Path, process::ExitCode};
 
 use indoc::indoc;
+use insta::assert_snapshot;
 use kiban_index::scip::symbol_role;
 use serde_json::{Value, json};
 
-use crate::common::{Suite, run_kiban_bin};
+use crate::common::{Suite, repo_filtered_settings, run_kiban_bin};
 
 fn write_binary_fixture(root: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
     let full = root.join(rel);
@@ -182,7 +183,9 @@ fn missing_configured_artifact_fails_under_require_evidence() {
         "--dir",
         &dir_str,
         "--require-evidence",
-        "--json",
+        "--format",
+        "terminal",
+        "--no-color",
         "--no-cache",
     ]);
     assert_eq!(
@@ -190,21 +193,8 @@ fn missing_configured_artifact_fails_under_require_evidence() {
         ExitCode::FAILURE,
         "missing configured artifact must fail --require-evidence"
     );
-    let report: Value = serde_json::from_str(&stdout).expect("json report");
-    assert!(
-        report["diagnostics"]
-            .as_array()
-            .expect("diags")
-            .iter()
-            .any(|d| {
-                d["rule_id"] == "kiban/artifact-evidence"
-                    && d["severity"] == "error"
-                    && d["message"]
-                        .as_str()
-                        .is_some_and(|m| m.contains("index.scip"))
-            }),
-        "coverage-gap error must name index.scip: {report}"
-    );
+    repo_filtered_settings(repo.path())
+        .bind(|| assert_snapshot!("missing_artifact_evidence_terminal", stdout.trim()));
 }
 
 #[test]
@@ -230,10 +220,8 @@ fn oversized_artifact_triggers_clear_size_cap_error() {
     let dir_str = repo.path().display().to_string();
     let (code, _stdout, stderr) = run_kiban_bin(&["check", "--dir", &dir_str, "--no-cache"]);
     assert_eq!(code, ExitCode::FAILURE, "oversized artifact must fail");
-    assert!(
-        stderr.contains("max_artifact_bytes"),
-        "size-cap error must mention max_artifact_bytes, got stderr={stderr}"
-    );
+    repo_filtered_settings(repo.path())
+        .bind(|| assert_snapshot!("oversized_artifact_error", stderr.trim()));
 }
 
 fn sample_cargo_ndjson() -> String {

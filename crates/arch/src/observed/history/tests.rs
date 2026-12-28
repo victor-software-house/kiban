@@ -3,6 +3,7 @@ mod fixture;
 use std::{collections::BTreeMap, fmt::Write as _, io::Cursor};
 
 use indoc::indoc;
+use insta::assert_snapshot;
 use kiban_core::plan::{
     AuditLevel, CoChangeAllowPair, CoChangeConfig, EvidenceStatus, HistoryConfig,
     MigrationGuardConfig, MigrationRule, Severity,
@@ -11,8 +12,8 @@ use rstest::rstest;
 
 use self::fixture::TempGitRepo;
 use super::{
-    CO_CHANGE_RULE_ID, CoChangeSource, MIGRATION_HEURISTIC_RULE_ID, MIGRATION_RULE_ID,
-    SHALLOW_HISTORY_RULE_ID, analyze_history,
+    CO_CHANGE_RULE_ID, CoChangeSource, MIGRATION_HEURISTIC_RULE_ID, SHALLOW_HISTORY_RULE_ID,
+    analyze_history,
     cochange::{evaluate_cochange, parse_git_log_stream},
     migrations::{evaluate_migrations, tally_diff_replacements},
 };
@@ -288,18 +289,17 @@ fn declarative_migration_guard_lists_remaining_sites_and_honors_scope_and_cap() 
     };
 
     let diags = evaluate_migrations(repo.path(), &entries, &cfg, None, None);
-    let paths: Vec<&str> = diags.iter().map(|d| d.path.as_str()).collect();
-    assert_eq!(
-        paths,
-        vec!["src/a.rs", "src/b.rs"],
-        "excludes fn definition and out-of-scope file"
-    );
-    assert!(
-        diags
-            .iter()
-            .all(|d| d.rule_id == MIGRATION_RULE_ID && d.message.contains("parse_v2")),
-        "diagnostics name parse_v2: {diags:?}"
-    );
+    let rendered = diags
+        .iter()
+        .map(|d| {
+            format!(
+                "{}:{}:{} [{}] {}",
+                d.path, d.span.line, d.span.column, d.rule_id, d.message
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_snapshot!("declarative_migration_diags", rendered);
 
     let capped_cfg = MigrationGuardConfig {
         max_remaining_report: 1,

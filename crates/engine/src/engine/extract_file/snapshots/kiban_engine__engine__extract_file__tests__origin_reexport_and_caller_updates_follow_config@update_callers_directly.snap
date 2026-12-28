@@ -1,0 +1,14 @@
+---
+source: crates/engine/src/engine/extract_file/tests.rs
+---
+=== src/math.ts ===
+export function sub(a: number, b: number): number {
+  return a - b;
+}
+=== src/app.ts ===
+import { sub } from "./math";
+import { add } from "./add";
+
+export function run(): number {
+  return add(2, sub(5, 1));
+}

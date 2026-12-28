@@ -9,10 +9,11 @@ use std::{
 };
 
 use indoc::indoc;
-use rstest::rstest;
+use insta::assert_snapshot;
+use rstest::{Context, rstest};
 use serde_json::{Value, json};
 
-use crate::common::{Suite, run_kiban_bin};
+use crate::common::{Suite, case_settings, run_kiban_bin};
 
 const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
 
@@ -204,6 +205,7 @@ fn apply_lsp_text_edits(source: &str, edits: &[Value]) -> io::Result<String> {
     "#}
 )]
 fn cli_check_fix_and_lsp_organize_imports_emit_byte_identical_edits(
+    #[context] ctx: Context,
     #[case] rel_path: &str,
     #[case] original: &str,
     #[case] expected: &str,
@@ -257,6 +259,10 @@ fn cli_check_fix_and_lsp_organize_imports_emit_byte_identical_edits(
         check_plan["files"][0]["unified_diff"], fix_plan["files"][0]["unified_diff"],
         "unified diffs must match across check and fix"
     );
+    let unified_diff = fix_plan["files"][0]["unified_diff"]
+        .as_str()
+        .expect("unified_diff string");
+    case_settings(&ctx).bind(|| assert_snapshot!(unified_diff));
 
     // 3. `kiban lsp` `source.organizeImports`
     let canon_root = repo

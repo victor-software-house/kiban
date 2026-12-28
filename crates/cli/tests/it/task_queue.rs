@@ -6,9 +6,11 @@ use std::{
 };
 
 use indoc::indoc;
+use insta::assert_snapshot;
+use rstest::rstest;
 use serde_json::{Value, json};
 
-use crate::common::{Suite, run_kiban_bin};
+use crate::common::{Suite, repo_filtered_settings, run_kiban_bin};
 
 const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
 
@@ -107,34 +109,18 @@ fn task_queue_validates_closed_unknown_nested_and_inline_suppressions() {
     .expect("write protected.rs");
 
     let dir_str = repo.path().display().to_string();
-    let (code, stdout, stderr) =
-        run_kiban_bin(&["check", "--dir", &dir_str, "--no-cache", "--format", "json"]);
+    let (code, term_out, stderr) = run_kiban_bin(&[
+        "check",
+        "--dir",
+        &dir_str,
+        "--no-cache",
+        "--format",
+        "terminal",
+        "--no-color",
+    ]);
     assert_eq!(code, ExitCode::FAILURE, "stderr={stderr}");
-
-    let parsed: Value = serde_json::from_str(&stdout).expect("valid json");
-    let diags = parsed["diagnostics"].as_array().expect("diagnostics");
-    let summary: Vec<(&str, u64, &str, &str)> = diags
-        .iter()
-        .map(|d| {
-            (
-                d["path"].as_str().unwrap_or(""),
-                d["span"]["line"].as_u64().unwrap_or(0),
-                d["severity"].as_str().unwrap_or(""),
-                d["rule_id"].as_str().unwrap_or(""),
-            )
-        })
-        .collect();
-    assert_eq!(
-        summary,
-        vec![
-            (".kiban/init.luau", 1, "error", "kiban/unknown-task"),
-            ("pkg/.kibanignore", 3, "error", "kiban/closed-task"),
-            ("src/parser.rs", 1, "error", "kiban/closed-task"),
-            ("src/protected.rs", 1, "error", "kiban/missing-task-link"),
-            ("src/warn.rs", 1, "warn", "kiban/missing-removal-criteria"),
-        ],
-        "expected exact diagnostics across root ignore, nested ignore, and inline disables"
-    );
+    repo_filtered_settings(repo.path())
+        .bind(|| assert_snapshot!("task_queue_audit_terminal", term_out.trim()));
 
     let (off_code, off_stdout, off_stderr) = run_kiban_bin(&[
         "check",
@@ -154,8 +140,15 @@ fn task_queue_validates_closed_unknown_nested_and_inline_suppressions() {
     );
 }
 
-#[test]
-fn task_queue_custom_json_schema_and_cli_env_override_order() {
+#[rstest]
+#[case::luau_default(None, None, 0)]
+#[case::env_overrides_luau(Some("alt.json"), None, 1)]
+#[case::cli_flag_beats_env(Some("alt.json"), Some("queue.json"), 0)]
+fn task_queue_custom_json_schema_and_cli_env_override_order(
+    #[case] env_source: Option<&str>,
+    #[case] cli_source: Option<&str>,
+    #[case] expected_code: i32,
+) {
     let suite = Suite::new("f6-custom-json").expect("create suite");
     let repo = suite.scenario("repo").expect("create scenario");
 
@@ -193,39 +186,20 @@ fn task_queue_custom_json_schema_and_cli_env_override_order() {
     .expect("write lib.rs");
 
     let dir_str = repo.path().display().to_string();
-    let (ok_code, ok_out, ok_err) =
-        run_kiban_bin(&["check", "--dir", &dir_str, "--no-cache", "--format", "json"]);
-    assert_eq!(ok_code, ExitCode::SUCCESS, "stderr={ok_err}; out={ok_out}");
-
-    let env_output = Command::new(KIBAN_BIN)
-        .args(["check", "--dir", &dir_str, "--no-cache", "--format", "json"])
-        .env("KIBAN_TASK_SOURCE", "alt.json")
-        .output()
-        .expect("run with KIBAN_TASK_SOURCE");
+    let mut cmd = Command::new(KIBAN_BIN);
+    cmd.args(["check", "--dir", &dir_str, "--no-cache", "--format", "json"]);
+    if let Some(env_val) = env_source {
+        cmd.env("KIBAN_TASK_SOURCE", env_val);
+    }
+    if let Some(flag_val) = cli_source {
+        cmd.args(["--task-source", flag_val]);
+    }
+    let output = cmd.output().expect("run check");
     assert_eq!(
-        env_output.status.code(),
-        Some(1),
-        "KIBAN_TASK_SOURCE=alt.json must override Luau sources and fail closed task"
-    );
-
-    let flag_output = Command::new(KIBAN_BIN)
-        .args([
-            "check",
-            "--dir",
-            &dir_str,
-            "--task-source",
-            "queue.json",
-            "--no-cache",
-            "--format",
-            "json",
-        ])
-        .env("KIBAN_TASK_SOURCE", "alt.json")
-        .output()
-        .expect("run with --task-source overriding env");
-    assert_eq!(
-        flag_output.status.code(),
-        Some(0),
-        "CLI --task-source must beat KIBAN_TASK_SOURCE"
+        output.status.code(),
+        Some(expected_code),
+        "precedence mismatch for env={env_source:?} cli={cli_source:?}: stdout={}",
+        String::from_utf8_lossy(&output.stdout)
     );
 }
 

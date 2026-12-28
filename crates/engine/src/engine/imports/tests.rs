@@ -541,9 +541,18 @@ mod grammar_tests {
             .file_plan
             .apply_to_str(source)
             .expect("apply rust");
-        assert!(
-            updated.contains("use std::io::Write;"),
-            "trait import must never be pruned by syntactic remove_unused: {updated}"
+        assert_eq!(
+            updated,
+            indoc! {r#"
+                use std::fs;
+                use std::io::Write;
+
+                pub fn run(buf: &mut Vec<u8>) {
+                    let _ = buf.write_all(b"ok");
+                    let _ = fs::metadata(".");
+                }
+            "#},
+            "trait import must never be pruned by syntactic remove_unused"
         );
     }
 }

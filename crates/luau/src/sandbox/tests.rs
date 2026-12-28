@@ -1,13 +1,14 @@
 mod fixture;
 
 use std::{
-    env, fs,
+    env, fs, iter,
     path::PathBuf,
     process,
     sync::atomic::{AtomicU64, Ordering},
 };
 
 use indoc::indoc;
+use insta::{Settings, assert_snapshot};
 use kiban_core::{
     pack::BuiltinPackSource,
     plan::{
@@ -283,10 +284,23 @@ fn luau_organize_imports_rejects_invalid_confidence_in_phase1() {
 
     let err = evaluate_plan(dir.path(), &BuiltinPackSource)
         .expect_err("out-of-range min_sort_confidence must fail in Phase 1");
-    assert!(
-        err.to_string().contains("min_sort_confidence"),
-        "error should name min_sort_confidence: {err}"
-    );
+    let mut settings = Settings::clone_current();
+    let escaped: String = dir
+        .path()
+        .display()
+        .to_string()
+        .chars()
+        .flat_map(|ch| {
+            let meta = matches!(
+                ch,
+                '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$'
+            );
+            meta.then_some('\\').into_iter().chain(iter::once(ch))
+        })
+        .collect();
+    settings.add_filter(&escaped, "<REPO>");
+    settings.set_omit_expression(true);
+    settings.bind(|| assert_snapshot!("invalid_min_sort_confidence", err.to_string()));
 }
 
 #[test]

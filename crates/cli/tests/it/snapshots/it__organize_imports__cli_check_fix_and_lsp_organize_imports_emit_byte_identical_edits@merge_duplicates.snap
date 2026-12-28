@@ -1,0 +1,11 @@
+---
+source: crates/cli/tests/it/organize_imports.rs
+---
+--- a/src/merge.ts
++++ b/src/merge.ts
+@@ -1,4 +1,3 @@
+-import { b } from "./util";
+-import { a } from "./util";
++import { a, b } from "./util";
+ 
+ export const value = [a, b];

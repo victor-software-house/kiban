@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use indoc::{formatdoc, indoc};
+use insta::{Settings, assert_snapshot};
 use kiban_core::{
     error::KibanError,
     plan::{EditPlan, ExtractToFileConfig, ReexportPolicy, VisibilityPromotion},
 };
-use rstest::rstest;
+use rstest::{Context, rstest};
 
 use super::{ExtractFileRequest, plan_extract_to_file};
 
@@ -367,12 +368,11 @@ fn rust_widens_private_item_wires_parent_mod_and_splits_imports() {
 }
 
 #[rstest]
-#[case::reexport_public_only(ReexportPolicy::PublicOnly, true, false)]
-#[case::update_callers_directly(ReexportPolicy::Never, false, true)]
+#[case::reexport_public_only(ReexportPolicy::PublicOnly)]
+#[case::update_callers_directly(ReexportPolicy::Never)]
 fn origin_reexport_and_caller_updates_follow_config(
+    #[context] ctx: Context,
     #[case] reexport_policy: ReexportPolicy,
-    #[case] expect_reexport_in_source: bool,
-    #[case] expect_caller_rewritten: bool,
 ) {
     let mut sources = BTreeMap::new();
     sources.insert(
@@ -421,16 +421,17 @@ fn origin_reexport_and_caller_updates_follow_config(
 
     let math_after = updated.get("src/math.ts").expect("math.ts");
     let app_after = updated.get("src/app.ts").expect("app.ts");
-    assert_eq!(
-        math_after.contains(r#"export { add } from "./add";"#),
-        expect_reexport_in_source,
-        "origin re-export mismatch"
-    );
-    assert_eq!(
-        app_after.contains(r#"import { add } from "./add";"#),
-        expect_caller_rewritten,
-        "caller import update mismatch"
-    );
+    let rendered = formatdoc! {"
+        === src/math.ts ===
+        {math_after}=== src/app.ts ===
+        {app_after}"
+    };
+    let mut settings = Settings::clone_current();
+    if let Some(desc) = ctx.description {
+        settings.set_snapshot_suffix(desc);
+    }
+    settings.set_omit_expression(true);
+    settings.bind(|| assert_snapshot!(rendered));
 }
 
 #[test]
