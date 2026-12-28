@@ -37,14 +37,13 @@
 
 - [x] 4.1 Update `SkillDoc` in [skill.rs][skill], `CommandMeta`, [AGENTS.md][agents], `docs/`, rustdoc, and add a `.changeset/` note in lockstep.
   Verify `mise run verify` and `mise run specs` pass with zero warnings.
-  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [organize-imports.md][docs-imports], [changeset][changeset-f3], and refreshed snapshots.
+  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [organize-imports.md][docs-imports], `.changeset/style-preserving-organize-imports.md`, and refreshed snapshots.
     `MISE_ENV=ci mise run verify`, `check:docs`, and `specs` passed cleanly.
 
 [agents]: ../../../AGENTS.md
 [arch-auto]: ../../../crates/arch/src/graph/auto_import.rs
 [arch-auto-tests]: ../../../crates/arch/src/graph/auto_import/tests.rs
 [arch-exports]: ../../../crates/arch/src/graph/exports.rs
-[changeset-f3]: ../../../.changeset/style-preserving-organize-imports.md
 [cli-args]: ../../../crates/cli/src/cli/args.rs
 [cli-check]: ../../../crates/cli/src/cli/check.rs
 [cli-fix]: ../../../crates/cli/src/cli/fix.rs

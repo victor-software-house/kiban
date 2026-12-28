@@ -12,8 +12,6 @@ note: >-
   as ", " or "\r\n", repeat arrays such as ["x"; 3].join("\n"), and
   owned-literal + dynamic expressions stay allowed.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 utils:
   literal-string-array:

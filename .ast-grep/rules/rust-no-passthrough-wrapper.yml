@@ -10,9 +10,6 @@ note: >-
   (or `#[doc(inline)] pub use`), widening an internal module's item to `pub`
   while keeping the module itself private.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   all:

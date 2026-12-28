@@ -37,12 +37,11 @@
 
 - [x] 4.1 Update `SkillDoc` in [skill.rs][skill], `CommandMeta`, [AGENTS.md][agents], `docs/`, rustdoc, and add a `.changeset/` note in lockstep.
   Verify `mise run verify` and `mise run specs` pass with zero warnings.
-  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [task-queue.md][docs-tq], rustdoc, snapshots, and [the changeset][changeset].
+  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [task-queue.md][docs-tq], rustdoc, snapshots, and `.changeset/live-task-queue-suppression-hook.md`.
     Verified `format`, `lint`, `doc`, `check:features`, `test` (`INSTA_UPDATE=no`), `test:doc`, `deny`, `deps`, `check:structure`, and `specs` pass on a Linux devbox.
 
 [agents]: ../../../AGENTS.md
 [args-tq]: ../../../crates/cli/src/cli/args/task_queue.rs
-[changeset]: ../../../.changeset/live-task-queue-suppression-hook.md
 [cli-tests]: ../../../crates/cli/src/cli/tests.rs
 [core-tests]: ../../../crates/core/src/plan/tests.rs
 [core-tq]: ../../../crates/core/src/plan/task_queue.rs

@@ -8,9 +8,6 @@ note: >-
   directly so the dependency is listed in imports and the call site does not
   repeat its module name.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   all:

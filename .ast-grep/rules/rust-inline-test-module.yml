@@ -7,8 +7,6 @@ note: >-
   Move the test module body into its own file (for example foo/tests.rs) and
   replace the inline block with #[cfg(test)] mod tests;.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   all:

@@ -38,12 +38,11 @@
 
 - [x] 4.1 Update `SkillDoc` in [skill.rs][skill], `CommandMeta`, [AGENTS.md][agents], `docs/`, rustdoc, and add a `.changeset/` note in lockstep.
   Verify `mise run verify` and `mise run specs` pass with zero warnings.
-  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [offline-artifacts.md][doc-offline], rustdoc, and [changeset][changeset].
+  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [offline-artifacts.md][doc-offline], rustdoc, and `.changeset/scip-and-compiler-artifacts.md`.
     All checks (`format`, `lint`, `test`, `test:doc`, `doc`, `check:features`, `check:versions`, `check:structure`, `deny`, `deps`, `lint:*`, `codegen:check`, `specs`, `specs:budget`) passed on a Linux devbox.
 
 [agents]: ../../../AGENTS.md
 [arch-reach]: ../../../crates/arch/src/reachability.rs
-[changeset]: ../../../.changeset/scip-and-compiler-artifacts.md
 [cli-args]: ../../../crates/cli/src/cli/args.rs
 [core-artifacts]: ../../../crates/core/src/plan/artifacts.rs
 [core-diag]: ../../../crates/core/src/diagnostic.rs

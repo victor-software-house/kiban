@@ -9,9 +9,6 @@ note: >-
   at the top of the module (aliasing with `as` when needed) instead of spelling
   out `a::b::c` or `generated::client::Error::Decode` inline.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   all:

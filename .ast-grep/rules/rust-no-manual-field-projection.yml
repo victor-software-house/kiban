@@ -10,9 +10,6 @@ note: >-
   embed it (`#[serde(flatten)]`, `#[command(flatten)]`, `#[bok(nested)]`) or
   pass a trait or borrowed view instead.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 utils:
   direct-field:

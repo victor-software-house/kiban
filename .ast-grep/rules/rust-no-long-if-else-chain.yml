@@ -9,9 +9,6 @@ note: >-
   on a tuple or a small two-variant enum), `Option`/`Result` combinators, or a
   lookup table.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   all:

@@ -9,9 +9,6 @@ note: >-
   `HashMap::from([...])`, `HashSet::from([...])`) or `.extend([...])` so static
   structure is readable at a glance.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 utils:
   push-stmt:

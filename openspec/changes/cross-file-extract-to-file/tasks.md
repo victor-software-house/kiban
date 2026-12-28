@@ -34,11 +34,10 @@
 
 - [x] 4.1 Update `SkillDoc` in [skill.rs][skill], `CommandMeta`, [AGENTS.md][agents], `docs/`, rustdoc, and add a `.changeset/` note in lockstep.
   Verify `mise run verify` and `mise run specs` pass with zero warnings.
-  Verified 2026-12-28 UTC: updated [skill.rs][skill], [AGENTS.md][agents], [extract-to-file.md][doc-extract], and the [changeset note][changeset]; `MISE_ENV=ci,checks mise run verify` and `MISE_ENV=ci,checks mise run specs` passed.
+  Verified 2026-12-28 UTC: updated [skill.rs][skill], [AGENTS.md][agents], [extract-to-file.md][doc-extract], and `.changeset/cross-file-extract-to-file.md`; `MISE_ENV=ci,checks mise run verify` and `MISE_ENV=ci,checks mise run specs` passed.
 
 [agents]: ../../../AGENTS.md
 [arch-guard]: ../../../crates/arch/src/contracts/extract_guard.rs
-[changeset]: ../../../.changeset/cross-file-extract-to-file.md
 [cli-args]: ../../../crates/cli/src/cli/args.rs
 [cli-extract-file]: ../../../crates/cli/src/commands/refactor/extract_file.rs
 [core-extract-file]: ../../../crates/core/src/plan/extract_file.rs

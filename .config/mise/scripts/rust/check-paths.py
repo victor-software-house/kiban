@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-GENERATED_EXCLUDES = ["crates/cli/tests/fixtures/**", "skills/kiban/SKILL.md", "tests/fixtures/**", "crates/*/tests/fixtures/**"]
+GENERATED_EXCLUDES = ["crates/*/tests/fixtures/**"]
 PATH_KEYWORDS = frozenset({"crate", "super", "self"})
 MOD_IDENT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 ALLOW_MARKER = "allow-path-prefix-repetition"

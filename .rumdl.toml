@@ -6,8 +6,6 @@
 exclude = [
   "target/**",
   "CHANGELOG.md",
-  "crates/cli/tests/fixtures/**",
-  "tests/fixtures/**",
   "crates/*/tests/fixtures/**",
   "openspec/schemas/**",
 ]

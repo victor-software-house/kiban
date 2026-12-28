@@ -43,7 +43,7 @@
 
 - [x] 4.1 Update `SkillDoc` in [skill.rs][skill], `CommandMeta`, [AGENTS.md][agents], `docs/`, rustdoc, and add a `.changeset/` note in lockstep.
   Verify `mise run verify` and `mise run specs` pass with zero warnings.
-  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [dynamic-grammars.md][docs-dynamic], snapshots, and the [changeset][changeset].
+  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [dynamic-grammars.md][docs-dynamic], snapshots, and `.changeset/dynamic-tree-sitter-grammars.md`.
     Ran `format`, `lint`, `doc`, `test`, `test:doc`, `check:features`, `deny`, `deps`, and `specs` (`22/22`) on a Linux devbox.
     All passed with zero errors; `lint:prose` reported zero alerts on changed files.
 
@@ -52,7 +52,6 @@
 [args-grammars]: ../../../crates/cli/src/cli/args/grammars.rs
 [ast-snap]: ../../../crates/cli/tests/it/snapshots/it__dynamic_grammars__dynamic_sql_ast_dump.snap
 [authoring]: ../../../crates/cli/src/commands/authoring.rs
-[changeset]: ../../../.changeset/dynamic-tree-sitter-grammars.md
 [docs-dynamic]: ../../../docs/dynamic-grammars.md
 [dup-extract]: ../../../crates/duplicates/src/extract.rs
 [dynamic]: ../../../crates/syntax/src/dynamic.rs

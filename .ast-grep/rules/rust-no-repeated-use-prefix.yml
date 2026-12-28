@@ -9,9 +9,6 @@ note: >-
   `rustfmt`'s `imports_granularity = "Crate"`), or import from a shorter
   re-export module. Run `cargo +nightly fmt` to merge imports automatically.
 ignores:
-  - "crates/cli/tests/fixtures/**"
-  - "skills/kiban/SKILL.md"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 utils:
   unannotated-use:

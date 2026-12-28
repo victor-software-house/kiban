@@ -13,8 +13,6 @@ ignores:
   - "**/tests/**"
   - "**/benches/**"
   - "**/examples/**"
-  - "crates/cli/tests/fixtures/**"
-  - "tests/fixtures/**"
   - "crates/*/tests/fixtures/**"
 rule:
   all:
