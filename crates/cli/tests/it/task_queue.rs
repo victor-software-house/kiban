@@ -1,18 +1,16 @@
-use std::{
-    fs,
-    io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
-    path::Path,
-    process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio},
-};
+use std::process::ExitCode;
 
 use indoc::indoc;
 use insta::assert_snapshot;
+use kiban::{McpConfig, SymbolicMcpServer};
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use crate::common::{Suite, repo_filtered_settings, run_kiban_bin};
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+use crate::common::{
+    Suite,
+    lsp::{LspTestClient, file_uri},
+    repo_filtered_settings, run_kiban_bin, run_kiban_bin_with_env,
+};
 
 #[test]
 fn task_queue_validates_closed_unknown_nested_and_inline_suppressions() {
@@ -141,13 +139,13 @@ fn task_queue_validates_closed_unknown_nested_and_inline_suppressions() {
 }
 
 #[rstest]
-#[case::luau_default(None, None, 0)]
-#[case::env_overrides_luau(Some("alt.json"), None, 1)]
-#[case::cli_flag_beats_env(Some("alt.json"), Some("queue.json"), 0)]
+#[case::luau_default(None, None, ExitCode::SUCCESS)]
+#[case::env_overrides_luau(Some("alt.json"), None, ExitCode::FAILURE)]
+#[case::cli_flag_beats_env(Some("alt.json"), Some("queue.json"), ExitCode::SUCCESS)]
 fn task_queue_custom_json_schema_and_cli_env_override_order(
     #[case] env_source: Option<&str>,
     #[case] cli_source: Option<&str>,
-    #[case] expected_code: i32,
+    #[case] expected_code: ExitCode,
 ) {
     let suite = Suite::new("f6-custom-json").expect("create suite");
     let repo = suite.scenario("repo").expect("create scenario");
@@ -186,20 +184,83 @@ fn task_queue_custom_json_schema_and_cli_env_override_order(
     .expect("write lib.rs");
 
     let dir_str = repo.path().display().to_string();
-    let mut cmd = Command::new(KIBAN_BIN);
-    cmd.args(["check", "--dir", &dir_str, "--no-cache", "--format", "json"]);
-    if let Some(env_val) = env_source {
-        cmd.env("KIBAN_TASK_SOURCE", env_val);
-    }
+    let mut args = vec!["check", "--dir", &dir_str, "--no-cache", "--format", "json"];
     if let Some(flag_val) = cli_source {
-        cmd.args(["--task-source", flag_val]);
+        args.extend(["--task-source", flag_val]);
     }
-    let output = cmd.output().expect("run check");
+    let envs: Vec<(&str, &str)> = env_source
+        .map(|val| ("KIBAN_TASK_SOURCE", val))
+        .into_iter()
+        .collect();
+    let (code, stdout, _stderr) = run_kiban_bin_with_env(&args, &envs);
     assert_eq!(
-        output.status.code(),
-        Some(expected_code),
-        "precedence mismatch for env={env_source:?} cli={cli_source:?}: stdout={}",
-        String::from_utf8_lossy(&output.stdout)
+        code, expected_code,
+        "precedence mismatch for env={env_source:?} cli={cli_source:?}: stdout={stdout}"
+    );
+}
+
+#[test]
+fn mcp_check_gates_untrusted_task_resolver_and_dynamic_grammars() {
+    let suite = Suite::new("f6-f5-mcp-trust").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+
+    repo.file(
+        ".kiban/init.luau",
+        indoc! {r#"
+            configure "disable" {
+                on_unused_disable = "ignore",
+            }
+            grammars {
+                dynamic = {
+                    sql = {
+                        library = "does_not_exist.so",
+                        extensions = { "sql" },
+                    },
+                },
+                on_missing = "error",
+            }
+            task_queue {
+                enabled = true,
+                on_unknown_task = "error",
+                resolve = function(ctx)
+                    return { { id = "T-500", status = "open" } }
+                end,
+            }
+        "#},
+    )
+    .expect("init.luau");
+    repo.file(
+        "src/lib.rs",
+        indoc! {"
+            // kiban-disable-next-line dup/exact -- task:T-999
+            pub fn gated() {}
+        "},
+    )
+    .expect("src/lib.rs");
+
+    let server = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
+    let resp = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": "kiban_check", "arguments": {} }
+        }))
+        .expect("mcp kiban_check");
+    let diags = resp["result"]["structuredContent"]["diagnostics"]
+        .as_array()
+        .expect("diagnostics array");
+    assert!(
+        !diags
+            .iter()
+            .any(|d| d["rule_id"].as_str() == Some("kiban/unknown-task")),
+        "untrusted MCP check must block Phase-2 resolver and suppress unknown-task: {diags:?}"
+    );
+    assert!(
+        !diags
+            .iter()
+            .any(|d| d["rule_id"].as_str() == Some("kiban/dynamic-grammar-missing")),
+        "untrusted MCP check must disable dynamic grammar loading before disk probing: {diags:?}"
     );
 }
 
@@ -238,7 +299,7 @@ fn lsp_editing_tasks_yaml_rebuilds_index_and_flags_open_buffer() {
     repo.file("src/parser.rs", src_text)
         .expect("write parser.rs");
 
-    let mut lsp = MiniLsp::spawn(repo.path(), xdg.path()).expect("spawn kiban lsp");
+    let mut lsp = LspTestClient::spawn_with_xdg(repo.path(), xdg.path()).expect("spawn kiban lsp");
     let parser_uri = file_uri(&repo.path().join("src/parser.rs"));
     let tasks_uri = file_uri(&repo.path().join("tasks.yaml"));
 
@@ -324,7 +385,8 @@ fn lsp_gates_phase2_task_resolver_behind_trust_store() {
 
     let app_uri = file_uri(&repo.path().join("src/app.rs"));
 
-    let mut untrusted_lsp = MiniLsp::spawn(repo.path(), xdg.path()).expect("spawn untrusted lsp");
+    let mut untrusted_lsp =
+        LspTestClient::spawn_with_xdg(repo.path(), xdg.path()).expect("spawn untrusted lsp");
     let untrusted_diags = untrusted_lsp
         .did_open(&app_uri, "rust", src_text)
         .expect("untrusted diagnostics");
@@ -335,21 +397,28 @@ fn lsp_gates_phase2_task_resolver_behind_trust_store() {
     );
     untrusted_lsp.shutdown().expect("shutdown untrusted lsp");
 
-    let trust_out = Command::new(KIBAN_BIN)
-        .args(["trust", "--dir", &repo.path().display().to_string()])
-        .env("XDG_CACHE_HOME", xdg.path().join("cache"))
-        .env("XDG_CONFIG_HOME", xdg.path().join("config"))
-        .env("XDG_DATA_HOME", xdg.path().join("data"))
-        .env("XDG_STATE_HOME", xdg.path().join("state"))
-        .output()
-        .expect("run kiban trust");
-    assert!(
-        trust_out.status.success(),
-        "kiban trust failed: {}",
-        String::from_utf8_lossy(&trust_out.stderr)
+    let repo_dir = repo.path().display().to_string();
+    let xdg_cache = xdg.path().join("cache").display().to_string();
+    let xdg_config = xdg.path().join("config").display().to_string();
+    let xdg_data = xdg.path().join("data").display().to_string();
+    let xdg_state = xdg.path().join("state").display().to_string();
+    let (trust_code, _trust_out, trust_err) = run_kiban_bin_with_env(
+        &["trust", "--dir", &repo_dir],
+        &[
+            ("XDG_CACHE_HOME", &xdg_cache),
+            ("XDG_CONFIG_HOME", &xdg_config),
+            ("XDG_DATA_HOME", &xdg_data),
+            ("XDG_STATE_HOME", &xdg_state),
+        ],
+    );
+    assert_eq!(
+        trust_code,
+        ExitCode::SUCCESS,
+        "kiban trust failed: {trust_err}"
     );
 
-    let mut trusted_lsp = MiniLsp::spawn(repo.path(), xdg.path()).expect("spawn trusted lsp");
+    let mut trusted_lsp =
+        LspTestClient::spawn_with_xdg(repo.path(), xdg.path()).expect("spawn trusted lsp");
     let trusted_diags = trusted_lsp
         .did_open(&app_uri, "rust", src_text)
         .expect("trusted diagnostics");
@@ -360,140 +429,4 @@ fn lsp_gates_phase2_task_resolver_behind_trust_store() {
         "trusted LSP session must execute Phase-2 task resolver and flag T-505: {trusted_diags:?}"
     );
     trusted_lsp.shutdown().expect("shutdown trusted lsp");
-}
-
-fn file_uri(path: &Path) -> String {
-    let canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    format!("file://{}", canon.display())
-}
-
-struct MiniLsp {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: i64,
-}
-
-impl MiniLsp {
-    fn spawn(repo_root: &Path, xdg_root: &Path) -> io::Result<Self> {
-        let mut child = Command::new(KIBAN_BIN)
-            .args(["lsp", "--dir", &repo_root.display().to_string()])
-            .env("XDG_CACHE_HOME", xdg_root.join("cache"))
-            .env("XDG_CONFIG_HOME", xdg_root.join("config"))
-            .env("XDG_DATA_HOME", xdg_root.join("data"))
-            .env("XDG_STATE_HOME", xdg_root.join("state"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| Error::other("missing lsp stdin"))?;
-        let stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| Error::other("missing lsp stdout"))?,
-        );
-        let mut client = Self {
-            child,
-            stdin,
-            stdout,
-            next_id: 1,
-        };
-        let uri = file_uri(repo_root);
-        let init_resp = client.request(
-            "initialize",
-            &json!({
-                "capabilities": {},
-                "workspaceFolders": [{ "uri": uri, "name": "repo" }]
-            }),
-        )?;
-        if init_resp.get("result").is_none() {
-            return Err(Error::other(format!("initialize failed: {init_resp}")));
-        }
-        client.notify("initialized", &json!({}))?;
-        Ok(client)
-    }
-
-    fn send(&mut self, msg: &Value) -> io::Result<()> {
-        let payload = serde_json::to_string(msg).map_err(Error::other)?;
-        let header = format!("Content-Length: {}\r\n\r\n", payload.len());
-        self.stdin.write_all(header.as_bytes())?;
-        self.stdin.write_all(payload.as_bytes())?;
-        self.stdin.flush()
-    }
-
-    fn read_msg(&mut self) -> io::Result<Value> {
-        let mut content_len: Option<usize> = None;
-        loop {
-            let mut line = String::new();
-            if self.stdout.read_line(&mut line)? == 0 {
-                return Err(Error::new(ErrorKind::UnexpectedEof, "unexpected EOF"));
-            }
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                break;
-            }
-            if let Some(rest) = trimmed.strip_prefix("Content-Length:") {
-                content_len = rest.trim().parse::<usize>().ok();
-            }
-        }
-        let len = content_len.ok_or_else(|| Error::other("missing Content-Length"))?;
-        let mut buf = vec![0u8; len];
-        self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(Error::other)
-    }
-
-    fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("id").and_then(Value::as_i64) == Some(id) {
-                return Ok(msg);
-            }
-        }
-    }
-
-    fn notify(&mut self, method: &str, params: &Value) -> io::Result<()> {
-        self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
-    }
-
-    fn did_open(&mut self, uri: &str, lang: &str, text: &str) -> io::Result<Vec<Value>> {
-        self.notify(
-            "textDocument/didOpen",
-            &json!({
-                "textDocument": { "uri": uri, "languageId": lang, "version": 1, "text": text }
-            }),
-        )?;
-        self.wait_diagnostics(uri)
-    }
-
-    fn wait_diagnostics(&mut self, expected_uri: &str) -> io::Result<Vec<Value>> {
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("method").and_then(Value::as_str) == Some("textDocument/publishDiagnostics")
-                && msg["params"]["uri"].as_str() == Some(expected_uri)
-            {
-                return Ok(msg["params"]["diagnostics"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default());
-            }
-        }
-    }
-
-    fn shutdown(mut self) -> io::Result<()> {
-        let _ = self.request("shutdown", &Value::Null)?;
-        self.notify("exit", &Value::Null)?;
-        drop(self.stdin);
-        let status = self.child.wait()?;
-        if !status.success() {
-            return Err(Error::other(format!("kiban lsp exited with {status}")));
-        }
-        Ok(())
-    }
 }

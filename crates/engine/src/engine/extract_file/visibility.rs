@@ -1,5 +1,8 @@
 //! Access widening, sibling imports, re-exports, and Rust `mod` lines.
 
+#[cfg(test)]
+mod tests;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,

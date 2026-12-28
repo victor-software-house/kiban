@@ -1,3 +1,5 @@
+pub(crate) mod lsp;
+
 use std::{
     fmt::Write as _,
     fs,
@@ -37,33 +39,38 @@ pub(crate) fn repo_root() -> Option<PathBuf> {
     manifest_dir.parent()?.parent().map(Path::to_path_buf)
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "integration test helper fails the test if the compiled kiban binary cannot spawn"
-)]
 pub(crate) fn run_kiban_bin(args: &[&str]) -> (ExitCode, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_kiban"))
-        .args(args)
-        .env_remove("GITHUB_ACTIONS")
-        .stdin(Stdio::null())
-        .output()
-        .expect("spawn kiban binary");
-    let raw_code = output.status.code().unwrap_or(1);
-    let code = ExitCode::from(u8::try_from(raw_code).unwrap_or(1));
-    (
-        code,
-        String::from_utf8_lossy(&output.stdout).into_owned(),
-        String::from_utf8_lossy(&output.stderr).into_owned(),
-    )
+    run_kiban_exec(None, args, &[])
+}
+
+pub(crate) fn run_kiban_bin_in(cwd: &Path, args: &[&str]) -> (ExitCode, String, String) {
+    run_kiban_exec(Some(cwd), args, &[])
+}
+
+pub(crate) fn run_kiban_bin_with_env(
+    args: &[&str],
+    envs: &[(&str, &str)],
+) -> (ExitCode, String, String) {
+    run_kiban_exec(None, args, envs)
 }
 
 #[expect(
     clippy::expect_used,
     reason = "integration test helper fails the test if the compiled kiban binary cannot spawn"
 )]
-pub(crate) fn run_kiban_bin_in(cwd: &Path, args: &[&str]) -> (ExitCode, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_kiban"))
-        .current_dir(cwd)
+fn run_kiban_exec(
+    cwd: Option<&Path>,
+    args: &[&str],
+    envs: &[(&str, &str)],
+) -> (ExitCode, String, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_kiban"));
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    for (key, val) in envs {
+        cmd.env(key, val);
+    }
+    let output = cmd
         .args(args)
         .env_remove("GITHUB_ACTIONS")
         .stdin(Stdio::null())

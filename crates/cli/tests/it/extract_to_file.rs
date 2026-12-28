@@ -1,10 +1,6 @@
-use std::{
-    io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
-    path::Path,
-    process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio},
-};
+use std::process::{Command, ExitCode};
 #[cfg(unix)]
-use std::{os::unix::net::UnixListener, thread};
+use std::{io::BufReader, os::unix::net::UnixListener, thread};
 
 use indoc::indoc;
 #[cfg(unix)]
@@ -12,9 +8,7 @@ use kiban_lsp_client::transport::{read_framed_json, write_framed_json};
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use crate::common::{Suite, run_kiban_bin};
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+use crate::common::{Suite, lsp::LspTestClient, run_kiban_bin};
 
 #[test]
 fn extract_file_cli_dry_run_default_and_apply_compiles_with_rustc() {
@@ -410,112 +404,6 @@ fn extract_file_raises_confidence_with_active_lsp_bridge() {
     let _ = server.join();
 }
 
-struct ExtractLspClient {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: i64,
-}
-
-impl ExtractLspClient {
-    fn spawn(repo_root: &Path) -> io::Result<Self> {
-        let mut child = Command::new(KIBAN_BIN)
-            .args(["lsp", "--dir", &repo_root.display().to_string()])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| Error::other("missing stdin"))?;
-        let stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| Error::other("missing stdout"))?,
-        );
-        let mut client = Self {
-            child,
-            stdin,
-            stdout,
-            next_id: 1,
-        };
-        let canon = repo_root
-            .canonicalize()
-            .unwrap_or_else(|_| repo_root.to_path_buf());
-        let root_uri = format!("file://{}", canon.display());
-        let init = client.request(
-            "initialize",
-            &json!({
-                "capabilities": {},
-                "workspaceFolders": [{ "uri": root_uri, "name": "repo" }]
-            }),
-        )?;
-        if init.get("result").is_none() {
-            return Err(Error::other(format!("init failed: {init}")));
-        }
-        client.notify("initialized", &json!({}))?;
-        Ok(client)
-    }
-
-    fn send(&mut self, msg: &Value) -> io::Result<()> {
-        let body = serde_json::to_string(msg)?;
-        write!(self.stdin, "Content-Length: {}\r\n\r\n{}", body.len(), body)?;
-        self.stdin.flush()
-    }
-
-    fn read_msg(&mut self) -> io::Result<Value> {
-        let mut content_len = 0usize;
-        loop {
-            let mut line = String::new();
-            if self.stdout.read_line(&mut line)? == 0 {
-                return Err(Error::new(ErrorKind::UnexpectedEof, "lsp eof"));
-            }
-            if line == "\r\n" || line == "\n" {
-                break;
-            }
-            if let Some(rest) = line.strip_prefix("Content-Length:") {
-                content_len = rest.trim().parse().unwrap_or(0);
-            }
-        }
-        let mut buf = vec![0u8; content_len];
-        self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(Error::other)
-    }
-
-    fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.send(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))?;
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("id").and_then(Value::as_i64) == Some(id) {
-                return Ok(msg);
-            }
-        }
-    }
-
-    fn notify(&mut self, method: &str, params: &Value) -> io::Result<()> {
-        self.send(&json!({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        }))
-    }
-
-    fn shutdown(mut self) {
-        let _ = self.request("shutdown", &Value::Null);
-        let _ = self.notify("exit", &Value::Null);
-        let _ = self.child.wait();
-    }
-}
-
 #[test]
 fn lsp_exposes_and_resolves_lazy_extract_to_file_code_action() {
     let suite = Suite::new("f2-lsp-action").expect("suite");
@@ -535,7 +423,7 @@ fn lsp_exposes_and_resolves_lazy_extract_to_file_code_action() {
     "#};
     repo.file("src/http.ts", ts_src).expect("http.ts");
 
-    let mut lsp = ExtractLspClient::spawn(repo.path()).expect("spawn lsp");
+    let mut lsp = LspTestClient::spawn(repo.path()).expect("spawn lsp");
     let canon = repo
         .path()
         .join("src/http.ts")
@@ -611,5 +499,5 @@ fn lsp_exposes_and_resolves_lazy_extract_to_file_code_action() {
         "resolved extract action must edit source and new target file: {edit}"
     );
 
-    lsp.shutdown();
+    let _ = lsp.shutdown();
 }

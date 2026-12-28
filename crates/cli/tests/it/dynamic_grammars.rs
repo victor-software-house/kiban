@@ -5,18 +5,20 @@
 
 use std::{
     fs,
-    io::{BufRead as _, BufReader, Error, ErrorKind, Read as _, Result as IoResult, Write as _},
+    io::{Error, Result as IoResult},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio},
+    process::{Command, ExitCode},
 };
 
 use indoc::indoc;
 use kiban::core::trust::TrustStore;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::common::{Scenario, Suite, fixture_dir, run_kiban_bin};
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+use crate::common::{
+    Scenario, Suite, fixture_dir,
+    lsp::{LspTestClient, file_uri},
+    run_kiban_bin, run_kiban_bin_with_env,
+};
 
 fn shared_lib_name(stem: &str) -> String {
     if cfg!(target_os = "macos") {
@@ -285,12 +287,11 @@ fn dynamic_grammar_missing_flag_override_and_bad_abi_diagnostics() {
         "expected missing grammar warning: {diags:?}"
     );
 
-    let env_out = Command::new(KIBAN_BIN)
-        .args(["check", "--dir", &dir_str, "--no-cache", "--json"])
-        .env("KIBAN_ON_MISSING_GRAMMAR", "error")
-        .output()
-        .expect("run kiban check with KIBAN_ON_MISSING_GRAMMAR");
-    let env_json: Value = serde_json::from_slice(&env_out.stdout).expect("env json");
+    let (_env_code, env_stdout, _env_stderr) = run_kiban_bin_with_env(
+        &["check", "--dir", &dir_str, "--no-cache", "--json"],
+        &[("KIBAN_ON_MISSING_GRAMMAR", "error")],
+    );
+    let env_json: Value = serde_json::from_str(&env_stdout).expect("env json");
     let env_diags = env_json["diagnostics"].as_array().expect("env diagnostics");
     assert!(
         env_diags.iter().any(|d| {
@@ -300,8 +301,8 @@ fn dynamic_grammar_missing_flag_override_and_bad_abi_diagnostics() {
         "KIBAN_ON_MISSING_GRAMMAR=error must escalate missing warning: {env_diags:?}"
     );
 
-    let cli_wins_out = Command::new(KIBAN_BIN)
-        .args([
+    let (_cli_code, cli_stdout, _cli_stderr) = run_kiban_bin_with_env(
+        &[
             "check",
             "--dir",
             &dir_str,
@@ -309,11 +310,10 @@ fn dynamic_grammar_missing_flag_override_and_bad_abi_diagnostics() {
             "ignore",
             "--no-cache",
             "--json",
-        ])
-        .env("KIBAN_ON_MISSING_GRAMMAR", "error")
-        .output()
-        .expect("run kiban check with flag beating env");
-    let cli_wins_json: Value = serde_json::from_slice(&cli_wins_out.stdout).expect("cli wins json");
+        ],
+        &[("KIBAN_ON_MISSING_GRAMMAR", "error")],
+    );
+    let cli_wins_json: Value = serde_json::from_str(&cli_stdout).expect("cli wins json");
     let cli_wins_diags = cli_wins_json["diagnostics"]
         .as_array()
         .expect("cli wins diagnostics");
@@ -351,23 +351,11 @@ fn kiban_lsp_blocks_dynamic_grammar_loads_until_kiban_trust_runs() {
     let sql_text = "SELECT * FROM users;\n";
     repo.file("query.sql", sql_text).expect("query.sql");
 
-    let mut untrusted_lsp = spawn_lsp(repo.path(), &xdg_state).expect("spawn untrusted lsp");
-    let doc_uri = format!("file://{}", repo.path().join("query.sql").display());
-    untrusted_lsp
-        .notify(
-            "textDocument/didOpen",
-            &json!({
-                "textDocument": {
-                    "uri": doc_uri,
-                    "languageId": "sql",
-                    "version": 1,
-                    "text": sql_text
-                }
-            }),
-        )
-        .expect("didOpen untrusted");
+    let mut untrusted_lsp =
+        LspTestClient::spawn_with_state_home(repo.path(), &xdg_state).expect("spawn untrusted lsp");
+    let doc_uri = file_uri(&repo.path().join("query.sql"));
     let untrusted_diags = untrusted_lsp
-        .wait_for_diagnostics(&doc_uri)
+        .did_open(&doc_uri, "sql", sql_text)
         .expect("read untrusted diagnostics");
     untrusted_lsp.shutdown().expect("shutdown untrusted lsp");
 
@@ -387,22 +375,10 @@ fn kiban_lsp_blocks_dynamic_grammar_loads_until_kiban_trust_runs() {
     store.trust(repo.path());
     store.save(&trust_file).expect("save trust store");
 
-    let mut trusted_lsp = spawn_lsp(repo.path(), &xdg_state).expect("spawn trusted lsp");
-    trusted_lsp
-        .notify(
-            "textDocument/didOpen",
-            &json!({
-                "textDocument": {
-                    "uri": doc_uri,
-                    "languageId": "sql",
-                    "version": 1,
-                    "text": sql_text
-                }
-            }),
-        )
-        .expect("didOpen trusted");
+    let mut trusted_lsp =
+        LspTestClient::spawn_with_state_home(repo.path(), &xdg_state).expect("spawn trusted lsp");
     let trusted_diags = trusted_lsp
-        .wait_for_diagnostics(&doc_uri)
+        .did_open(&doc_uri, "sql", sql_text)
         .expect("read trusted diagnostics");
     trusted_lsp.shutdown().expect("shutdown trusted lsp");
 
@@ -416,116 +392,4 @@ fn kiban_lsp_blocks_dynamic_grammar_loads_until_kiban_trust_runs() {
             .any(|d| d["code"].as_str() == Some("sql/select-star")),
         "trusted kiban lsp must emit dynamic SQL rule diagnostic: {trusted_diags:?}"
     );
-}
-
-struct MiniLspClient {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: i64,
-}
-
-fn spawn_lsp(repo_root: &Path, xdg_state: &Path) -> IoResult<MiniLspClient> {
-    let mut cmd = Command::new(KIBAN_BIN);
-    cmd.args(["lsp", "--dir", &repo_root.display().to_string()])
-        .env("XDG_STATE_HOME", xdg_state)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd.spawn()?;
-    let stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| Error::other("missing stdin"))?;
-    let stdout = BufReader::new(
-        child
-            .stdout
-            .take()
-            .ok_or_else(|| Error::other("missing stdout"))?,
-    );
-    let mut client = MiniLspClient {
-        child,
-        stdin,
-        stdout,
-        next_id: 1,
-    };
-    let root_uri = format!("file://{}", repo_root.display());
-    let _ = client.request(
-        "initialize",
-        &json!({
-            "capabilities": {},
-            "workspaceFolders": [{ "uri": root_uri, "name": "repo" }]
-        }),
-    )?;
-    client.notify("initialized", &json!({}))?;
-    Ok(client)
-}
-
-impl MiniLspClient {
-    fn send(&mut self, msg: &Value) -> IoResult<()> {
-        let payload = serde_json::to_string(msg).map_err(Error::other)?;
-        let mut header = format!("Content-Length: {}\r\n\r\n", payload.len()).into_bytes();
-        header.extend_from_slice(payload.as_bytes());
-        self.stdin.write_all(&header)?;
-        self.stdin.flush()
-    }
-
-    fn read_msg(&mut self) -> IoResult<Value> {
-        let mut content_len: Option<usize> = None;
-        loop {
-            let mut line = String::new();
-            let n = self.stdout.read_line(&mut line)?;
-            if n == 0 {
-                return Err(Error::new(ErrorKind::UnexpectedEof, "EOF reading LSP"));
-            }
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                break;
-            }
-            if let Some(rest) = trimmed.strip_prefix("Content-Length:") {
-                content_len = rest.trim().parse::<usize>().ok();
-            }
-        }
-        let len = content_len.ok_or_else(|| Error::other("missing Content-Length"))?;
-        let mut buf = vec![0u8; len];
-        self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(Error::other)
-    }
-
-    fn request(&mut self, method: &str, params: &Value) -> IoResult<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("id").and_then(Value::as_i64) == Some(id) {
-                return Ok(msg);
-            }
-        }
-    }
-
-    fn notify(&mut self, method: &str, params: &Value) -> IoResult<()> {
-        self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
-    }
-
-    fn wait_for_diagnostics(&mut self, uri: &str) -> IoResult<Vec<Value>> {
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("method").and_then(Value::as_str) == Some("textDocument/publishDiagnostics")
-                && msg["params"]["uri"].as_str() == Some(uri)
-            {
-                return Ok(msg["params"]["diagnostics"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default());
-            }
-        }
-    }
-
-    fn shutdown(mut self) -> IoResult<()> {
-        let _ = self.request("shutdown", &Value::Null)?;
-        let _ = self.notify("exit", &Value::Null);
-        let _ = self.child.wait();
-        Ok(())
-    }
 }

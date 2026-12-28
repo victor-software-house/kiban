@@ -189,6 +189,19 @@ fn grammars_merge_preserves_explicit_scalars_when_omitted_in_later_layer() {
         AuditLevel::Error,
         "still preserves omitted on_abi_mismatch"
     );
+
+    let same_values = GrammarsConfig {
+        search_paths: merged.search_paths.clone(),
+        dynamic: merged.dynamic.clone(),
+        on_missing: AuditLevel::Ignore,
+        on_abi_mismatch: AuditLevel::Error,
+        ..GrammarsConfig::default()
+    };
+    assert_eq!(
+        merged, same_values,
+        "PartialEq compares semantic fields, ignoring internal explicit-scalar tracking"
+    );
+    assert_ne!(merged, GrammarsConfig::default());
 }
 
 #[rstest]

@@ -3,9 +3,8 @@
 
 use std::{
     fs,
-    io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write},
-    path::Path,
-    process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio},
+    io::{self, Error as IoError},
+    process::{Command, ExitCode},
 };
 
 use indoc::indoc;
@@ -13,115 +12,9 @@ use insta::assert_snapshot;
 use rstest::{Context, rstest};
 use serde_json::{Value, json};
 
-use crate::common::{Suite, case_settings, run_kiban_bin};
+use crate::common::{Suite, case_settings, lsp::LspTestClient, run_kiban_bin};
 
 const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
-
-struct OrganizeLspClient {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: i64,
-}
-
-impl OrganizeLspClient {
-    fn spawn(repo_root: &Path) -> io::Result<Self> {
-        let mut child = Command::new(KIBAN_BIN)
-            .args(["lsp", "--dir", &repo_root.display().to_string()])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| IoError::other("missing stdin"))?;
-        let stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| IoError::other("missing stdout"))?,
-        );
-        let mut client = Self {
-            child,
-            stdin,
-            stdout,
-            next_id: 1,
-        };
-        let canon = repo_root
-            .canonicalize()
-            .unwrap_or_else(|_| repo_root.to_path_buf());
-        let root_uri = format!("file://{}", canon.display());
-        let init = client.request(
-            "initialize",
-            &json!({
-                "capabilities": {},
-                "workspaceFolders": [{ "uri": root_uri, "name": "repo" }]
-            }),
-        )?;
-        let kinds = init["result"]["capabilities"]["codeActionProvider"]["codeActionKinds"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        if !kinds
-            .iter()
-            .any(|k| k.as_str() == Some("source.organizeImports"))
-        {
-            return Err(IoError::other(format!(
-                "missing source.organizeImports capability in {init}"
-            )));
-        }
-        client.notify("initialized", &json!({}))?;
-        Ok(client)
-    }
-
-    fn send(&mut self, msg: &Value) -> io::Result<()> {
-        let body = serde_json::to_string(msg)?;
-        write!(self.stdin, "Content-Length: {}\r\n\r\n{}", body.len(), body)?;
-        self.stdin.flush()
-    }
-
-    fn read_msg(&mut self) -> io::Result<Value> {
-        let mut len = 0usize;
-        loop {
-            let mut line = String::new();
-            if self.stdout.read_line(&mut line)? == 0 {
-                return Err(IoError::new(ErrorKind::UnexpectedEof, "eof"));
-            }
-            if line == "\r\n" || line == "\n" {
-                break;
-            }
-            if let Some(rest) = line.strip_prefix("Content-Length:") {
-                len = rest.trim().parse().unwrap_or(0);
-            }
-        }
-        let mut buf = vec![0u8; len];
-        self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(IoError::other)
-    }
-
-    fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("id").and_then(Value::as_i64) == Some(id) {
-                return Ok(msg);
-            }
-        }
-    }
-
-    fn notify(&mut self, method: &str, params: &Value) -> io::Result<()> {
-        self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
-    }
-
-    fn shutdown(mut self) {
-        let _ = self.request("shutdown", &json!(null));
-        let _ = self.notify("exit", &json!(null));
-        let _ = self.child.wait();
-    }
-}
 
 fn apply_lsp_text_edits(source: &str, edits: &[Value]) -> io::Result<String> {
     let mut line_starts = vec![0usize];
@@ -270,7 +163,16 @@ fn cli_check_fix_and_lsp_organize_imports_emit_byte_identical_edits(
         .canonicalize()
         .unwrap_or_else(|_| repo.path().to_path_buf());
     let file_uri = format!("file://{}/{rel_path}", canon_root.display());
-    let mut lsp = OrganizeLspClient::spawn(repo.path()).expect("spawn lsp");
+    let mut lsp = LspTestClient::spawn(repo.path()).expect("spawn lsp");
+    let kinds = lsp.init_result()["capabilities"]["codeActionProvider"]["codeActionKinds"]
+        .as_array()
+        .expect("codeActionKinds");
+    assert!(
+        kinds
+            .iter()
+            .any(|k| k.as_str() == Some("source.organizeImports")),
+        "missing source.organizeImports capability: {kinds:?}"
+    );
     lsp.notify(
         "textDocument/didOpen",
         &json!({
@@ -307,7 +209,7 @@ fn cli_check_fix_and_lsp_organize_imports_emit_byte_identical_edits(
         .expect("WorkspaceEdit changes for open document");
     let lsp_applied =
         apply_lsp_text_edits(original, lsp_edits).expect("valid utf8 after LSP edits");
-    lsp.shutdown();
+    let _ = lsp.shutdown();
 
     // 4. `kiban fix` writes the same bytes on disk.
     let (apply_code, _apply_out, apply_err) = run_kiban_bin(&["fix", "--dir", &root_str]);

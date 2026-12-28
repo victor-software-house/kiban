@@ -1,5 +1,8 @@
 //! Lazy `extract-to-file` code actions for `kiban lsp`.
 
+#[cfg(test)]
+mod tests;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,

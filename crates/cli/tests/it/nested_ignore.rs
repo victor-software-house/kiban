@@ -1,17 +1,15 @@
-use std::{
-    io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
-    path::Path,
-    process::{Child, ChildStdin, ChildStdout, Command, ExitCode, Stdio},
-};
+use std::{io, process::ExitCode};
 
 use indoc::indoc;
 use insta::assert_snapshot;
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use crate::common::{Suite, repo_filtered_settings, run_kiban_bin};
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+use crate::common::{
+    Suite,
+    lsp::{LspTestClient, file_uri},
+    repo_filtered_settings, run_kiban_bin, run_kiban_bin_with_env,
+};
 
 #[test]
 fn nested_kibanignore_precedence_audits_and_cli_env_override_order() {
@@ -154,24 +152,24 @@ fn nested_ignore_filename_override_precedence(
         .expect("write flag");
 
     let custom_dir = custom.path().display().to_string();
-    let mut cmd = Command::new(KIBAN_BIN);
-    cmd.args([
+    let mut args = vec![
         "check",
         "--dir",
         &custom_dir,
         "--no-cache",
         "--format",
         "json",
-    ]);
-    if let Some(env_val) = env_file {
-        cmd.env("KIBAN_NESTED_IGNORE_FILE", env_val);
-    }
+    ];
     if let Some(flag_val) = cli_file {
-        cmd.args(["--nested-ignore-file", flag_val]);
+        args.extend(["--nested-ignore-file", flag_val]);
     }
-    let out = cmd.output().expect("run check");
+    let envs: Vec<(&str, &str)> = env_file
+        .map(|val| ("KIBAN_NESTED_IGNORE_FILE", val))
+        .into_iter()
+        .collect();
+    let (_code, stdout, _stderr) = run_kiban_bin_with_env(&args, &envs);
     assert_eq!(
-        diagnostic_paths(&String::from_utf8_lossy(&out.stdout)),
+        diagnostic_paths(&stdout),
         expected_paths,
         "override precedence must hold for env={env_file:?} cli={cli_file:?}"
     );
@@ -232,7 +230,7 @@ fn lsp_nested_kibanignore_live_edit_refreshes_subtree_and_matches_cli() {
     sc.file("crates/b/sibling.rs", b_src)
         .expect("crates/b/sibling.rs");
 
-    let mut lsp = MiniLsp::spawn(sc.path(), xdg_root).expect("spawn lsp");
+    let mut lsp = LspTestClient::spawn_with_xdg(sc.path(), xdg_root).expect("spawn lsp");
     let a_uri = file_uri(&sc.path().join("crates/a/target.rs"));
     let b_uri = file_uri(&sc.path().join("crates/b/sibling.rs"));
     let ignore_uri = file_uri(&sc.path().join("crates/a/.kibanignore"));
@@ -264,9 +262,8 @@ fn lsp_nested_kibanignore_live_edit_refreshes_subtree_and_matches_cli() {
     )
     .expect("didOpen .kibanignore");
 
-    let (saw_ignore_diag, saw_a_cleared) = lsp
-        .wait_ignore_and_cleared(&ignore_uri, &a_uri)
-        .expect("wait ignore refresh");
+    let (saw_ignore_diag, saw_a_cleared) =
+        wait_ignore_and_cleared(&mut lsp, &ignore_uri, &a_uri).expect("wait ignore refresh");
     assert!(saw_ignore_diag, "missing-reason reported on .kibanignore");
     assert!(saw_a_cleared, "crate a diagnostics cleared on ignore edit");
 
@@ -307,6 +304,138 @@ fn lsp_nested_kibanignore_live_edit_refreshes_subtree_and_matches_cli() {
     lsp.shutdown().expect("shutdown lsp");
 }
 
+fn notify_watched_file(
+    lsp: &mut LspTestClient,
+    changed_uri: &str,
+    change_type: u8,
+    target_uri: &str,
+) -> io::Result<Vec<Value>> {
+    lsp.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({ "changes": [{ "uri": changed_uri, "type": change_type }] }),
+    )?;
+    lsp.wait_diagnostics(target_uri)
+}
+
+const WATCHED_INIT_LUAU: &str = indoc! {r#"
+    rule "custom/no-todo" {
+      lang = "rust",
+      on = "line_comment",
+      pattern = "TODO",
+      message = "no TODO comments",
+    }
+    configure "disable" {
+      on_unused_disable = "ignore",
+    }
+    ignore {
+      on_missing_reason = "ignore",
+      on_unused_ignore = "ignore",
+    }
+    task_queue {
+      enabled = true,
+      on_closed_task = "error",
+    }
+"#};
+
+const WATCHED_UPDATED_LUAU: &str = indoc! {r#"
+    configure "disable" {
+      on_unused_disable = "ignore",
+    }
+    task_queue {
+      enabled = true,
+      on_closed_task = "error",
+    }
+"#};
+
+#[test]
+fn lsp_watched_files_notification_invalidates_ignore_task_and_config_caches() {
+    let suite = Suite::new("f1-lsp-watched-files").expect("suite");
+    let sc = suite.scenario("repo").expect("scenario");
+    let xdg_sc = suite.scenario("xdg").expect("xdg scenario");
+    for sub in ["cache/.keep", "config/.keep", "data/.keep", "state/.keep"] {
+        xdg_sc.file(sub, "").expect("seed xdg dir");
+    }
+
+    sc.file(".kiban/init.luau", WATCHED_INIT_LUAU)
+        .expect("init.luau");
+    sc.file(
+        "tasks.yaml",
+        indoc! {"
+            tasks:
+              - id: T-104
+                status: open
+        "},
+    )
+    .expect("tasks.yaml");
+
+    let a_src = indoc! {"
+        // TODO in crate a
+        // kiban-disable-next-line dup/exact -- task:T-104
+        pub fn alpha() {}
+    "};
+    sc.file("crates/a/lib.rs", a_src).expect("crates/a/lib.rs");
+
+    let a_uri = file_uri(&sc.path().join("crates/a/lib.rs"));
+    let ignore_uri = file_uri(&sc.path().join("crates/a/.kibanignore"));
+    let tasks_uri = file_uri(&sc.path().join("tasks.yaml"));
+    let init_uri = file_uri(&sc.path().join(".kiban/init.luau"));
+
+    let mut lsp = LspTestClient::spawn_with_xdg(sc.path(), xdg_sc.path()).expect("spawn lsp");
+    let initial = lsp.did_open(&a_uri, "rust", a_src).expect("open a");
+    assert_eq!(diag_codes(&initial), vec!["custom/no-todo"]);
+
+    sc.file(
+        "crates/a/.kibanignore",
+        indoc! {"
+            # reason: skip
+            *.rs
+        "},
+    )
+    .expect("write .kibanignore");
+    let after_ignore = notify_watched_file(&mut lsp, &ignore_uri, 1, &a_uri).expect("ignore add");
+    assert!(
+        after_ignore.is_empty(),
+        "watched .kibanignore must clear TODO: {after_ignore:?}"
+    );
+
+    sc.remove("crates/a/.kibanignore").expect("rm .kibanignore");
+    let restored = notify_watched_file(&mut lsp, &ignore_uri, 3, &a_uri).expect("ignore remove");
+    assert_eq!(diag_codes(&restored), vec!["custom/no-todo"]);
+
+    sc.file(
+        "tasks.yaml",
+        indoc! {"
+            tasks:
+              - id: T-104
+                status: done
+        "},
+    )
+    .expect("close T-104");
+    let after_tasks = notify_watched_file(&mut lsp, &tasks_uri, 2, &a_uri).expect("tasks update");
+    assert_eq!(
+        diag_codes(&after_tasks),
+        vec!["custom/no-todo", "kiban/closed-task"],
+        "watched tasks.yaml must flag closed task immediately"
+    );
+
+    sc.file(".kiban/init.luau", WATCHED_UPDATED_LUAU)
+        .expect("update init.luau");
+    let after_config = notify_watched_file(&mut lsp, &init_uri, 2, &a_uri).expect("config update");
+    assert_eq!(
+        diag_codes(&after_config),
+        vec!["kiban/closed-task"],
+        "watched init.luau must reload plan and clear removed rule"
+    );
+
+    lsp.shutdown().expect("shutdown lsp");
+}
+
+fn diag_codes(diags: &[Value]) -> Vec<&str> {
+    let mut codes: Vec<&str> = diags.iter().filter_map(|d| d["code"].as_str()).collect();
+    codes.sort_unstable();
+    codes
+}
+
 fn diagnostic_paths(json_out: &str) -> Vec<String> {
     let Ok(parsed) = serde_json::from_str::<Value>(json_out) else {
         return Vec::new();
@@ -318,167 +447,30 @@ fn diagnostic_paths(json_out: &str) -> Vec<String> {
     })
 }
 
-fn file_uri(path: &Path) -> String {
-    let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    format!("file://{}", canon.display())
-}
-
-struct MiniLsp {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: i64,
-}
-
-impl MiniLsp {
-    fn spawn(repo_root: &Path, xdg_root: &Path) -> io::Result<Self> {
-        let mut child = Command::new(KIBAN_BIN)
-            .args(["lsp", "--dir", &repo_root.display().to_string()])
-            .env("XDG_CACHE_HOME", xdg_root.join("cache"))
-            .env("XDG_CONFIG_HOME", xdg_root.join("config"))
-            .env("XDG_DATA_HOME", xdg_root.join("data"))
-            .env("XDG_STATE_HOME", xdg_root.join("state"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| Error::other("missing lsp stdin"))?;
-        let stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| Error::other("missing lsp stdout"))?,
-        );
-        let mut client = Self {
-            child,
-            stdin,
-            stdout,
-            next_id: 1,
-        };
-        let uri = file_uri(repo_root);
-        let init_resp = client.request(
-            "initialize",
-            &json!({
-                "capabilities": {},
-                "workspaceFolders": [{ "uri": uri, "name": "repo" }]
-            }),
-        )?;
-        if init_resp.get("result").is_none() {
-            return Err(Error::other(format!("initialize failed: {init_resp}")));
+fn wait_ignore_and_cleared(
+    lsp: &mut LspTestClient,
+    ignore_uri: &str,
+    target_uri: &str,
+) -> io::Result<(bool, bool)> {
+    let mut saw_ignore_diag = false;
+    let mut saw_cleared = false;
+    while !(saw_ignore_diag && saw_cleared) {
+        let msg = lsp.read_msg()?;
+        if msg.get("method").and_then(Value::as_str) != Some("textDocument/publishDiagnostics") {
+            continue;
         }
-        client.notify("initialized", &json!({}))?;
-        Ok(client)
-    }
-
-    fn send(&mut self, msg: &Value) -> io::Result<()> {
-        let payload = serde_json::to_string(msg).map_err(Error::other)?;
-        let header = format!("Content-Length: {}\r\n\r\n", payload.len());
-        self.stdin.write_all(header.as_bytes())?;
-        self.stdin.write_all(payload.as_bytes())?;
-        self.stdin.flush()
-    }
-
-    fn read_msg(&mut self) -> io::Result<Value> {
-        let mut content_len: Option<usize> = None;
-        loop {
-            let mut line = String::new();
-            if self.stdout.read_line(&mut line)? == 0 {
-                return Err(Error::new(ErrorKind::UnexpectedEof, "unexpected EOF"));
-            }
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                break;
-            }
-            if let Some(rest) = trimmed.strip_prefix("Content-Length:") {
-                content_len = rest.trim().parse::<usize>().ok();
-            }
-        }
-        let len = content_len.ok_or_else(|| Error::other("missing Content-Length"))?;
-        let mut buf = vec![0u8; len];
-        self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(Error::other)
-    }
-
-    fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("id").and_then(Value::as_i64) == Some(id) {
-                return Ok(msg);
-            }
+        let uri = msg["params"]["uri"].as_str().unwrap_or("");
+        let diags = msg["params"]["diagnostics"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if uri == ignore_uri {
+            saw_ignore_diag = diags
+                .iter()
+                .any(|d| d["code"].as_str() == Some("kiban/missing-ignore-reason"));
+        } else if uri == target_uri {
+            saw_cleared = diags.is_empty();
         }
     }
-
-    fn notify(&mut self, method: &str, params: &Value) -> io::Result<()> {
-        self.send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
-    }
-
-    fn did_open(&mut self, uri: &str, lang: &str, text: &str) -> io::Result<Vec<Value>> {
-        self.notify(
-            "textDocument/didOpen",
-            &json!({
-                "textDocument": { "uri": uri, "languageId": lang, "version": 1, "text": text }
-            }),
-        )?;
-        self.wait_diagnostics(uri)
-    }
-
-    fn wait_diagnostics(&mut self, expected_uri: &str) -> io::Result<Vec<Value>> {
-        loop {
-            let msg = self.read_msg()?;
-            if msg.get("method").and_then(Value::as_str) == Some("textDocument/publishDiagnostics")
-                && msg["params"]["uri"].as_str() == Some(expected_uri)
-            {
-                return Ok(msg["params"]["diagnostics"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default());
-            }
-        }
-    }
-
-    fn wait_ignore_and_cleared(
-        &mut self,
-        ignore_uri: &str,
-        target_uri: &str,
-    ) -> io::Result<(bool, bool)> {
-        let mut saw_ignore_diag = false;
-        let mut saw_cleared = false;
-        while !(saw_ignore_diag && saw_cleared) {
-            let msg = self.read_msg()?;
-            if msg.get("method").and_then(Value::as_str) != Some("textDocument/publishDiagnostics")
-            {
-                continue;
-            }
-            let uri = msg["params"]["uri"].as_str().unwrap_or("");
-            let diags = msg["params"]["diagnostics"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            if uri == ignore_uri {
-                saw_ignore_diag = diags
-                    .iter()
-                    .any(|d| d["code"].as_str() == Some("kiban/missing-ignore-reason"));
-            } else if uri == target_uri {
-                saw_cleared = diags.is_empty();
-            }
-        }
-        Ok((saw_ignore_diag, saw_cleared))
-    }
-
-    fn shutdown(mut self) -> io::Result<()> {
-        let _ = self.request("shutdown", &Value::Null)?;
-        self.notify("exit", &Value::Null)?;
-        drop(self.stdin);
-        let status = self.child.wait()?;
-        if !status.success() {
-            return Err(Error::other(format!("kiban lsp exited with {status}")));
-        }
-        Ok(())
-    }
+    Ok((saw_ignore_diag, saw_cleared))
 }
