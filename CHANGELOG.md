@@ -1,5 +1,10 @@
 # Changelog
 
+## kiban [0.1.0-rc.2](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.1...v0.1.0-rc.2) - 2026-12-27
+
+- Upgrade `bok` to `0.0.4` and `ctl-core` to `0.9.0-rc.19` ([`dfa7da3`](https://github.com/victor-software-house/kiban/commit/dfa7da3317741f8bdc13f5bce946181024afb00f)).
+- Replace `bon` with `bok` `0.0.3` on `Diagnostic` and `CheckOptions`, and upgrade `ctl-core` to `0.9.0-rc.18` ([`62da50b`](https://github.com/victor-software-house/kiban/commit/62da50bd6a06f5b99d8be77b0d6fbfd02f84ac1d)).
+
 ## kiban [0.1.0-rc.1](https://github.com/victor-software-house/kiban/compare/v0.0.4...v0.1.0-rc.1) - 2026-12-26
 
 - Upgrade `ctl-core` to `0.9.0-rc.13`.
