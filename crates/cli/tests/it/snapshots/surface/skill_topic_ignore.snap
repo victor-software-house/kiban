@@ -1,0 +1,18 @@
+---
+source: crates/cli/tests/it/surface.rs
+expression: __ctl_rendered
+---
+# kiban skill: ignore
+
+Root ignore lists, nested .kibanignore walking, comment tags, and audit gates
+
+## Deepest-wins nested ignore files
+
+`kiban check`, `kiban fix`, `kiban map`, and `kiban lsp` share one deepest-wins `IgnoreStack` resolver rooted at `.kiban/init.luau` and walking per-folder `.kibanignore` files.
+
+- Child rules override or negate (`!pattern`) parent and root rules inside that folder subtree.
+- Attach contiguous `# reason: <text>`, `# task: <ID>`, `# on-unused: ignore|warn|error` lines directly above a rule block; blank lines reset pending tags.
+- Configure `nested_enabled`, `nested_filename`, `max_nested_depth`, `nested_on_unused`, `nested_on_missing_reason`, `nested_metadata_keys` in `ignore { ... }`.
+- Override from the CLI or environment with `--nested-ignore`, `--no-nested-ignore`, `--nested-ignore-file`, `--nested-ignore-max-depth` (`KIBAN_NESTED_IGNORE_FILE`, `KIBAN_NESTED_IGNORE_MAX_DEPTH`).
+
+[kiban:skill:ignore] end of topic v<VERSION>

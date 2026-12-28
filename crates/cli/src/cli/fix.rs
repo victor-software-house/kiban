@@ -3,8 +3,9 @@ use std::io::{self, Write as _};
 use anyhow::Result;
 use kiban_core::{pack::CompositePackSource, plan::DEFAULT_FIX_MIN_CONFIDENCE, trust::TrustLevel};
 use kiban_engine::{
-    files::{FileScope, discover_files},
+    files::FileScope,
     fix::{build_format_edit_plan, format_repo_files},
+    ignore_eval::discover_and_filter_files,
 };
 use kiban_luau::sandbox::evaluate_plan;
 
@@ -23,8 +24,10 @@ pub(super) fn run_fix_cmd(args: FixArgs) -> Result<CliOutput> {
         )));
     }
 
+    let nested_ignore = args.nested_ignore.resolve_override()?;
     let pack_source = CompositePackSource::for_repo(&repo_root);
-    let plan = evaluate_plan(&repo_root, &pack_source)?;
+    let mut plan = evaluate_plan(&repo_root, &pack_source)?;
+    plan.ignore.apply_nested_override(&nested_ignore);
     let scope = if args.changed {
         FileScope::Changed {
             base_branch: plan.repo.default_branch.clone(),
@@ -33,7 +36,8 @@ pub(super) fn run_fix_cmd(args: FixArgs) -> Result<CliOutput> {
         FileScope::All
     };
 
-    let discovered = discover_files(&repo_root, &plan.repo.generated, &scope)?;
+    let (discovered, _) =
+        discover_and_filter_files(&repo_root, &plan.repo.generated, &plan.ignore, &scope)?;
     if args.dry_run {
         let (edit_plan, errors) =
             build_format_edit_plan(&repo_root, &plan, &discovered, TrustLevel::Trusted, None)?;

@@ -8,8 +8,9 @@
 2. **Small binary:** target `<= 3.5 MB` compressed (`<= 9 MB` unpacked) stripped link-time-optimized (LTO) releases.
    Ban `tokio`, `reqwest`, `rustls`, `regorus`, and `wasmtime`.
    Pick hot-path crates by measuring release size and speed.
-3. **Zero CLI and editor drift:** any check or tool config that `kiban` owns runs the same way in `kiban check`, `kiban fix`, and `kiban lsp`.
+3. **Zero CLI and editor drift:** any check, ignore stack, or tool config that `kiban` owns runs the same way in `kiban check`, `kiban fix`, `kiban map`, and `kiban lsp`.
    Keep fixed repo-root configs in place when upstream LSPs take no `--config` flag (`tombi.toml`, `Cargo.toml`, `rustfmt.toml`, `clippy.toml`, `deny.toml`).
+   See [nested-ignore.md](docs/nested-ignore.md) for the per-folder `.kibanignore` stack and subtree cache contract.
 4. **Workspace trust in `kiban lsp`:** do not run repo `.kiban/checks/*.luau` hooks that use `proc` or `fs` until the repo is trusted.
 5. **Two-phase Luau isolation:** Phase 1 runs in a pure sandbox (`10 ms` cap, no I/O) and emits a `Plan`.
    Phase 2 workers re-run compiled chunks under Phase 1, stop on check-ID drift, and bind runtime helpers only inside callbacks.

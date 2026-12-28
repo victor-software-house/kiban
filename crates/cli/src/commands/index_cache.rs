@@ -5,10 +5,7 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 use anyhow::Result;
 use kiban_core::{pack::CompositePackSource, plan::Plan};
-use kiban_engine::{
-    files::{FileScope, discover_files},
-    ignore_eval::filter_ignored_paths,
-};
+use kiban_engine::{files::FileScope, ignore_eval::discover_and_filter_files};
 use kiban_index::{IndexConfig, WorkspaceIndex, default_index_file, extract_file_entry};
 use kiban_luau::{loader::has_config, sandbox::evaluate_plan};
 use kiban_map::CacheWarmth;
@@ -42,12 +39,12 @@ pub(crate) fn load_or_refresh_index(
         .map_or_else(WorkspaceIndex::new, WorkspaceIndex::load_cache);
     let warmth = if index.is_empty() { CacheWarmth::Cold } else { CacheWarmth::Warm };
 
-    let discovered = discover_files(repo_root, &plan.repo.generated, &FileScope::All)?;
-    let rel_paths: Vec<String> = discovered
-        .iter()
-        .map(|file| file.display_path.clone())
-        .collect();
-    let (ignored_flags, _audit) = filter_ignored_paths(&rel_paths, &plan.ignore)?;
+    let (discovered, _audit) = discover_and_filter_files(
+        repo_root,
+        &plan.repo.generated,
+        &plan.ignore,
+        &FileScope::All,
+    )?;
     let gen_cfg = GeneratedFilterConfig::default();
     let idx_cfg = IndexConfig::default();
 
@@ -55,10 +52,7 @@ pub(crate) fn load_or_refresh_index(
     let mut dirty = false;
     let mut parser = Parser::new();
 
-    for (file, ignored) in discovered.into_iter().zip(ignored_flags) {
-        if ignored {
-            continue;
-        }
+    for file in discovered {
         let Some(lang) = Language::from_path(&file.path) else {
             continue;
         };

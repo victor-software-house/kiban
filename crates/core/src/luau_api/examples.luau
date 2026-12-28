@@ -9,6 +9,8 @@ use { "@std/rust", "@std/markdown" }
 disable { "rust/print-macro" }
 
 ignore {
+  nested_enabled = true,
+  nested_filename = ".kibanignore",
   { paths = { "fixtures/**" }, reason = "test fixtures", on_unused = "warn" },
 }
 

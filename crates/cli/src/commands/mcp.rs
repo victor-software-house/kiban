@@ -15,10 +15,7 @@ use std::{
 
 use anyhow::Result;
 use kiban_core::plan::Plan;
-use kiban_engine::{
-    files::{FileScope, discover_files},
-    ignore_eval::filter_ignored_paths,
-};
+use kiban_engine::{files::FileScope, ignore_eval::discover_and_filter_files};
 use kiban_index::{IndexConfig, WorkspaceIndex, default_index_file, extract_file_entry};
 use kiban_syntax::{
     Parser,
@@ -387,9 +384,12 @@ impl SymbolicMcpServer {
 }
 
 fn sync_cached_workspace(repo_root: &Path, plan: &Plan, ws: &mut CachedWorkspace) -> Result<usize> {
-    let discovered = discover_files(repo_root, &plan.repo.generated, &FileScope::All)?;
-    let rel_paths: Vec<String> = discovered.iter().map(|f| f.display_path.clone()).collect();
-    let (ignored_flags, _audit) = filter_ignored_paths(&rel_paths, &plan.ignore)?;
+    let (discovered, _audit) = discover_and_filter_files(
+        repo_root,
+        &plan.repo.generated,
+        &plan.ignore,
+        &FileScope::All,
+    )?;
     let gen_cfg = GeneratedFilterConfig::default();
     let idx_cfg = IndexConfig::default();
 
@@ -397,10 +397,7 @@ fn sync_cached_workspace(repo_root: &Path, plan: &Plan, ws: &mut CachedWorkspace
     let mut refreshed = 0usize;
     let mut parser = Parser::new();
 
-    for (file, ignored) in discovered.into_iter().zip(ignored_flags) {
-        if ignored {
-            continue;
-        }
+    for file in discovered {
         let Some(lang) = Language::from_path(&file.path) else {
             continue;
         };

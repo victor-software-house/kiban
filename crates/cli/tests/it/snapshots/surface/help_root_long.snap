@@ -86,6 +86,8 @@ Examples
 │ required tools                        ┆ --tools --json                       │
 │ Evaluate active rules and Luau checks ┆ kiban check --format json            │
 │ as JSON                               ┆                                      │
+│ Run check with root ignore rules      ┆ kiban check --no-nested-ignore       │
+│ only, skipping nested ignore files    ┆                                      │
 │ Seed or prune count-ratchet           ┆ kiban check --suppress-all && kiban  │
 │ suppressions                          ┆ check --prune-suppressions           │
 │ Gate new findings against a git ref   ┆ kiban check --baseline-from-ref      │

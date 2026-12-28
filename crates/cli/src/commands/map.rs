@@ -10,7 +10,9 @@ use crate::{
 
 pub(crate) fn run_map_cmd(args: MapArgs) -> Result<CliOutput> {
     let repo_root = resolve_root(args.dir)?;
-    let plan = load_plan_or_default(&repo_root)?;
+    let nested_ignore = args.nested_ignore.resolve_override()?;
+    let mut plan = load_plan_or_default(&repo_root)?;
+    plan.ignore.apply_nested_override(&nested_ignore);
 
     let mut map_cfg = match plan.overrides.get("map") {
         Some(val) => MapConfig::from_json_override(val)?,

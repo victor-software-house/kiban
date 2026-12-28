@@ -1,8 +1,16 @@
 mod fixture;
 
+use std::{
+    env, fs,
+    path::PathBuf,
+    process,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use indoc::indoc;
 use kiban_core::{
     pack::BuiltinPackSource,
-    plan::{AuditLevel, CoChangeAllowPair, MigrationRule},
+    plan::{AuditLevel, CoChangeAllowPair, DEFAULT_NESTED_IGNORE_FILENAME, MigrationRule},
 };
 use rstest::rstest;
 
@@ -80,5 +88,111 @@ fn luau_configure_history_rejects_out_of_range_settings(#[case] luau: &str) {
     assert!(
         plan.resolve_history_config().is_err(),
         "invalid history config must fail validation"
+    );
+}
+
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn temp_repo(name: &str, init_luau: &str) -> PathBuf {
+    let id = SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = env::temp_dir().join(format!("kiban-luau-sandbox-{name}-{}-{id}", process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join(".kiban")).expect("create .kiban dir");
+    fs::write(dir.join(".kiban/init.luau"), init_luau).expect("write init.luau");
+    dir
+}
+
+#[test]
+fn ignore_block_parses_all_nested_knobs_and_defaults() {
+    let default_dir = temp_repo("defaults", "repo { default_branch = \"main\" }\n");
+    let default_plan = evaluate_plan(&default_dir, &BuiltinPackSource).expect("default plan");
+    assert!(
+        default_plan.ignore.nested_enabled,
+        "nested walking enabled by default"
+    );
+    assert_eq!(
+        default_plan.ignore.nested_filename, DEFAULT_NESTED_IGNORE_FILENAME,
+        "default nested filename"
+    );
+    assert_eq!(default_plan.ignore.max_nested_depth, None);
+    assert_eq!(default_plan.ignore.nested_on_unused, None);
+    assert_eq!(default_plan.ignore.nested_on_missing_reason, None);
+    assert_eq!(
+        default_plan.ignore.nested_metadata_keys,
+        vec!["reason", "task", "on-unused"]
+    );
+    let _ = fs::remove_dir_all(&default_dir);
+
+    let custom_dir = temp_repo(
+        "custom",
+        indoc! {r#"
+            ignore {
+              nested_enabled = false,
+              nested_filename = ".lintignore",
+              max_nested_depth = 4,
+              nested_on_unused = "error",
+              nested_on_missing_reason = "ignore",
+              nested_metadata_keys = { "Reason", "owner", "on-unused" },
+              on_unused_ignore = "warn",
+              on_missing_reason = "error",
+              { paths = { "dist/**" }, reason = "build output" },
+            }
+        "#},
+    );
+    let plan = evaluate_plan(&custom_dir, &BuiltinPackSource).expect("custom plan");
+    assert!(!plan.ignore.nested_enabled);
+    assert_eq!(plan.ignore.nested_filename, ".lintignore");
+    assert_eq!(plan.ignore.max_nested_depth, Some(4));
+    assert_eq!(plan.ignore.nested_on_unused, Some(AuditLevel::Error));
+    assert_eq!(
+        plan.ignore.nested_on_missing_reason,
+        Some(AuditLevel::Ignore)
+    );
+    assert_eq!(
+        plan.ignore.nested_metadata_keys,
+        vec!["reason", "owner", "on-unused"]
+    );
+    assert_eq!(plan.ignore.on_unused_ignore, AuditLevel::Warn);
+    assert_eq!(plan.ignore.on_missing_reason, AuditLevel::Error);
+    let _ = fs::remove_dir_all(&custom_dir);
+}
+
+#[test]
+fn configure_ignore_overrides_nested_knobs() {
+    let dir = temp_repo(
+        "configure-ignore",
+        indoc! {r#"
+            configure "ignore" {
+              nested_filename = ".customignore",
+              max_nested_depth = 2,
+              nested_on_unused = "error",
+              nested_on_missing_reason = "warn",
+              nested_metadata_keys = { "reason", "ticket" },
+            }
+        "#},
+    );
+    let plan = evaluate_plan(&dir, &BuiltinPackSource).expect("configure ignore plan");
+    assert_eq!(plan.ignore.nested_filename, ".customignore");
+    assert_eq!(plan.ignore.max_nested_depth, Some(2));
+    assert_eq!(plan.ignore.nested_on_unused, Some(AuditLevel::Error));
+    assert_eq!(plan.ignore.nested_on_missing_reason, Some(AuditLevel::Warn));
+    assert_eq!(plan.ignore.nested_metadata_keys, vec!["reason", "ticket"]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[rstest]
+#[case::bad_filename_slash(r#"ignore { nested_filename = "sub/.kibanignore" }"#)]
+#[case::bad_filename_empty(r#"ignore { nested_filename = "" }"#)]
+#[case::negative_depth("ignore { max_nested_depth = -1 }")]
+#[case::bad_nested_unused(r#"ignore { nested_on_unused = "fatal" }"#)]
+#[case::empty_metadata_keys("ignore { nested_metadata_keys = {} }")]
+#[case::bad_metadata_key(r#"ignore { nested_metadata_keys = { "bad:key" } }"#)]
+fn ignore_block_rejects_invalid_nested_settings(#[case] luau: &str) {
+    let dir = temp_repo("invalid", luau);
+    let result = evaluate_plan(&dir, &BuiltinPackSource);
+    let _ = fs::remove_dir_all(&dir);
+    assert!(
+        result.is_err(),
+        "invalid nested ignore config must fail: {luau}"
     );
 }

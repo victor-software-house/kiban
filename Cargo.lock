@@ -604,6 +604,7 @@ dependencies = [
  "blake3",
  "kiban-core",
  "kiban-syntax",
+ "rstest",
  "serde",
  "serde_json",
 ]
@@ -626,6 +627,7 @@ name = "kiban-luau"
 version = "0.1.0-rc.3"
 dependencies = [
  "blake3",
+ "indoc",
  "kiban-core",
  "mlua",
  "rstest",

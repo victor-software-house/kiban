@@ -7,17 +7,32 @@ Usage: kiban lsp [OPTIONS]
 Start the LSP server over stdio
 
 Options
-┌──┬─────────────────────────────────┬──────┬─────────────────────────────────┐
-│  ┆ --dir                           ┆ PATH ┆ Repo root overriding LSP        │
-│  ┆                                 ┆      ┆ `workspaceFolders` or `rootUri` │
-│  ┆                                 ┆      ┆ [env: KIBAN_DIR]                │
-│  ┆ --debounce-ms                   ┆ MS   ┆ Debounce delay in milliseconds  │
-│  ┆                                 ┆      ┆ before cross-file peer refresh  │
-│  ┆                                 ┆      ┆ runs [env: KIBAN_DEBOUNCE_MS]   │
-│  ┆ --no-skip-peers-on-syntax-error ┆      ┆ Run cross-file peer checks even │
-│  ┆                                 ┆      ┆ while the active buffer has     │
-│  ┆                                 ┆      ┆ syntax errors                   │
-└──┴─────────────────────────────────┴──────┴─────────────────────────────────┘
+┌──┬─────────────────────────────────┬──────┬──────────────────────────────────┐
+│  ┆ --dir                           ┆ PATH ┆ Repo root overriding LSP         │
+│  ┆                                 ┆      ┆ `workspaceFolders` or `rootUri`  │
+│  ┆                                 ┆      ┆ [env: KIBAN_DIR]                 │
+│  ┆ --debounce-ms                   ┆ MS   ┆ Debounce delay in milliseconds   │
+│  ┆                                 ┆      ┆ before cross-file peer refresh   │
+│  ┆                                 ┆      ┆ runs [env: KIBAN_DEBOUNCE_MS]    │
+│  ┆ --no-skip-peers-on-syntax-error ┆      ┆ Run cross-file peer checks even  │
+│  ┆                                 ┆      ┆ while the active buffer has      │
+│  ┆                                 ┆      ┆ syntax errors                    │
+│  ┆ --nested-ignore                 ┆      ┆ Enable walking nested per-folder │
+│  ┆                                 ┆      ┆ ignore files (overrides Luau     │
+│  ┆                                 ┆      ┆ config) [env:                    │
+│  ┆                                 ┆      ┆ KIBAN_NESTED_IGNORE]             │
+│  ┆ --no-nested-ignore              ┆      ┆ Disable walking nested           │
+│  ┆                                 ┆      ┆ per-folder ignore files and use  │
+│  ┆                                 ┆      ┆ root rules only                  │
+│  ┆ --nested-ignore-file            ┆ NAME ┆ Filename scanned for nested      │
+│  ┆                                 ┆      ┆ per-folder ignore rules (default │
+│  ┆                                 ┆      ┆ `.kibanignore`) [env:            │
+│  ┆                                 ┆      ┆ KIBAN_NESTED_IGNORE_FILE]        │
+│  ┆ --nested-ignore-max-depth       ┆ N    ┆ Maximum directory depth below    │
+│  ┆                                 ┆      ┆ the repo root for nested ignore  │
+│  ┆                                 ┆      ┆ walking [env:                    │
+│  ┆                                 ┆      ┆ KIBAN_NESTED_IGNORE_MAX_DEPTH]   │
+└──┴─────────────────────────────────┴──────┴──────────────────────────────────┘
 
 Output
 ┌────┬────────────┬───────────────────────────┬───────────────────────────────┐

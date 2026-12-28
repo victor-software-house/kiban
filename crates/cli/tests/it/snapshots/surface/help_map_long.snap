@@ -7,31 +7,44 @@ Usage: kiban map [OPTIONS]
 Render a token-capped Personalized `PageRank` map and utility hotspots
 
 Options
-┌──┬───────────────────────┬────────┬──────────────────────────────────────────┐
-│  ┆ --dir                 ┆ PATH   ┆ Repo root path (defaults to current dir) │
-│  ┆                       ┆        ┆ [env: KIBAN_DIR]                         │
-│  ┆ --tokens              ┆ N      ┆ Maximum token budget for the rendered    │
-│  ┆                       ┆        ┆ skeleton [env: KIBAN_TOKENS]             │
-│  ┆ --focus               ┆ PATH   ┆ Focused file paths boosted in            │
-│  ┆                       ┆        ┆ Personalized `PageRank` [env:            │
-│  ┆                       ┆        ┆ KIBAN_FOCUS]                             │
-│  ┆ --mention             ┆ SYMBOL ┆ Symbol names boosted in graph edge       │
-│  ┆                       ┆        ┆ weighting [env: KIBAN_MENTION]           │
-│  ┆ --file-context        ┆ PATH   ┆ Render only cross-file declarations      │
-│  ┆                       ┆        ┆ referenced by this file [env:            │
-│  ┆                       ┆        ┆ KIBAN_FILE_CONTEXT]                      │
-│  ┆ --module-api          ┆ MODULE ┆ Render exported declarations for one     │
-│  ┆                       ┆        ┆ module or directory prefix [env:         │
-│  ┆                       ┆        ┆ KIBAN_MODULE_API]                        │
-│  ┆ --no-hotspots         ┆        ┆ Omit the Shared Utility Hotspots and     │
-│  ┆                       ┆        ┆ clash summary section                    │
-│  ┆ --collision-min-score ┆ SCORE  ┆ Override minimum symbol clash score in   │
-│  ┆                       ┆        ┆ `[0.0, 1.0]` [env:                       │
-│  ┆                       ┆        ┆ KIBAN_COLLISION_MIN_SCORE]               │
-│  ┆ --include-tests       ┆        ┆ Include test files in cross-module       │
-│  ┆                       ┆        ┆ symbol clash detection [env:             │
-│  ┆                       ┆        ┆ KIBAN_INCLUDE_TESTS]                     │
-└──┴───────────────────────┴────────┴──────────────────────────────────────────┘
+┌──┬───────────────────────────┬────────┬──────────────────────────────────────┐
+│  ┆ --dir                     ┆ PATH   ┆ Repo root path (defaults to current  │
+│  ┆                           ┆        ┆ dir) [env: KIBAN_DIR]                │
+│  ┆ --tokens                  ┆ N      ┆ Maximum token budget for the         │
+│  ┆                           ┆        ┆ rendered skeleton [env:              │
+│  ┆                           ┆        ┆ KIBAN_TOKENS]                        │
+│  ┆ --focus                   ┆ PATH   ┆ Focused file paths boosted in        │
+│  ┆                           ┆        ┆ Personalized `PageRank` [env:        │
+│  ┆                           ┆        ┆ KIBAN_FOCUS]                         │
+│  ┆ --mention                 ┆ SYMBOL ┆ Symbol names boosted in graph edge   │
+│  ┆                           ┆        ┆ weighting [env: KIBAN_MENTION]       │
+│  ┆ --file-context            ┆ PATH   ┆ Render only cross-file declarations  │
+│  ┆                           ┆        ┆ referenced by this file [env:        │
+│  ┆                           ┆        ┆ KIBAN_FILE_CONTEXT]                  │
+│  ┆ --module-api              ┆ MODULE ┆ Render exported declarations for one │
+│  ┆                           ┆        ┆ module or directory prefix [env:     │
+│  ┆                           ┆        ┆ KIBAN_MODULE_API]                    │
+│  ┆ --no-hotspots             ┆        ┆ Omit the Shared Utility Hotspots and │
+│  ┆                           ┆        ┆ clash summary section                │
+│  ┆ --collision-min-score     ┆ SCORE  ┆ Override minimum symbol clash score  │
+│  ┆                           ┆        ┆ in `[0.0, 1.0]` [env:                │
+│  ┆                           ┆        ┆ KIBAN_COLLISION_MIN_SCORE]           │
+│  ┆ --include-tests           ┆        ┆ Include test files in cross-module   │
+│  ┆                           ┆        ┆ symbol clash detection [env:         │
+│  ┆                           ┆        ┆ KIBAN_INCLUDE_TESTS]                 │
+│  ┆ --nested-ignore           ┆        ┆ Enable walking nested per-folder     │
+│  ┆                           ┆        ┆ ignore files (overrides Luau config) │
+│  ┆                           ┆        ┆ [env: KIBAN_NESTED_IGNORE]           │
+│  ┆ --no-nested-ignore        ┆        ┆ Disable walking nested per-folder    │
+│  ┆                           ┆        ┆ ignore files and use root rules only │
+│  ┆ --nested-ignore-file      ┆ NAME   ┆ Filename scanned for nested          │
+│  ┆                           ┆        ┆ per-folder ignore rules (default     │
+│  ┆                           ┆        ┆ `.kibanignore`) [env:                │
+│  ┆                           ┆        ┆ KIBAN_NESTED_IGNORE_FILE]            │
+│  ┆ --nested-ignore-max-depth ┆ N      ┆ Maximum directory depth below the    │
+│  ┆                           ┆        ┆ repo root for nested ignore walking  │
+│  ┆                           ┆        ┆ [env: KIBAN_NESTED_IGNORE_MAX_DEPTH] │
+└──┴───────────────────────────┴────────┴──────────────────────────────────────┘
 
 Output
 ┌────┬────────────┬───────────────────────────┬───────────────────────────────┐

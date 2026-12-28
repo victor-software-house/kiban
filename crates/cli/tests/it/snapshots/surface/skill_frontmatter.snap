@@ -20,6 +20,7 @@ Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban
 - Built-in `@std/*` packs always win over external packs with the same name.
 - Run `kiban trust` before repo-local Phase 2 callbacks execute inside `kiban lsp`.
 - Pass `--format json` (or `--json`) for machine-readable diagnostics without ANSI escapes.
+- Long CLI options bind `KIBAN_<OPTION>` environment variables (for example `KIBAN_NESTED_IGNORE_FILE`); flags win over env vars and `--no-*` flags stay unbound.
 
 ## Commands
 
@@ -52,22 +53,23 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Examples
 
-| Task                                                              | Command                                                                                              |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Inspect active configuration and required tools                   | `kiban plan --profile pre-push --tools --json`                                                       |
-| Evaluate active rules and Luau checks as JSON                     | `kiban check --format json`                                                                          |
-| Seed or prune count-ratchet suppressions                          | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
-| Gate new findings against a git ref                               | `kiban check --baseline-from-ref origin/main`                                                        |
-| Run bounded git co-change and migration guards in strict CI       | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
-| Render a token-capped workspace map with utility hotspots         | `kiban map --tokens 1024 --json`                                                                     |
-| Run a pre-write clash, clone, boundary, and blast-radius gate     | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json`                  |
-| Search or preview syntax template rewrites with safe auto-parens  | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`                      |
-| Preview anti-unification helper extractions or template refactors | `kiban refactor --dry-run`                                                                           |
-| Dump a concrete syntax tree or test a Luau rule in the sandbox    | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
-| Print Luau API type definitions with runnable examples            | `kiban luau-api --examples`                                                                          |
-| Apply safe autofixes across changed files                         | `kiban fix --changed`                                                                                |
-| Regenerate merged Luau type declarations and JSON Schema          | `kiban ide setup --json`                                                                             |
-| Check a stripped release binary against size caps                 | `kiban check-size target/release/kiban --json`                                                       |
+| Task                                                                | Command                                                                                              |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Inspect active configuration and required tools                     | `kiban plan --profile pre-push --tools --json`                                                       |
+| Evaluate active rules and Luau checks as JSON                       | `kiban check --format json`                                                                          |
+| Run check with root ignore rules only, skipping nested ignore files | `kiban check --no-nested-ignore`                                                                     |
+| Seed or prune count-ratchet suppressions                            | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
+| Gate new findings against a git ref                                 | `kiban check --baseline-from-ref origin/main`                                                        |
+| Run bounded git co-change and migration guards in strict CI         | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
+| Render a token-capped workspace map with utility hotspots           | `kiban map --tokens 1024 --json`                                                                     |
+| Run a pre-write clash, clone, boundary, and blast-radius gate       | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json`                  |
+| Search or preview syntax template rewrites with safe auto-parens    | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`                      |
+| Preview anti-unification helper extractions or template refactors   | `kiban refactor --dry-run`                                                                           |
+| Dump a concrete syntax tree or test a Luau rule in the sandbox      | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
+| Print Luau API type definitions with runnable examples              | `kiban luau-api --examples`                                                                          |
+| Apply safe autofixes across changed files                           | `kiban fix --changed`                                                                                |
+| Regenerate merged Luau type declarations and JSON Schema            | `kiban ide setup --json`                                                                             |
+| Check a stripped release binary against size caps                   | `kiban check-size target/release/kiban --json`                                                       |
 
 ## Output, input, and environment
 
@@ -84,9 +86,10 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Topics
 
-| Topic   | Command             | Summary                                                          |
-| ------- | ------------------- | ---------------------------------------------------------------- |
-| `packs` | `kiban skill packs` | External pack search paths, @std precedence, and plan inspection |
-| `ide`   | `kiban skill ide`   | IDE setup, LSP server, callback trust, Git hooks, and MCP        |
+| Topic    | Command              | Summary                                                                       |
+| -------- | -------------------- | ----------------------------------------------------------------------------- |
+| `packs`  | `kiban skill packs`  | External pack search paths, @std precedence, and plan inspection              |
+| `ide`    | `kiban skill ide`    | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
+| `ignore` | `kiban skill ignore` | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
 
 [kiban:skill] end of guide v<VERSION>

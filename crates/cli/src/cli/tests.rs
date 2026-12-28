@@ -151,3 +151,77 @@ fn walk_boundaries_enforce_stop_conditions() {
         ));
     }
 }
+
+#[test]
+fn nested_ignore_cli_flags_and_env_bindings_validate_properly() {
+    let parsed = Cli::try_parse_from([
+        "kiban",
+        "check",
+        "--nested-ignore",
+        "--nested-ignore-file",
+        ".lintignore",
+        "--nested-ignore-max-depth",
+        "3",
+    ])
+    .expect("parse nested ignore flags");
+    let Command::Check(args) = parsed.command else {
+        panic!("expected check subcommand");
+    };
+    let ov = args
+        .nested_ignore
+        .resolve_override()
+        .expect("valid override");
+    assert_eq!(ov.enabled, Some(true));
+    assert_eq!(ov.filename.as_deref(), Some(".lintignore"));
+    assert_eq!(ov.max_depth, Some(3));
+
+    let disabled = Cli::try_parse_from(["kiban", "check", "--no-nested-ignore"])
+        .expect("parse --no-nested-ignore");
+    let Command::Check(dis_args) = disabled.command else {
+        panic!("expected check subcommand");
+    };
+    assert_eq!(
+        dis_args
+            .nested_ignore
+            .resolve_override()
+            .expect("valid disable")
+            .enabled,
+        Some(false)
+    );
+
+    assert!(
+        Cli::try_parse_from(["kiban", "check", "--nested-ignore", "--no-nested-ignore"]).is_err(),
+        "--nested-ignore and --no-nested-ignore must conflict"
+    );
+
+    let bad_file =
+        Cli::try_parse_from(["kiban", "check", "--nested-ignore-file", "a/.kibanignore"])
+            .expect("clap parses string before semantic check");
+    let Command::Check(bad_args) = bad_file.command else {
+        panic!("expected check subcommand");
+    };
+    assert!(
+        bad_args.nested_ignore.resolve_override().is_err(),
+        "path separator in --nested-ignore-file must fail validation"
+    );
+
+    let cmd = Cli::command();
+    let check_cmd = cmd.find_subcommand("check").expect("check subcommand");
+    let file_env = check_cmd
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("nested-ignore-file"))
+        .and_then(|arg| arg.get_env())
+        .and_then(|val| val.to_str());
+    let depth_env = check_cmd
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("nested-ignore-max-depth"))
+        .and_then(|arg| arg.get_env())
+        .and_then(|val| val.to_str());
+    let disable_env = check_cmd
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some("no-nested-ignore"))
+        .and_then(|arg| arg.get_env());
+    assert_eq!(file_env, Some("KIBAN_NESTED_IGNORE_FILE"));
+    assert_eq!(depth_env, Some("KIBAN_NESTED_IGNORE_MAX_DEPTH"));
+    assert_eq!(disable_env, None, "--no-* flags stay unbound from env");
+}
