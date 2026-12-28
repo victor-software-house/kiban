@@ -1,5 +1,10 @@
 # Changelog
 
+## kiban [0.1.0-rc.3](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.2...v0.1.0-rc.3) - 2026-12-28
+
+- Add 10 native Rust rules to `@std/rust` with full `configure` support.
+  This covers all 11 remaining Rust rules from the shared template pack ([`b500349`](https://github.com/victor-software-house/kiban/commit/b500349b1d81c65753129ca66ef541039599da83)).
+
 ## kiban [0.1.0-rc.2](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.1...v0.1.0-rc.2) - 2026-12-27
 
 - Upgrade `bok` to `0.0.4` and `ctl-core` to `0.9.0-rc.19` ([`dfa7da3`](https://github.com/victor-software-house/kiban/commit/dfa7da3317741f8bdc13f5bce946181024afb00f)).
