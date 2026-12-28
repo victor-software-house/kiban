@@ -289,6 +289,7 @@ use crate::common::{Fixture, ReportExt as _, render_diagnostics};
         pub fn now() -> Instant { Instant::now() }
         pub fn default() -> Thing { Thing::default() }
         pub fn new() -> Vec<u8> { Vec::<u8>::new() }
+        pub fn max(a: u32, b: u32) -> u32 { u32::max(a, b) }
         impl S {
             pub fn method(x: i32) -> i32 { inner::method(x) }
         }

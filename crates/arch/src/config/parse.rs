@@ -446,14 +446,18 @@ pub(super) fn parse_containment_rules(raw: &Value) -> Result<Vec<ContainmentRule
             parse_str_list(v, "containment.rules[].allow")
         })?;
         let tiers = if let Some(val) = obj.get("tiers") {
-            let list = val
-                .as_array()
-                .ok_or_else(|| KibanError::Plan("tiers must be a list of 1..=3".to_owned()))?;
+            let list = val.as_array().ok_or_else(|| {
+                KibanError::invalid_option(
+                    "containment.rules[]",
+                    "tiers",
+                    "must be a list of 1..=3",
+                )
+            })?;
             let mut parsed = Vec::with_capacity(list.len());
             for t in list {
-                let n = t
-                    .as_u64()
-                    .ok_or_else(|| KibanError::Plan("tier must be 1, 2, or 3".to_owned()))?;
+                let n = t.as_u64().ok_or_else(|| {
+                    KibanError::invalid_option("containment.rules[]", "tiers", "must be 1, 2, or 3")
+                })?;
                 if !(1..=3).contains(&n) {
                     return Err(KibanError::out_of_range(
                         "containment.rules[].tiers",

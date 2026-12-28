@@ -169,6 +169,11 @@ fn is_forwarding_body(body: Node<'_>, fn_name: &str, params: &[&str], source: &[
         .is_some_and(|actual| actual.as_slice() == params)
 }
 
+const PRIMITIVE_TYPES: &[&str] = &[
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32",
+    "f64", "bool", "char", "str",
+];
+
 fn is_reexportable_module_path(path: Node<'_>, source: &[u8]) -> bool {
     !matches!(path.kind(), "generic_type" | "bracketed_type")
         && path
@@ -176,7 +181,9 @@ fn is_reexportable_module_path(path: Node<'_>, source: &[u8]) -> bool {
             .ok()
             .and_then(|raw| raw.trim().rsplit("::").next())
             .is_some_and(|seg| {
-                !seg.is_empty() && !seg.starts_with(|ch: char| ch.is_ascii_uppercase())
+                !seg.is_empty()
+                    && !seg.starts_with(|ch: char| ch.is_ascii_uppercase())
+                    && !PRIMITIVE_TYPES.contains(&seg)
             })
 }
 
