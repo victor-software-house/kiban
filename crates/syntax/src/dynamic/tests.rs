@@ -18,6 +18,7 @@ use super::{
     DYNAMIC_GRAMMAR_MISSING_RULE, DYNAMIC_GRAMMAR_UNTRUSTED_RULE, DynamicGrammarRegistry,
     DynamicLoadPolicy,
     sha256::{format_hex, sha256_bytes, sha256_file_hex},
+    stage_verified_library,
 };
 use crate::{
     Parser,
@@ -227,4 +228,53 @@ fn dynamic_registry_rejects_bad_hash_missing_symbol_bad_abi_and_untrusted_loads(
         "missing file warning expected: {:?}",
         multi.diagnostics
     );
+}
+
+#[test]
+fn staged_library_uses_unique_private_dir_and_cleans_up_on_drop() {
+    let sandbox = GrammarSandbox::new("stage-cleanup");
+    let lib_path = sandbox.compile_fixture(sandbox.path(), "sql_grammar.c", "stage_sql", None);
+    let digest = sha256_file_hex(&lib_path).expect("hash compiled library");
+
+    let first = stage_verified_library("sql", &lib_path, &digest).expect("stage first copy");
+    let second = stage_verified_library("sql", &lib_path, &digest).expect("stage second copy");
+    assert_ne!(
+        first.dir, second.dir,
+        "each staged load must allocate a fresh unpredictable directory"
+    );
+    assert!(first.file.is_file());
+    assert!(second.file.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir_mode = first
+            .dir
+            .metadata()
+            .expect("stage dir meta")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700, "staging directory must be owner-only 0700");
+    }
+
+    let first_dir = first.dir.clone();
+    let first_file = first.file.clone();
+    first.finish_after_load();
+    #[cfg(unix)]
+    {
+        assert!(
+            !first_file.exists(),
+            "staged file must unlink after load on unix"
+        );
+        assert!(
+            !first_dir.exists(),
+            "staged dir must be removed after load on unix"
+        );
+    }
+
+    let second_dir = second.dir.clone();
+    let second_file = second.file.clone();
+    drop(second);
+    assert!(!second_file.exists(), "staged file must clean up on drop");
+    assert!(!second_dir.exists(), "staged dir must clean up on drop");
 }

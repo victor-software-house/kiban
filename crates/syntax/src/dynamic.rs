@@ -13,13 +13,15 @@ mod sha256;
 mod tests;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, hash_map::RandomState},
     env,
-    fs::{self, File, OpenOptions},
-    io::{Error as IoError, Result as IoResult},
+    fs::{self, DirBuilder, File, OpenOptions},
+    hash::BuildHasher as _,
+    io::{Error as IoError, ErrorKind, Result as IoResult},
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicU64, Ordering},
+    time::SystemTime,
 };
 
 use kiban_core::{
@@ -296,21 +298,24 @@ fn load_one_grammar(
         ));
     };
 
-    let (load_path, staged_path) = match spec.sha256.as_deref() {
-        Some(expected_hash) => {
-            let staged = stage_verified_library(lang_id, &resolved_path, expected_hash)?;
-            (staged.clone(), Some(staged))
-        }
-        None => (resolved_path.clone(), None),
+    let staged = match spec.sha256.as_deref() {
+        Some(expected_hash) => Some(stage_verified_library(
+            lang_id,
+            &resolved_path,
+            expected_hash,
+        )?),
+        None => None,
     };
+    let load_path = staged
+        .as_ref()
+        .map_or(resolved_path.as_path(), |entry| entry.file.as_path());
 
     let symbol = spec.effective_symbol(lang_id);
-    let validated = load_ts_language(&load_path, &symbol).map_err(|err| {
-        if let Some(staged) = staged_path {
-            let _ = fs::remove_file(staged);
-        }
-        map_load_error(config.on_abi_mismatch, lang_id, &err)
-    })?;
+    let validated = load_ts_language(load_path, &symbol)
+        .map_err(|err| map_load_error(config.on_abi_mismatch, lang_id, &err))?;
+    if let Some(entry) = staged {
+        entry.finish_after_load();
+    }
 
     Ok(LoadedDynamicGrammar {
         id: lang_id.to_owned(),
@@ -354,29 +359,64 @@ fn resolve_library_path(
 
 static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Copies `source_path` from one open file handle into a private staged file
-/// and checks its SHA-256 digest before returning the staged path.
+/// Private temporary directory and staged shared-library path cleaned up on
+/// drop.
+struct StagedLibrary {
+    dir: PathBuf,
+    file: PathBuf,
+    #[cfg(not(unix))]
+    keep_loaded: bool,
+}
+
+impl StagedLibrary {
+    #[cfg(unix)]
+    fn finish_after_load(self) {
+        drop(self);
+    }
+
+    #[cfg(not(unix))]
+    fn finish_after_load(mut self) {
+        self.keep_loaded = true;
+        drop(self);
+    }
+}
+
+impl Drop for StagedLibrary {
+    fn drop(&mut self) {
+        #[cfg(not(unix))]
+        if self.keep_loaded {
+            return;
+        }
+        let _ = fs::remove_file(&self.file);
+        let _ = fs::remove_dir(&self.dir);
+    }
+}
+
+/// Copies `source_path` from one open file handle into a freshly created
+/// `0700` staging directory and checks its SHA-256 digest before returning the
+/// staged handle.
 fn stage_verified_library(
     lang_id: &str,
     source_path: &Path,
     expected: &str,
-) -> Result<PathBuf, Option<Box<Diagnostic>>> {
-    let stage_dir = ensure_private_stage_dir()
+) -> Result<StagedLibrary, Option<Box<Diagnostic>>> {
+    let stage_dir = create_private_stage_dir()
         .map_err(|err| Some(hash_io_diagnostic(lang_id, source_path, &err)))?;
     let ext = source_path
         .extension()
         .and_then(|val| val.to_str())
         .unwrap_or("bin");
-    let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let staged_path = stage_dir.join(format!("{lang_id}-{seq}.{ext}"));
+    let staged = StagedLibrary {
+        file: stage_dir.join(format!("{lang_id}.{ext}")),
+        dir: stage_dir,
+        #[cfg(not(unix))]
+        keep_loaded: false,
+    };
 
-    let actual = copy_source_to_stage(source_path, &staged_path).map_err(|err| {
-        let _ = fs::remove_file(&staged_path);
-        Some(hash_io_diagnostic(lang_id, source_path, &err))
-    })?;
+    let actual = copy_source_to_stage(source_path, &staged.file)
+        .map_err(|err| Some(hash_io_diagnostic(lang_id, source_path, &err)))?;
 
     if !actual.eq_ignore_ascii_case(expected) {
-        let _ = fs::remove_file(&staged_path);
         return Err(Some(Box::new(
             Diagnostic::builder()
                 .rule_id(DYNAMIC_GRAMMAR_HASH_RULE)
@@ -391,7 +431,7 @@ fn stage_verified_library(
                 .build(),
         )));
     }
-    Ok(staged_path)
+    Ok(staged)
 }
 
 fn copy_source_to_stage(source_path: &Path, staged_path: &Path) -> IoResult<String> {
@@ -400,32 +440,29 @@ fn copy_source_to_stage(source_path: &Path, staged_path: &Path) -> IoResult<Stri
     copy_and_hash_hex(&mut src, &mut dst)
 }
 
-fn ensure_private_stage_dir() -> IoResult<PathBuf> {
-    let dir = env::temp_dir().join(format!("kiban-grammars-{}", process::id()));
-    #[cfg(unix)]
-    {
-        use std::{
-            fs::{DirBuilder, Permissions},
-            os::unix::fs::{DirBuilderExt as _, PermissionsExt as _},
-        };
-        if fs::symlink_metadata(&dir).is_err() {
-            DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+fn create_private_stage_dir() -> IoResult<PathBuf> {
+    let base = env::temp_dir();
+    let pid = process::id();
+    for _ in 0..32 {
+        let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let nonce = RandomState::new().hash_one((pid, seq, SystemTime::now()));
+        let dir = base.join(format!("kiban-grammars-{pid}-{seq}-{nonce:016x}"));
+        let mut builder = DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            builder.mode(0o700);
         }
-        let meta = fs::symlink_metadata(&dir)?;
-        if !meta.file_type().is_dir() {
-            return Err(IoError::other("grammar staging path is not a directory"));
-        }
-        fs::set_permissions(&dir, Permissions::from_mode(0o700))?;
-    }
-    #[cfg(not(unix))]
-    {
-        fs::create_dir_all(&dir)?;
-        let meta = fs::symlink_metadata(&dir)?;
-        if !meta.file_type().is_dir() {
-            return Err(IoError::other("grammar staging path is not a directory"));
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(err),
         }
     }
-    Ok(dir)
+    Err(IoError::new(
+        ErrorKind::AlreadyExists,
+        "failed to allocate unique private grammar staging directory",
+    ))
 }
 
 fn create_private_stage_file(path: &Path) -> IoResult<File> {
