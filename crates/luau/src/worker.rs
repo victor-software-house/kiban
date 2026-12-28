@@ -2,6 +2,7 @@
 
 mod host;
 mod proc;
+mod task_queue;
 
 use std::{
     cell::RefCell,
@@ -25,6 +26,7 @@ use kiban_core::{
 use mlua::{Error as LuaError, Function, Lua, Table, VmState};
 
 use self::host::{bind_phase2_globals, strip_phase2_globals};
+pub use self::task_queue::{TaskResolverRequest, run_task_queue_resolvers};
 use crate::sandbox::{CaptureMode, EvaluatedSandbox, evaluate_sandbox};
 
 const DEFAULT_PHASE2_CPU_CAP: Duration = Duration::from_secs(2);
@@ -134,7 +136,7 @@ fn run_worker(
     Ok(worker_diags)
 }
 
-fn verify_no_plan_drift(expected: &Plan, actual: &Plan) -> Result<(), KibanError> {
+pub(super) fn verify_no_plan_drift(expected: &Plan, actual: &Plan) -> Result<(), KibanError> {
     let expected_checks: Vec<&str> = expected.checks.iter().map(|c| c.id.as_str()).collect();
     let actual_checks: Vec<&str> = actual.checks.iter().map(|c| c.id.as_str()).collect();
     if expected_checks != actual_checks {

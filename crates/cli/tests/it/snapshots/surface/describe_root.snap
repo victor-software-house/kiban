@@ -1682,6 +1682,51 @@ expression: __ctl_rendered
           "takes_values": true
         },
         {
+          "id": "task_queue",
+          "long": "task-queue",
+          "value_names": [
+            "TASK_QUEUE"
+          ],
+          "help": "Check task links against local task files",
+          "env": "KIBAN_TASK_QUEUE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_task_queue",
+          "long": "no-task-queue",
+          "value_names": [
+            "NO_TASK_QUEUE"
+          ],
+          "help": "Skip task-link checks even when enabled in config",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "task_source",
+          "long": "task-source",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Local YAML or JSON task file path",
+          "long_help": "Local YAML or JSON task file path.\n\nPass this flag more than once to override `task_queue.sources`.",
+          "env": "KIBAN_TASK_SOURCE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
           "id": "selectors",
           "index": 1,
           "value_names": [
@@ -1995,6 +2040,12 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--no-nested-ignore"
           },
+          "no-task-queue": {
+            "default": false,
+            "description": "Skip task-link checks even when enabled in config",
+            "type": "boolean",
+            "x-ctl-flag": "--no-task-queue"
+          },
           "on-missing-artifact": {
             "description": "Override missing-artifact policy (`ignore`, `warn`, or `error`)",
             "type": "string",
@@ -2071,6 +2122,20 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--suppress-all"
           },
+          "task-queue": {
+            "default": false,
+            "description": "Check task links against local task files",
+            "type": "boolean",
+            "x-ctl-flag": "--task-queue"
+          },
+          "task-source": {
+            "description": "Local YAML or JSON task file path.\n\nPass this flag more than once to override `task_queue.sources`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--task-source"
+          },
           "timings": {
             "default": false,
             "description": "Include per-rule timing totals in microseconds",
@@ -2092,6 +2157,10 @@ expression: __ctl_rendered
           [
             "nested-ignore",
             "no-nested-ignore"
+          ],
+          [
+            "no-task-queue",
+            "task-queue"
           ],
           [
             "prune-suppressions",
@@ -2292,6 +2361,51 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "task_queue",
+          "long": "task-queue",
+          "value_names": [
+            "TASK_QUEUE"
+          ],
+          "help": "Check task links against local task files",
+          "env": "KIBAN_TASK_QUEUE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_task_queue",
+          "long": "no-task-queue",
+          "value_names": [
+            "NO_TASK_QUEUE"
+          ],
+          "help": "Skip task-link checks even when enabled in config",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "task_source",
+          "long": "task-source",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Local YAML or JSON task file path",
+          "long_help": "Local YAML or JSON task file path.\n\nPass this flag more than once to override `task_queue.sources`.",
+          "env": "KIBAN_TASK_SOURCE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
         }
       ],
       "inherited_arguments": [
@@ -2487,6 +2601,12 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--no-nested-ignore"
           },
+          "no-task-queue": {
+            "default": false,
+            "description": "Skip task-link checks even when enabled in config",
+            "type": "boolean",
+            "x-ctl-flag": "--no-task-queue"
+          },
           "organize-imports": {
             "default": false,
             "description": "Organize imports using style-preserving grouping and sort detection",
@@ -2498,6 +2618,20 @@ expression: __ctl_rendered
             "description": "Suppress successful pretty output",
             "type": "boolean",
             "x-ctl-flag": "--quiet"
+          },
+          "task-queue": {
+            "default": false,
+            "description": "Check task links against local task files",
+            "type": "boolean",
+            "x-ctl-flag": "--task-queue"
+          },
+          "task-source": {
+            "description": "Local YAML or JSON task file path.\n\nPass this flag more than once to override `task_queue.sources`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--task-source"
           }
         },
         "required": [],
@@ -2506,6 +2640,10 @@ expression: __ctl_rendered
           [
             "nested-ignore",
             "no-nested-ignore"
+          ],
+          [
+            "no-task-queue",
+            "task-queue"
           ]
         ]
       },
@@ -3761,6 +3899,51 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "task_queue",
+          "long": "task-queue",
+          "value_names": [
+            "TASK_QUEUE"
+          ],
+          "help": "Check task links against local task files",
+          "env": "KIBAN_TASK_QUEUE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_task_queue",
+          "long": "no-task-queue",
+          "value_names": [
+            "NO_TASK_QUEUE"
+          ],
+          "help": "Skip task-link checks even when enabled in config",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "task_source",
+          "long": "task-source",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Local YAML or JSON task file path",
+          "long_help": "Local YAML or JSON task file path.\n\nPass this flag more than once to override `task_queue.sources`.",
+          "env": "KIBAN_TASK_SOURCE",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
         }
       ],
       "inherited_arguments": [
@@ -3941,11 +4124,31 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--no-skip-peers-on-syntax-error"
           },
+          "no-task-queue": {
+            "default": false,
+            "description": "Skip task-link checks even when enabled in config",
+            "type": "boolean",
+            "x-ctl-flag": "--no-task-queue"
+          },
           "quiet": {
             "default": false,
             "description": "Suppress successful pretty output",
             "type": "boolean",
             "x-ctl-flag": "--quiet"
+          },
+          "task-queue": {
+            "default": false,
+            "description": "Check task links against local task files",
+            "type": "boolean",
+            "x-ctl-flag": "--task-queue"
+          },
+          "task-source": {
+            "description": "Local YAML or JSON task file path.\n\nPass this flag more than once to override `task_queue.sources`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-ctl-flag": "--task-source"
           }
         },
         "required": [],
@@ -3954,6 +4157,10 @@ expression: __ctl_rendered
           [
             "nested-ignore",
             "no-nested-ignore"
+          ],
+          [
+            "no-task-queue",
+            "task-queue"
           ]
         ]
       },

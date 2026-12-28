@@ -3,6 +3,7 @@
 mod artifacts;
 mod imports;
 mod refactor;
+mod task_queue;
 
 use std::path::PathBuf;
 
@@ -21,6 +22,7 @@ pub use self::{
     artifacts::ArtifactArgs,
     imports::OrganizeImportsArgs,
     refactor::{ExtractFileArgs, RefactorArgs, RefactorSubcommand},
+    task_queue::TaskQueueArgs,
 };
 use super::usage_error;
 
@@ -284,6 +286,9 @@ pub struct CheckArgs {
     /// Style-preserving import organization flags.
     #[command(flatten)]
     pub imports: OrganizeImportsArgs,
+    /// Task-queue suppression validation flags.
+    #[command(flatten)]
+    pub task_queue: TaskQueueArgs,
     /// Optional rule, check, or group selectors (for example `rust/*`).
     #[arg(value_name = "SELECTOR")]
     pub selectors: Vec<String>,
@@ -310,6 +315,9 @@ pub struct FixArgs {
     /// Style-preserving import organization flags.
     #[command(flatten)]
     pub imports: OrganizeImportsArgs,
+    /// Task-queue suppression validation flags.
+    #[command(flatten)]
+    pub task_queue: TaskQueueArgs,
 }
 
 /// Arguments for `kiban commit-msg`.
@@ -421,6 +429,9 @@ pub struct LspArgs {
     /// Nested per-folder ignore file flags.
     #[command(flatten)]
     pub nested_ignore: NestedIgnoreArgs,
+    /// Task-queue suppression validation flags.
+    #[command(flatten)]
+    pub task_queue: TaskQueueArgs,
 }
 
 /// Arguments for `kiban plan`.

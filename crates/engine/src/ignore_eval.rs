@@ -16,7 +16,10 @@ pub use self::{
         ParsedNestedIgnoreFile, UNUSED_IGNORE_RULE, parse_nested_ignore_file,
     },
     stack::{IgnoreAuditScope, IgnoreStack},
-    walk::discover_and_filter_files,
+    walk::{
+        DiscoveredWithSuppressions, discover_and_filter_files,
+        discover_and_filter_with_suppressions,
+    },
 };
 
 /// Checks `paths` against root `config` rules without reading nested files.

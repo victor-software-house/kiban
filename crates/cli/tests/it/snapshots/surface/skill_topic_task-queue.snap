@@ -1,0 +1,17 @@
+---
+source: crates/cli/tests/it/surface.rs
+expression: __ctl_rendered
+---
+# kiban skill: task-queue
+
+Suppression task-link validation against local manifests and Phase-2 resolvers
+
+## Local task manifests and audit gates
+
+Enable `task_queue { ... }` to check every `task` ID across root `.kiban/init.luau` ignores, nested `.kibanignore` files, and inline `kiban-disable` comments against local YAML or JSON manifests.
+
+- Set `sources`, `schema`, `on_unknown_task`, `on_closed_task`, `on_missing_removal_criteria`, `removal_criteria_pattern`, `require_task_for_rules`, `require_task_on_ignore`, `on_missing_source` in `task_queue { ... }` or `configure "task_queue" { ... }`.
+- Override from the CLI or environment with `--task-queue`, `--no-task-queue`, `--task-source` (`KIBAN_TASK_QUEUE`, `KIBAN_TASK_SOURCE`).
+- Optional Phase-2 `resolve = function(ctx) ... end` hooks run in `kiban check` and stay blocked in `kiban lsp` until `kiban trust` runs.
+
+[kiban:skill:task-queue] end of topic v<VERSION>

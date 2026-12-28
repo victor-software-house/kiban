@@ -1,8 +1,73 @@
 //! Shared typed overlay helpers for config structs.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt, marker::PhantomData};
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{Error as DeError, IgnoredAny, MapAccess, SeqAccess, Visitor},
+};
+
+/// Reads a JSON array or empty Luau table (`{}`) into a `Vec<T>`.
+///
+/// Rejects non-empty objects.
+///
+/// # Errors
+///
+/// Returns a decode error if the value is not a list or empty object.
+pub(crate) fn deserialize_luau_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct LuauVecVisitor<T>(PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for LuauVecVisitor<T> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a sequence or empty Luau table")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut items = Vec::new();
+            while let Some(entry) = seq.next_element()? {
+                items.push(entry);
+            }
+            Ok(items)
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            if let Some((key, _)) = map.next_entry::<String, IgnoredAny>()? {
+                return Err(DeError::custom(format!(
+                    "expected list, found table with key `{key}`"
+                )));
+            }
+            Ok(Vec::new())
+        }
+    }
+
+    deserializer.deserialize_any(LuauVecVisitor(PhantomData))
+}
+
+/// Reads `null`, a JSON array, or an empty Luau table (`{}`) into
+/// `Option<Vec<T>>`.
+///
+/// # Errors
+///
+/// Returns a decode error if a non-null value is not a list or empty object.
+pub(crate) fn deserialize_optional_luau_vec<'de, D, T>(
+    deserializer: D,
+) -> Result<Option<Vec<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(transparent, bound(deserialize = "T: Deserialize<'de>"))]
+    struct Wrapper<T>(#[serde(deserialize_with = "deserialize_luau_vec")] Vec<T>);
+
+    Option::<Wrapper<T>>::deserialize(deserializer).map(|opt| opt.map(|wrapper| wrapper.0))
+}
 
 /// Combines one field from an overlay into a base value with no `if` chains.
 pub trait MergeField<O> {

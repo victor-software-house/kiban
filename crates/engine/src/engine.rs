@@ -14,19 +14,15 @@ use std::{
     fs::{self, File},
     io::Read,
     mem,
-    path::{Path, PathBuf},
+    path::Path,
     time::Instant,
 };
 
 use kiban_core::{
-    cache::{
-        CacheMode, CacheSource, DuplicateFragment, EvalCache, FileStructureSummary,
-        default_cache_file,
-    },
+    cache::{CacheSource, DuplicateFragment, EvalCache, FileStructureSummary},
     diagnostic::{Diagnostic, sort_diagnostics},
     error::KibanError,
-    plan::{AuditLevel, DisableConfig, IgnoreConfig, OrganizeImportsConfig, Plan, Severity},
-    private_io::ParentDirPolicy,
+    plan::{DisableConfig, OrganizeImportsConfig, Plan, Severity, TaskQueueConfig},
     trust::TrustLevel,
 };
 use kiban_syntax::{
@@ -36,9 +32,10 @@ use kiban_syntax::{
     lang::Language,
 };
 use rayon::prelude::{IntoParallelRefIterator, ParallelIterator};
-use serde_json::Value;
 
-pub use self::options::{CheckOptions, CheckOptionsBuilder, CheckReport};
+pub use self::options::{
+    CheckOptions, CheckOptionsBuilder, CheckReport, effective_disable_from_plan,
+};
 use self::{
     duplicates::{
         BaselineErrors, DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions,
@@ -46,8 +43,11 @@ use self::{
     imports::{
         ORGANIZE_IMPORTS_RULE, maybe_organize_imports_diagnostic, supports_import_organization,
     },
-    options::{CacheState, DuplicateMode, StructureMode},
-    remote_cache::{load_eval_cache, open_remote_cache, save_cache_if_needed},
+    options::{
+        CacheState, DuplicateMode, StructureMode, effective_disable_config,
+        effective_generated_config, effective_generated_from_plan, effective_ignore_config,
+    },
+    remote_cache::{open_check_cache, save_cache_if_needed},
 };
 use crate::{
     adapters::run_adapters_on_files,
@@ -55,16 +55,29 @@ use crate::{
     baseline_ref::filter_diagnostics_against_ref,
     checks::{Selector, evaluate_native_checks, rule_selected},
     files::{DiscoveredFile, FileScope},
-    ignore_eval::discover_and_filter_files,
+    ignore_eval::{
+        DiscoveredWithSuppressions, discover_and_filter_files,
+        discover_and_filter_with_suppressions,
+    },
     rules::CompiledRules,
     structure::{
         CODE_STRUCTURE_RULE, RUST_STRUCTURE_RULE, evaluate_polyglot_structure,
         evaluate_rust_structure, is_structure_active, summarize_rust_file,
     },
     suppressions::apply_count_ratchet,
+    task_queue::{
+        SuppressionSite, collect_inline_suppression_sites, run_task_queue_audit,
+        source_may_contain_suppression,
+    },
 };
 
 const SHEBANG_PEEK_BYTES: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TaskScanMode {
+    Disabled,
+    Enabled,
+}
 
 struct FileOutcome {
     display_path: String,
@@ -72,6 +85,7 @@ struct FileOutcome {
     diagnostics: Vec<Diagnostic>,
     structure: Option<FileStructureSummary>,
     duplicates: Option<Vec<DuplicateFragment>>,
+    inline_suppressions: Vec<SuppressionSite>,
     timings: BTreeMap<String, u64>,
     hit_cache: bool,
 }
@@ -82,6 +96,7 @@ struct AggregatedPass {
     live_paths: BTreeSet<String>,
     rust_summaries: BTreeMap<String, FileStructureSummary>,
     duplicate_fragments: BTreeMap<String, Vec<DuplicateFragment>>,
+    inline_suppressions: Vec<SuppressionSite>,
 }
 
 fn aggregate_outcomes(
@@ -106,11 +121,13 @@ fn aggregate_outcomes(
         live_paths: BTreeSet::new(),
         rust_summaries: BTreeMap::new(),
         duplicate_fragments: BTreeMap::new(),
+        inline_suppressions: Vec::new(),
     };
 
     for outcome in outcomes.into_iter().flatten() {
         pass.report.files_scanned += 1;
         pass.live_paths.insert(outcome.display_path.clone());
+        pass.inline_suppressions.extend(outcome.inline_suppressions);
         for (rule_id, micros) in outcome.timings {
             *pass.report.rule_timings_micros.entry(rule_id).or_insert(0) += micros;
         }
@@ -147,15 +164,13 @@ fn aggregate_outcomes(
     pass
 }
 
-/// Runs native Tree-sitter rules over the repository in parallel.
+/// Runs native Tree-sitter rules over repo files in parallel.
 ///
-/// Parses each uncached file once in memory, checks `kiban-ignore` directives,
-/// and updates the `(path, blake3, config_digest)` cache when enabled.
+/// Parses each uncached file once, checks mute tags, and updates the cache.
 ///
 /// # Errors
 ///
-/// Fails with [`KibanError`] on invalid rule globs, file discovery errors,
-/// read failures, or grammar setup errors.
+/// Fails with [`KibanError`] on bad globs, read errors, or grammar errors.
 pub fn run_check(
     repo_root: &Path,
     plan: &Plan,
@@ -172,25 +187,16 @@ pub fn run_check(
         DuplicateMode::Disabled
     };
     let duplicate_runner = DuplicateRunner::from_plan(plan, &options.selectors)?;
-    let (discovered, ignore_diags) = discover_filtered_files(repo_root, plan, options)?;
+    let (task_queue_cfg, task_scan_mode) = resolve_task_queue_mode(plan, options)?;
+    let DiscoveredWithSuppressions {
+        files: discovered,
+        diagnostics: ignore_diags,
+        suppression_sites: ignore_sites,
+    } = discover_filtered_files(repo_root, plan, options)?;
     let generated_cfg = effective_generated_config(plan, options);
     let disable_cfg = effective_disable_config(plan, options);
 
-    let cache_target = resolve_cache_target(repo_root, options);
-    let remote = (options.cache_mode == CacheMode::Enabled)
-        .then(|| options.remote_cache.as_ref().and_then(open_remote_cache))
-        .flatten();
-    let signing_key = options
-        .remote_cache
-        .as_ref()
-        .map(|cfg| cfg.signing_key.as_str())
-        .filter(|key| !key.trim().is_empty());
-    let (mut cache, cache_source) = load_eval_cache(
-        cache_target.as_ref().map(|target| target.path.as_path()),
-        remote.as_deref(),
-        &plan.config_digest,
-        signing_key,
-    );
+    let mut cache_handles = open_check_cache(repo_root, plan, options);
 
     let file_eval_ctx = FileEvalContext {
         rules: &rules,
@@ -200,7 +206,8 @@ pub fn run_check(
         duplicate_runner: duplicate_runner.as_ref(),
         organize_cfg: &organize_cfg,
         organize_severity,
-        cache: &cache,
+        task_scan_mode,
+        cache: &cache_handles.cache,
         generated_cfg: &generated_cfg,
         disable_cfg: &disable_cfg,
         timings: options.timings,
@@ -212,8 +219,24 @@ pub fn run_check(
         })
         .collect::<Result<Vec<_>, KibanError>>()?;
 
-    let mut pass = aggregate_outcomes(outcomes, plan, &options.selectors, cache_source, &mut cache);
+    let mut pass = aggregate_outcomes(
+        outcomes,
+        plan,
+        &options.selectors,
+        cache_handles.source,
+        &mut cache_handles.cache,
+    );
     pass.report.diagnostics.extend(ignore_diags);
+    if task_scan_mode == TaskScanMode::Enabled {
+        apply_task_queue_audit(
+            repo_root,
+            plan,
+            options,
+            &task_queue_cfg,
+            ignore_sites,
+            &mut pass,
+        )?;
+    }
     run_workspace_checks(
         repo_root,
         plan,
@@ -221,20 +244,20 @@ pub fn run_check(
         &discovered,
         structure_mode,
         duplicate_runner.as_ref(),
-        &cache,
+        &cache_handles.cache,
         &generated_cfg,
         &disable_cfg,
         &mut pass,
     )?;
 
     save_cache_if_needed(
-        cache_target.as_ref(),
-        remote.as_deref(),
-        &mut cache,
+        cache_handles.target.as_ref(),
+        cache_handles.remote.as_deref(),
+        &mut cache_handles.cache,
         options,
         &pass.live_paths,
         pass.cache_state,
-        cache_source,
+        cache_handles.source,
     )?;
 
     let gated = if let Some(git_ref) = &options.baseline_from_ref {
@@ -258,13 +281,53 @@ pub fn run_check(
     Ok(pass.report)
 }
 
+fn resolve_task_queue_mode(
+    plan: &Plan,
+    options: &CheckOptions,
+) -> Result<(TaskQueueConfig, TaskScanMode), KibanError> {
+    let mut cfg = plan.task_queue.clone();
+    cfg.apply_cli_override(&options.task_queue)?;
+    let mode = if cfg.is_enabled() { TaskScanMode::Enabled } else { TaskScanMode::Disabled };
+    Ok((cfg, mode))
+}
+
+fn apply_task_queue_audit(
+    repo_root: &Path,
+    plan: &Plan,
+    options: &CheckOptions,
+    task_queue_cfg: &TaskQueueConfig,
+    mut sites: Vec<SuppressionSite>,
+    pass: &mut AggregatedPass,
+) -> Result<(), KibanError> {
+    sites.append(&mut pass.inline_suppressions);
+    let task_diags =
+        run_task_queue_audit(repo_root, task_queue_cfg, &options.extra_task_rows, &sites)?;
+    collect_selected_diagnostics(
+        &mut pass.report.diagnostics,
+        task_diags,
+        plan,
+        &options.selectors,
+    );
+    Ok(())
+}
+
 fn discover_filtered_files(
     repo_root: &Path,
     plan: &Plan,
     options: &CheckOptions,
-) -> Result<(Vec<DiscoveredFile>, Vec<Diagnostic>), KibanError> {
+) -> Result<DiscoveredWithSuppressions, KibanError> {
     let ignore_cfg = effective_ignore_config(plan, options);
-    discover_and_filter_files(repo_root, &plan.repo.generated, &ignore_cfg, &options.scope)
+    let root_config = plan
+        .sources
+        .first()
+        .map_or(".kiban/init.luau", String::as_str);
+    discover_and_filter_with_suppressions(
+        repo_root,
+        &plan.repo.generated,
+        &ignore_cfg,
+        &options.scope,
+        root_config,
+    )
 }
 
 #[expect(
@@ -462,123 +525,6 @@ fn populate_unchanged_fragments(
     Ok(())
 }
 
-fn effective_ignore_config(plan: &Plan, options: &CheckOptions) -> IgnoreConfig {
-    let mut cfg = plan.ignore.clone();
-    if let Some(level) = options.on_unused_ignore {
-        cfg.on_unused_ignore = level;
-        cfg.nested_on_unused = None;
-    }
-    if let Some(level) = options.on_missing_reason {
-        cfg.on_missing_reason = level;
-        cfg.nested_on_missing_reason = None;
-    }
-    cfg.apply_nested_override(&options.nested_ignore);
-    cfg
-}
-
-/// Resolves [`DisableConfig`] from `plan` and `configure "disable"` overrides.
-#[must_use]
-#[inline(never)]
-pub(crate) fn effective_disable_from_plan(plan: &Plan) -> DisableConfig {
-    let mut cfg = plan.disable_config.clone();
-    if let Some(val) = plan.overrides.get("disable") {
-        if let Some(prefix) = val.get("prefix").and_then(Value::as_str) {
-            prefix.clone_into(&mut cfg.prefix);
-        }
-        if let Some(raw) = val.get("on_unused_disable").and_then(Value::as_str)
-            && let Ok(parsed) = AuditLevel::parse(raw)
-        {
-            cfg.on_unused_disable = parsed;
-        }
-        if let Some(raw) = val.get("on_missing_reason").and_then(Value::as_str)
-            && let Ok(parsed) = AuditLevel::parse(raw)
-        {
-            cfg.on_missing_reason = parsed;
-        }
-    }
-    cfg
-}
-
-fn effective_disable_config(plan: &Plan, options: &CheckOptions) -> DisableConfig {
-    let mut cfg = effective_disable_from_plan(plan);
-    if let Some(level) = options.on_unused_disable {
-        cfg.on_unused_disable = level;
-    }
-    if let Some(level) = options.on_missing_reason {
-        cfg.on_missing_reason = level;
-    }
-    cfg
-}
-
-/// Resolves [`GeneratedFilterConfig`] from `configure "generated"` overrides.
-#[must_use]
-#[inline(never)]
-pub(crate) fn effective_generated_from_plan(plan: &Plan) -> GeneratedFilterConfig {
-    let mut cfg = GeneratedFilterConfig::default();
-    if let Some(val) = plan.overrides.get("generated") {
-        if let Some(skip) = val.get("skip_generated").and_then(Value::as_bool) {
-            cfg.skip_generated = skip;
-        }
-        if let Some(bytes) = val
-            .get("header_scan_bytes")
-            .and_then(Value::as_u64)
-            .and_then(|n| usize::try_from(n).ok())
-        {
-            cfg.header_scan_bytes = bytes;
-        }
-        if let Some(arr) = val.get("markers").and_then(Value::as_array) {
-            cfg.markers = arr
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect();
-        }
-        if let Some(arr) = val.get("patterns").and_then(Value::as_array) {
-            cfg.patterns = arr
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect();
-        }
-        if let Some(mini) = val.get("minified") {
-            if let Some(en) = mini.get("enabled").and_then(Value::as_bool) {
-                cfg.minified.enabled = en;
-            }
-            if let Some(n) = mini
-                .get("sample_bytes")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok())
-            {
-                cfg.minified.sample_bytes = n;
-            }
-            if let Some(n) = mini
-                .get("min_size")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok())
-            {
-                cfg.minified.min_size = n;
-            }
-            if let Some(n) = mini
-                .get("min_max_line_len")
-                .and_then(Value::as_u64)
-                .and_then(|v| usize::try_from(v).ok())
-            {
-                cfg.minified.min_max_line_len = n;
-            }
-            if let Some(ratio) = mini.get("max_whitespace_ratio").and_then(Value::as_f64) {
-                cfg.minified.max_whitespace_ratio = ratio;
-            }
-        }
-    }
-    cfg
-}
-
-fn effective_generated_config(plan: &Plan, options: &CheckOptions) -> GeneratedFilterConfig {
-    let mut cfg = effective_generated_from_plan(plan);
-    if options.include_generated {
-        cfg.skip_generated = false;
-    }
-    cfg
-}
-
 struct FileEvalContext<'a> {
     rules: &'a CompiledRules,
     selectors: &'a [Selector],
@@ -587,6 +533,7 @@ struct FileEvalContext<'a> {
     duplicate_runner: Option<&'a DuplicateRunner>,
     organize_cfg: &'a OrganizeImportsConfig,
     organize_severity: Severity,
+    task_scan_mode: TaskScanMode,
     cache: &'a EvalCache,
     generated_cfg: &'a GeneratedFilterConfig,
     disable_cfg: &'a DisableConfig,
@@ -601,30 +548,6 @@ fn resolve_structure_mode(plan: &Plan, options: &CheckOptions) -> StructureMode 
             rule_selected(plan, &options.selectors, RUST_STRUCTURE_RULE)
         };
     if enabled { StructureMode::Enabled } else { StructureMode::Disabled }
-}
-
-pub(super) struct CacheTarget {
-    pub path: PathBuf,
-    pub policy: ParentDirPolicy,
-}
-
-fn resolve_cache_target(repo_root: &Path, options: &CheckOptions) -> Option<CacheTarget> {
-    match options.cache_mode {
-        CacheMode::Enabled => options
-            .cache_file
-            .clone()
-            .map(|path| CacheTarget {
-                path,
-                policy: ParentDirPolicy::PreserveExisting,
-            })
-            .or_else(|| {
-                default_cache_file(repo_root).map(|path| CacheTarget {
-                    path,
-                    policy: ParentDirPolicy::EnforcePrivate,
-                })
-            }),
-        CacheMode::Disabled => None,
-    }
 }
 
 fn collect_selected_diagnostics(
@@ -665,6 +588,7 @@ fn try_cached_outcome(
             diagnostics: cached.diagnostics.to_vec(),
             structure: cached.structure.cloned(),
             duplicates: cached.duplicates.map(<[DuplicateFragment]>::to_vec),
+            inline_suppressions: Vec::new(),
             timings: BTreeMap::new(),
             hit_cache: true,
         })
@@ -675,16 +599,9 @@ fn evaluate_one_file(
     file: &DiscoveredFile,
     ctx: &FileEvalContext<'_>,
 ) -> Result<Option<FileOutcome>, KibanError> {
-    let Some((lang, grammar)) = detect_active_language(
-        &file.path,
-        &file.display_path,
-        ctx.rules,
-        ctx.selectors,
-        ctx.structure_mode,
-        ctx.duplicate_runner,
-        ctx.organize_cfg,
-    )?
-    .and_then(|lang| lang.try_grammar().map(|grammar| (lang, grammar))) else {
+    let Some((lang, grammar)) = detect_active_language(&file.path, &file.display_path, ctx)?
+        .and_then(|lang| lang.try_grammar().map(|grammar| (lang, grammar)))
+    else {
         return Ok(None);
     };
 
@@ -693,7 +610,24 @@ fn evaluate_one_file(
         return Ok(None);
     }
     let digest = blake3::hash(&source).to_hex().to_string();
-    let outcome = if let Some(cached) = try_cached_outcome(ctx, file, lang, &digest) {
+    let outcome = if let Some(mut cached) = try_cached_outcome(ctx, file, lang, &digest) {
+        if ctx.task_scan_mode == TaskScanMode::Enabled
+            && source_may_contain_suppression(&source, &ctx.disable_cfg.prefix)
+        {
+            parser
+                .set_language(&grammar)
+                .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
+            if let Some(tree) = parser.parse(&source, None) {
+                let sup = collect_suppressions_with_config(
+                    &file.display_path,
+                    &tree,
+                    &source,
+                    ctx.disable_cfg,
+                );
+                cached.inline_suppressions =
+                    collect_inline_suppression_sites(&file.display_path, &sup);
+            }
+        }
         cached
     } else {
         parser
@@ -720,6 +654,11 @@ fn evaluate_parsed_file(
         .then(|| summarize_rust_file(&file.display_path, tree, source));
     let mut suppressions =
         collect_suppressions_with_config(&file.display_path, tree, source, ctx.disable_cfg);
+    let inline_suppressions = if ctx.task_scan_mode == TaskScanMode::Enabled {
+        collect_inline_suppression_sites(&file.display_path, &suppressions)
+    } else {
+        Vec::new()
+    };
     let duplicates = ctx
         .duplicate_runner
         .filter(|runner| runner.accepts(lang, &file.display_path))
@@ -759,6 +698,7 @@ fn evaluate_parsed_file(
         diagnostics,
         structure,
         duplicates,
+        inline_suppressions,
         timings,
         hit_cache: false,
     }
@@ -767,26 +707,29 @@ fn evaluate_parsed_file(
 fn detect_active_language(
     path: &Path,
     display_path: &str,
-    rules: &CompiledRules,
-    selectors: &[Selector],
-    structure_mode: StructureMode,
-    duplicate_runner: Option<&DuplicateRunner>,
-    organize_cfg: &OrganizeImportsConfig,
+    ctx: &FileEvalContext<'_>,
 ) -> Result<Option<Language>, KibanError> {
-    let organize_active = organize_cfg.enabled
-        && (selectors.is_empty()
-            || selectors
+    let organize_active = ctx.organize_cfg.enabled
+        && (ctx.selectors.is_empty()
+            || ctx
+                .selectors
                 .iter()
                 .any(|sel| sel.matches_id(ORGANIZE_IMPORTS_RULE)));
     if let Some(lang) = Language::from_path(path) {
-        let active = rules.may_match_selectors(lang, selectors)
-            || (lang == Language::Rust && structure_mode == StructureMode::Enabled)
-            || duplicate_runner.is_some_and(|runner| runner.accepts(lang, display_path))
+        let active = ctx.task_scan_mode == TaskScanMode::Enabled
+            || ctx.rules.may_match_selectors(lang, ctx.selectors)
+            || (lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled)
+            || ctx
+                .duplicate_runner
+                .is_some_and(|runner| runner.accepts(lang, display_path))
             || (organize_active && supports_import_organization(lang));
         return Ok(active.then_some(lang));
     }
-    let bash_needed = rules.may_match_selectors(Language::Bash, selectors)
-        || duplicate_runner.is_some_and(|runner| runner.accepts(Language::Bash, display_path));
+    let bash_needed = ctx.task_scan_mode == TaskScanMode::Enabled
+        || ctx.rules.may_match_selectors(Language::Bash, ctx.selectors)
+        || ctx
+            .duplicate_runner
+            .is_some_and(|runner| runner.accepts(Language::Bash, display_path));
     if path.extension().is_some() || !bash_needed {
         return Ok(None);
     }

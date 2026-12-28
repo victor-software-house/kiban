@@ -9,7 +9,22 @@ use super::{
     audit::folder_for_file,
     stack::{IgnoreAuditScope, IgnoreStack},
 };
-use crate::files::{DiscoveredFile, FileScope, discover_files};
+use crate::{
+    files::{DiscoveredFile, FileScope, discover_files},
+    task_queue::SuppressionSite,
+};
+
+/// Result of discovering files with [`IgnoreStack`] including collected
+/// root and nested ignore suppression sites.
+#[derive(Debug)]
+pub struct DiscoveredWithSuppressions {
+    /// Kept repository files not excluded by root or nested ignores.
+    pub files: Vec<DiscoveredFile>,
+    /// Ignore audit diagnostics (unused, missing reason, invalid tag).
+    pub diagnostics: Vec<Diagnostic>,
+    /// Root and nested ignore suppression sites within the active audit scope.
+    pub suppression_sites: Vec<SuppressionSite>,
+}
 
 /// Finds repo files and filters them with [`IgnoreStack`].
 ///
@@ -22,6 +37,29 @@ pub fn discover_and_filter_files(
     config: &IgnoreConfig,
     scope: &FileScope,
 ) -> Result<(Vec<DiscoveredFile>, Vec<Diagnostic>), KibanError> {
+    let discovered = discover_and_filter_with_suppressions(
+        repo_root,
+        generated_globs,
+        config,
+        scope,
+        ".kiban/init.luau",
+    )?;
+    Ok((discovered.files, discovered.diagnostics))
+}
+
+/// Finds repo files, filters them with [`IgnoreStack`], and returns root and
+/// nested ignore [`SuppressionSite`] items for task-queue auditing.
+///
+/// # Errors
+///
+/// Fails with [`KibanError`] on bad globs, file read errors, or Git errors.
+pub fn discover_and_filter_with_suppressions(
+    repo_root: &Path,
+    generated_globs: &[String],
+    config: &IgnoreConfig,
+    scope: &FileScope,
+    root_config_path: &str,
+) -> Result<DiscoveredWithSuppressions, KibanError> {
     let mut stack = IgnoreStack::new(config.clone(), generated_globs)?;
     let (raw_files, shared_stack) = if repo_root.join(".git").exists() {
         let files = discover_files(repo_root, generated_globs, scope)?;
@@ -61,7 +99,12 @@ pub fn discover_and_filter_files(
         FileScope::Changed { base_branch: _ } => IgnoreAuditScope::Scoped(&all_rel_paths),
     };
     let diagnostics = shared_stack.audit_diagnostics(audit_scope);
-    Ok((kept, diagnostics))
+    let suppression_sites = shared_stack.suppression_sites(audit_scope, root_config_path);
+    Ok(DiscoveredWithSuppressions {
+        files: kept,
+        diagnostics,
+        suppression_sites,
+    })
 }
 
 fn walk_non_git_with_lookahead(repo_root: &Path, stack: &Arc<IgnoreStack>) -> Vec<DiscoveredFile> {

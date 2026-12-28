@@ -64,7 +64,7 @@ pub struct Suppression {
     pub rule_ids: Vec<String>,
     /// Text after `--`, if present.
     pub reason: Option<String>,
-    /// Task ID parsed from `task=<ID>`, if present.
+    /// Task ID parsed from `task:<ID>` or `task=<ID>`, if present.
     pub task: Option<String>,
     /// True for `<prefix>*` tags and false for legacy `kiban-ignore`.
     pub structured: bool,
@@ -590,15 +590,24 @@ fn parse_structured_body(rest: &str, form: StructuredForm, span: Span) -> Parsed
         if tok.is_empty() {
             continue;
         }
-        if let Some(task_val) = tok.strip_prefix("task=") {
-            if !task_val.is_empty() {
-                task = Some(task_val.to_owned());
-            }
+        if let Some(task_val) = extract_task_token(tok) {
+            task = Some(task_val.to_owned());
             continue;
         }
         if is_rule_id_token(tok) {
             rule_ids.push(tok.to_owned());
         }
+    }
+
+    if task.is_none()
+        && let Some(reason_text) = reason.as_deref()
+    {
+        task = reason_text
+            .split(|ch: char| {
+                ch.is_ascii_whitespace() || matches!(ch, ',' | ';' | '(' | ')' | '[' | ']')
+            })
+            .find_map(extract_task_token)
+            .map(ToOwned::to_owned);
     }
 
     if rule_ids.is_empty() {
@@ -670,6 +679,14 @@ fn strip_comment_delimiter(comment: &str) -> &str {
         .or_else(|| comment.strip_prefix("--"))
         .or_else(|| comment.strip_prefix('#'))
         .unwrap_or(comment)
+}
+
+fn extract_task_token(raw: &str) -> Option<&str> {
+    let body = raw
+        .strip_prefix("task=")
+        .or_else(|| raw.strip_prefix("task:"))?;
+    let trimmed = body.trim_end_matches(['.', ',', ';', ')', ']']);
+    (!trimmed.is_empty()).then_some(trimmed)
 }
 
 fn is_rule_id_token(token: &str) -> bool {

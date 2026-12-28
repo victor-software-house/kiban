@@ -33,4 +33,5 @@ mod size_budget;
 mod std_rules_parity;
 mod stm_and_edit_plan;
 mod surface;
+mod task_queue;
 mod template_parity;

@@ -6,7 +6,10 @@ use kiban_core::{
     diagnostic::{Diagnostic as KibanDiagnostic, Span},
     plan::{NestedIgnoreOverride, Plan, Severity},
 };
-use kiban_engine::ignore_eval::{INVALID_IGNORE_TAG_RULE, IgnoreStack, folder_for_file};
+use kiban_engine::{
+    ignore_eval::{INVALID_IGNORE_TAG_RULE, IgnoreStack, folder_for_file},
+    task_queue::SuppressionSite,
+};
 use kiban_index::is_same_or_descendant;
 
 /// Owns the session [`IgnoreStack`] and drops only changed subtrees when
@@ -87,6 +90,17 @@ impl LspIgnoreState {
             }],
         };
         (folder, diags)
+    }
+
+    /// Returns [`SuppressionSite`] items for a single nested ignore file.
+    pub(super) fn suppression_sites_for_nested_file(
+        &mut self,
+        repo_root: &Path,
+        rel_path: &str,
+    ) -> Vec<SuppressionSite> {
+        self.stack
+            .suppression_sites_for_nested_file(repo_root, rel_path)
+            .unwrap_or_default()
     }
 
     /// Returns `true` when `doc_rel_path` sits inside `folder` (at a

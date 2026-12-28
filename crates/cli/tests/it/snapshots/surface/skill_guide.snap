@@ -51,6 +51,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | Evaluate active rules and Luau checks as JSON                          | `kiban check --format json`                                                                          |
 | Run check with root ignore rules only, skipping nested ignore files    | `kiban check --no-nested-ignore`                                                                     |
 | Ingest offline SCIP and compiler JSON logs with SARIF output           | `kiban check --scip index.scip --compiler-json cargo:target/check.json --format sarif`               |
+| Validate suppression task links against a local task manifest          | `kiban check --task-queue --task-source tasks.yaml`                                                  |
 | Seed or prune count-ratchet suppressions                               | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
 | Gate new findings against a git ref                                    | `kiban check --baseline-from-ref origin/main`                                                        |
 | Run bounded git co-change and migration guards in strict CI            | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
@@ -81,11 +82,12 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 ## Topics
 
-| Topic       | Command                 | Summary                                                                       |
-| ----------- | ----------------------- | ----------------------------------------------------------------------------- |
-| `packs`     | `kiban skill packs`     | External pack search paths, @std precedence, and plan inspection              |
-| `ide`       | `kiban skill ide`       | IDE setup, LSP server, callback trust, Git hooks, and MCP                     |
-| `ignore`    | `kiban skill ignore`    | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates |
-| `artifacts` | `kiban skill artifacts` | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates  |
+| Topic        | Command                  | Summary                                                                        |
+| ------------ | ------------------------ | ------------------------------------------------------------------------------ |
+| `packs`      | `kiban skill packs`      | External pack search paths, @std precedence, and plan inspection               |
+| `ide`        | `kiban skill ide`        | IDE setup, LSP server, callback trust, Git hooks, and MCP                      |
+| `ignore`     | `kiban skill ignore`     | Root ignore lists, nested .kibanignore walking, comment tags, and audit gates  |
+| `artifacts`  | `kiban skill artifacts`  | Offline SCIP indexes, lookup tables, compiler JSON logs, and freshness gates   |
+| `task-queue` | `kiban skill task-queue` | Suppression task-link validation against local manifests and Phase-2 resolvers |
 
 [kiban:skill] end of guide v<VERSION>

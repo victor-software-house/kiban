@@ -125,3 +125,41 @@ fn partial_prefix_does_not_match_and_missing_reason_flags() {
         "non-matching prefix directive must be flagged unused"
     );
 }
+
+#[test]
+fn inline_disable_parses_task_colon_and_equals_before_or_after_reason() {
+    let src = indoc! {"
+        // kiban-disable-next-line dup/exact -- task:T-104
+        fn a() {}
+        // kiban-disable-next-line arch/layers task=ENG-22 -- legacy boundary
+        fn b() {}
+        // kiban-disable-next-line rust/foo task:ENG-33 -- temporary
+        fn c() {}
+        // kiban-disable-next-line rust/bar -- waiting for refactor (task:T-404)
+        fn d() {}
+    "};
+    let tree = parse_rust(src);
+    let cfg = DisableConfig::default();
+    let sup = collect_suppressions_with_config("src/lib.rs", &tree, src.as_bytes(), &cfg);
+    assert_eq!(sup.errors, Vec::new(), "all directives carry reasons");
+    let parsed: Vec<(Vec<&str>, Option<&str>)> = sup
+        .entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.rule_ids.iter().map(String::as_str).collect(),
+                entry.task.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        parsed,
+        vec![
+            (vec!["dup/exact"], Some("T-104")),
+            (vec!["arch/layers"], Some("ENG-22")),
+            (vec!["rust/foo"], Some("ENG-33")),
+            (vec!["rust/bar"], Some("T-404")),
+        ],
+        "must parse task:<ID> and task=<ID> without leaking into rule_ids"
+    );
+}

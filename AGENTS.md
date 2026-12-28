@@ -29,6 +29,8 @@
     Preview unified diffs by default and apply writes atomically only with `--apply` or explicit editor code-action resolution.
 11. **Style-preserving import organization:** `kiban check`, `kiban fix`, and `kiban lsp` (`source.organizeImports`) share one pure `EditPlan` organizer in `kiban-engine` and cycle-safe auto-import ranking in `kiban-arch`.
     See [organize-imports.md](docs/organize-imports.md) for all `.kiban/init.luau` and CLI knobs.
+12. **Task-queue suppression checks:** task manifest indexing and audits live in `kiban-engine` (`crates/engine/src/suppressions/task_queue.rs`), configured via `task_queue { ... }` in `kiban-core` and `kiban-luau`.
+    Keep local manifest checks offline in CLI and LSP, gate Phase-2 `resolve` hooks behind `kiban trust` in `kiban lsp`, and update `crates/cli/src/cli/skill.rs` and [task-queue.md](docs/task-queue.md) in lockstep.
 
 ## Releases
 

@@ -18,7 +18,7 @@ blake3.workspace = true
 bok.workspace = true
 globset.workspace = true
 ignore.workspace = true
-kiban-core.workspace = true
+kiban-core = { workspace = true, features = ["yaml"] }
 kiban-duplicates = { workspace = true, optional = true }
 kiban-index.workspace = true
 kiban-syntax.workspace = true

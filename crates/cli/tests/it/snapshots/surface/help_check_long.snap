@@ -150,6 +150,18 @@ Options
 │  ┆                           ┆             ┆ `lex_insensitive`, `natural`,   │
 │  ┆                           ┆             ┆ `path_depth`, or `none`) [env:  │
 │  ┆                           ┆             ┆ KIBAN_IMPORT_SORT]              │
+│  ┆ --task-queue              ┆             ┆ Check task links against local  │
+│  ┆                           ┆             ┆ task files [env:                │
+│  ┆                           ┆             ┆ KIBAN_TASK_QUEUE]               │
+│  ┆ --no-task-queue           ┆             ┆ Skip task-link checks even when │
+│  ┆                           ┆             ┆ enabled in config               │
+│  ┆ --task-source             ┆ PATH        ┆ Local YAML or JSON task file    │
+│  ┆                           ┆             ┆ path.                           │
+│  ┆                           ┆             ┆                                 │
+│  ┆                           ┆             ┆ Pass this flag more than once   │
+│  ┆                           ┆             ┆ to override                     │
+│  ┆                           ┆             ┆ `task_queue.sources`. [env:     │
+│  ┆                           ┆             ┆ KIBAN_TASK_SOURCE]              │
 └──┴───────────────────────────┴─────────────┴─────────────────────────────────┘
 
 Output

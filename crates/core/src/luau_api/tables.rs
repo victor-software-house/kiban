@@ -2,11 +2,11 @@ use super::{
     LuauField, LuauTable,
     phase1::{
         artifacts, check, compiler_json, compiler_json_mapping, component, ignore,
-        organize_imports, overlay, profile, repo, rule, sanity, size_budget, tool,
+        organize_imports, overlay, profile, repo, rule, sanity, size_budget, task_queue, tool,
     },
     phase2::{
-        cargo, check_ctx, diag_input, env, fs, git, json, proc, proc_result, syntax_node, toml,
-        yaml,
+        cargo, check_ctx, diag_input, env, fs, git, json, proc, proc_result, syntax_node,
+        task_resolver_ctx, task_row, toml, yaml,
     },
 };
 
@@ -459,6 +459,146 @@ pub const LUAU_TABLES: &[LuauTable] = &[
             LuauField {
                 name: organize_imports::AUTO_IMPORT,
                 annotation: "AutoImportSpec?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "TaskQueueSchemaSpec",
+        fields: &[
+            LuauField {
+                name: task_queue::ITEMS_PATH,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_queue::ID_FIELD,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_queue::STATUS_FIELD,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_queue::CRITERIA_FIELD,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_queue::OPEN_STATUSES,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: task_queue::CLOSED_STATUSES,
+                annotation: "{ string }?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "TaskResolverContext",
+        fields: &[
+            LuauField {
+                name: task_resolver_ctx::ROOT,
+                annotation: "string",
+            },
+            LuauField {
+                name: task_resolver_ctx::SOURCES,
+                annotation: "{ string }",
+            },
+        ],
+    },
+    LuauTable {
+        name: "TaskRow",
+        fields: &[
+            LuauField {
+                name: task_row::ID,
+                annotation: "string",
+            },
+            LuauField {
+                name: task_row::STATUS,
+                annotation: "string",
+            },
+            LuauField {
+                name: task_row::CRITERIA,
+                annotation: "StringOrList?",
+            },
+            LuauField {
+                name: task_row::SOURCE,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_row::LINE,
+                annotation: "number?",
+            },
+        ],
+    },
+    LuauTable {
+        name: "TaskQueueSpec",
+        fields: &[
+            LuauField {
+                name: task_queue::ENABLED,
+                annotation: "boolean?",
+            },
+            LuauField {
+                name: task_queue::SOURCES,
+                annotation: "StringOrList?",
+            },
+            LuauField {
+                name: task_queue::SCHEMA,
+                annotation: "TaskQueueSchemaSpec?",
+            },
+            LuauField {
+                name: task_queue::ITEMS_PATH,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_queue::ID_FIELD,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_queue::STATUS_FIELD,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_queue::CRITERIA_FIELD,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_queue::OPEN_STATUSES,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: task_queue::CLOSED_STATUSES,
+                annotation: "{ string }?",
+            },
+            LuauField {
+                name: task_queue::ON_UNKNOWN_TASK,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: task_queue::ON_CLOSED_TASK,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: task_queue::ON_MISSING_REMOVAL_CRITERIA,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: task_queue::REMOVAL_CRITERIA_PATTERN,
+                annotation: "string?",
+            },
+            LuauField {
+                name: task_queue::REQUIRE_TASK_FOR_RULES,
+                annotation: "StringOrList?",
+            },
+            LuauField {
+                name: task_queue::REQUIRE_TASK_ON_IGNORE,
+                annotation: "boolean?",
+            },
+            LuauField {
+                name: task_queue::ON_MISSING_SOURCE,
+                annotation: "AuditLevel?",
+            },
+            LuauField {
+                name: task_queue::RESOLVE,
+                annotation: "((ctx: TaskResolverContext) -> { TaskRow })?",
             },
         ],
     },

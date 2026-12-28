@@ -10,7 +10,7 @@ use std::{
 use globset::{Glob, GlobMatcher, GlobSet};
 use ignore::WalkBuilder;
 use kiban_core::{
-    diagnostic::{Diagnostic, sort_diagnostics},
+    diagnostic::{Diagnostic, Span, sort_diagnostics},
     error::KibanError,
     plan::IgnoreConfig,
 };
@@ -23,11 +23,14 @@ use super::{
     audit::{
         CompiledNestedFrame, CompiledRootEntry, collect_audit_diagnostics,
         collect_frame_missing_reason_diags, compile_nested_frame, compute_root_hash,
-        folder_for_file, normalize_rel_path,
+        folder_for_file, folder_in_audit_scope, normalize_rel_path,
     },
     parser::parse_nested_ignore_file,
 };
-use crate::files::compile_glob_set;
+use crate::{
+    files::compile_glob_set,
+    task_queue::{SuppressionOrigin, SuppressionSite},
+};
 
 const ABSENT_FRAME_HASH: [u8; 32] = [0xff; 32];
 
@@ -562,6 +565,84 @@ impl IgnoreStack {
     #[must_use]
     pub fn audit_diagnostics(&self, scope: IgnoreAuditScope<'_>) -> Vec<Diagnostic> {
         collect_audit_diagnostics(&self.config, &self.root_entries, &self.cache, scope)
+    }
+
+    /// Collects root and loaded nested ignore rules as [`SuppressionSite`]
+    /// entries for task-queue validation within `scope`.
+    #[must_use]
+    pub fn suppression_sites(
+        &self,
+        scope: IgnoreAuditScope<'_>,
+        root_config_path: &str,
+    ) -> Vec<SuppressionSite> {
+        let mut sites = Vec::new();
+        let root_span = Span {
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+            byte_start: 0,
+            byte_end: 0,
+        };
+        for root_entry in &self.root_entries {
+            sites.push(SuppressionSite {
+                origin: SuppressionOrigin::RootIgnore,
+                path: root_config_path.to_owned(),
+                span: root_span,
+                targets: root_entry.entry.paths.clone(),
+                task: root_entry.entry.task.clone(),
+            });
+        }
+        if self.config.nested_enabled {
+            for folder in self.cache.folder_paths() {
+                let Some(Some(frame)) = self.cache.get_by_folder(folder).map(|c| &c.frame) else {
+                    continue;
+                };
+                if !folder_in_audit_scope(folder, &frame.file_path, scope) {
+                    continue;
+                }
+                for compiled in &frame.rules {
+                    sites.push(SuppressionSite {
+                        origin: SuppressionOrigin::NestedIgnore,
+                        path: frame.file_path.clone(),
+                        span: compiled.rule.span,
+                        targets: vec![compiled.rule.raw_pattern.clone()],
+                        task: compiled.rule.meta.task.clone(),
+                    });
+                }
+            }
+        }
+        sites
+    }
+
+    /// Collects [`SuppressionSite`] entries for a single nested ignore file,
+    /// used by `kiban lsp` when auditing live `.kibanignore` edits.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when loading or compiling the folder chain fails.
+    pub fn suppression_sites_for_nested_file(
+        &mut self,
+        repo_root: &Path,
+        rel_path: &str,
+    ) -> Result<Vec<SuppressionSite>, KibanError> {
+        let normalized = normalize_rel_path(rel_path);
+        let folder = folder_for_file(&normalized);
+        self.ensure_folder_chain(repo_root, &folder)?;
+        let Some(Some(frame)) = self.cache.get_by_folder(&folder).map(|c| &c.frame) else {
+            return Ok(Vec::new());
+        };
+        Ok(frame
+            .rules
+            .iter()
+            .map(|compiled| SuppressionSite {
+                origin: SuppressionOrigin::NestedIgnore,
+                path: frame.file_path.clone(),
+                span: compiled.rule.span,
+                targets: vec![compiled.rule.raw_pattern.clone()],
+                task: compiled.rule.meta.task.clone(),
+            })
+            .collect())
     }
 
     fn evaluate_dir_ignored(&self, dir_rel: &str) -> bool {

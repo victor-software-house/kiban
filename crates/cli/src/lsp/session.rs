@@ -1,5 +1,6 @@
 //! Live LSP loop for open files, peer sync, and trust checks.
 
+mod documents;
 mod requests;
 
 use std::{
@@ -34,6 +35,7 @@ use super::{
         DidSaveTextDocumentParams, LspDiagnostic, METHOD_DID_CHANGE, METHOD_DID_CLOSE,
         METHOD_DID_OPEN, METHOD_DID_SAVE, Uri,
     },
+    task_queue::LspTaskQueueState,
     trust::{
         CachedTrust, active_callback_ids, is_kiban_config_path, load_workspace_plan,
         publish_diagnostics, resolve_lsp_policy,
@@ -88,6 +90,7 @@ impl OpenDocument {
 }
 
 enum DocumentRole {
+    TaskSource,
     NestedIgnore,
     Ignored,
     Active,
@@ -100,6 +103,7 @@ pub(super) struct LspSession {
     pack_source: CompositePackSource,
     plan: Plan,
     ignore: LspIgnoreState,
+    task_queue: LspTaskQueueState,
     rules: CompiledRules,
     duplicate_runner: Option<DuplicateRunner>,
     lsp_policy: LspPolicyConfig,
@@ -115,6 +119,7 @@ impl LspSession {
     pub(super) fn new(repo_root: PathBuf, options: &LspOptions) -> Result<Self, KibanError> {
         let (pack_source, plan) = load_workspace_plan(&repo_root, &options.nested_ignore);
         let ignore = LspIgnoreState::from_plan(&plan, options.nested_ignore.clone());
+        let task_queue = LspTaskQueueState::from_plan(&plan, options.task_queue.clone());
         let rules = CompiledRules::from_plan(&plan)?;
         let duplicate_runner = DuplicateRunner::from_plan(&plan, &[])?;
         let lsp_policy = resolve_lsp_policy(
@@ -132,6 +137,7 @@ impl LspSession {
             pack_source,
             plan,
             ignore,
+            task_queue,
             rules,
             duplicate_runner,
             lsp_policy,
@@ -255,6 +261,7 @@ impl LspSession {
             self.pack_source = pack_source;
             self.plan = plan.clone();
             self.ignore.rebuild(&self.plan);
+            self.task_queue.rebuild(&self.plan);
             self.lsp_bridge.reset();
             self.rules = rules;
             self.pool = WorkspacePool::new();
@@ -324,6 +331,25 @@ impl LspSession {
                 };
                 let key = params.text_document.uri.as_str().to_owned();
                 if let Some(closed) = self.documents.remove(&key) {
+                    if self.task_queue.is_task_source_path(&closed.rel_path) {
+                        let trust = self.trust_level();
+                        let _ = self.task_queue.on_source_edit(
+                            &self.repo_root,
+                            &closed.rel_path,
+                            None,
+                            &self.plan,
+                            &self.pack_source,
+                            trust,
+                        );
+                        publish_diagnostics(
+                            connection,
+                            params.text_document.uri,
+                            None,
+                            Vec::new(),
+                        )?;
+                        self.refresh_open_non_task_documents(connection)?;
+                        return Ok(());
+                    }
                     if self.ignore.is_nested_ignore_path(&closed.rel_path) {
                         let (folder, _) =
                             self.ignore
@@ -379,6 +405,18 @@ impl LspSession {
                     self.open_or_update(connection, uri, text, ver, EvalMode::Full)?;
                 }
             }
+            Some(path) if self.task_queue.is_task_source_path(path) => {
+                let live_text = params
+                    .text
+                    .or_else(|| fs::read_to_string(self.repo_root.join(path)).ok());
+                self.handle_task_source_document(
+                    connection,
+                    params.text_document.uri,
+                    path.to_owned(),
+                    live_text,
+                    version,
+                )?;
+            }
             Some(path) if self.ignore.is_nested_ignore_path(path) => {
                 let live_text = params
                     .text
@@ -392,6 +430,7 @@ impl LspSession {
                 )?;
             }
             other => {
+                self.task_queue.reset_resolver_cache();
                 let next_text = params.text.or_else(|| {
                     other.and_then(|path| fs::read_to_string(self.repo_root.join(path)).ok())
                 });
@@ -410,7 +449,9 @@ impl LspSession {
     }
 
     fn classify_document(&mut self, rel_path: &str) -> DocumentRole {
-        if self.ignore.is_nested_ignore_path(rel_path) {
+        if self.task_queue.is_task_source_path(rel_path) {
+            DocumentRole::TaskSource
+        } else if self.ignore.is_nested_ignore_path(rel_path) {
             DocumentRole::NestedIgnore
         } else if self.ignore.is_ignored(&self.repo_root, rel_path) {
             DocumentRole::Ignored
@@ -431,6 +472,9 @@ impl LspSession {
             return Ok(());
         };
         match self.classify_document(&rel_path) {
+            DocumentRole::TaskSource => {
+                self.handle_task_source_document(connection, uri, rel_path, Some(text), version)
+            }
             DocumentRole::NestedIgnore => {
                 self.handle_nested_ignore_document(connection, uri, rel_path, Some(text), version)
             }
@@ -475,6 +519,15 @@ impl LspSession {
             &[],
         )
         .unwrap_or_default();
+        let trust = self.trust_level();
+        local_diags.extend(self.task_queue.audit_buffer(
+            &self.repo_root,
+            &self.plan,
+            &self.pack_source,
+            trust,
+            &rel_path,
+            &text,
+        ));
 
         let skip_policy = if self.lsp_policy.skip_peers_on_syntax_error {
             SyntaxErrorPolicy::SkipPeers
@@ -692,54 +745,5 @@ impl LspSession {
         all.into_iter()
             .filter(|diag| diag.path == rel_path)
             .collect()
-    }
-
-    fn handle_nested_ignore_document(
-        &mut self,
-        connection: &Connection,
-        uri: Uri,
-        rel_path: String,
-        live_text: Option<String>,
-        version: Option<i32>,
-    ) -> Result<(), KibanError> {
-        let text_for_spans = live_text.clone().unwrap_or_default();
-        let (folder, diags) = self
-            .ignore
-            .on_nested_edit(&self.repo_root, &rel_path, live_text);
-        let lsp_diags: Vec<LspDiagnostic> = diags
-            .iter()
-            .filter_map(|diag| to_lsp_diagnostic(&self.repo_root, &text_for_spans, diag))
-            .collect();
-        let key = uri.as_str().to_owned();
-        self.documents.insert(
-            key,
-            OpenDocument::static_doc(
-                uri.clone(),
-                rel_path,
-                text_for_spans,
-                version,
-                diags,
-                lsp_diags.clone(),
-            ),
-        );
-        publish_diagnostics(connection, uri, version, lsp_diags)?;
-        self.refresh_subtree_documents(connection, &folder)
-    }
-
-    fn refresh_subtree_documents(
-        &mut self,
-        connection: &Connection,
-        folder: &str,
-    ) -> Result<(), KibanError> {
-        let targets: Vec<(Uri, String, Option<i32>)> = self
-            .documents
-            .values()
-            .filter(|doc| self.ignore.doc_in_subtree(&doc.rel_path, folder))
-            .map(|doc| (doc.uri.clone(), doc.text.clone(), doc.version))
-            .collect();
-        for (uri, text, version) in targets {
-            self.open_or_update(connection, uri, text, version, EvalMode::Full)?;
-        }
-        Ok(())
     }
 }

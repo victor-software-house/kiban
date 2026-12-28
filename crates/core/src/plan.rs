@@ -9,6 +9,7 @@ mod history;
 mod imports;
 mod overlay;
 mod policy;
+mod task_queue;
 #[cfg(test)]
 mod tests;
 
@@ -60,6 +61,12 @@ pub use self::{
         DEFAULT_SUPPRESSIONS_PATH, DisableConfig, IgnoreConfig, IgnoreEntry, LspPolicyConfig,
         NestedIgnoreOverride, SanityConfig, SuppressionsConfig, validate_metadata_key,
         validate_nested_filename,
+    },
+    task_queue::{
+        DEFAULT_TASK_CLOSED_STATUSES, DEFAULT_TASK_CRITERIA_FIELD, DEFAULT_TASK_ID_FIELD,
+        DEFAULT_TASK_ITEMS_PATH, DEFAULT_TASK_OPEN_STATUSES, DEFAULT_TASK_QUEUE_SOURCE,
+        DEFAULT_TASK_STATUS_FIELD, ResolvedTaskRow, TaskQueueConfig, TaskQueueOverride,
+        TaskQueueSchema, validate_task_source,
     },
 };
 use crate::{define_overlay_struct, error::KibanError, pack::STRICT_PACKS};
@@ -316,6 +323,9 @@ pub struct Plan {
     /// Offline artifact settings (`artifacts { ... }`).
     #[serde(default, skip_serializing_if = "ArtifactsLayer::is_empty")]
     pub artifacts: ArtifactsLayer,
+    /// Suppression task-queue validation settings.
+    #[serde(default)]
+    pub task_queue: TaskQueueConfig,
     /// Enabled pack references (`@std/...`, etc.).
     pub packs: Vec<String>,
     /// Disabled rule or check IDs.
