@@ -24,27 +24,54 @@ pub(crate) struct LspTestClient {
 
 impl LspTestClient {
     pub(crate) fn spawn(repo_root: &Path) -> io::Result<Self> {
-        Self::spawn_with_env(repo_root, &[])
+        Self::spawn_with_args_and_env(repo_root, &[], &[])
+    }
+
+    pub(crate) fn spawn_with_debounce(repo_root: &Path, debounce_ms: u64) -> io::Result<Self> {
+        let ms = debounce_ms.to_string();
+        Self::spawn_with_args_and_env(repo_root, &["--debounce-ms", &ms], &[])
     }
 
     pub(crate) fn spawn_with_xdg(repo_root: &Path, xdg_root: &Path) -> io::Result<Self> {
         let envs = [
-            ("XDG_CACHE_HOME", xdg_root.join("cache")),
-            ("XDG_CONFIG_HOME", xdg_root.join("config")),
-            ("XDG_DATA_HOME", xdg_root.join("data")),
-            ("XDG_STATE_HOME", xdg_root.join("state")),
+            (
+                "XDG_CACHE_HOME",
+                xdg_root.join("cache").display().to_string(),
+            ),
+            (
+                "XDG_CONFIG_HOME",
+                xdg_root.join("config").display().to_string(),
+            ),
+            ("XDG_DATA_HOME", xdg_root.join("data").display().to_string()),
+            (
+                "XDG_STATE_HOME",
+                xdg_root.join("state").display().to_string(),
+            ),
         ];
-        let pairs: Vec<(&str, &Path)> = envs.iter().map(|(k, v)| (*k, v.as_path())).collect();
-        Self::spawn_with_env(repo_root, &pairs)
+        let pairs: Vec<(&str, &str)> = envs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        Self::spawn_with_args_and_env(repo_root, &[], &pairs)
     }
 
     pub(crate) fn spawn_with_state_home(repo_root: &Path, xdg_state: &Path) -> io::Result<Self> {
-        Self::spawn_with_env(repo_root, &[("XDG_STATE_HOME", xdg_state)])
+        let state = xdg_state.display().to_string();
+        Self::spawn_with_args_and_env(repo_root, &[], &[("XDG_STATE_HOME", &state)])
     }
 
-    fn spawn_with_env(repo_root: &Path, envs: &[(&str, &Path)]) -> io::Result<Self> {
+    pub(crate) fn spawn_with_env_pairs(
+        repo_root: &Path,
+        envs: &[(&str, &str)],
+    ) -> io::Result<Self> {
+        Self::spawn_with_args_and_env(repo_root, &[], envs)
+    }
+
+    fn spawn_with_args_and_env(
+        repo_root: &Path,
+        extra_args: &[&str],
+        envs: &[(&str, &str)],
+    ) -> io::Result<Self> {
         let mut cmd = Command::new(KIBAN_BIN);
         cmd.args(["lsp", "--dir", &repo_root.display().to_string()])
+            .args(extra_args)
             .env_remove("GITHUB_ACTIONS")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -161,8 +188,53 @@ impl LspTestClient {
         }
     }
 
+    pub(crate) fn wait_publish_matching(
+        &mut self,
+        expected_uri: &str,
+        predicate: impl Fn(&[Value]) -> bool,
+    ) -> io::Result<Vec<Value>> {
+        for _ in 0..32 {
+            let msg = self.read_msg()?;
+            if msg.get("method").and_then(Value::as_str) != Some("textDocument/publishDiagnostics")
+            {
+                continue;
+            }
+            if msg["params"]["uri"].as_str() != Some(expected_uri) {
+                continue;
+            }
+            let list = msg["params"]["diagnostics"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if predicate(&list) {
+                return Ok(list);
+            }
+        }
+        Err(Error::new(
+            ErrorKind::TimedOut,
+            "expected publishDiagnostics did not arrive",
+        ))
+    }
+
+    pub(crate) fn format_document(&mut self, uri: &str) -> io::Result<String> {
+        let resp = self.request(
+            "textDocument/formatting",
+            &json!({
+                "textDocument": { "uri": uri },
+                "options": { "tabSize": 2, "insertSpaces": true }
+            }),
+        )?;
+        resp["result"][0]["newText"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| Error::other(format!("missing formatted text: {resp}")))
+    }
+
     pub(crate) fn shutdown(mut self) -> io::Result<()> {
-        let _ = self.request("shutdown", &Value::Null)?;
+        let resp = self.request("shutdown", &Value::Null)?;
+        if resp.get("error").is_some() {
+            return Err(Error::other(format!("shutdown error: {resp}")));
+        }
         self.notify("exit", &Value::Null)?;
         drop(self.stdin);
         let status = self.child.wait()?;

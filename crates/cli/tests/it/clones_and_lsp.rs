@@ -1,8 +1,8 @@
 use std::{
     fmt::Write as _,
-    io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
+    io::{self, Error},
     path::Path,
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::Command,
 };
 
 use indoc::indoc;
@@ -16,9 +16,10 @@ use kiban::{
 };
 use serde_json::{Value, json};
 
-use crate::common::Suite;
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+use crate::common::{
+    Suite,
+    lsp::{LspTestClient, file_uri},
+};
 
 fn run_git(dir: &Path, args: &[&str]) -> io::Result<()> {
     let status = Command::new("git")
@@ -328,148 +329,6 @@ fn changed_scope_detects_cross_file_clones_and_baseline_from_ref_filters_old_fin
     );
 }
 
-struct LiveLspClient {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    next_id: i64,
-}
-
-impl LiveLspClient {
-    fn spawn(repo_root: &Path) -> io::Result<Self> {
-        let mut child = Command::new(KIBAN_BIN)
-            .args([
-                "lsp",
-                "--dir",
-                &repo_root.display().to_string(),
-                "--debounce-ms",
-                "30",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| Error::other("missing stdin"))?;
-        let stdout = BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or_else(|| Error::other("missing stdout"))?,
-        );
-        let mut client = Self {
-            child,
-            stdin,
-            stdout,
-            next_id: 1,
-        };
-        let root_uri = format!("file://{}", repo_root.display());
-        let resp = client.request(
-            "initialize",
-            &json!({
-                "capabilities": {},
-                "workspaceFolders": [{ "uri": root_uri, "name": "repo" }]
-            }),
-        )?;
-        if resp.get("result").is_none() {
-            return Err(Error::other(format!("initialize failed: {resp}")));
-        }
-        client.notify("initialized", &json!({}))?;
-        Ok(client)
-    }
-
-    fn send(&mut self, msg: &Value) -> io::Result<()> {
-        let body = serde_json::to_string(msg)?;
-        write!(self.stdin, "Content-Length: {}\r\n\r\n{}", body.len(), body)?;
-        self.stdin.flush()
-    }
-
-    fn read_message(&mut self) -> io::Result<Value> {
-        let mut content_len = 0usize;
-        loop {
-            let mut line = String::new();
-            let read = self.stdout.read_line(&mut line)?;
-            if read == 0 {
-                return Err(Error::new(ErrorKind::UnexpectedEof, "lsp eof"));
-            }
-            if line == "\r\n" || line == "\n" {
-                break;
-            }
-            if let Some(rest) = line.strip_prefix("Content-Length:") {
-                content_len = rest.trim().parse().unwrap_or(0);
-            }
-        }
-        let mut buf = vec![0u8; content_len];
-        self.stdout.read_exact(&mut buf)?;
-        serde_json::from_slice(&buf).map_err(Error::other)
-    }
-
-    fn request(&mut self, method: &str, params: &Value) -> io::Result<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.send(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))?;
-        loop {
-            let msg = self.read_message()?;
-            if msg.get("id").and_then(Value::as_i64) == Some(id) {
-                return Ok(msg);
-            }
-        }
-    }
-
-    fn notify(&mut self, method: &str, params: &Value) -> io::Result<()> {
-        self.send(&json!({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        }))
-    }
-
-    fn wait_for_publish_matching(
-        &mut self,
-        target_uri: &str,
-        predicate: impl Fn(&[Value]) -> bool,
-    ) -> io::Result<Vec<Value>> {
-        for _ in 0..32 {
-            let msg = self.read_message()?;
-            if msg.get("method").and_then(Value::as_str) != Some("textDocument/publishDiagnostics")
-            {
-                continue;
-            }
-            let Some(params) = msg.get("params") else {
-                continue;
-            };
-            if params.get("uri").and_then(Value::as_str) != Some(target_uri) {
-                continue;
-            }
-            let list = params
-                .get("diagnostics")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            if predicate(&list) {
-                return Ok(list);
-            }
-        }
-        Err(Error::new(
-            ErrorKind::TimedOut,
-            "expected publishDiagnostics did not arrive",
-        ))
-    }
-
-    fn shutdown(mut self) {
-        let _ = self.request("shutdown", &json!(null));
-        let _ = self.notify("exit", &json!(null));
-        let _ = self.child.wait();
-    }
-}
-
 #[test]
 fn lsp_publishes_cross_file_clones_with_related_information_and_debounced_updates() {
     let twin_body = indoc! {r"
@@ -498,9 +357,9 @@ fn lsp_publishes_cross_file_clones_with_related_information_and_debounced_update
     repo.file("src/peer_b.rs", "pub fn empty_placeholder() -> i32 { 0 }\n")
         .expect("write peer_b.rs");
 
-    let mut client = LiveLspClient::spawn(repo.path()).expect("spawn lsp");
-    let edited_uri = format!("file://{}/src/peer_b.rs", repo.path().display());
-    let origin_uri = format!("file://{}/src/peer_a.rs", repo.path().display());
+    let mut client = LspTestClient::spawn_with_debounce(repo.path(), 30).expect("spawn lsp");
+    let edited_uri = file_uri(&repo.path().join("src/peer_b.rs"));
+    let origin_uri = file_uri(&repo.path().join("src/peer_a.rs"));
 
     client
         .notify(
@@ -527,7 +386,7 @@ fn lsp_publishes_cross_file_clones_with_related_information_and_debounced_update
         .expect("didChange with clone");
 
     let published = client
-        .wait_for_publish_matching(&edited_uri, |diags| {
+        .wait_publish_matching(&edited_uri, |diags| {
             diags.iter().any(|diag| {
                 diag.get("code").and_then(Value::as_str) == Some("duplicates")
                     && diag
@@ -557,7 +416,7 @@ fn lsp_publishes_cross_file_clones_with_related_information_and_debounced_update
     );
 
     // Reload config and close peer_b.
-    let cfg_uri = format!("file://{}/kiban.luau", repo.path().display());
+    let cfg_uri = file_uri(&repo.path().join("kiban.luau"));
     client
         .notify(
             "textDocument/didSave",
@@ -571,5 +430,5 @@ fn lsp_publishes_cross_file_clones_with_related_information_and_debounced_update
         )
         .expect("didClose peer_b");
 
-    client.shutdown();
+    client.shutdown().expect("shutdown lsp");
 }
