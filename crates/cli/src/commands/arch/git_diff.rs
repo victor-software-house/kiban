@@ -5,50 +5,30 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::{BufRead, BufReader, Read, Write},
     path::Path,
-    process::{Command, Stdio},
     thread,
 };
 
 use kiban_arch::{ModuleGraph, StubEdgeCache};
+use kiban_core::git;
 use kiban_index::{IndexConfig, extract_file_entry};
 use kiban_syntax::{Parser, lang::Language};
 
 pub(super) fn resolve_merge_base(repo_root: &Path, git_ref: &str) -> Option<String> {
-    if git_ref.starts_with('-') {
-        return None;
-    }
-    let out = Command::new("git")
-        .current_dir(repo_root)
-        .args(["merge-base", "HEAD", git_ref])
-        .output()
-        .ok();
-    match out {
-        Some(o) if o.status.success() => {
-            let sha = String::from_utf8(o.stdout).ok()?.trim().to_owned();
-            if sha.is_empty() { Some(git_ref.to_owned()) } else { Some(sha) }
-        }
-        _ => Some(git_ref.to_owned()),
+    let valid_ref = git::validate_ref_arg(git_ref).ok()?;
+    match git::stdout(repo_root, &["merge-base", "HEAD", valid_ref]) {
+        Ok(sha) if !sha.is_empty() => Some(sha),
+        _ => Some(valid_ref.to_owned()),
     }
 }
 
 pub(super) fn read_git_diff(repo_root: &Path, base_ref: &str) -> Option<String> {
-    if base_ref.starts_with('-') {
-        return None;
-    }
-    let out = Command::new("git")
-        .current_dir(repo_root)
-        .args(["diff", "--unified=0", base_ref, "--"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
+    let valid_ref = git::validate_ref_arg(base_ref).ok()?;
+    git::raw_stdout(repo_root, &["diff", "--unified=0", valid_ref, "--"]).ok()
 }
 
 pub(super) fn collect_changed_paths(repo_root: &Path, base_ref: &str) -> Vec<String> {
     let mut paths = BTreeSet::new();
-    let diff_ok = !base_ref.starts_with('-')
+    let diff_ok = git::validate_ref_arg(base_ref).is_ok()
         && collect_git_z_paths(
             repo_root,
             &["diff", "--name-only", "-z", base_ref, "--"],
@@ -75,40 +55,17 @@ pub(super) fn collect_changed_paths(repo_root: &Path, base_ref: &str) -> Vec<Str
 }
 
 fn collect_git_z_paths(repo_root: &Path, args: &[&str], out: &mut BTreeSet<String>) -> bool {
-    let Ok(output) = Command::new("git")
-        .current_dir(repo_root)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-    else {
+    let Ok(found) = git::nul_paths(repo_root, args) else {
         return false;
     };
-    if !output.status.success() {
-        return false;
-    }
-    for raw in output.stdout.split(|&b| b == 0) {
-        if let Ok(rel) = str::from_utf8(raw)
-            && !rel.is_empty()
-        {
-            out.insert(rel.replace('\\', "/"));
-        }
-    }
+    out.extend(found);
     true
 }
 
 pub(super) fn build_git_ref_graph(repo_root: &Path, base_ref: &str) -> Option<ModuleGraph> {
-    let paths_text = (!base_ref.starts_with('-'))
-        .then(|| {
-            Command::new("git")
-                .current_dir(repo_root)
-                .args(["ls-tree", "-r", "--name-only", base_ref])
-                .output()
-                .ok()
-        })
-        .flatten()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())?;
+    let valid_ref = git::validate_ref_arg(base_ref).ok()?;
+    let paths_text =
+        git::raw_stdout(repo_root, &["ls-tree", "-r", "--name-only", valid_ref]).ok()?;
     let selected: Vec<(String, Option<Language>)> = paths_text
         .lines()
         .filter_map(|rel| {
@@ -122,13 +79,7 @@ pub(super) fn build_git_ref_graph(repo_root: &Path, base_ref: &str) -> Option<Mo
         return Some(ModuleGraph::default());
     }
 
-    let mut child = Command::new("git")
-        .current_dir(repo_root)
-        .args(["cat-file", "--batch"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()?;
+    let mut child = git::spawn_piped(repo_root, &["cat-file", "--batch"]).ok()?;
 
     let mut stdin = child.stdin.take()?;
     let specs: Vec<String> = selected

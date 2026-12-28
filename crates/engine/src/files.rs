@@ -3,12 +3,11 @@
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
-use kiban_core::error::KibanError;
+use kiban_core::{error::KibanError, git};
 
 /// Controls which repository files `kiban check` scans.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -132,29 +131,7 @@ fn git_paths(repo_root: &Path, scope: &FileScope) -> Result<BTreeSet<String>, Ki
 }
 
 fn run_git_z(repo_root: &Path, args: &[&str]) -> Result<BTreeSet<String>, KibanError> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args(args)
-        .output()
-        .map_err(|err| KibanError::subprocess(format!("git {}", args.join(" ")), err))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KibanError::subprocess(
-            format!("git {}", args.join(" ")),
-            format!("{}: {}", output.status, stderr.trim()),
-        ));
-    }
-    let mut paths = BTreeSet::new();
-    for raw in output.stdout.split(|&b| b == 0) {
-        if raw.is_empty() {
-            continue;
-        }
-        if let Ok(rel) = str::from_utf8(raw) {
-            paths.insert(rel.replace('\\', "/"));
-        }
-    }
-    Ok(paths)
+    git::nul_paths(repo_root, args)
 }
 
 fn walk_paths(repo_root: &Path) -> BTreeSet<String> {

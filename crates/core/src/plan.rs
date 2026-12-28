@@ -35,7 +35,7 @@ pub use self::{
     },
     grammars::{
         DEFAULT_GRAMMAR_SYMBOL_PREFIX, DynamicGrammarMode, DynamicGrammarSpec, GrammarLibrarySpec,
-        GrammarsCliOverrides, GrammarsConfig, current_platform_key,
+        GrammarsCliOverrides, GrammarsConfig, GrammarsPatch, current_platform_key,
     },
     health::{
         DEFAULT_HALF_LIFE_DENSITY, DEFAULT_PRIOR_LINES, DEFAULT_PRIOR_RATE, HealthConfig,

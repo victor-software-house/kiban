@@ -6,7 +6,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use kiban_core::{diagnostic::Diagnostic, error::KibanError, plan::Severity};
+use kiban_core::{diagnostic::Diagnostic, error::KibanError, git, plan::Severity};
 
 use super::{
     HOOK_LOCKFILE_RULE, git_raw_stdout, git_stdout, is_all_zero_sha, known_remote_commit,
@@ -339,8 +339,8 @@ fn run_git_in_tree(
     args: &[&str],
     git_env: KeepGitEnv,
 ) -> Result<String, KibanError> {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(tree_dir).stdin(Stdio::null()).args(args);
+    let mut cmd = git::command(tree_dir);
+    cmd.args(args);
     if git_env == KeepGitEnv::Unset {
         cmd.env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
@@ -350,12 +350,7 @@ fn run_git_in_tree(
 }
 
 fn git_empty_tree_hash(repo_root: &Path) -> Result<String, KibanError> {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(repo_root)
-        .stdin(Stdio::null())
-        .args(["hash-object", "-t", "tree", "--stdin"]);
-    let out = run_git_command(&mut cmd, "hash-object")?;
-    Ok(out.trim().to_owned())
+    git::stdout(repo_root, &["hash-object", "-t", "tree", "--stdin"])
 }
 
 fn rev_list_parents(
@@ -489,10 +484,6 @@ impl ScratchDir {
 impl Drop for ScratchDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.dir);
-        let _ = Command::new("git")
-            .current_dir(&self.repo_root)
-            .stdin(Stdio::null())
-            .args(["worktree", "prune"])
-            .output();
+        let _ = git::status_ok(&self.repo_root, &["worktree", "prune"]);
     }
 }

@@ -14,15 +14,16 @@ mod assets;
 pub mod cache;
 pub mod diagnostic;
 pub mod error;
-pub mod fs_path;
 pub mod luau_api;
 pub mod pack;
 pub mod plan;
-pub mod private_io;
+mod sys;
 pub mod trust;
 #[cfg(feature = "yaml")]
 #[cfg_attr(docsrs, doc(cfg(feature = "yaml")))]
 pub mod yaml;
+
+pub use self::sys::{fs_path, git, private_io};
 
 /// Crate version built into the binary.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

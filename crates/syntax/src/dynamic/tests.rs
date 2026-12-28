@@ -63,24 +63,24 @@ fn dynamic_registry_loads_valid_library_with_sha256_and_parses_inline_disables()
     let lib_path = sandbox.compile_fixture(&lib_dir, "sql_grammar.c", "tree_sitter_sql", None);
     let digest = sha256_file_hex(&lib_path).expect("hash compiled library");
 
-    let mut cfg = GrammarsConfig::default();
-    cfg.search_paths = vec!["grammars".to_owned()];
-    cfg.dynamic = BTreeMap::from([(
-        "sql".to_owned(),
-        DynamicGrammarSpec {
-            library: GrammarLibrarySpec::Path(lib_filename("tree_sitter_sql")),
-            symbol: None,
-            extensions: vec!["sql".to_owned()],
-            filenames: Vec::new(),
-            sha256: Some(digest),
-            statement_containers: vec!["program".to_owned()],
-            comment_prefixes: vec!["--".to_owned()],
-            delimiters: vec![",".to_owned(), ";".to_owned()],
-            ignored_nodes: vec!["comment".to_owned()],
-        },
-    )]);
-    cfg.on_missing = AuditLevel::Error;
-    cfg.on_abi_mismatch = AuditLevel::Error;
+    let cfg = GrammarsConfig::default()
+        .with_search_paths(vec!["grammars".to_owned()])
+        .with_dynamic(BTreeMap::from([(
+            "sql".to_owned(),
+            DynamicGrammarSpec {
+                library: GrammarLibrarySpec::Path(lib_filename("tree_sitter_sql")),
+                symbol: None,
+                extensions: vec!["sql".to_owned()],
+                filenames: Vec::new(),
+                sha256: Some(digest),
+                statement_containers: vec!["program".to_owned()],
+                comment_prefixes: vec!["--".to_owned()],
+                delimiters: vec![",".to_owned(), ";".to_owned()],
+                ignored_nodes: vec!["comment".to_owned()],
+            },
+        )]))
+        .with_on_missing(AuditLevel::Error)
+        .with_on_abi_mismatch(AuditLevel::Error);
 
     let report = DynamicGrammarRegistry::load(sandbox.path(), &cfg, DynamicLoadPolicy::Allow);
     assert!(
@@ -147,11 +147,10 @@ fn dynamic_registry_rejects_bad_hash_missing_symbol_bad_abi_and_untrusted_loads(
     let missing_sym_lib =
         sandbox.compile_fixture(sandbox.path(), "missing_sym.c", "missing_sym_sql", None);
 
-    let mut untrusted_cfg = GrammarsConfig::default();
-    untrusted_cfg.dynamic = BTreeMap::from([(
+    let untrusted_cfg = GrammarsConfig::default().with_dynamic(BTreeMap::from([(
         "sql".to_owned(),
         simple_spec(valid_lib.display().to_string(), "sql", None),
-    )]);
+    )]));
     let untrusted = DynamicGrammarRegistry::load(
         sandbox.path(),
         &untrusted_cfg,
@@ -168,11 +167,10 @@ fn dynamic_registry_rejects_bad_hash_missing_symbol_bad_abi_and_untrusted_loads(
         "untrusted load must never execute library constructor"
     );
 
-    let mut bad_hash_cfg = GrammarsConfig::default();
-    bad_hash_cfg.dynamic = BTreeMap::from([(
+    let bad_hash_cfg = GrammarsConfig::default().with_dynamic(BTreeMap::from([(
         "sql".to_owned(),
         simple_spec(valid_lib.display().to_string(), "sql", Some("0".repeat(64))),
-    )]);
+    )]));
     let bad_hash =
         DynamicGrammarRegistry::load(sandbox.path(), &bad_hash_cfg, DynamicLoadPolicy::Allow);
     assert!(bad_hash.registry.is_empty());
@@ -183,23 +181,23 @@ fn dynamic_registry_rejects_bad_hash_missing_symbol_bad_abi_and_untrusted_loads(
         "hash mismatch must block before dlopen runs constructor"
     );
 
-    let mut multi_cfg = GrammarsConfig::default();
-    multi_cfg.dynamic = BTreeMap::from([
-        (
-            "badabi".to_owned(),
-            simple_spec(bad_abi_lib.display().to_string(), "bad", None),
-        ),
-        (
-            "nosym".to_owned(),
-            simple_spec(missing_sym_lib.display().to_string(), "nosym", None),
-        ),
-        (
-            "absent".to_owned(),
-            simple_spec("does_not_exist.so".to_owned(), "abs", None),
-        ),
-    ]);
-    multi_cfg.on_missing = AuditLevel::Warn;
-    multi_cfg.on_abi_mismatch = AuditLevel::Error;
+    let multi_cfg = GrammarsConfig::default()
+        .with_dynamic(BTreeMap::from([
+            (
+                "badabi".to_owned(),
+                simple_spec(bad_abi_lib.display().to_string(), "bad", None),
+            ),
+            (
+                "nosym".to_owned(),
+                simple_spec(missing_sym_lib.display().to_string(), "nosym", None),
+            ),
+            (
+                "absent".to_owned(),
+                simple_spec("does_not_exist.so".to_owned(), "abs", None),
+            ),
+        ]))
+        .with_on_missing(AuditLevel::Warn)
+        .with_on_abi_mismatch(AuditLevel::Error);
 
     let multi = DynamicGrammarRegistry::load(sandbox.path(), &multi_cfg, DynamicLoadPolicy::Allow);
     assert!(multi.registry.is_empty());

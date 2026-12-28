@@ -32,7 +32,6 @@ pub const BUILTIN_PACKS: &[&str] = &[
     "go",
     "strict-gates",
 ];
-
 /// Pack names that enable the `code` group.
 pub const CODE_PACKS: &[&str] = &[
     "@std/core",
@@ -56,7 +55,6 @@ pub const CODE_PACKS: &[&str] = &[
     "swift",
     "go",
 ];
-
 /// Pack names that enable the `rust` group.
 pub const RUST_PACKS: &[&str] = &[
     "@std/rust",
@@ -66,45 +64,17 @@ pub const RUST_PACKS: &[&str] = &[
     "rust-workspace",
     "rust-crate",
 ];
-
 /// Pack names that enable the `shell` group.
-pub const SHELL_PACKS: &[&str] = &[
-    "@std/shell",
-    "shell",
-];
-
+pub const SHELL_PACKS: &[&str] = &["@std/shell", "shell"];
 /// Pack names that enable the `nix` group.
-pub const NIX_PACKS: &[&str] = &[
-    "@std/nix",
-    "nix",
-];
-
+pub const NIX_PACKS: &[&str] = &["@std/nix", "nix"];
 /// Pack names that enable the `swift` group.
-pub const SWIFT_PACKS: &[&str] = &[
-    "@std/swift",
-    "swift",
-];
-
+pub const SWIFT_PACKS: &[&str] = &["@std/swift", "swift"];
 /// Pack names that enable the `luau` group.
-pub const LUAU_PACKS: &[&str] = &[
-    "@std/luau",
-    "luau",
-];
-
+pub const LUAU_PACKS: &[&str] = &["@std/luau", "luau"];
 /// Pack names that enable the `mise` group.
-pub const MISE_PACKS: &[&str] = &[
-    "@std/mise",
-    "mise",
-];
-
+pub const MISE_PACKS: &[&str] = &["@std/mise", "mise"];
 /// Pack names that enable the `openspec` group.
-pub const OPENSPEC_PACKS: &[&str] = &[
-    "@std/openspec",
-    "openspec",
-];
-
+pub const OPENSPEC_PACKS: &[&str] = &["@std/openspec", "openspec"];
 /// Pack names that enable the `strict` group.
-pub const STRICT_PACKS: &[&str] = &[
-    "@std/strict-gates",
-    "strict-gates",
-];
+pub const STRICT_PACKS: &[&str] = &["@std/strict-gates", "strict-gates"];

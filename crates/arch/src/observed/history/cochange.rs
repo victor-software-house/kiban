@@ -4,13 +4,13 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, BufRead, BufReader},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
 };
 
 use blake3::Hasher;
 use globset::{Glob, GlobMatcher};
 use kiban_core::{
     diagnostic::{Diagnostic, RelatedLocation},
+    git,
     plan::{AuditLevel, CoChangeAllowPair, CoChangeConfig, EvidenceStatus, HistoryConfig},
     private_io::{ParentDirPolicy, read_private, write_private_atomic_with_policy},
 };
@@ -492,9 +492,9 @@ fn mine_git_history(
     repo_ignore_patterns: &[String],
 ) -> (CoChangeMap, MineOutcome) {
     let window_arg = config.window_commits.to_string();
-    let Ok(mut child) = Command::new("git")
-        .current_dir(repo_root)
-        .args([
+    let Ok(mut child) = git::spawn_stdout(
+        repo_root,
+        &[
             "-c",
             "core.quotePath=false",
             "log",
@@ -503,11 +503,8 @@ fn mine_git_history(
             "--format=COMMIT:%H",
             "-n",
             &window_arg,
-        ])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
+        ],
+    ) else {
         return (
             CoChangeMap {
                 head_sha: head_sha.to_owned(),
@@ -561,31 +558,13 @@ fn save_cached_map(cache_path: &Path, map: &CoChangeMap) {
 }
 
 fn resolve_head_sha(repo_root: &Path) -> Option<String> {
-    let out = Command::new("git")
-        .current_dir(repo_root)
-        .args(["rev-parse", "--verify", "HEAD"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let sha = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+    let sha = git::stdout(repo_root, &["rev-parse", "--verify", "HEAD"]).ok()?;
     (!sha.is_empty()).then_some(sha)
 }
 
 fn detect_repo_depth(repo_root: &Path) -> RepoDepth {
-    let shallow = Command::new("git")
-        .current_dir(repo_root)
-        .args(["rev-parse", "--is-shallow-repository"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .is_some_and(|text| text.trim() == "true");
+    let shallow = git::stdout(repo_root, &["rev-parse", "--is-shallow-repository"])
+        .is_ok_and(|text| text == "true");
     if shallow { RepoDepth::Shallow } else { RepoDepth::Full }
 }
 

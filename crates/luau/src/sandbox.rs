@@ -20,7 +20,7 @@ use blake3::Hasher;
 use kiban_core::{
     error::KibanError,
     pack::{ExternalPack, PackSource},
-    plan::{AuditLevel, GrammarsConfig, Plan, RuleSpec},
+    plan::{AuditLevel, GrammarsPatch, Plan, RuleSpec},
 };
 use mlua::{Error as LuaError, Lua, RegistryKey, Value, VmState};
 
@@ -95,8 +95,8 @@ impl PlanBuilder {
             apply_configure_task_queue_override(&mut plan.task_queue, &task_ov)?;
         }
         if let Some(grammars_ov) = plan.overrides.remove("grammars") {
-            let parsed = GrammarsConfig::from_json_override(&grammars_ov)?;
-            plan.grammars.merge_from(parsed);
+            plan.grammars
+                .apply_patch(GrammarsPatch::from_json_override(&grammars_ov)?);
         }
         Ok(EvaluatedSandbox {
             lua,

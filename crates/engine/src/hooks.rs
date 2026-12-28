@@ -10,6 +10,7 @@ use std::{
 use kiban_core::{
     diagnostic::Diagnostic,
     error::KibanError,
+    git,
     plan::{Plan, Severity},
 };
 
@@ -227,13 +228,11 @@ pub(super) fn known_remote_commit(repo_root: &Path, remote_sha: &str) -> Option<
     if is_all_zero_sha(remote_sha) {
         return None;
     }
-    let ok = Command::new("git")
-        .current_dir(repo_root)
-        .stdin(Stdio::null())
-        .args(["cat-file", "-e", &format!("{remote_sha}^{{commit}}")])
-        .output()
-        .is_ok_and(|out| out.status.success());
-    ok.then(|| remote_sha.to_owned())
+    git::status_ok(
+        repo_root,
+        &["cat-file", "-e", &format!("{remote_sha}^{{commit}}")],
+    )
+    .then(|| remote_sha.to_owned())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,8 +268,7 @@ fn pushed_rev_list(
 }
 
 pub(super) fn git_stdout(repo_root: &Path, args: &[&str]) -> Result<String, KibanError> {
-    let raw = git_raw_stdout(repo_root, args)?;
-    Ok(raw.trim().to_owned())
+    git::stdout(repo_root, args)
 }
 
 /// Runs `git` in `repo_root` with `args` and returns raw UTF-8 stdout.
@@ -280,21 +278,9 @@ pub(super) fn git_stdout(repo_root: &Path, args: &[&str]) -> Result<String, Kiba
 /// Fails with [`KibanError::Subprocess`] when spawning `git` fails or `git`
 /// exits with a non-zero status.
 pub fn git_raw_stdout(repo_root: &Path, args: &[&str]) -> Result<String, KibanError> {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(repo_root).stdin(Stdio::null()).args(args);
-    run_git_command(&mut cmd, &args.join(" "))
+    git::raw_stdout(repo_root, args)
 }
 
 pub(super) fn run_git_command(cmd: &mut Command, label: &str) -> Result<String, KibanError> {
-    let output = cmd
-        .output()
-        .map_err(|err| KibanError::subprocess(format!("git {label}"), err))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KibanError::subprocess(
-            format!("git {label}"),
-            stderr.trim(),
-        ));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    git::run_command(cmd, label)
 }
