@@ -5,11 +5,10 @@ pub mod footprints;
 pub mod outliers;
 pub mod symmetry;
 
-use std::{borrow::Cow, path::Path};
+use std::path::Path;
 
 use kiban_core::diagnostic::Diagnostic;
 use kiban_index::FileIndexEntry;
-use kiban_syntax::path::is_test_path;
 use serde::{Deserialize, Serialize};
 
 pub use self::{
@@ -49,22 +48,10 @@ pub fn analyze_intent_drift(
     if !config.enabled {
         return DriftReport::default();
     }
-    let scoped: Cow<'_, [FileIndexEntry]> = if config.include_tests {
-        Cow::Borrowed(entries)
-    } else {
-        Cow::Owned(
-            entries
-                .iter()
-                .filter(|entry| !is_test_path(&entry.path))
-                .cloned()
-                .collect(),
-        )
-    };
-    let active_entries = scoped.as_ref();
-    let bags = extract_call_site_bags(repo_root, active_entries);
+    let bags = outliers::extract_call_site_bags_for_config(repo_root, entries, config);
     let outliers = detect_call_site_outliers(&bags, config);
 
-    let footprints = extract_resource_footprints(repo_root, active_entries, config);
+    let footprints = extract_resource_footprints(repo_root, entries, config);
     let resource_clusters = cluster_resource_footprints(&footprints, config);
 
     let mut diagnostics = Vec::new();
@@ -72,7 +59,7 @@ pub fn analyze_intent_drift(
         diagnostics.push(outlier.to_diagnostic(config.severity));
     }
     diagnostics.extend(check_axis_coverage(&resource_clusters, &footprints, config));
-    diagnostics.extend(check_sibling_drift(repo_root, active_entries, config));
+    diagnostics.extend(check_sibling_drift(repo_root, entries, config));
     diagnostics.extend(check_paired_writes(&footprints, config));
     diagnostics.extend(check_cache_symmetry(&footprints, config));
 

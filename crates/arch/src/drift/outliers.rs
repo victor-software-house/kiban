@@ -93,9 +93,27 @@ impl OutlierFinding {
 /// Extracts syntax context bags for every call site in `entries`.
 #[must_use]
 pub fn extract_call_site_bags(repo_root: &Path, entries: &[FileIndexEntry]) -> Vec<CallSiteBag> {
+    let cfg = DriftConfig {
+        include_tests: true,
+        ..DriftConfig::default()
+    };
+    extract_call_site_bags_for_config(repo_root, entries, &cfg)
+}
+
+/// Extracts syntax context bags for `entries`, skipping test files when
+/// `config.include_tests` is `false`.
+#[must_use]
+pub(crate) fn extract_call_site_bags_for_config(
+    repo_root: &Path,
+    entries: &[FileIndexEntry],
+    config: &DriftConfig,
+) -> Vec<CallSiteBag> {
     let mut parser = Parser::new();
     let mut bags = Vec::new();
     for entry in entries {
+        if !config.include_tests && is_test_path(&entry.path) {
+            continue;
+        }
         let Ok(source) = fs::read_to_string(repo_root.join(&entry.path)) else {
             continue;
         };

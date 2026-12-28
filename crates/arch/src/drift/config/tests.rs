@@ -84,6 +84,22 @@ fn from_json_override_rejects_non_object_and_bad_json_shape() {
     };
     assert_eq!(format, "intent_drift override", "parse format label");
     assert!(!detail.is_empty(), "parse detail non-empty");
+
+    let cleared = DriftConfig::from_json_override(&json!({
+        "ignore_callees": {},
+        "custom_resources": {}
+    }))
+    .expect("empty Luau tables must clear list fields");
+    assert!(cleared.ignore_callees.is_empty(), "ignore_callees cleared");
+    assert!(
+        cleared.custom_resources.is_empty(),
+        "custom_resources cleared"
+    );
+
+    assert!(
+        DriftConfig::from_json_override(&json!({"ignore_callees": {"bad": 1}})).is_err(),
+        "non-empty object must still fail list deserialization"
+    );
 }
 
 #[rstest]
