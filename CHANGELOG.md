@@ -1,5 +1,10 @@
 # Changelog
 
+## kiban [0.1.0-rc.5](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.4...v0.1.0-rc.5) - 2026-12-28
+
+- Route Git calls through `kiban_core::git`, use `bok` enum and partial derives, and build pack tables with `quote` ([`eca3b85`](https://github.com/victor-software-house/kiban/commit/eca3b85dfabd9b6fe89c2e7ed0962560358c551e)).
+- Clean old grammar staging dirs from past runs and bump `unixd-os` to `0.1.0-rc.3` ([`2023bc2`](https://github.com/victor-software-house/kiban/commit/2023bc2d883b71447f2d0b96146c20c4228c4d91)).
+
 ## kiban [0.1.0-rc.4](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.3...v0.1.0-rc.4) - 2026-12-28
 
 - Improve clone groups, drift alerts, and preflight caller impact ([`bc891cb`](https://github.com/victor-software-house/kiban/commit/bc891cbb1ce5811bc35328e59e4e9caba2dc2a4e)):
