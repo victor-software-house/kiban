@@ -14,7 +14,7 @@ use std::{
     slice,
 };
 
-use globset::{Glob, GlobMatcher};
+use globset::{Glob, GlobSet, GlobSetBuilder};
 use kiban_core::{
     diagnostic::{Diagnostic, Span},
     error::KibanError,
@@ -389,9 +389,13 @@ fn apply_diagnostic_baseline_caps(
     kept
 }
 
-/// Expands literal paths and glob patterns relative to `repo_root`, returning
-/// matched `(absolute_path, display_path)` pairs and patterns with zero
-/// matches.
+const DEFAULT_SKIPPED_WALK_DIRS: &[&str] = &[".git", "target", "node_modules", ".pm"];
+
+/// Expands paths and globs under `repo_root`.
+///
+/// Each glob starts at its fixed dir prefix so `target/scip/*.scip` scans only
+/// `target/scip`. Repo-wide globs skip `.git`, `target`, `node_modules`, and
+/// `.pm`. Globs that share a root run in one `GlobSet` walk.
 ///
 /// # Errors
 ///
@@ -400,26 +404,20 @@ pub fn expand_artifact_patterns(
     repo_root: &Path,
     patterns: &[String],
 ) -> Result<ExpandedArtifacts, KibanError> {
-    let mut matched = Vec::new();
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut missing = Vec::new();
+    let mut per_pattern_hits: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); patterns.len()];
+    let mut glob_groups: BTreeMap<PathBuf, Vec<(usize, Glob)>> = BTreeMap::new();
 
-    for raw in patterns {
+    for (idx, raw) in patterns.iter().enumerate() {
         if has_glob_meta(raw) {
-            let glob_matcher = Glob::new(raw)
-                .map_err(|err| KibanError::invalid_pattern("artifact glob", raw, err))?
-                .compile_matcher();
-            let mut glob_hits: BTreeMap<String, PathBuf> = BTreeMap::new();
-            walk_matching_files(repo_root, repo_root, &glob_matcher, &mut glob_hits);
-            if glob_hits.is_empty() {
-                missing.push(raw.clone());
+            let glob = Glob::new(raw)
+                .map_err(|err| KibanError::invalid_pattern("artifact glob", raw, err))?;
+            let prefix = literal_glob_prefix(raw);
+            let walk_root = if prefix.as_os_str().is_empty() {
+                repo_root.to_path_buf()
             } else {
-                for (rel, abs) in glob_hits {
-                    if seen.insert(abs.to_string_lossy().into_owned()) {
-                        matched.push((abs, rel));
-                    }
-                }
-            }
+                repo_root.join(prefix)
+            };
+            glob_groups.entry(walk_root).or_default().push((idx, glob));
         } else {
             let candidate = Path::new(raw);
             let abs = if candidate.is_absolute() {
@@ -427,12 +425,47 @@ pub fn expand_artifact_patterns(
             } else {
                 repo_root.join(candidate)
             };
-            if abs.is_file() {
-                if seen.insert(abs.to_string_lossy().into_owned()) {
-                    matched.push((abs, raw.replace('\\', "/")));
+            if abs.is_file()
+                && let Some(slot) = per_pattern_hits.get_mut(idx)
+            {
+                slot.push((abs, raw.replace('\\', "/")));
+            }
+        }
+    }
+
+    for (walk_root, group) in glob_groups {
+        if !walk_root.is_dir() {
+            continue;
+        }
+        let mut builder = GlobSetBuilder::new();
+        for (_, glob) in &group {
+            builder.add(glob.clone());
+        }
+        let glob_set = builder
+            .build()
+            .map_err(|err| KibanError::invalid_pattern("artifact glob set", "*", err))?;
+        let mut group_hits: Vec<BTreeMap<String, PathBuf>> = vec![BTreeMap::new(); group.len()];
+        walk_matching_globset(repo_root, &walk_root, &glob_set, &mut group_hits);
+        for ((pat_idx, _), hits) in group.into_iter().zip(group_hits) {
+            if let Some(slot) = per_pattern_hits.get_mut(pat_idx) {
+                for (rel, abs) in hits {
+                    slot.push((abs, rel));
                 }
-            } else {
-                missing.push(raw.clone());
+            }
+        }
+    }
+
+    let mut matched = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut missing = Vec::new();
+    for (raw, hits) in patterns.iter().zip(per_pattern_hits) {
+        if hits.is_empty() {
+            missing.push(raw.clone());
+        } else {
+            for (abs, rel) in hits {
+                if seen.insert(abs.to_string_lossy().into_owned()) {
+                    matched.push((abs, rel));
+                }
             }
         }
     }
@@ -440,33 +473,52 @@ pub fn expand_artifact_patterns(
     Ok(ExpandedArtifacts { matched, missing })
 }
 
-fn walk_matching_files(
+fn literal_glob_prefix(raw: &str) -> PathBuf {
+    let mut prefix = PathBuf::new();
+    for segment in raw.split(['/', '\\']) {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if has_glob_meta(segment) {
+            break;
+        }
+        prefix.push(segment);
+    }
+    prefix
+}
+
+fn walk_matching_globset(
     repo_root: &Path,
     dir: &Path,
-    matcher: &GlobMatcher,
-    out: &mut BTreeMap<String, PathBuf>,
+    glob_set: &GlobSet,
+    group_hits: &mut [BTreeMap<String, PathBuf>],
 ) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        if entry.file_name() == ".git" {
-            continue;
-        }
         let path = entry.path();
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
         if file_type.is_dir() {
-            walk_matching_files(repo_root, &path, matcher, out);
+            let is_skipped = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| DEFAULT_SKIPPED_WALK_DIRS.contains(&name));
+            if !is_skipped {
+                walk_matching_globset(repo_root, &path, glob_set, group_hits);
+            }
         } else if file_type.is_file() {
             let rel = path
                 .strip_prefix(repo_root)
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            if matcher.is_match(&rel) {
-                out.insert(rel, path);
+            for matched_idx in glob_set.matches(&rel) {
+                if let Some(slot) = group_hits.get_mut(matched_idx) {
+                    slot.insert(rel.clone(), path.clone());
+                }
             }
         }
     }

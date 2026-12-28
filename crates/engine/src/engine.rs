@@ -11,6 +11,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::Read,
+    mem,
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -94,6 +95,7 @@ fn aggregate_outcomes(
             diagnostics: Vec::new(),
             rule_timings_micros: BTreeMap::new(),
             artifacts: None,
+            loaded_artifacts: None,
         },
         cache_state: CacheState::Clean,
         live_paths: BTreeSet::new(),
@@ -354,20 +356,22 @@ fn run_workspace_checks(
         } else {
             EvidenceRequirement::FromPolicy
         };
-        let loaded = load_all_artifacts(
+        let mut loaded = load_all_artifacts(
             repo_root,
             &artifacts_cfg,
             &ignore_cfg,
             disable_cfg,
             requirement,
         )?;
+        let loaded_diags = mem::take(&mut loaded.diagnostics);
         collect_selected_diagnostics(
             &mut pass.report.diagnostics,
-            loaded.diagnostics,
+            loaded_diags,
             plan,
             &options.selectors,
         );
-        pass.report.artifacts = Some(loaded.summary);
+        pass.report.artifacts = Some(loaded.summary.clone());
+        pass.report.loaded_artifacts = Some(Box::new(loaded));
     }
     Ok(())
 }

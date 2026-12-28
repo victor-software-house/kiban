@@ -254,11 +254,12 @@ pub(crate) enum CheckDiffTarget<'a> {
 }
 
 /// Options forwarded from `kiban check` into [`run_arch_for_check`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct ArchCheckOptions<'a> {
     pub(crate) diff_target: CheckDiffTarget<'a>,
     pub(crate) history: HistoryCliOverrides,
     pub(crate) artifacts_override: Option<&'a ArtifactsCliOverrides>,
+    pub(crate) preloaded_artifacts: Option<&'a ArtifactLoadOutcome>,
     pub(crate) evidence_policy: EvidencePolicy,
 }
 
@@ -338,14 +339,15 @@ pub(crate) fn run_arch_for_check(
 
     let needs_entries =
         has_explicit_arch_cfg || has_diff_ref || arch_cfg.history.migrations.enabled;
-    let artifact_load = if needs_entries {
+    let loaded_here = if opts.preloaded_artifacts.is_none() && needs_entries {
         load_arch_artifacts(repo_root, plan, opts.artifacts_override)?
     } else {
         None
     };
+    let artifact_load = opts.preloaded_artifacts.or(loaded_here.as_ref());
 
     let entries = if needs_entries {
-        load_entries_with_overlay(repo_root, plan, artifact_load.as_ref())?
+        load_entries_with_overlay(repo_root, plan, artifact_load)?
     } else {
         Vec::new()
     };
@@ -353,7 +355,7 @@ pub(crate) fn run_arch_for_check(
     let mut cache = StubEdgeCache::default();
     let diff_inputs = load_diff_inputs(repo_root, diff_ref);
     let diff_ctx = diff_inputs.as_context();
-    let artifact_ctx = build_artifact_context(artifact_load.as_ref());
+    let artifact_ctx = build_artifact_context(artifact_load);
 
     let arch_report = run_architecture_audit_with_artifacts(
         repo_root,

@@ -17,8 +17,8 @@ use serde_json::Value;
 
 pub use self::{
     artifacts::{
-        ArtifactsCliOverrides, ArtifactsConfig, CompilerJsonFormat, CompilerJsonMapping,
-        CompilerJsonSpec, DEFAULT_MAX_ARTIFACT_BYTES,
+        ArtifactsCliOverrides, ArtifactsConfig, ArtifactsLayer, CompilerJsonFormat,
+        CompilerJsonMapping, CompilerJsonSpec, DEFAULT_MAX_ARTIFACT_BYTES,
     },
     baseline::{
         BaselineMatchTier, BaselineRow, DEFAULT_CONTEXT_WEIGHT, DEFAULT_DICE_LCS_FLOOR,
@@ -295,8 +295,8 @@ pub struct Plan {
     #[serde(default)]
     pub suppressions: SuppressionsConfig,
     /// Offline artifact settings (`artifacts { ... }`).
-    #[serde(default, skip_serializing_if = "ArtifactsConfig::is_default")]
-    pub artifacts: ArtifactsConfig,
+    #[serde(default, skip_serializing_if = "ArtifactsLayer::is_empty")]
+    pub artifacts: ArtifactsLayer,
     /// Enabled pack references (`@std/...`, etc.).
     pub packs: Vec<String>,
     /// Disabled rule or check IDs.
@@ -407,12 +407,11 @@ impl Plan {
     /// be parsed or when any mapping or byte cap is invalid.
     pub fn resolve_artifacts(&self) -> Result<ArtifactsConfig, KibanError> {
         let mut merged = match self.overrides.get("artifacts") {
-            Some(val) => ArtifactsConfig::from_json(val)?,
-            None => ArtifactsConfig::default(),
+            Some(val) => ArtifactsLayer::from_json(val)?,
+            None => ArtifactsLayer::default(),
         };
         merged.merge_from(&self.artifacts);
-        merged.validate()?;
-        Ok(merged)
+        merged.resolve()
     }
 
     /// Returns active callback-backed checks for `host_os` excluding disabled

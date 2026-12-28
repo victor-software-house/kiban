@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use self::fixture::TestDir;
 use super::{
-    ARTIFACT_EVIDENCE_RULE, EvidenceRequirement, MISSING_ARTIFACT_RULE, load_all_artifacts,
-    parse_compiler_json_str,
+    ARTIFACT_EVIDENCE_RULE, EvidenceRequirement, MISSING_ARTIFACT_RULE, expand_artifact_patterns,
+    load_all_artifacts, parse_compiler_json_str,
 };
 
 #[test]
@@ -278,5 +278,39 @@ fn missing_artifact_emits_notice_and_fails_require_evidence() {
                 && d.path == "index.scip"
         }),
         "require_evidence emits coverage-gap error naming index.scip"
+    );
+}
+
+#[test]
+fn expand_artifact_patterns_roots_globs_at_literal_prefix_and_skips_heavy_dirs() {
+    let dir = TestDir::new();
+    dir.write_str("target/scip/app.scip", "scip");
+    dir.write_str("target/debug/ignored.scip", "ignored");
+    dir.write_str("node_modules/pkg/ignored.scip", "ignored");
+    dir.write_str("reports/a.scip", "a");
+    dir.write_str("reports/b.json", "[]");
+
+    let patterns = vec![
+        "target/scip/*.scip".to_owned(),
+        "**/*.scip".to_owned(),
+        "reports/*.json".to_owned(),
+        "reports/*.missing".to_owned(),
+    ];
+    let expanded = expand_artifact_patterns(dir.path(), &patterns).expect("expand globs");
+    let rels: Vec<&str> = expanded
+        .matched
+        .iter()
+        .map(|(_, rel)| rel.as_str())
+        .collect();
+
+    assert_eq!(
+        rels,
+        vec!["target/scip/app.scip", "reports/a.scip", "reports/b.json"],
+        "literal prefix finds target/scip/*.scip while repo-wide glob skips target/debug and node_modules"
+    );
+    assert_eq!(
+        expanded.missing,
+        vec!["reports/*.missing".to_owned()],
+        "unmatched sibling glob in shared walk root reported missing"
     );
 }

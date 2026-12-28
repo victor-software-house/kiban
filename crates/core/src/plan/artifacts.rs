@@ -305,63 +305,185 @@ impl ArtifactsConfig {
     ///
     /// Returns [`KibanError`] on unknown keys or invalid field values.
     pub fn from_json(val: &Value) -> Result<Self, KibanError> {
+        Ok(ArtifactsLayer::from_json(val)?.into_config())
+    }
+}
+
+/// Partial `artifacts { ... }` or `configure "artifacts" { ... }` layer that
+/// preserves explicit field presence so later blocks can reset scalars back to
+/// their default values while still appending list entries.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+pub struct ArtifactsLayer {
+    /// Appended `index.scip` paths or globs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scip: Vec<String>,
+    /// Appended lookup table paths or globs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lookup_tables: Vec<String>,
+    /// Appended compiler JSON diagnostic log specs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compiler_json: Vec<CompilerJsonSpec>,
+    /// Explicit stale-artifact policy override, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_stale: Option<AuditLevel>,
+    /// Explicit missing-artifact policy override, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_missing: Option<AuditLevel>,
+    /// Explicit maximum artifact size cap override, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_artifact_bytes: Option<u64>,
+    /// Explicit hashless-document trust override, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust_unverified_hashes: Option<bool>,
+}
+
+impl ArtifactsLayer {
+    /// Returns `true` when no artifact lists or explicit scalar overrides are
+    /// set in this layer.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.scip.is_empty()
+            && self.lookup_tables.is_empty()
+            && self.compiler_json.is_empty()
+            && self.on_stale.is_none()
+            && self.on_missing.is_none()
+            && self.max_artifact_bytes.is_none()
+            && self.trust_unverified_hashes.is_none()
+    }
+
+    /// Parses an [`ArtifactsLayer`] from a JSON table, recording only keys
+    /// explicitly present in the input.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] on unknown keys or invalid field values.
+    pub fn from_json(val: &Value) -> Result<Self, KibanError> {
         let map = val
             .as_object()
             .ok_or_else(|| KibanError::parse("artifacts override", "expected a table"))?;
-        let mut cfg = Self::default();
+        let mut layer = Self::default();
         for (key, entry) in map {
             match key.as_str() {
-                "scip" => cfg.scip = parse_json_str_list("artifacts.scip", entry)?,
+                "scip" => layer.scip = parse_json_str_list("artifacts.scip", entry)?,
                 "lookup_tables" => {
-                    cfg.lookup_tables = parse_json_str_list("artifacts.lookup_tables", entry)?;
+                    layer.lookup_tables = parse_json_str_list("artifacts.lookup_tables", entry)?;
                 }
-                "compiler_json" => cfg.compiler_json = parse_json_compiler_list(entry)?,
-                "on_stale" => cfg.on_stale = parse_json_audit("artifacts.on_stale", entry)?,
-                "on_missing" => cfg.on_missing = parse_json_audit("artifacts.on_missing", entry)?,
+                "compiler_json" => layer.compiler_json = parse_json_compiler_list(entry)?,
+                "on_stale" => {
+                    layer.on_stale = Some(parse_json_audit("artifacts.on_stale", entry)?);
+                }
+                "on_missing" => {
+                    layer.on_missing = Some(parse_json_audit("artifacts.on_missing", entry)?);
+                }
                 "max_artifact_bytes" => {
-                    cfg.max_artifact_bytes = entry.as_u64().ok_or_else(|| {
+                    let cap = entry.as_u64().ok_or_else(|| {
                         KibanError::invalid_option(
                             "artifacts",
                             "max_artifact_bytes",
                             "expected non-negative integer",
                         )
                     })?;
+                    layer.max_artifact_bytes = Some(cap);
                 }
                 "trust_unverified_hashes" => {
-                    cfg.trust_unverified_hashes = entry.as_bool().ok_or_else(|| {
+                    let trust = entry.as_bool().ok_or_else(|| {
                         KibanError::invalid_option(
                             "artifacts",
                             "trust_unverified_hashes",
                             "expected boolean",
                         )
                     })?;
+                    layer.trust_unverified_hashes = Some(trust);
                 }
                 other => return Err(KibanError::unknown_option("artifacts", other)),
             }
         }
-        Ok(cfg)
+        Ok(layer)
     }
 
-    /// Merges explicit fields from `other` into `self` (used when combining
-    /// `configure "artifacts"` with `artifacts { ... }`).
+    /// Merges `other` onto `self`: lists append in declaration order while any
+    /// explicitly present scalar field in `other` overwrites `self` (including
+    /// explicit resets back to default values).
     pub fn merge_from(&mut self, other: &Self) {
         self.scip.extend(other.scip.iter().cloned());
         self.lookup_tables
             .extend(other.lookup_tables.iter().cloned());
         self.compiler_json
             .extend(other.compiler_json.iter().cloned());
-        if other.on_stale != AuditLevel::default() {
-            self.on_stale = other.on_stale;
+        if let Some(level) = other.on_stale {
+            self.on_stale = Some(level);
         }
-        if other.on_missing != AuditLevel::default() {
-            self.on_missing = other.on_missing;
+        if let Some(level) = other.on_missing {
+            self.on_missing = Some(level);
         }
-        if other.max_artifact_bytes != DEFAULT_MAX_ARTIFACT_BYTES {
-            self.max_artifact_bytes = other.max_artifact_bytes;
+        if let Some(cap) = other.max_artifact_bytes {
+            self.max_artifact_bytes = Some(cap);
         }
-        if other.trust_unverified_hashes {
-            self.trust_unverified_hashes = true;
+        if let Some(trust) = other.trust_unverified_hashes {
+            self.trust_unverified_hashes = Some(trust);
         }
+    }
+
+    /// Validates any explicitly configured byte cap and compiler JSON specs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when `max_artifact_bytes` is `Some(0)` or any
+    /// compiler JSON spec is invalid.
+    pub fn validate(&self) -> Result<(), KibanError> {
+        if self.max_artifact_bytes == Some(0) {
+            return Err(KibanError::out_of_range(
+                "artifacts.max_artifact_bytes",
+                0,
+                "must be at least 1 byte",
+            ));
+        }
+        for spec in &self.compiler_json {
+            spec.validate()?;
+        }
+        Ok(())
+    }
+
+    /// Applies this layer onto `cfg`, appending list entries and overwriting
+    /// any explicitly set scalar field.
+    pub fn apply_to(&self, cfg: &mut ArtifactsConfig) {
+        cfg.scip.extend(self.scip.iter().cloned());
+        cfg.lookup_tables.extend(self.lookup_tables.iter().cloned());
+        cfg.compiler_json.extend(self.compiler_json.iter().cloned());
+        if let Some(level) = self.on_stale {
+            cfg.on_stale = level;
+        }
+        if let Some(level) = self.on_missing {
+            cfg.on_missing = level;
+        }
+        if let Some(cap) = self.max_artifact_bytes {
+            cfg.max_artifact_bytes = cap;
+        }
+        if let Some(trust) = self.trust_unverified_hashes {
+            cfg.trust_unverified_hashes = trust;
+        }
+    }
+
+    /// Resolves this layer over [`ArtifactsConfig`] defaults without running
+    /// validation.
+    #[must_use]
+    pub fn into_config(self) -> ArtifactsConfig {
+        let mut cfg = ArtifactsConfig::default();
+        self.apply_to(&mut cfg);
+        cfg
+    }
+
+    /// Resolves this layer over defaults and validates the resulting
+    /// [`ArtifactsConfig`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when byte caps or compiler JSON mappings are
+    /// invalid.
+    pub fn resolve(self) -> Result<ArtifactsConfig, KibanError> {
+        let cfg = self.into_config();
+        cfg.validate()?;
+        Ok(cfg)
     }
 }
 

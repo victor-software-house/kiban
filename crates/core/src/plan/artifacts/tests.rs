@@ -4,8 +4,8 @@ use rstest::rstest;
 use serde_json::json;
 
 use super::{
-    ArtifactsCliOverrides, ArtifactsConfig, CompilerJsonFormat, CompilerJsonMapping,
-    CompilerJsonSpec, DEFAULT_MAX_ARTIFACT_BYTES,
+    ArtifactsCliOverrides, ArtifactsConfig, ArtifactsLayer, CompilerJsonFormat,
+    CompilerJsonMapping, CompilerJsonSpec, DEFAULT_MAX_ARTIFACT_BYTES,
 };
 use crate::{
     error::KibanError,
@@ -215,5 +215,54 @@ fn plan_resolve_artifacts_merges_override_and_cli_wins() {
         with_cli.on_missing,
         AuditLevel::Ignore,
         "CLI on_missing overrides config"
+    );
+}
+
+#[test]
+fn later_artifacts_layer_can_explicitly_reset_scalars_back_to_defaults() {
+    let mut plan = Plan::default();
+    plan.overrides.insert(
+        "artifacts".to_owned(),
+        json!({
+            "scip": ["first.scip"],
+            "on_stale": "error",
+            "on_missing": "ignore",
+            "max_artifact_bytes": 1024,
+            "trust_unverified_hashes": true
+        }),
+    );
+    let reset_layer = ArtifactsLayer::from_json(&json!({
+        "scip": ["second.scip"],
+        "on_stale": "warn",
+        "on_missing": "warn",
+        "max_artifact_bytes": DEFAULT_MAX_ARTIFACT_BYTES,
+        "trust_unverified_hashes": false
+    }))
+    .expect("parse reset layer");
+    plan.artifacts.merge_from(&reset_layer);
+
+    let resolved = plan.resolve_artifacts().expect("resolve reset artifacts");
+    assert_eq!(
+        resolved.scip,
+        vec!["first.scip", "second.scip"],
+        "lists append across layers"
+    );
+    assert_eq!(
+        resolved.on_stale,
+        AuditLevel::Warn,
+        "explicit warn resets earlier error"
+    );
+    assert_eq!(
+        resolved.on_missing,
+        AuditLevel::Warn,
+        "explicit warn resets earlier ignore"
+    );
+    assert_eq!(
+        resolved.max_artifact_bytes, DEFAULT_MAX_ARTIFACT_BYTES,
+        "explicit default cap resets earlier 1024"
+    );
+    assert!(
+        !resolved.trust_unverified_hashes,
+        "explicit false resets earlier true"
     );
 }

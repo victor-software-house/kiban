@@ -137,13 +137,16 @@ pub(super) fn run_check_cmd(
     )?;
 
     let diff_target = resolve_diff_target(&options, &plan);
+    let preloaded_artifacts = report.loaded_artifacts.take();
     let arch_opts = ArchCheckOptions {
         diff_target,
         history: history_overrides,
         artifacts_override: artifacts_override.as_ref(),
+        preloaded_artifacts: preloaded_artifacts.as_deref(),
         evidence_policy,
     };
     run_arch_for_check(&repo_root, &plan, &selectors, &arch_opts, &mut report)?;
+    report.loaded_artifacts = preloaded_artifacts;
     enrich_check_report(&repo_root, &plan, args.lsp, &mut report)?;
 
     Ok(CliOutput::Check(CheckOutcome {

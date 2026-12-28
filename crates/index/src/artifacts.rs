@@ -87,7 +87,7 @@ pub struct ArtifactOverlay {
     pub reference_to_files: BTreeMap<u64, BTreeSet<String>>,
     /// Exact `(subtype, supertype)` pairs from symbol edges.
     pub subtype_edges: Vec<(String, String)>,
-    /// Exact `(from_file, symbol_name)` cross-file refs.
+    /// Exact `(from_file, symbol_id)` refs recorded from fresh docs.
     pub reference_edges: Vec<(String, String)>,
     /// Stale docs skipped by disk checks.
     pub stale_notices: Vec<StaleDocumentNotice>,
@@ -256,10 +256,8 @@ impl ArtifactOverlay {
                     &mut entry.referenced_symbols,
                     &mut self.reference_to_files,
                 );
-                if !short.is_empty() {
-                    self.reference_edges
-                        .push((rel_path.clone(), short.to_owned()));
-                }
+                self.reference_edges
+                    .push((rel_path.clone(), occ.symbol.clone()));
             }
         }
 

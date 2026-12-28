@@ -19,7 +19,9 @@ use kiban_core::{
     diagnostic::{Diagnostic, Span},
     plan::EditPlan,
 };
-use kiban_index::{ArtifactOverlay, FileIndexEntry, IndexedSymbol, SymbolRole};
+use kiban_index::{
+    ArtifactOverlay, FileIndexEntry, IndexedSymbol, SymbolRole, extract_short_symbol_name,
+};
 use kiban_syntax::path::is_test_path;
 use serde::{Deserialize, Serialize};
 
@@ -357,7 +359,7 @@ impl<'a> SymbolGraph<'a> {
 
         let mut adj = build_symbol_adj(entries, &file_sources, &nodes, &by_name, &by_path);
         if let Some(ov) = overlay {
-            apply_overlay_reference_edges(ov, &by_name, &by_path, &mut adj);
+            apply_overlay_reference_edges(ov, &nodes, &by_path, &mut adj);
         }
 
         Self {
@@ -372,23 +374,59 @@ impl<'a> SymbolGraph<'a> {
 
 fn apply_overlay_reference_edges(
     overlay: &ArtifactOverlay,
-    by_name: &BTreeMap<String, Vec<usize>>,
+    nodes: &[SymbolNode<'_>],
     by_path: &BTreeMap<String, Vec<usize>>,
     adj: &mut [Vec<usize>],
 ) {
-    for (ref_file, target_name) in &overlay.reference_edges {
-        let (Some(callers), Some(targets)) = (by_path.get(ref_file), by_name.get(target_name))
-        else {
+    let unique_refs: BTreeSet<(&str, &str)> = overlay
+        .reference_edges
+        .iter()
+        .map(|(ref_file, symbol_id)| (ref_file.as_str(), symbol_id.as_str()))
+        .collect();
+    let mut touched_callers = BTreeSet::new();
+
+    for (ref_file, symbol_id) in unique_refs {
+        let Some(callers) = by_path.get(ref_file) else {
             continue;
         };
-        for &caller_id in callers {
-            if let Some(edges) = adj.get_mut(caller_id) {
-                for &target_id in targets {
-                    if target_id != caller_id {
-                        edges.push(target_id);
+        let short_name = extract_short_symbol_name(symbol_id);
+        let defining_files = overlay.files_for_symbol(symbol_id);
+        if short_name.is_empty() || defining_files.is_empty() {
+            continue;
+        }
+        let mut targets = Vec::new();
+        for def_file in defining_files {
+            if def_file == ref_file {
+                continue;
+            }
+            if let Some(def_nodes) = by_path.get(def_file) {
+                for &target_id in def_nodes {
+                    if nodes
+                        .get(target_id)
+                        .is_some_and(|node| node.symbol.name == short_name)
+                    {
+                        targets.push(target_id);
                     }
                 }
             }
+        }
+        if targets.is_empty() {
+            continue;
+        }
+        targets.sort_unstable();
+        targets.dedup();
+        for &caller_id in callers {
+            if let Some(edges) = adj.get_mut(caller_id) {
+                edges.extend(targets.iter().copied().filter(|&tid| tid != caller_id));
+                touched_callers.insert(caller_id);
+            }
+        }
+    }
+
+    for caller_id in touched_callers {
+        if let Some(edges) = adj.get_mut(caller_id) {
+            edges.sort_unstable();
+            edges.dedup();
         }
     }
 }

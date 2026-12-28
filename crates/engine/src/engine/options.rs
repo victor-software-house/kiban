@@ -11,7 +11,9 @@ use kiban_core::{
 use serde::Serialize;
 
 use crate::{
-    artifacts::ArtifactIngestionSummary, checks::Selector, files::FileScope,
+    artifacts::{ArtifactIngestionSummary, ArtifactLoadOutcome},
+    checks::Selector,
+    files::FileScope,
     suppressions::RatchetMode,
 };
 
@@ -95,6 +97,10 @@ pub struct CheckReport {
     /// Summary of loaded offline artifacts, when configured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<ArtifactIngestionSummary>,
+    /// Loaded offline artifact overlay reused by `kiban arch` during
+    /// `kiban check` without re-reading or re-hashing files from disk.
+    #[serde(skip)]
+    pub loaded_artifacts: Option<Box<ArtifactLoadOutcome>>,
 }
 
 impl CheckReport {

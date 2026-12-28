@@ -75,6 +75,40 @@ fn empty_repo_keeps_default_artifacts_config() {
     assert!(!cfg.trust_unverified_hashes, "default trust false");
 }
 
+#[test]
+fn later_artifacts_block_resets_scalars_to_defaults_while_appending_lists() {
+    assert_eq!(DEFAULT_MAX_ARTIFACT_BYTES, 134_217_728);
+    let luau = indoc! {r#"
+        artifacts {
+          scip = "a.scip",
+          on_stale = "error",
+          on_missing = "ignore",
+          max_artifact_bytes = 1024,
+          trust_unverified_hashes = true,
+        }
+        artifacts {
+          scip = "b.scip",
+          on_stale = "warn",
+          on_missing = "warn",
+          max_artifact_bytes = 134217728,
+          trust_unverified_hashes = false,
+        }
+    "#};
+    let plan = eval_luau("reset", luau).expect("valid multi-block artifacts");
+    let cfg = plan.resolve_artifacts().expect("resolved artifacts");
+    assert_eq!(cfg.scip, vec!["a.scip", "b.scip"], "lists append");
+    assert_eq!(cfg.on_stale, AuditLevel::Warn, "on_stale reset to warn");
+    assert_eq!(cfg.on_missing, AuditLevel::Warn, "on_missing reset to warn");
+    assert_eq!(
+        cfg.max_artifact_bytes, DEFAULT_MAX_ARTIFACT_BYTES,
+        "byte cap reset to default"
+    );
+    assert!(
+        !cfg.trust_unverified_hashes,
+        "trust_unverified_hashes reset to false"
+    );
+}
+
 #[rstest]
 #[case::custom_without_mapping(
     "missing_map",
