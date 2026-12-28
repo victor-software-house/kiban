@@ -1,10 +1,16 @@
 //! Lazy `extract-to-file` code actions for `kiban lsp`.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
-use kiban_core::plan::Plan;
-use kiban_engine::extract_file::decls_in_byte_range;
-use kiban_syntax::lang::Language;
+use kiban_arch::{ArchConfig, simulate_extract_boundaries};
+use kiban_core::plan::{BoundaryEnforcement, EditPlan, ExtractToFileConfig, Plan};
+use kiban_engine::extract_file::{ExtractFileRequest, decls_in_byte_range, plan_extract_to_file};
+use kiban_index::WorkspaceIndex;
+use kiban_syntax::lang::{Language, LanguageId};
 use lsp_server::{Request, Response};
 
 use super::{
@@ -13,12 +19,12 @@ use super::{
         resolve_code_action,
     },
     proto::{
-        CODE_ACTION_KIND_ORGANIZE_IMPORTS, CODE_ACTION_KIND_REFACTOR_EXTRACT, CodeAction,
-        CodeActionParams, CodeActionResolveToken, Range, Uri,
+        CODE_ACTION_KIND_ORGANIZE_IMPORTS, CODE_ACTION_KIND_REFACTOR_EXTRACT,
+        ClientFileCreateSupport, CodeAction, CodeActionParams, CodeActionResolveToken, Range, Uri,
+        WorkspaceEdit,
     },
     session::OpenDocument,
 };
-use crate::commands::refactor::execute_extract_file_plan;
 
 const INVALID_PARAMS: i32 = -32602;
 const INTERNAL_ERROR: i32 = -32603;
@@ -28,6 +34,7 @@ pub(super) fn handle_code_action_request(
     repo_root: &Path,
     plan: &Plan,
     documents: &BTreeMap<String, OpenDocument>,
+    file_create_support: ClientFileCreateSupport,
     req: Request,
 ) -> Response {
     let params: CodeActionParams = match serde_json::from_value(req.params) {
@@ -38,15 +45,16 @@ pub(super) fn handle_code_action_request(
     };
     let organize_cfg = plan.resolve_imports_config().map_or_default(|c| c.organize);
     let only = params.context.only.as_deref();
-    let wants_extract = only.is_none_or(|kinds| {
-        kinds.is_empty()
-            || kinds.iter().any(|kind| {
-                kind == CODE_ACTION_KIND_REFACTOR_EXTRACT
-                    || kind == "refactor"
-                    || kind.starts_with("refactor.extract.")
-                    || kind.is_empty()
-            })
-    });
+    let wants_extract = file_create_support == ClientFileCreateSupport::Supported
+        && only.is_none_or(|kinds| {
+            kinds.is_empty()
+                || kinds.iter().any(|kind| {
+                    kind == CODE_ACTION_KIND_REFACTOR_EXTRACT
+                        || kind == "refactor"
+                        || kind.starts_with("refactor.extract.")
+                        || kind.is_empty()
+                })
+        });
     let key = params.text_document.uri.as_str();
     let actions = documents.get(key).map_or_else(Vec::new, |doc| {
         let view = CodeActionDoc {
@@ -78,6 +86,8 @@ pub(super) fn handle_code_action_resolve_request(
     repo_root: &Path,
     plan: &Plan,
     documents: &BTreeMap<String, OpenDocument>,
+    workspace_index: &WorkspaceIndex,
+    file_create_support: ClientFileCreateSupport,
     req: Request,
 ) -> Response {
     let action: CodeAction = match serde_json::from_value(req.params) {
@@ -146,14 +156,18 @@ pub(super) fn handle_code_action_resolve_request(
                     .map(|d| (d.rel_path.clone(), d.text.clone()))
                     .collect();
                 resolve_extract_action(
-                    repo_root,
-                    plan,
-                    &open_buffers,
-                    &doc.text,
-                    &rel_path,
+                    &ExtractResolveInput {
+                        repo_root,
+                        plan,
+                        workspace_index,
+                        open_buffers: &open_buffers,
+                        source: &doc.text,
+                        rel_path: &rel_path,
+                        target_path: &target_path,
+                        expected_content_hash: &expected_content_hash,
+                        file_create_support,
+                    },
                     &symbols,
-                    &target_path,
-                    &expected_content_hash,
                     action.clone(),
                 )
             },
@@ -213,56 +227,235 @@ pub(super) fn extract_to_file_actions(
         .collect()
 }
 
-/// Resolves one lazy `extract-to-file` action into a multi-file
-/// `WorkspaceEdit`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal LSP codeAction/resolve handler forwarding resolved token fields"
-)]
-pub(super) fn resolve_extract_action(
-    repo_root: &Path,
-    plan: &Plan,
-    open_buffers: &BTreeMap<String, String>,
-    source: &str,
-    rel_path: &str,
+struct ExtractResolveInput<'a> {
+    repo_root: &'a Path,
+    plan: &'a Plan,
+    workspace_index: &'a WorkspaceIndex,
+    open_buffers: &'a BTreeMap<String, String>,
+    source: &'a str,
+    rel_path: &'a str,
+    target_path: &'a str,
+    expected_content_hash: &'a str,
+    file_create_support: ClientFileCreateSupport,
+}
+
+/// Resolves one lazy `extract-to-file` action from cached buffers and index
+/// entries without a full disk scan.
+fn resolve_extract_action(
+    input: &ExtractResolveInput<'_>,
     symbols: &[String],
-    target_path: &str,
-    expected_content_hash: &str,
     mut action: CodeAction,
 ) -> CodeAction {
-    let current_hash = blake3::hash(source.as_bytes()).to_hex();
-    let edit_plan = (current_hash.as_str() == expected_content_hash)
-        .then(|| plan.resolve_extract_to_file_config().ok())
-        .flatten()
-        .and_then(|cfg| {
-            execute_extract_file_plan(
-                repo_root,
-                plan,
-                rel_path,
-                target_path,
-                symbols,
-                &cfg,
-                None,
-                open_buffers,
-            )
-            .ok()
-        })
-        .and_then(|outcome| outcome.plan_result.edit_plan);
+    action.edit = resolve_extract_edit(input, symbols);
+    action
+}
 
-    if let Some(ep) = edit_plan {
-        let mut sources = open_buffers.clone();
-        for fp in &ep.files {
-            let key = fp.file_path.to_string_lossy().replace('\\', "/");
-            if !fp.is_new_file
-                && !sources.contains_key(&key)
-                && let Ok(disk_src) = fs::read_to_string(repo_root.join(&key))
+fn resolve_extract_edit(
+    input: &ExtractResolveInput<'_>,
+    symbols: &[String],
+) -> Option<WorkspaceEdit> {
+    let current_hash = blake3::hash(input.source.as_bytes()).to_hex();
+    let cfg = (current_hash.as_str() == input.expected_content_hash)
+        .then(|| input.plan.resolve_extract_to_file_config().ok())??;
+
+    let mut scoped_sources = collect_scoped_extract_sources(input, symbols, &cfg);
+    let extra_kept_uses = BTreeSet::new();
+    let req = ExtractFileRequest {
+        source_path: input.rel_path,
+        target_path: input.target_path,
+        symbols,
+        workspace_sources: &scoped_sources,
+        extra_kept_uses: &extra_kept_uses,
+    };
+    let result = plan_extract_to_file(&req, &cfg).ok()?;
+    let edit_plan = result.applicable.then_some(result.edit_plan).flatten()?;
+    let blocked_by_caps = input.file_create_support == ClientFileCreateSupport::Unsupported
+        && edit_plan.files.iter().any(|fp| fp.is_new_file);
+    if blocked_by_caps || is_blocked_by_boundaries(input, &cfg, &mut scoped_sources, &edit_plan) {
+        return None;
+    }
+
+    Some(edit_plan_to_workspace_edit(
+        input.repo_root,
+        &scoped_sources,
+        &edit_plan,
+    ))
+}
+
+fn collect_scoped_extract_sources(
+    input: &ExtractResolveInput<'_>,
+    symbols: &[String],
+    cfg: &ExtractToFileConfig,
+) -> BTreeMap<String, String> {
+    let mut sources = input.open_buffers.clone();
+    load_if_missing(input.repo_root, input.rel_path, &mut sources);
+    load_if_missing(input.repo_root, input.target_path, &mut sources);
+
+    if Path::new(input.target_path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+    {
+        for cand in rust_parent_mod_candidates(input.target_path) {
+            if sources.contains_key(&cand) || load_if_missing(input.repo_root, &cand, &mut sources)
             {
-                sources.insert(key, disk_src);
+                break;
             }
         }
-        action.edit = Some(edit_plan_to_workspace_edit(repo_root, &sources, &ep));
     }
-    action
+
+    if cfg.update_callers {
+        let source_lang = Language::detect(Path::new(input.rel_path), input.source.as_bytes());
+        for entry in input.workspace_index.entries() {
+            if sources.contains_key(&entry.path)
+                || !same_lang_family(source_lang, &entry.lang)
+                || !symbols
+                    .iter()
+                    .any(|sym| entry.references.binary_search(sym).is_ok())
+            {
+                continue;
+            }
+            load_if_missing(input.repo_root, &entry.path, &mut sources);
+        }
+    }
+
+    sources
+}
+
+fn is_blocked_by_boundaries(
+    input: &ExtractResolveInput<'_>,
+    cfg: &ExtractToFileConfig,
+    scoped_sources: &mut BTreeMap<String, String>,
+    edit_plan: &EditPlan,
+) -> bool {
+    let Some(arch_cfg) = (cfg.enforce_boundaries == BoundaryEnforcement::Error)
+        .then(|| ArchConfig::from_plan(input.plan).ok())
+        .flatten()
+    else {
+        return false;
+    };
+    let has_explicit_rules = !arch_cfg.layers.is_empty()
+        || !arch_cfg.forbidden.is_empty()
+        || !arch_cfg.independence.is_empty()
+        || !arch_cfg.protected.is_empty()
+        || input.plan.overrides.contains_key("architecture");
+    if !has_explicit_rules {
+        return false;
+    }
+
+    load_direct_import_neighbors(input, scoped_sources);
+    simulate_extract_boundaries(scoped_sources, edit_plan, &arch_cfg)
+        .is_ok_and(|res| !res.is_clean())
+}
+
+fn load_direct_import_neighbors(
+    input: &ExtractResolveInput<'_>,
+    sources: &mut BTreeMap<String, String>,
+) {
+    let mut stems = BTreeSet::new();
+    for path in [input.rel_path, input.target_path] {
+        if let Some(entry) = input.workspace_index.get_by_path(path) {
+            for imp in &entry.imports {
+                if let Some(leaf) = import_leaf_stem(imp) {
+                    stems.insert(leaf);
+                }
+            }
+        }
+    }
+    if stems.is_empty() {
+        return;
+    }
+    for entry in input.workspace_index.entries() {
+        if sources.contains_key(&entry.path) {
+            continue;
+        }
+        let stem = Path::new(&entry.path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        if stems.contains(stem) {
+            load_if_missing(input.repo_root, &entry.path, sources);
+        }
+    }
+}
+
+fn import_leaf_stem(spec: &str) -> Option<String> {
+    let trimmed = spec.trim().trim_matches(['"', '\'', ';']);
+    let tail = trimmed.rsplit(['/', ':']).next().unwrap_or(trimmed);
+    let stem = Path::new(tail)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(tail);
+    (!stem.is_empty()).then(|| stem.to_owned())
+}
+
+fn load_if_missing(
+    repo_root: &Path,
+    rel_path: &str,
+    sources: &mut BTreeMap<String, String>,
+) -> bool {
+    if sources.contains_key(rel_path) {
+        return true;
+    }
+    if let Ok(text) = fs::read_to_string(repo_root.join(rel_path)) {
+        sources.insert(rel_path.to_owned(), text);
+        return true;
+    }
+    false
+}
+
+fn same_lang_family(source: Option<Language>, candidate: &LanguageId) -> bool {
+    let (Some(src), Some(cand)) = (source, candidate.as_builtin()) else {
+        return false;
+    };
+    cand == src
+        || matches!(
+            (src, cand),
+            (
+                Language::TypeScript | Language::Tsx,
+                Language::TypeScript | Language::Tsx
+            )
+        )
+}
+
+fn rust_parent_mod_candidates(target_path: &str) -> Vec<String> {
+    let norm = target_path.replace('\\', "/");
+    let (crate_prefix, inside_src) = norm.rfind("/src/").map_or_else(
+        || {
+            norm.strip_prefix("src/")
+                .map_or((String::new(), norm.as_str()), |rest| (String::new(), rest))
+        },
+        |idx| {
+            let prefix = norm.get(..=idx).unwrap_or("").to_owned();
+            let rest = norm.get(idx + "/src/".len()..).unwrap_or("");
+            (prefix, rest)
+        },
+    );
+    let without_ext = inside_src.strip_suffix(".rs").unwrap_or(inside_src);
+    let mut segments: Vec<&str> = without_ext
+        .split('/')
+        .filter(|seg| !seg.is_empty())
+        .collect();
+    if segments.last().is_some_and(|last| *last == "mod") {
+        let _ = segments.pop();
+    }
+    if segments.is_empty() || matches!(segments.as_slice(), ["lib" | "main"]) {
+        return Vec::new();
+    }
+    let Some(parent_segs) = segments.get(..segments.len().saturating_sub(1)) else {
+        return Vec::new();
+    };
+    if parent_segs.is_empty() {
+        vec![
+            format!("{crate_prefix}src/lib.rs"),
+            format!("{crate_prefix}src/main.rs"),
+        ]
+    } else {
+        let joined = parent_segs.join("/");
+        vec![
+            format!("{crate_prefix}src/{joined}.rs"),
+            format!("{crate_prefix}src/{joined}/mod.rs"),
+        ]
+    }
 }
 
 fn suggest_sibling_target(source_rel: &str, symbol_name: &str) -> String {

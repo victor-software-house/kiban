@@ -133,6 +133,64 @@ fn grammars_config_accepts_luau_empty_tables_and_cli_overrides() {
     );
 }
 
+#[test]
+fn grammars_merge_preserves_explicit_scalars_when_omitted_in_later_layer() {
+    let first = GrammarsConfig::from_json_override(&json!({
+        "search_paths": [".kiban/a"],
+        "on_missing": "error",
+        "on_abi_mismatch": "error",
+        "disable_dynamic": true,
+    }))
+    .expect("first grammars layer");
+    let second = GrammarsConfig::from_json_override(&json!({
+        "search_paths": [".kiban/b"],
+        "dynamic": {
+            "sql": { "library": "libsql.so", "extensions": ["sql"] }
+        }
+    }))
+    .expect("second grammars layer omitting scalars");
+
+    let mut merged = first;
+    merged.merge_from(second);
+    assert_eq!(merged.search_paths, vec![".kiban/a", ".kiban/b"]);
+    assert_eq!(
+        merged.on_missing,
+        AuditLevel::Error,
+        "omitted on_missing must not reset earlier explicit value"
+    );
+    assert_eq!(
+        merged.on_abi_mismatch,
+        AuditLevel::Error,
+        "omitted on_abi_mismatch must not reset earlier explicit value"
+    );
+    assert!(
+        merged.disable_dynamic,
+        "omitted disable_dynamic must preserve earlier true"
+    );
+    assert!(merged.dynamic.contains_key("sql"));
+
+    let reenable = GrammarsConfig::from_json_override(&json!({
+        "disable_dynamic": false,
+        "on_missing": "ignore",
+    }))
+    .expect("explicit scalar override");
+    merged.merge_from(reenable);
+    assert!(
+        !merged.disable_dynamic,
+        "explicit disable_dynamic=false overrides earlier true"
+    );
+    assert_eq!(
+        merged.on_missing,
+        AuditLevel::Ignore,
+        "explicit on_missing overrides earlier value"
+    );
+    assert_eq!(
+        merged.on_abi_mismatch,
+        AuditLevel::Error,
+        "still preserves omitted on_abi_mismatch"
+    );
+}
+
 #[rstest]
 #[case::non_object(json!("bad"))]
 #[case::unknown_top_field(json!({"unknown_key": true}))]

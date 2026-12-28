@@ -84,12 +84,19 @@ fn build_ts_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEntry
         quote,
         has_semicolon: stmt_text.ends_with(';'),
     };
-    let bindings = clause.map_or_else(
-        || ImportBindings::Opaque {
+    let has_attributes = has_ts_import_attributes(node, source);
+    let bindings = if has_attributes {
+        ImportBindings::Opaque {
             bound_names: Vec::new(),
-        },
-        |clause_node| parse_ts_clause(clause_node, source, syntax),
-    );
+        }
+    } else {
+        clause.map_or_else(
+            || ImportBindings::Opaque {
+                bound_names: Vec::new(),
+            },
+            |clause_node| parse_ts_clause(clause_node, source, syntax),
+        )
+    };
 
     ImportEntry {
         span,
@@ -99,6 +106,26 @@ fn build_ts_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEntry
         is_side_effect,
         bindings,
     }
+}
+
+fn has_ts_import_attributes(node: Node<'_>, source: &str) -> bool {
+    let mut cursor = node.walk();
+    if node
+        .children(&mut cursor)
+        .any(|child| child.kind() == "import_attribute")
+    {
+        return true;
+    }
+    let Some(src_node) = node.child_by_field_name("source") else {
+        return false;
+    };
+    let tail = source
+        .get(src_node.end_byte()..node.end_byte())
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches(';')
+        .trim();
+    !tail.is_empty()
 }
 
 fn parse_ts_clause(clause: Node<'_>, source: &str, syntax: TsStatementSyntax) -> ImportBindings {
@@ -158,6 +185,7 @@ fn collect_ts_named_specifiers(node: Node<'_>, source: &str, named: &mut Vec<TsS
 
 fn build_rust_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEntry {
     let stmt_text = node_text(node, source).trim().to_owned();
+    let visibility = extract_rust_visibility(node, source, &stmt_text);
     let arg_text = node
         .child_by_field_name("argument")
         .map_or("", |n| node_text(n, source).trim())
@@ -179,7 +207,7 @@ fn build_rust_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEnt
     } else {
         RustAttrPresence::Plain
     };
-    let bindings = parse_rust_use_bindings(&arg_text, attr_presence);
+    let bindings = parse_rust_use_bindings(&arg_text, &visibility, attr_presence);
 
     ImportEntry {
         span,
@@ -191,7 +219,28 @@ fn build_rust_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEnt
     }
 }
 
-fn parse_rust_use_bindings(arg_text: &str, attr_presence: RustAttrPresence) -> ImportBindings {
+fn extract_rust_visibility(node: Node<'_>, source: &str, stmt_text: &str) -> String {
+    let mut cursor = node.walk();
+    if let Some(vis_node) = node
+        .children(&mut cursor)
+        .find(|child| child.kind() == "visibility_modifier")
+    {
+        return node_text(vis_node, source).trim().to_owned();
+    }
+    let trimmed = stmt_text.trim_start();
+    if trimmed.starts_with("pub")
+        && let Some((before_use, _)) = trimmed.split_once(" use ")
+    {
+        return before_use.trim().to_owned();
+    }
+    String::new()
+}
+
+fn parse_rust_use_bindings(
+    arg_text: &str,
+    visibility: &str,
+    attr_presence: RustAttrPresence,
+) -> ImportBindings {
     let trimmed = arg_text.trim();
     if attr_presence == RustAttrPresence::Attributed
         || trimmed.contains('*')
@@ -211,7 +260,7 @@ fn parse_rust_use_bindings(arg_text: &str, attr_presence: RustAttrPresence) -> I
             .map(str::to_owned)
             .collect();
         ImportBindings::RustUse {
-            visibility: String::new(),
+            visibility: visibility.to_owned(),
             prefix: prefix.trim().to_owned(),
             members,
             mergeable: true,
@@ -221,7 +270,7 @@ fn parse_rust_use_bindings(arg_text: &str, attr_presence: RustAttrPresence) -> I
         && !leaf.contains('{')
     {
         ImportBindings::RustUse {
-            visibility: String::new(),
+            visibility: visibility.to_owned(),
             prefix: prefix.trim().to_owned(),
             members: vec![leaf.trim().to_owned()],
             mergeable: true,
@@ -265,7 +314,9 @@ fn build_swift_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEn
 
 fn build_luau_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEntry {
     let stmt_text = node_text(node, source).trim().to_owned();
-    let module_path = extract_first_quoted(&stmt_text).unwrap_or_else(|| stmt_text.clone());
+    let quoted = extract_luau_require_literal(&stmt_text);
+    let is_side_effect = quoted.is_none();
+    let module_path = quoted.unwrap_or_else(|| stmt_text.clone());
     let origin = if module_path.starts_with("./") || module_path.starts_with("../") {
         ImportOrigin::Relative
     } else if module_path.starts_with('@') {
@@ -284,7 +335,7 @@ fn build_luau_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEnt
         statement_text: stmt_text,
         module_path,
         origin,
-        is_side_effect: false,
+        is_side_effect,
         bindings: ImportBindings::Opaque {
             bound_names: bound_name.into_iter().collect(),
         },
@@ -348,14 +399,14 @@ fn classify_go_origin(specifier: &str) -> ImportOrigin {
     if first.contains('.') { ImportOrigin::External } else { ImportOrigin::Stdlib }
 }
 
-fn extract_first_quoted(text: &str) -> Option<String> {
-    for quote in ['"', '\''] {
-        if let Some(start) = text.find(quote) {
-            let tail = text.get(start + 1..)?;
-            if let Some(end) = tail.find(quote) {
-                return tail.get(..end).map(str::to_owned);
-            }
-        }
-    }
-    None
+fn extract_luau_require_literal(stmt_text: &str) -> Option<String> {
+    let (_, after_req) = stmt_text.split_once("require(")?;
+    let arg = after_req.trim_start();
+    let quote = arg.chars().next().filter(|&ch| ch == '"' || ch == '\'')?;
+    let rest = arg.get(1..)?;
+    let end = rest.find(quote)?;
+    let trailing = rest.get(end + 1..)?.trim_start();
+    trailing
+        .starts_with(')')
+        .then(|| rest.get(..end).unwrap_or("").to_owned())
 }

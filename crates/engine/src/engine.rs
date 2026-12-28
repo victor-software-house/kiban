@@ -19,6 +19,7 @@ use std::{
     time::Instant,
 };
 
+use blake3::Hasher;
 use kiban_core::{
     cache::{CacheSource, DuplicateFragment, EvalCache, FileStructureSummary},
     diagnostic::{Diagnostic, sort_diagnostics},
@@ -196,7 +197,9 @@ pub fn run_check(
     let generated_cfg = effective_generated_config(plan, options);
     let disable_cfg = effective_disable_config(plan, options);
 
-    let mut cache_handles = open_check_cache(repo_root, plan, options);
+    let cache_plan = cache_plan_for_run(plan, &organize_cfg, organize_severity);
+    let mut cache_handles =
+        open_check_cache(repo_root, cache_plan.as_ref().unwrap_or(plan), options);
 
     let file_eval_ctx = FileEvalContext {
         rules: &rules,
@@ -504,13 +507,36 @@ fn collect_selected_diagnostics(
     }
 }
 
+fn cache_plan_for_run(
+    plan: &Plan,
+    organize_cfg: &OrganizeImportsConfig,
+    organize_severity: Severity,
+) -> Option<Plan> {
+    if !organize_cfg.enabled {
+        return None;
+    }
+    let mut hasher = Hasher::new();
+    hasher.update(plan.config_digest.as_bytes());
+    hasher.update(b"\0organize:");
+    if let Ok(encoded) = serde_json::to_vec(organize_cfg) {
+        hasher.update(&encoded);
+    }
+    hasher.update(b"\0severity:");
+    if let Ok(encoded) = serde_json::to_vec(&organize_severity) {
+        hasher.update(&encoded);
+    }
+    let mut derived = plan.clone();
+    derived.config_digest = hasher.finalize().to_hex().to_string();
+    Some(derived)
+}
+
 fn try_cached_outcome(
     ctx: &FileEvalContext<'_>,
     file: &DiscoveredFile,
     lang: &LanguageId,
     digest: &str,
 ) -> Option<FileOutcome> {
-    if ctx.timings || ctx.organize_cfg.enabled {
+    if ctx.timings {
         return None;
     }
     let cached = ctx.cache.lookup_full(&file.display_path, digest)?;

@@ -383,4 +383,167 @@ mod grammar_tests {
             "second pass must be a no-op for {path}; first pass produced: {once:?}"
         );
     }
+
+    #[test]
+    fn dynamic_luau_requires_act_as_fixed_barriers() {
+        let source = indoc! {r#"
+            local z = require("./z")
+            local a = require("./a")
+            local Shared = require(script.Shared)
+            local Assets = require(Shared.Assets)
+
+            return { a, z, Assets }
+        "#};
+        let cfg = OrganizeImportsConfig {
+            sort_mode: ImportSortMode::LexInsensitive,
+            ..enabled_config()
+        };
+        let updated = organize_imports_for_buffer("src/init.luau", source, &cfg)
+            .expect("organize luau")
+            .expect("literal requires reordered")
+            .file_plan
+            .apply_to_str(source)
+            .expect("apply luau");
+        assert_eq!(
+            updated,
+            indoc! {r#"
+                local a = require("./a")
+                local z = require("./z")
+                local Shared = require(script.Shared)
+                local Assets = require(Shared.Assets)
+
+                return { a, z, Assets }
+            "#},
+            "dynamic Luau requires must keep relative evaluation order"
+        );
+    }
+
+    #[test]
+    fn ts_import_attributes_are_preserved_verbatim() {
+        let source = indoc! {r#"
+            import z from "./z";
+            import data from "./data.json" with { type: "json" };
+            import { b, a } from "./data.json" with { type: "json" };
+            import cfg from "./cfg.json" assert { type: "json" };
+            import plain from "./cfg.json";
+
+            export const out = [a, b, cfg, data, plain, z];
+        "#};
+        let cfg = OrganizeImportsConfig {
+            sort_mode: ImportSortMode::LexInsensitive,
+            merge_duplicates: true,
+            ..enabled_config()
+        };
+        let updated = organize_imports_for_buffer("src/attrs.ts", source, &cfg)
+            .expect("organize ts attrs")
+            .expect("reordered")
+            .file_plan
+            .apply_to_str(source)
+            .expect("apply attrs");
+        let expected = indoc! {r#"
+            import cfg from "./cfg.json" assert { type: "json" };
+            import plain from "./cfg.json";
+            import data from "./data.json" with { type: "json" };
+            import { b, a } from "./data.json" with { type: "json" };
+            import z from "./z";
+
+            export const out = [a, b, cfg, data, plain, z];
+        "#};
+        assert_eq!(
+            updated, expected,
+            "import attributes must be preserved verbatim and not merged with plain imports"
+        );
+    }
+
+    #[test]
+    fn rust_use_visibility_is_preserved_and_not_merged_across_visibilities() {
+        use kiban_syntax::{Parser, lang::Language};
+
+        use crate::engine::imports::{
+            extract::{ImportGroup, ImportRegion, ImportSpan},
+            lang_parse::build_import_entry,
+            merge::organize_region,
+        };
+
+        let source = indoc! {"
+            pub use crate::a::B;
+            use crate::a::C;
+            pub(crate) use crate::a::E;
+            pub(crate) use crate::a::D;
+        "};
+        let mut parser = Parser::new();
+        parser
+            .set_language(&Language::Rust.try_grammar().expect("rust grammar"))
+            .expect("set rust grammar");
+        let tree = parser.parse(source.as_bytes(), None).expect("parse rust");
+        let root = tree.root_node();
+        let mut cursor = root.walk();
+        let entries = root
+            .children(&mut cursor)
+            .filter(|n| n.kind() == "use_declaration")
+            .map(|node| {
+                let span = ImportSpan {
+                    byte_start: node.start_byte(),
+                    byte_end: node.end_byte(),
+                    leading_trivia: Vec::new(),
+                    trailing_comment: None,
+                };
+                build_import_entry(Language::Rust, node, source, span)
+            })
+            .collect();
+        let region = ImportRegion {
+            lang: Language::Rust,
+            byte_start: 0,
+            byte_end: source.len(),
+            groups: vec![ImportGroup {
+                banner_comments: Vec::new(),
+                entries,
+            }],
+            line_ending: "\n",
+            indent: String::new(),
+        };
+        let cfg = OrganizeImportsConfig {
+            sort_mode: ImportSortMode::LexInsensitive,
+            merge_duplicates: true,
+            ..enabled_config()
+        };
+        let (rendered, _) = organize_region(&region, &cfg, None);
+        assert_eq!(
+            rendered,
+            indoc! {"
+                pub use crate::a::B;
+                use crate::a::C;
+                pub(crate) use crate::a::{D, E};"
+            },
+            "different visibilities must never merge while matching visibilities preserve prefix"
+        );
+    }
+
+    #[test]
+    fn remove_unused_preserves_rust_trait_imports() {
+        let source = indoc! {r#"
+            use std::io::Write;
+            use std::fs;
+
+            pub fn run(buf: &mut Vec<u8>) {
+                let _ = buf.write_all(b"ok");
+                let _ = fs::metadata(".");
+            }
+        "#};
+        let cfg = OrganizeImportsConfig {
+            remove_unused: true,
+            sort_mode: ImportSortMode::LexInsensitive,
+            ..enabled_config()
+        };
+        let updated = organize_imports_for_buffer("src/traits.rs", source, &cfg)
+            .expect("organize rust with remove_unused")
+            .expect("sorted")
+            .file_plan
+            .apply_to_str(source)
+            .expect("apply rust");
+        assert!(
+            updated.contains("use std::io::Write;"),
+            "trait import must never be pruned by syntactic remove_unused: {updated}"
+        );
+    }
 }

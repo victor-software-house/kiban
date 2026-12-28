@@ -228,8 +228,20 @@ fn ts_decl_name(node: Node<'_>, bytes: &[u8]) -> Option<(String, usize)> {
 
 fn classify_go_decl(node: Node<'_>, source: &str) -> Option<(String, usize, DeclVisibility, bool)> {
     let bytes = source.as_bytes();
+    if node.kind() == "method_declaration" {
+        let name_node = node.child_by_field_name("name")?;
+        let method_name = name_node.utf8_text(bytes).ok()?.trim();
+        let recv_type = go_receiver_type_name(node, bytes)?;
+        let vis = go_visibility(method_name);
+        return Some((
+            format!("{recv_type}.{method_name}"),
+            name_node.start_byte(),
+            vis,
+            false,
+        ));
+    }
     let name_node = match node.kind() {
-        "function_declaration" | "method_declaration" => node.child_by_field_name("name")?,
+        "function_declaration" => node.child_by_field_name("name")?,
         "type_declaration" => first_named_child_by_syntax(node, "type_spec")
             .and_then(|spec| spec.child_by_field_name("name"))?,
         "const_declaration" => first_named_child_by_syntax(node, "const_spec")
@@ -239,12 +251,33 @@ fn classify_go_decl(node: Node<'_>, source: &str) -> Option<(String, usize, Decl
         _ => return None,
     };
     let name = name_node.utf8_text(bytes).ok()?.trim().to_owned();
-    let vis = if name.chars().next().is_some_and(char::is_uppercase) {
+    let vis = go_visibility(&name);
+    Some((name, name_node.start_byte(), vis, false))
+}
+
+fn go_visibility(ident: &str) -> DeclVisibility {
+    if ident.chars().next().is_some_and(char::is_uppercase) {
         DeclVisibility::Public
     } else {
         DeclVisibility::Private
-    };
-    Some((name, name_node.start_byte(), vis, false))
+    }
+}
+
+fn go_receiver_type_name(method_node: Node<'_>, bytes: &[u8]) -> Option<String> {
+    let receiver = method_node.child_by_field_name("receiver")?;
+    let param = first_named_child_by_syntax(receiver, "parameter_declaration")?;
+    let ty_node = param.child_by_field_name("type")?;
+    let raw = ty_node.utf8_text(bytes).ok()?.trim();
+    let stripped = raw
+        .trim_start_matches(|ch: char| ch == '*' || ch == '(' || ch.is_whitespace())
+        .trim_end_matches(|ch: char| ch == ')' || ch.is_whitespace());
+    let base = stripped
+        .split('[')
+        .next()
+        .unwrap_or(stripped)
+        .trim_end_matches(')')
+        .trim();
+    (!base.is_empty()).then(|| base.to_owned())
 }
 
 fn classify_generic_decl(

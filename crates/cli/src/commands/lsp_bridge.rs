@@ -6,7 +6,7 @@ use anyhow::Result;
 use kiban_arch::{ArchitectureReport, ConfidenceStep};
 use kiban_core::{
     diagnostic::sort_diagnostics,
-    plan::{FileEditPlan, Plan},
+    plan::{FileEditPlan, GrammarsCliOverrides, Plan},
     trust::TrustLevel,
 };
 use kiban_engine::engine::CheckReport;
@@ -284,13 +284,18 @@ pub(crate) fn enrich_check_report(
         }
     }
 
+    let effective_grammars = plan
+        .resolve_grammars_config(&GrammarsCliOverrides::default())
+        .ok()
+        .filter(|cfg| !cfg.disable_dynamic);
+
     for rel in candidate_paths {
         let lang_key = Language::from_path(Path::new(&rel))
             .map(Language::as_key)
             .or_else(|| {
-                plan.grammars
-                    .find_by_path(Path::new(&rel))
-                    .map(|(id, _)| id)
+                effective_grammars
+                    .as_ref()
+                    .and_then(|cfg| cfg.find_by_path(Path::new(&rel)).map(|(id, _)| id))
             });
         let Some(lang_key) = lang_key else {
             continue;

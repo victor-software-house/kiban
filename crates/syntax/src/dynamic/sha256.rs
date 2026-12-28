@@ -1,8 +1,15 @@
 //! Pure-Rust SHA-256 helper for checking pinned dynamic grammar files.
 //! Uses zero extra crates.
 
-use std::{fmt::Write as _, fs::File, io::Read as _, path::Path};
+#[cfg(test)]
+use std::path::Path;
+use std::{
+    fmt::Write as _,
+    fs::File,
+    io::{Read as _, Result as IoResult, Write as _},
+};
 
+#[cfg(test)]
 use kiban_core::error::KibanError;
 
 const INITIAL_STATE: [u32; 8] = [
@@ -237,8 +244,28 @@ pub(crate) fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
     hasher.finalize()
 }
 
+/// Copies `src` into `dst` in 8 KiB chunks while computing the lowercase hex
+/// SHA-256 digest of the exact bytes written.
+pub(crate) fn copy_and_hash_hex(src: &mut File, dst: &mut File) -> IoResult<String> {
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let count = src.read(&mut buf)?;
+        if count == 0 {
+            break;
+        }
+        if let Some(chunk) = buf.get(..count) {
+            hasher.update(chunk);
+            dst.write_all(chunk)?;
+        }
+    }
+    dst.flush()?;
+    Ok(format_hex(&hasher.finalize()))
+}
+
 /// Streams a file from disk in 8 KiB chunks and returns its lowercase hex
 /// SHA-256 digest.
+#[cfg(test)]
 pub(crate) fn sha256_file_hex(path: &Path) -> Result<String, KibanError> {
     let mut file = File::open(path).map_err(|err| KibanError::io(path, err))?;
     let mut hasher = Sha256::new();

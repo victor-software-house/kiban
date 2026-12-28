@@ -12,11 +12,38 @@ use kiban_core::{
 use kiban_engine::{
     engine::effective_disable_from_plan,
     task_queue::{
-        ResolverTrustMode, SuppressionSite, TaskIndexLoadResult, TaskManifestCache,
-        audit_suppression_sites, collect_buffer_inline_sites,
+        INVALID_TASK_MANIFEST_RULE, ResolverTrustMode, SuppressionSite, TaskIndex,
+        TaskIndexLoadResult, TaskManifestCache, audit_suppression_sites,
+        collect_buffer_inline_sites,
     },
 };
 use kiban_luau::worker::{Phase2Budget, TaskResolverRequest, run_task_queue_resolvers};
+
+#[derive(Debug, Default)]
+enum ResolverState {
+    #[default]
+    Pending,
+    Loaded(Vec<ResolvedTaskRow>),
+    Failed,
+}
+
+impl ResolverState {
+    fn rows(&self) -> &[ResolvedTaskRow] {
+        match self {
+            Self::Loaded(rows) => rows.as_slice(),
+            Self::Pending | Self::Failed => &[],
+        }
+    }
+}
+
+/// Outcome of applying a live task manifest edit in `kiban lsp`.
+pub(super) struct TaskSourceEditOutcome {
+    /// Parse or schema diagnostics for the edited manifest file.
+    pub(super) diagnostics: Vec<KibanDiagnostic>,
+    /// True when the parsed [`TaskIndex`] changed cleanly and open files
+    /// should re-run suppression checks.
+    pub(super) index_changed: bool,
+}
 
 /// Owns the LSP session's [`TaskManifestCache`] and trusted Phase-2 task
 /// resolver rows.
@@ -24,8 +51,8 @@ pub(super) struct LspTaskQueueState {
     cli_override: TaskQueueOverride,
     config: TaskQueueConfig,
     cache: TaskManifestCache,
-    resolved_rows: Vec<ResolvedTaskRow>,
-    resolved_for_trusted: bool,
+    resolver_state: ResolverState,
+    last_index: Option<TaskIndex>,
 }
 
 impl LspTaskQueueState {
@@ -37,8 +64,8 @@ impl LspTaskQueueState {
             cli_override,
             config,
             cache: TaskManifestCache::new(),
-            resolved_rows: Vec::new(),
-            resolved_for_trusted: false,
+            resolver_state: ResolverState::Pending,
+            last_index: None,
         }
     }
 
@@ -46,15 +73,14 @@ impl LspTaskQueueState {
     /// preserving unchanged BLAKE3 manifest cache entries.
     pub(super) fn rebuild(&mut self, plan: &Plan) {
         self.config = resolve_config(plan, &self.cli_override);
-        self.resolved_rows.clear();
-        self.resolved_for_trusted = false;
+        self.resolver_state = ResolverState::Pending;
+        self.last_index = None;
     }
 
-    /// Clears cached Phase-2 resolver rows so the next check re-runs the hook
+    /// Clears cached Phase-2 resolver state so the next check re-runs the hook
     /// if trusted.
     pub(super) fn reset_resolver_cache(&mut self) {
-        self.resolved_rows.clear();
-        self.resolved_for_trusted = false;
+        self.resolver_state = ResolverState::Pending;
     }
 
     /// Returns `true` when `rel_path` matches any configured local task
@@ -71,7 +97,8 @@ impl LspTaskQueueState {
     }
 
     /// Applies a live edit (or clears an override on close) to a task manifest
-    /// source and returns any parse diagnostics for that manifest.
+    /// source and reports manifest diagnostics plus whether the task index
+    /// changed.
     pub(super) fn on_source_edit(
         &mut self,
         repo_root: &Path,
@@ -80,16 +107,45 @@ impl LspTaskQueueState {
         plan: &Plan,
         pack_source: &dyn PackSource,
         trust: TrustLevel,
-    ) -> Vec<KibanDiagnostic> {
+    ) -> TaskSourceEditOutcome {
+        let prev_index = self.last_index.clone();
         self.cache.set_live_override(rel_path, live_text);
         self.cache.invalidate(rel_path);
         let loaded = self.load_index(repo_root, plan, pack_source, trust);
         let target = normalize_rel(rel_path);
-        loaded
+        let diagnostics: Vec<KibanDiagnostic> = loaded
             .diagnostics
             .into_iter()
             .filter(|diag| normalize_rel(&diag.path) == target)
-            .collect()
+            .collect();
+        let has_manifest_error = diagnostics
+            .iter()
+            .any(|diag| diag.rule_id == INVALID_TASK_MANIFEST_RULE);
+        let index_changed = !has_manifest_error && prev_index.as_ref() != Some(&loaded.index);
+        TaskSourceEditOutcome {
+            diagnostics,
+            index_changed,
+        }
+    }
+
+    /// Drops the cached manifest for `rel_path` after an on-disk edit and
+    /// returns `true` when the effective [`TaskIndex`] changed.
+    pub(super) fn invalidate_on_disk_change(
+        &mut self,
+        repo_root: &Path,
+        rel_path: &str,
+        plan: &Plan,
+        pack_source: &dyn PackSource,
+        trust: TrustLevel,
+    ) -> bool {
+        let prev_index = self.last_index.clone();
+        self.cache.invalidate(rel_path);
+        let loaded = self.load_index(repo_root, plan, pack_source, trust);
+        let has_manifest_error = loaded
+            .diagnostics
+            .iter()
+            .any(|diag| diag.rule_id == INVALID_TASK_MANIFEST_RULE);
+        !has_manifest_error && prev_index.as_ref() != Some(&loaded.index)
     }
 
     /// Audits inline `kiban-disable` suppressions in one open source buffer
@@ -123,6 +179,7 @@ impl LspTaskQueueState {
         if !self.config.is_enabled() || sites.is_empty() {
             return Vec::new();
         }
+        self.refresh_resolver_rows(repo_root, plan, pack_source, trust);
         let trust_mode = self.resolver_trust_mode(trust);
         if trust_mode == ResolverTrustMode::ResolverBlocked
             && self.config.effective_sources().is_empty()
@@ -141,8 +198,17 @@ impl LspTaskQueueState {
         trust: TrustLevel,
     ) -> TaskIndexLoadResult {
         self.refresh_resolver_rows(repo_root, plan, pack_source, trust);
-        self.cache
-            .load_index(repo_root, &self.config, &self.resolved_rows)
+        let loaded = self
+            .cache
+            .load_index(repo_root, &self.config, self.resolver_state.rows());
+        if loaded
+            .diagnostics
+            .iter()
+            .all(|diag| diag.rule_id != INVALID_TASK_MANIFEST_RULE)
+        {
+            self.last_index = Some(loaded.index.clone());
+        }
+        loaded
     }
 
     fn refresh_resolver_rows(
@@ -153,28 +219,30 @@ impl LspTaskQueueState {
         trust: TrustLevel,
     ) {
         if !self.config.has_resolver || trust != TrustLevel::Trusted {
-            self.resolved_rows.clear();
-            self.resolved_for_trusted = false;
+            self.resolver_state = ResolverState::Pending;
             return;
         }
-        if self.resolved_for_trusted {
+        if !matches!(self.resolver_state, ResolverState::Pending) {
             return;
         }
         let sources = self.config.effective_sources();
-        if let Ok(rows) = run_task_queue_resolvers(&TaskResolverRequest {
+        self.resolver_state = run_task_queue_resolvers(&TaskResolverRequest {
             repo_root,
             plan,
             pack_source,
             sources: &sources,
             budget: Phase2Budget::default(),
-        }) {
-            self.resolved_rows = rows;
-            self.resolved_for_trusted = true;
-        }
+        })
+        .map_or(ResolverState::Failed, ResolverState::Loaded);
     }
 
     const fn resolver_trust_mode(&self, trust: TrustLevel) -> ResolverTrustMode {
-        if self.config.has_resolver && !matches!(trust, TrustLevel::Trusted) {
+        if !self.config.has_resolver {
+            return ResolverTrustMode::Complete;
+        }
+        if !matches!(trust, TrustLevel::Trusted)
+            || matches!(self.resolver_state, ResolverState::Failed)
+        {
             ResolverTrustMode::ResolverBlocked
         } else {
             ResolverTrustMode::Complete

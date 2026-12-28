@@ -64,9 +64,11 @@ enum ImportStmtShape {
         leaves: Vec<(String, String)>,
         mode: RustUseMode,
     },
-    /// TypeScript `import ... from "...";`
+    /// TypeScript named or mixed default + named import:
+    /// `import { a, b } from "...";` or `import Def, { a, b } from "...";`.
     TsNamed {
         mode: TsImportMode,
+        default_binding: Option<String>,
         specifier: String,
         bindings: Vec<TsBinding>,
     },
@@ -86,11 +88,26 @@ struct TsBinding {
     local_name: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GoImportAlias {
+    Named,
+    Dot,
+    Blank,
+}
+
 #[derive(Debug, Clone)]
 struct GoImportSpec {
     raw_spec: String,
     pkg_path: String,
     local_name: String,
+    alias: GoImportAlias,
+}
+
+fn go_import_dedup_key(spec: &GoImportSpec) -> String {
+    match spec.alias {
+        GoImportAlias::Dot => format!("go:.:{}", spec.pkg_path),
+        GoImportAlias::Named | GoImportAlias::Blank => format!("go:{}", spec.pkg_path),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,7 +137,7 @@ pub(crate) fn split_imports(input: &ImportSplitInput<'_>) -> ImportSplitPlan {
     let existing_keys = input
         .existing_target
         .map_or_else(BTreeSet::new, |(tgt_src, tgt_tree)| {
-            collect_existing_import_keys(input.lang, tgt_src, tgt_tree)
+            collect_existing_import_keys(input.lang, input.target_path, tgt_src, tgt_tree)
         });
 
     let mut plan = ImportSplitPlan {
@@ -163,7 +180,6 @@ fn classify_and_apply_stmt(
             leaves,
             *mode,
             source_path,
-            target_path,
             used_by_moved,
             used_by_kept,
             emitted_target_keys,
@@ -171,11 +187,13 @@ fn classify_and_apply_stmt(
         ),
         ImportStmtShape::TsNamed {
             mode,
+            default_binding,
             specifier,
             bindings,
         } => handle_ts_named(
             stmt,
             *mode,
+            default_binding.as_deref(),
             specifier,
             bindings,
             source_path,
@@ -220,7 +238,6 @@ fn handle_rust_use(
     leaves: &[(String, String)],
     mode: RustUseMode,
     source_path: &str,
-    target_path: &str,
     used_by_moved: &BTreeSet<String>,
     used_by_kept: &BTreeSet<String>,
     emitted_target_keys: &mut BTreeSet<String>,
@@ -228,7 +245,7 @@ fn handle_rust_use(
 ) {
     if mode == RustUseMode::Glob {
         plan.summary.retained.push(stmt.raw_line.clone());
-        let adjusted = adjust_rust_use_for_target(source_path, target_path, &stmt.raw_line);
+        let adjusted = adjust_rust_use_for_target(source_path, &stmt.raw_line);
         let key = format!("rust:{adjusted}");
         if emitted_target_keys.insert(key) {
             plan.target_imports.push(adjusted.clone());
@@ -258,7 +275,7 @@ fn handle_rust_use(
     }
 
     for (path, _local) in &for_target {
-        let adjusted_path = adjust_rust_path_for_target(source_path, target_path, path);
+        let adjusted_path = adjust_rust_path_for_target(source_path, path);
         let rendered = format!("use {adjusted_path};");
         let key = format!("rust:{adjusted_path}");
         if emitted_target_keys.insert(key) {
@@ -298,13 +315,78 @@ fn handle_rust_use(
     }
 }
 
+struct TsDefaultSplit<'a> {
+    moved_only: Option<&'a str>,
+    for_target: Option<&'a str>,
+    remaining: Option<&'a str>,
+}
+
+fn classify_ts_default<'a>(
+    default_binding: Option<&'a str>,
+    used_by_moved: &BTreeSet<String>,
+    used_by_kept: &BTreeSet<String>,
+) -> TsDefaultSplit<'a> {
+    let Some(name) = default_binding else {
+        return TsDefaultSplit {
+            moved_only: None,
+            for_target: None,
+            remaining: None,
+        };
+    };
+    match classify_name(name, used_by_moved, used_by_kept) {
+        UsageBucket::MovedOnly => TsDefaultSplit {
+            moved_only: Some(name),
+            for_target: Some(name),
+            remaining: None,
+        },
+        UsageBucket::Shared => TsDefaultSplit {
+            moved_only: None,
+            for_target: Some(name),
+            remaining: Some(name),
+        },
+        UsageBucket::KeptOnly => TsDefaultSplit {
+            moved_only: None,
+            for_target: None,
+            remaining: Some(name),
+        },
+    }
+}
+
+fn format_ts_import(
+    mode: TsImportMode,
+    default_name: Option<&str>,
+    bindings: &[&TsBinding],
+    specifier: &str,
+) -> Option<String> {
+    let type_kw = match mode {
+        TsImportMode::TypeOnly => "type ",
+        TsImportMode::Runtime => "",
+    };
+    let joined = bindings
+        .iter()
+        .map(|b| b.raw.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    match (default_name, bindings.is_empty()) {
+        (None, true) => None,
+        (Some(def), true) => Some(format!(r#"import {type_kw}{def} from "{specifier}";"#)),
+        (None, false) => Some(format!(
+            r#"import {type_kw}{{ {joined} }} from "{specifier}";"#
+        )),
+        (Some(def), false) => Some(format!(
+            r#"import {type_kw}{def}, {{ {joined} }} from "{specifier}";"#
+        )),
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
-    reason = "internal TypeScript named-import splitter receiving pre-parsed bindings"
+    reason = "internal TypeScript named and mixed import splitter receiving pre-parsed bindings"
 )]
 fn handle_ts_named(
     stmt: &ParsedImportStmt,
     mode: TsImportMode,
+    default_binding: Option<&str>,
     specifier: &str,
     bindings: &[TsBinding],
     source_path: &str,
@@ -314,6 +396,7 @@ fn handle_ts_named(
     emitted_target_keys: &mut BTreeSet<String>,
     plan: &mut ImportSplitPlan,
 ) {
+    let def_split = classify_ts_default(default_binding, used_by_moved, used_by_kept);
     let mut moved_only = Vec::new();
     let mut for_target = Vec::new();
     let mut remaining = Vec::new();
@@ -335,59 +418,42 @@ fn handle_ts_named(
     }
 
     let adjusted_spec = adjust_ts_specifier(source_path, target_path, specifier);
-    let type_kw = match mode {
-        TsImportMode::TypeOnly => "type ",
-        TsImportMode::Runtime => "",
-    };
-
+    let target_default = def_split
+        .for_target
+        .filter(|name| emitted_target_keys.insert(format!("ts:{adjusted_spec}:{name}")));
     let target_bindings: Vec<&TsBinding> = for_target
         .into_iter()
         .filter(|b| emitted_target_keys.insert(format!("ts:{adjusted_spec}:{}", b.local_name)))
         .collect();
-    if !target_bindings.is_empty() {
-        let joined = target_bindings
-            .iter()
-            .map(|b| b.raw.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let rendered = format!(r#"import {type_kw}{{ {joined} }} from "{adjusted_spec}";"#);
+    if let Some(rendered) = format_ts_import(mode, target_default, &target_bindings, &adjusted_spec)
+    {
         plan.target_imports.push(rendered.clone());
         plan.summary.adds.push(rendered);
     }
 
-    if moved_only.is_empty() {
+    if def_split.moved_only.is_none() && moved_only.is_empty() {
         plan.summary.retained.push(stmt.raw_line.clone());
         return;
     }
 
-    if remaining.is_empty() {
+    if let Some(rebuilt) = format_ts_import(mode, def_split.remaining, &remaining, specifier) {
+        plan.source_edits.push(ByteEdit {
+            start: stmt.start_byte,
+            end: stmt.end_byte,
+            replacement: format!("{rebuilt}\n"),
+        });
+        if let Some(deleted) = format_ts_import(mode, def_split.moved_only, &moved_only, specifier)
+        {
+            plan.summary.deletes.push(deleted);
+        }
+        plan.summary.retained.push(rebuilt);
+    } else {
         plan.source_edits.push(ByteEdit {
             start: stmt.start_byte,
             end: stmt.end_byte,
             replacement: String::new(),
         });
         plan.summary.deletes.push(stmt.raw_line.clone());
-    } else {
-        let kept_joined = remaining
-            .iter()
-            .map(|b| b.raw.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let rebuilt = format!(r#"import {type_kw}{{ {kept_joined} }} from "{specifier}";"#);
-        plan.source_edits.push(ByteEdit {
-            start: stmt.start_byte,
-            end: stmt.end_byte,
-            replacement: format!("{rebuilt}\n"),
-        });
-        let moved_joined = moved_only
-            .iter()
-            .map(|b| b.raw.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        plan.summary.deletes.push(format!(
-            r#"import {type_kw}{{ {moved_joined} }} from "{specifier}";"#
-        ));
-        plan.summary.retained.push(rebuilt);
     }
 }
 
@@ -462,7 +528,12 @@ fn handle_go_import(
     let mut remaining = Vec::new();
 
     for spec in specs {
-        match classify_name(&spec.local_name, used_by_moved, used_by_kept) {
+        let bucket = match spec.alias {
+            GoImportAlias::Dot => UsageBucket::Shared,
+            GoImportAlias::Blank => UsageBucket::KeptOnly,
+            GoImportAlias::Named => classify_name(&spec.local_name, used_by_moved, used_by_kept),
+        };
+        match bucket {
             UsageBucket::MovedOnly => {
                 moved_only.push(spec);
                 for_target.push(spec);
@@ -478,7 +549,7 @@ fn handle_go_import(
     }
 
     for spec in &for_target {
-        let key = format!("go:{}", spec.pkg_path);
+        let key = go_import_dedup_key(spec);
         if emitted_target_keys.insert(key) {
             plan.target_imports.push(spec.raw_spec.clone());
             plan.summary.adds.push(format!("import {}", spec.raw_spec));

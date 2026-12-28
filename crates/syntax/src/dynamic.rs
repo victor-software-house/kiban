@@ -14,7 +14,12 @@ mod tests;
 
 use std::{
     collections::BTreeMap,
+    env,
+    fs::{self, File, OpenOptions},
+    io::{Error as IoError, Result as IoResult},
     path::{Path, PathBuf},
+    process,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use kiban_core::{
@@ -25,7 +30,7 @@ use tree_sitter::Language as TsLanguage;
 
 use self::{
     loader::{LibraryLoadError, load_ts_language},
-    sha256::sha256_file_hex,
+    sha256::copy_and_hash_hex,
 };
 use crate::{
     ignore::CommentSyntax,
@@ -291,13 +296,21 @@ fn load_one_grammar(
         ));
     };
 
-    if let Some(expected_hash) = spec.sha256.as_deref() {
-        verify_sha256(lang_id, &resolved_path, expected_hash)?;
-    }
+    let (load_path, staged_path) = match spec.sha256.as_deref() {
+        Some(expected_hash) => {
+            let staged = stage_verified_library(lang_id, &resolved_path, expected_hash)?;
+            (staged.clone(), Some(staged))
+        }
+        None => (resolved_path.clone(), None),
+    };
 
     let symbol = spec.effective_symbol(lang_id);
-    let validated = load_ts_language(&resolved_path, &symbol)
-        .map_err(|err| map_load_error(config.on_abi_mismatch, lang_id, &err))?;
+    let validated = load_ts_language(&load_path, &symbol).map_err(|err| {
+        if let Some(staged) = staged_path {
+            let _ = fs::remove_file(staged);
+        }
+        map_load_error(config.on_abi_mismatch, lang_id, &err)
+    })?;
 
     Ok(LoadedDynamicGrammar {
         id: lang_id.to_owned(),
@@ -339,26 +352,31 @@ fn resolve_library_path(
     None
 }
 
-fn verify_sha256(
+static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Copies `source_path` from one open file handle into a private staged file
+/// and checks its SHA-256 digest before returning the staged path.
+fn stage_verified_library(
     lang_id: &str,
-    path: &Path,
+    source_path: &Path,
     expected: &str,
-) -> Result<(), Option<Box<Diagnostic>>> {
-    let actual = sha256_file_hex(path).map_err(|err| {
-        Some(Box::new(
-            Diagnostic::builder()
-                .rule_id(DYNAMIC_GRAMMAR_HASH_RULE)
-                .path(CONFIG_DIAG_PATH)
-                .span(CONFIG_DIAG_SPAN)
-                .severity(Severity::Error)
-                .message(format!(
-                    "dynamic grammar `{lang_id}` failed to read `{}` for sha256 verification: {err}",
-                    path.display()
-                ))
-                .build(),
-        ))
+) -> Result<PathBuf, Option<Box<Diagnostic>>> {
+    let stage_dir = ensure_private_stage_dir()
+        .map_err(|err| Some(hash_io_diagnostic(lang_id, source_path, &err)))?;
+    let ext = source_path
+        .extension()
+        .and_then(|val| val.to_str())
+        .unwrap_or("bin");
+    let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let staged_path = stage_dir.join(format!("{lang_id}-{seq}.{ext}"));
+
+    let actual = copy_source_to_stage(source_path, &staged_path).map_err(|err| {
+        let _ = fs::remove_file(&staged_path);
+        Some(hash_io_diagnostic(lang_id, source_path, &err))
     })?;
+
     if !actual.eq_ignore_ascii_case(expected) {
+        let _ = fs::remove_file(&staged_path);
         return Err(Some(Box::new(
             Diagnostic::builder()
                 .rule_id(DYNAMIC_GRAMMAR_HASH_RULE)
@@ -367,13 +385,73 @@ fn verify_sha256(
                 .severity(Severity::Error)
                 .message(format!(
                     "dynamic grammar `{lang_id}` sha256 mismatch for `{}`: expected {expected}, got {actual}",
-                    path.display()
+                    source_path.display()
                 ))
                 .note("Update `sha256` in `.kiban/init.luau` or verify the library binary before loading.")
                 .build(),
         )));
     }
-    Ok(())
+    Ok(staged_path)
+}
+
+fn copy_source_to_stage(source_path: &Path, staged_path: &Path) -> IoResult<String> {
+    let mut src = File::open(source_path)?;
+    let mut dst = create_private_stage_file(staged_path)?;
+    copy_and_hash_hex(&mut src, &mut dst)
+}
+
+fn ensure_private_stage_dir() -> IoResult<PathBuf> {
+    let dir = env::temp_dir().join(format!("kiban-grammars-{}", process::id()));
+    #[cfg(unix)]
+    {
+        use std::{
+            fs::{DirBuilder, Permissions},
+            os::unix::fs::{DirBuilderExt as _, PermissionsExt as _},
+        };
+        if fs::symlink_metadata(&dir).is_err() {
+            DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+        }
+        let meta = fs::symlink_metadata(&dir)?;
+        if !meta.file_type().is_dir() {
+            return Err(IoError::other("grammar staging path is not a directory"));
+        }
+        fs::set_permissions(&dir, Permissions::from_mode(0o700))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(&dir)?;
+        let meta = fs::symlink_metadata(&dir)?;
+        if !meta.file_type().is_dir() {
+            return Err(IoError::other("grammar staging path is not a directory"));
+        }
+    }
+    Ok(dir)
+}
+
+fn create_private_stage_file(path: &Path) -> IoResult<File> {
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o700);
+    }
+    opts.open(path)
+}
+
+fn hash_io_diagnostic(lang_id: &str, path: &Path, err: &IoError) -> Box<Diagnostic> {
+    Box::new(
+        Diagnostic::builder()
+            .rule_id(DYNAMIC_GRAMMAR_HASH_RULE)
+            .path(CONFIG_DIAG_PATH)
+            .span(CONFIG_DIAG_SPAN)
+            .severity(Severity::Error)
+            .message(format!(
+                "dynamic grammar `{lang_id}` failed to read `{}` for sha256 verification: {err}",
+                path.display()
+            ))
+            .build(),
+    )
 }
 
 fn missing_diagnostic(level: AuditLevel, lang_id: &str, detail: &str) -> Option<Box<Diagnostic>> {

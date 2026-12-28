@@ -94,7 +94,7 @@ impl PlanBuilder {
         {
             apply_configure_task_queue_override(&mut plan.task_queue, &task_ov)?;
         }
-        if let Some(grammars_ov) = plan.overrides.get("grammars").cloned() {
+        if let Some(grammars_ov) = plan.overrides.remove("grammars") {
             let parsed = GrammarsConfig::from_json_override(&grammars_ov)?;
             plan.grammars.merge_from(parsed);
         }

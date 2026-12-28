@@ -29,9 +29,7 @@ use kiban_syntax::{Parser, lang::Language};
 use serde::Serialize;
 use serde_json::Value;
 
-pub(crate) use self::extract_file::{
-    ExtractFileCliOutcome, execute_extract_file_plan, run_extract_file_cmd,
-};
+pub(crate) use self::extract_file::{ExtractFileCliOutcome, run_extract_file_cmd};
 use crate::{
     cli::{
         CliOutput, DynamicGrammarArgs, RefactorArgs, RefactorSubcommand, RewriteArgs, resolve_root,

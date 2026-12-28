@@ -589,11 +589,9 @@ fn lsp_exposes_and_resolves_lazy_extract_to_file_code_action() {
         .request("codeAction/resolve", &stub)
         .expect("codeAction/resolve");
     let edit = &resolved_resp["result"]["edit"];
-    let changes = edit["changes"].as_object().expect("changes map");
-    assert_eq!(
-        changes.len(),
-        2,
-        "resolved extract action must edit source and new target file: {edit}"
+    assert!(
+        edit["changes"].is_null(),
+        "new-file WorkspaceEdit must emit documentChanges without duplicate changes map: {edit}"
     );
     let doc_changes = edit["documentChanges"]
         .as_array()
@@ -603,6 +601,14 @@ fn lsp_exposes_and_resolves_lazy_extract_to_file_code_action() {
             .iter()
             .any(|op| op["kind"].as_str() == Some("create")),
         "documentChanges must include CreateFile op for target file: {edit}"
+    );
+    let text_doc_edits = doc_changes
+        .iter()
+        .filter(|op| op.get("textDocument").is_some())
+        .count();
+    assert_eq!(
+        text_doc_edits, 2,
+        "resolved extract action must edit source and new target file: {edit}"
     );
 
     lsp.shutdown();

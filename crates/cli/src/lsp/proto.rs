@@ -19,6 +19,8 @@ pub(super) const METHOD_DID_CHANGE: &str = "textDocument/didChange";
 pub(super) const METHOD_DID_SAVE: &str = "textDocument/didSave";
 /// LSP method for document close notifications.
 pub(super) const METHOD_DID_CLOSE: &str = "textDocument/didClose";
+/// LSP method for watched file change notifications.
+pub(super) const METHOD_DID_CHANGE_WATCHED_FILES: &str = "workspace/didChangeWatchedFiles";
 /// LSP method for server diagnostic notifications.
 pub(super) const METHOD_PUBLISH_DIAGNOSTICS: &str = "textDocument/publishDiagnostics";
 /// LSP method for quick-fix code action requests.
@@ -58,6 +60,43 @@ impl Uri {
     }
 }
 
+/// Client `workspace.workspaceEdit` capability subset from `initialize`.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WorkspaceEditClientCapabilities {
+    #[serde(default)]
+    pub(super) document_changes: Option<bool>,
+    #[serde(default)]
+    pub(super) resource_operations: Option<Vec<String>>,
+}
+
+/// Client `workspace` capability subset from `initialize`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WorkspaceClientCapabilities {
+    #[serde(default)]
+    pub(super) workspace_edit: Option<WorkspaceEditClientCapabilities>,
+}
+
+/// Client capabilities subset read from `InitializeParams`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ClientCapabilities {
+    #[serde(default)]
+    pub(super) workspace: Option<WorkspaceClientCapabilities>,
+}
+
+/// Whether the LSP client can apply `CreateFile` entries in `WorkspaceEdit`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClientFileCreateSupport {
+    /// Client allows file creation or omitted `workspaceEdit` capabilities.
+    #[default]
+    Supported,
+    /// Client disabled `documentChanges` or omitted `"create"` in
+    /// `resourceOperations`.
+    Unsupported,
+}
+
 /// Subset of LSP 3.17 `InitializeParams` read by `kiban lsp`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +105,32 @@ pub(super) struct InitializeParams {
     pub(super) workspace_folders: Option<Vec<WorkspaceFolder>>,
     #[serde(default)]
     pub(super) root_uri: Option<Uri>,
+    #[serde(default)]
+    pub(super) capabilities: ClientCapabilities,
+}
+
+impl InitializeParams {
+    /// Checks whether the client can create new files in a `WorkspaceEdit`.
+    #[must_use]
+    pub(super) fn file_create_support(&self) -> ClientFileCreateSupport {
+        let supported = self
+            .capabilities
+            .workspace
+            .as_ref()
+            .and_then(|ws| ws.workspace_edit.as_ref())
+            .is_none_or(|ws_edit| {
+                ws_edit.document_changes != Some(false)
+                    && ws_edit
+                        .resource_operations
+                        .as_ref()
+                        .is_none_or(|ops| ops.iter().any(|op| op == "create"))
+            });
+        if supported {
+            ClientFileCreateSupport::Supported
+        } else {
+            ClientFileCreateSupport::Unsupported
+        }
+    }
 }
 
 /// One workspace folder entry in `InitializeParams`.
@@ -318,6 +383,20 @@ pub(super) struct DidSaveTextDocumentParams {
 #[serde(rename_all = "camelCase")]
 pub(super) struct DidCloseTextDocumentParams {
     pub(super) text_document: TextDocumentIdentifier,
+}
+
+/// One file event in `workspace/didChangeWatchedFiles`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct FileEvent {
+    pub(super) uri: Uri,
+}
+
+/// LSP 3.17 `DidChangeWatchedFilesParams`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DidChangeWatchedFilesParams {
+    pub(super) changes: Vec<FileEvent>,
 }
 
 /// LSP 3.17 `PublishDiagnosticsParams`.

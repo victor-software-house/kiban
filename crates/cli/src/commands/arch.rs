@@ -3,7 +3,10 @@
 
 mod git_diff;
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use anyhow::Result;
 use kiban_arch::{
@@ -14,7 +17,9 @@ use kiban_arch::{
 };
 use kiban_core::{
     diagnostic::{Diagnostic, Span, sort_diagnostics},
-    plan::{ArtifactsCliOverrides, EvidenceStatus, HistoryCliOverrides, Plan, Severity},
+    plan::{
+        ArtifactsCliOverrides, ArtifactsConfig, EvidenceStatus, HistoryCliOverrides, Plan, Severity,
+    },
 };
 use kiban_engine::{
     artifacts::{ArtifactLoadOutcome, EvidenceRequirement, load_index_artifacts},
@@ -22,7 +27,7 @@ use kiban_engine::{
     engine::CheckReport,
     files::{FileScope, discover_files},
 };
-use kiban_index::FileIndexEntry;
+use kiban_index::{ArtifactOverlay, FileIndexEntry};
 use kiban_lsp_client::ExecutionSurface;
 use serde::Serialize;
 
@@ -86,7 +91,8 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
                 .map_err(|err| usage_error(err.to_string()))
         })
         .transpose()?;
-    let artifact_load = load_arch_artifacts(&repo_root, &plan, cli_overrides.as_ref())?;
+    let artifacts_cfg = resolve_artifacts_config(&plan, cli_overrides.as_ref())?;
+    let artifact_load = load_arch_artifacts(&repo_root, &artifacts_cfg)?;
     let entries = load_entries_with_overlay(&repo_root, &plan, artifact_load.as_ref())?;
     let md_paths = discover_markdown_files(&repo_root, &plan)?;
     let mut cache = StubEdgeCache::default();
@@ -97,7 +103,8 @@ pub(crate) fn run_arch_cmd(args: ArchArgs) -> Result<CliOutput> {
     });
     let diff_inputs = load_diff_inputs(&repo_root, diff_ref);
     let diff_ctx = diff_inputs.as_context();
-    let artifact_ctx = build_artifact_context(artifact_load.as_ref());
+    let owned_artifact_ctx = build_artifact_context(artifact_load.as_ref(), &artifacts_cfg);
+    let artifact_ctx = owned_artifact_ctx.as_context();
 
     let policy = if args.require_evidence {
         EvidencePolicy::RequireStrict
@@ -167,21 +174,27 @@ fn run_arch_dsm_cmd(dsm_args: ArchDsmArgs, parent_dir: Option<PathBuf>) -> Resul
     })))
 }
 
-fn load_arch_artifacts(
-    repo_root: &Path,
+fn resolve_artifacts_config(
     plan: &Plan,
     cli_overrides: Option<&ArtifactsCliOverrides>,
-) -> Result<Option<ArtifactLoadOutcome>> {
+) -> Result<ArtifactsConfig> {
     let mut artifacts_cfg = plan.resolve_artifacts()?;
     if let Some(ov) = cli_overrides {
         artifacts_cfg = artifacts_cfg.with_cli_overrides(ov.clone());
     }
+    Ok(artifacts_cfg)
+}
+
+fn load_arch_artifacts(
+    repo_root: &Path,
+    artifacts_cfg: &ArtifactsConfig,
+) -> Result<Option<ArtifactLoadOutcome>> {
     if artifacts_cfg.scip.is_empty() && artifacts_cfg.lookup_tables.is_empty() {
         return Ok(None);
     }
     Ok(Some(load_index_artifacts(
         repo_root,
-        &artifacts_cfg,
+        artifacts_cfg,
         EvidenceRequirement::FromPolicy,
     )?))
 }
@@ -236,14 +249,51 @@ fn load_diff_inputs(repo_root: &Path, diff_ref: Option<&str>) -> OwnedDiffInputs
     }
 }
 
-fn build_artifact_context(artifact_load: Option<&ArtifactLoadOutcome>) -> AuditArtifactContext<'_> {
-    artifact_load.map_or_else(AuditArtifactContext::default, |loaded| {
+struct OwnedArtifactContext<'a> {
+    overlay: Option<&'a ArtifactOverlay>,
+    stale_artifacts: Vec<String>,
+    missing_artifacts: Vec<String>,
+}
+
+impl OwnedArtifactContext<'_> {
+    fn as_context(&self) -> AuditArtifactContext<'_> {
         AuditArtifactContext {
-            overlay: Some(&loaded.overlay),
-            stale_artifacts: &loaded.summary.stale_artifacts,
-            missing_artifacts: &loaded.summary.missing_artifacts,
+            overlay: self.overlay,
+            stale_artifacts: &self.stale_artifacts,
+            missing_artifacts: &self.missing_artifacts,
         }
-    })
+    }
+}
+
+fn build_artifact_context<'a>(
+    artifact_load: Option<&'a ArtifactLoadOutcome>,
+    artifacts_cfg: &ArtifactsConfig,
+) -> OwnedArtifactContext<'a> {
+    let Some(loaded) = artifact_load else {
+        return OwnedArtifactContext {
+            overlay: None,
+            stale_artifacts: Vec::new(),
+            missing_artifacts: Vec::new(),
+        };
+    };
+    let index_patterns: BTreeSet<&str> = artifacts_cfg
+        .scip
+        .iter()
+        .chain(artifacts_cfg.lookup_tables.iter())
+        .map(String::as_str)
+        .collect();
+    let missing_artifacts = loaded
+        .summary
+        .missing_artifacts
+        .iter()
+        .filter(|path| index_patterns.contains(path.as_str()))
+        .cloned()
+        .collect();
+    OwnedArtifactContext {
+        overlay: Some(&loaded.overlay),
+        stale_artifacts: loaded.summary.stale_artifacts.clone(),
+        missing_artifacts,
+    }
 }
 
 /// Optional Git ref diff target passed from `kiban check`.
@@ -339,12 +389,20 @@ pub(crate) fn run_arch_for_check(
 
     let needs_entries =
         has_explicit_arch_cfg || has_diff_ref || arch_cfg.history.migrations.enabled;
-    let loaded_here = if opts.preloaded_artifacts.is_none() && needs_entries {
-        load_arch_artifacts(repo_root, plan, opts.artifacts_override)?
+    let artifacts_cfg = resolve_artifacts_config(plan, opts.artifacts_override)?;
+    let has_index_artifacts =
+        !artifacts_cfg.scip.is_empty() || !artifacts_cfg.lookup_tables.is_empty();
+    let use_artifacts = needs_entries && has_index_artifacts;
+    let loaded_here = if use_artifacts && opts.preloaded_artifacts.is_none() {
+        load_arch_artifacts(repo_root, &artifacts_cfg)?
     } else {
         None
     };
-    let artifact_load = opts.preloaded_artifacts.or(loaded_here.as_ref());
+    let artifact_load = if use_artifacts {
+        opts.preloaded_artifacts.or(loaded_here.as_ref())
+    } else {
+        None
+    };
 
     let entries = if needs_entries {
         load_entries_with_overlay(repo_root, plan, artifact_load)?
@@ -355,7 +413,8 @@ pub(crate) fn run_arch_for_check(
     let mut cache = StubEdgeCache::default();
     let diff_inputs = load_diff_inputs(repo_root, diff_ref);
     let diff_ctx = diff_inputs.as_context();
-    let artifact_ctx = build_artifact_context(artifact_load);
+    let owned_artifact_ctx = build_artifact_context(artifact_load, &artifacts_cfg);
+    let artifact_ctx = owned_artifact_ctx.as_context();
 
     let arch_report = run_architecture_audit_with_artifacts(
         repo_root,

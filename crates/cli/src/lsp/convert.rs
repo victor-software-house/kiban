@@ -336,9 +336,9 @@ pub(super) fn edit_plan_to_workspace_edit(
     sources: &BTreeMap<String, String>,
     plan: &EditPlan,
 ) -> WorkspaceEdit {
+    let has_new_file = plan.files.iter().any(|file_plan| file_plan.is_new_file);
     let mut changes: BTreeMap<Uri, Vec<LspTextEdit>> = BTreeMap::new();
     let mut doc_changes: Vec<DocumentChange> = Vec::new();
-    let mut has_new_file = false;
 
     for file_plan in &plan.files {
         let rel = file_plan.file_path.to_string_lossy().replace('\\', "/");
@@ -362,20 +362,26 @@ pub(super) fn edit_plan_to_workspace_edit(
                 new_text: edit.replacement.clone(),
             })
             .collect();
-        if file_plan.is_new_file {
-            has_new_file = true;
-            doc_changes.push(DocumentChange::create_file(uri.clone()));
+        if has_new_file {
+            if file_plan.is_new_file {
+                doc_changes.push(DocumentChange::create_file(uri.clone()));
+            }
+            doc_changes.push(DocumentChange::text_document_edit(uri, edits));
+        } else {
+            changes.insert(uri, edits);
         }
-        doc_changes.push(DocumentChange::text_document_edit(
-            uri.clone(),
-            edits.clone(),
-        ));
-        changes.insert(uri, edits);
     }
 
-    WorkspaceEdit {
-        changes: Some(changes),
-        document_changes: has_new_file.then_some(doc_changes),
+    if has_new_file {
+        WorkspaceEdit {
+            changes: None,
+            document_changes: Some(doc_changes),
+        }
+    } else {
+        WorkspaceEdit {
+            changes: Some(changes),
+            document_changes: None,
+        }
     }
 }
 

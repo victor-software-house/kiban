@@ -39,6 +39,12 @@ pub struct TaskResolverRequest<'a> {
     pub budget: Phase2Budget,
 }
 
+struct SharedResolverBudget {
+    cpu_start: Instant,
+    wall_deadline: Instant,
+    host_wait_nanos: Arc<AtomicU64>,
+}
+
 /// Runs each Phase 2 Luau task hook and returns all task rows.
 ///
 /// Re-runs `.kiban/` in Phase 1, checks for drift, and binds Phase 2 host
@@ -64,9 +70,16 @@ pub fn run_task_queue_resolvers(
         return Ok(Vec::new());
     }
 
+    let cpu_start = Instant::now();
+    let shared_budget = SharedResolverBudget {
+        cpu_start,
+        wall_deadline: cpu_start + request.budget.wall_timeout,
+        host_wait_nanos: Arc::new(AtomicU64::new(0)),
+    };
+
     let mut rows = Vec::new();
     for key in &evaluated.task_resolvers {
-        let emitted = invoke_resolver(&evaluated, key, request)?;
+        let emitted = invoke_resolver(&evaluated, key, request, &shared_budget)?;
         rows.extend(emitted);
     }
     Ok(rows)
@@ -76,29 +89,41 @@ fn invoke_resolver(
     evaluated: &EvaluatedSandbox,
     key: &RegistryKey,
     request: &TaskResolverRequest<'_>,
+    shared_budget: &SharedResolverBudget,
 ) -> Result<Vec<ResolvedTaskRow>, KibanError> {
+    if Instant::now() > shared_budget.wall_deadline {
+        return Err(KibanError::operation(
+            "Phase 2 wall-time budget exceeded",
+            format!("{} ms", request.budget.wall_timeout.as_millis()),
+        ));
+    }
+
     let lua = &evaluated.lua;
     let func: Function = lua
         .registry_value(key)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
 
     let ctx = build_resolver_context(lua, request)?;
-    let host_wait_nanos = Arc::new(AtomicU64::new(0));
     let cpu_cap = request.budget.cpu_cap;
     let wall_timeout = request.budget.wall_timeout;
-    let cpu_start = Instant::now();
-    let deadline = cpu_start + wall_timeout;
+    let cpu_start = shared_budget.cpu_start;
+    let deadline = shared_budget.wall_deadline;
 
     lua.sandbox(false)
         .map_err(|err| KibanError::luau(None, err.to_string()))?;
-    let bind_res = bind_phase2_globals(lua, request.repo_root, deadline, &host_wait_nanos);
+    let bind_res = bind_phase2_globals(
+        lua,
+        request.repo_root,
+        deadline,
+        &shared_budget.host_wait_nanos,
+    );
     let reenable_res = lua
         .sandbox(true)
         .map_err(|err| KibanError::luau(None, err.to_string()));
     bind_res?;
     reenable_res?;
 
-    let wait_for_interrupt = Arc::clone(&host_wait_nanos);
+    let wait_for_interrupt = Arc::clone(&shared_budget.host_wait_nanos);
     lua.set_interrupt(move |_| {
         let now = Instant::now();
         if now > deadline {

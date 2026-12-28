@@ -2,7 +2,11 @@
 
 use std::path::Path;
 
-use kiban_core::{diagnostic::Diagnostic, plan::Plan, trust::TrustLevel};
+use kiban_core::{
+    diagnostic::Diagnostic,
+    plan::{GrammarsCliOverrides, Plan},
+    trust::TrustLevel,
+};
 use kiban_lsp_client::{CliLspOverride, ExecutionSurface, LspBridge, LspBridgeConfig};
 use kiban_syntax::lang::Language;
 
@@ -31,11 +35,15 @@ impl SessionLspBridge {
         source: &str,
     ) -> Vec<Diagnostic> {
         let lang_key = Language::from_path(Path::new(rel_path))
-            .map(Language::as_key)
+            .map(|lang| lang.as_key().to_owned())
             .or_else(|| {
-                plan.grammars
-                    .find_by_path(Path::new(rel_path))
-                    .map(|(id, _)| id)
+                plan.resolve_grammars_config(&GrammarsCliOverrides::default())
+                    .ok()
+                    .filter(|cfg| !cfg.disable_dynamic)
+                    .and_then(|cfg| {
+                        cfg.find_by_path(Path::new(rel_path))
+                            .map(|(id, _)| id.to_owned())
+                    })
             });
         let Some(lang_key) = lang_key else {
             return Vec::new();
@@ -56,6 +64,6 @@ impl SessionLspBridge {
         let Some((_, bridge)) = self.active.as_mut() else {
             return Vec::new();
         };
-        bridge.pull_diagnostics(lang_key, rel_path, source)
+        bridge.pull_diagnostics(&lang_key, rel_path, source)
     }
 }

@@ -314,3 +314,34 @@ fn expand_artifact_patterns_roots_globs_at_literal_prefix_and_skips_heavy_dirs()
         "unmatched sibling glob in shared walk root reported missing"
     );
 }
+
+#[test]
+fn expand_artifact_patterns_keeps_heavy_dir_when_pattern_names_it() {
+    let dir = TestDir::new();
+    dir.write_str("target/out/index.scip", "scip");
+    dir.write_str("build/out/index.scip", "scip");
+    dir.write_str("sub/target/index.scip", "scip");
+    dir.write_str("node_modules/pkg/ignored.scip", "ignored");
+
+    let patterns = vec![
+        "{target,build}/**/*.scip".to_owned(),
+        "**/target/index.scip".to_owned(),
+    ];
+    let expanded = expand_artifact_patterns(dir.path(), &patterns).expect("expand globs");
+    let rels: Vec<&str> = expanded
+        .matched
+        .iter()
+        .map(|(_, rel)| rel.as_str())
+        .collect();
+
+    assert_eq!(
+        rels,
+        vec![
+            "build/out/index.scip",
+            "target/out/index.scip",
+            "sub/target/index.scip",
+        ],
+        "patterns mentioning target traverse target while still pruning unmentioned heavy dirs"
+    );
+    assert!(expanded.missing.is_empty(), "all patterns matched");
+}

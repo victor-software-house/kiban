@@ -30,7 +30,10 @@ use self::{
     decls::{import_statement_spans, scan_identifier_uses},
     headers::extract_leading_headers,
     imports::{ImportSplitInput, ImportSplitPlan, render_go_import_block, split_imports},
-    visibility::{CrossRefPlan, TargetFileState, plan_cross_references, rust_mod_insertion_edit},
+    visibility::{
+        CrossRefPlan, TargetFileState, advance_rust_attr_depth, plan_cross_references,
+        rust_mod_insertion_edit,
+    },
 };
 pub use self::{
     decls::{DeclVisibility, TopLevelDecl, list_top_level_decls},
@@ -251,6 +254,12 @@ pub fn plan_extract_to_file(
         None
     };
 
+    let first_decl_start = all_decls
+        .iter()
+        .map(|decl| decl.full_start)
+        .min()
+        .unwrap_or(source_text.len());
+
     assemble_extract_outcome(
         AssemblyContext {
             lang,
@@ -258,6 +267,7 @@ pub fn plan_extract_to_file(
             target_path: &target_path,
             source_text,
             existing_target: existing_target_text.zip(existing_target_tree.as_ref()),
+            first_decl_start,
             moved_decls: &moved_decls,
             workspace_sources: req.workspace_sources,
             config,
@@ -291,6 +301,7 @@ struct AssemblyContext<'a> {
     target_path: &'a str,
     source_text: &'a str,
     existing_target: Option<(&'a str, &'a Tree)>,
+    first_decl_start: usize,
     moved_decls: &'a [&'a TopLevelDecl],
     workspace_sources: &'a BTreeMap<String, String>,
     config: &'a ExtractToFileConfig,
@@ -382,7 +393,7 @@ fn build_source_file_plan(
             ctx.lang,
             ctx.source_text,
             import_plan.last_import_end,
-            ctx.moved_decls,
+            ctx.first_decl_start,
         );
         let mut replacement = cross_refs.source_additions.join("\n");
         let _ = writeln!(replacement);
@@ -567,8 +578,13 @@ fn build_existing_target_plan(
     let mut edits = Vec::new();
     if !target_imports.is_empty() {
         let imp_spans = import_statement_spans(existing_tree, lang);
+        let first_decl_full_start = list_top_level_decls(existing_tree, existing_text, lang)
+            .iter()
+            .map(|decl| decl.full_start)
+            .min()
+            .unwrap_or(existing_text.len());
         let insert_at = imp_spans.last().map_or_else(
-            || existing_target_import_anchor(lang, existing_text),
+            || existing_target_import_anchor(lang, existing_text, first_decl_full_start),
             |&(_, end)| consume_single_newline(existing_text, end),
         );
         let rendered_imports = if lang == Language::Go {
@@ -618,44 +634,92 @@ fn build_existing_target_plan(
     FileEditPlan::new(PathBuf::from(target_path), existing_text, edits)
 }
 
-fn existing_target_import_anchor(lang: Language, text: &str) -> usize {
+fn existing_target_import_anchor(
+    lang: Language,
+    text: &str,
+    first_decl_full_start: usize,
+) -> usize {
     if lang == Language::Go {
         let mut offset = 0usize;
         for raw_line in text.split_inclusive('\n') {
             offset += raw_line.len();
             if raw_line.trim().starts_with("package ") {
-                return offset;
+                return offset.min(first_decl_full_start);
             }
         }
     }
-    let mut offset = 0usize;
-    for raw_line in text.split_inclusive('\n') {
+    let mut anchor = 0usize;
+    let mut cursor = 0usize;
+    let mut attr_depth = 0usize;
+    for (line_idx, raw_line) in text.split_inclusive('\n').enumerate() {
         let trimmed = raw_line.trim();
-        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("#![") {
-            offset += raw_line.len();
-        } else {
-            break;
+        let line_end = cursor + raw_line.len();
+        match (
+            attr_depth > 0,
+            lang == Language::Rust && trimmed.starts_with("#!["),
+        ) {
+            (true, _) => {
+                attr_depth = advance_rust_attr_depth(trimmed, attr_depth);
+                if attr_depth == 0 {
+                    anchor = line_end;
+                }
+            }
+            (false, true) => {
+                attr_depth = advance_rust_attr_depth(trimmed, 0);
+                if attr_depth == 0 {
+                    anchor = line_end;
+                }
+            }
+            (false, false)
+                if trimmed.is_empty() || is_true_header_line(trimmed, line_idx, lang) =>
+            {
+                anchor = line_end;
+            }
+            (false, false) => break,
         }
+        cursor = line_end;
     }
-    offset
+    anchor.min(first_decl_full_start)
+}
+
+fn is_true_header_line(trimmed: &str, line_idx: usize, lang: Language) -> bool {
+    let is_doc_comment = trimmed.starts_with("///") || trimmed.starts_with("/**");
+    let is_shebang = line_idx == 0 && trimmed.starts_with("#!") && !trimmed.starts_with("#![");
+    let is_rust_inner_doc = lang == Language::Rust && trimmed.starts_with("//!");
+    let is_ts_directive = matches!(lang, Language::TypeScript | Language::Tsx)
+        && matches!(
+            trimmed.trim_end_matches(';'),
+            r#""use strict""#
+                | "'use strict'"
+                | r#""use client""#
+                | "'use client'"
+                | r#""use server""#
+                | "'use server'"
+        );
+    let is_license = trimmed.starts_with("//") && is_license_or_spdx_comment(trimmed);
+    !is_doc_comment && (is_shebang || is_rust_inner_doc || is_ts_directive || is_license)
+}
+
+fn is_license_or_spdx_comment(trimmed: &str) -> bool {
+    let lower = trimmed.to_ascii_lowercase();
+    trimmed.contains("SPDX-License-Identifier")
+        || lower.contains("copyright")
+        || lower.contains("license")
+        || trimmed.starts_with("//go:build")
+        || trimmed.starts_with("// +build")
+        || trimmed.starts_with("//+build")
 }
 
 fn compute_source_insert_pos(
     lang: Language,
     source_text: &str,
     last_import_end: Option<usize>,
-    moved_decls: &[&TopLevelDecl],
+    first_decl_full_start: usize,
 ) -> usize {
     if let Some(end) = last_import_end {
         return end;
     }
-    let anchor = existing_target_import_anchor(lang, source_text);
-    let first_moved_start = moved_decls
-        .iter()
-        .map(|decl| decl.full_start)
-        .min()
-        .unwrap_or(source_text.len());
-    anchor.min(first_moved_start)
+    existing_target_import_anchor(lang, source_text, first_decl_full_start)
 }
 
 fn extract_go_package_line(source_text: &str, target_path: &str) -> String {

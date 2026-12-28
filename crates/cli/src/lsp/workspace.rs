@@ -59,6 +59,10 @@ impl WorkspacePool {
         self.warmed
     }
 
+    pub(super) const fn index(&self) -> &WorkspaceIndex {
+        &self.index
+    }
+
     /// Merges a warmup snapshot while keeping open-buffer edits intact.
     pub(super) fn apply_warmup(&mut self, snapshot: WarmupSnapshot, open_paths: &BTreeSet<String>) {
         self.warmed = true;
