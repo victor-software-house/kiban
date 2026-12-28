@@ -2,6 +2,8 @@
 
 #[rustfmt::skip]
 mod generated;
+#[cfg(test)]
+mod tests;
 
 use std::{
     borrow::Cow,

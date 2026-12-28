@@ -1,5 +1,8 @@
 //! Native `OpenSpec` word-budget checks (`specs/budget`).
 
+#[cfg(test)]
+mod tests;
+
 use std::{collections::BTreeSet, env, fs, num::NonZeroUsize, path::Path};
 
 use kiban_core::{

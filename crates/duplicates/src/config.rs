@@ -1,5 +1,8 @@
 //! Settings and defaults for the three-tier `duplicates` clone engine.
 
+#[cfg(test)]
+mod tests;
+
 use kiban_core::{error::KibanError, plan::Severity};
 use serde_json::Value as JsonValue;
 

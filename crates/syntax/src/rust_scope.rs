@@ -1,5 +1,8 @@
 //! Rust test-scope, dedenting-macro, and inline-snapshot classification.
 
+#[cfg(test)]
+mod tests;
+
 use tree_sitter::Node;
 
 use crate::path::is_test_path;

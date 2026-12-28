@@ -4,6 +4,9 @@
 //! Uses a detached `git worktree` with hooks off and Git Large File Storage
 //! smudge skipped when cross-file checks need the full tree.
 
+#[cfg(test)]
+mod tests;
+
 use std::{
     collections::BTreeMap,
     env, fs,

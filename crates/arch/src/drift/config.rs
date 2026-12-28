@@ -1,5 +1,8 @@
 //! Settings for call-site outlier checks and resource symmetry rules.
 
+#[cfg(test)]
+mod tests;
+
 use kiban_core::{define_overlay_struct, error::KibanError, plan::Severity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -1,6 +1,8 @@
 //! Commit message checks (`git/commit-msg`).
 
 mod config;
+#[cfg(test)]
+mod tests;
 mod verbs;
 
 use kiban_core::{

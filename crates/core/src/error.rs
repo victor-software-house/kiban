@@ -1,5 +1,8 @@
 //! Errors returned across `kiban` crates.
 
+#[cfg(test)]
+mod tests;
+
 use std::{
     fmt, io,
     path::{Path, PathBuf},
