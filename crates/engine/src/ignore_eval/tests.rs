@@ -434,3 +434,73 @@ fn subtree_cache_invalidation_preserves_sibling_frames() {
 
     let _ = fs::remove_dir_all(&repo);
 }
+
+#[test]
+fn generated_globs_stay_ignored_and_pruning_preserves_unused_audits() {
+    let repo = temp_repo("gen-and-prune");
+    write_file(
+        &repo,
+        "pkg/.kibanignore",
+        indoc! {"
+            # reason: broad negation must not override repo.generated
+            !*.rs
+        "},
+    );
+    write_file(&repo, "pkg/auto.gen.rs", "fn gen() {}\n");
+    write_file(&repo, "pkg/keep.rs", "fn keep() {}\n");
+
+    let cfg = IgnoreConfig {
+        entries: vec![IgnoreEntry {
+            paths: vec!["vendor".to_owned()],
+            reason: Some("bare folder name does not match files".to_owned()),
+            task: None,
+            on_unused: Some(AuditLevel::Error),
+        }],
+        on_unused_ignore: AuditLevel::Error,
+        ..IgnoreConfig::default()
+    };
+    let mut stack = IgnoreStack::new(cfg, &["**/*.gen.rs".to_owned()]).expect("build stack");
+    stack.discover_nested_files(&repo).expect("discover");
+
+    assert!(
+        stack.evaluate_path_loaded("pkg/auto.gen.rs"),
+        "repo.generated stays ignored even under nested !*.rs"
+    );
+    assert!(
+        !stack.is_dir_prunable("vendor"),
+        "bare root entry vendor must not prune directory without /**"
+    );
+    let diags = stack.audit_diagnostics(IgnoreAuditScope::Full);
+    assert!(
+        diags.iter().any(|d| d.rule_id == UNUSED_IGNORE_RULE),
+        "pruning check must not increment hits or silence unused-ignore"
+    );
+
+    // Cached lookup avoids disk re-reads until subtree is dropped.
+    assert!(
+        !stack
+            .is_path_ignored_cached(&repo, "pkg/keep.rs")
+            .expect("cached lookup")
+    );
+    write_file(
+        &repo,
+        "pkg/.kibanignore",
+        indoc! {"
+            # reason: disk change unseen until invalidated
+            keep.rs
+        "},
+    );
+    assert!(
+        !stack
+            .is_path_ignored_cached(&repo, "pkg/keep.rs")
+            .expect("still cached")
+    );
+    let _ = stack.invalidate_subtree("pkg");
+    assert!(
+        stack
+            .is_path_ignored_cached(&repo, "pkg/keep.rs")
+            .expect("reloaded after drop")
+    );
+
+    let _ = fs::remove_dir_all(&repo);
+}

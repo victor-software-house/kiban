@@ -1,11 +1,14 @@
 //! File discovery with [`IgnoreStack`] look-ahead pruning and audits.
 
-use std::{path::Path, sync::Arc};
+use std::{fs, path::Path, sync::Arc};
 
 use ignore::WalkBuilder;
 use kiban_core::{diagnostic::Diagnostic, error::KibanError, plan::IgnoreConfig};
 
-use super::stack::{IgnoreAuditScope, IgnoreStack};
+use super::{
+    audit::folder_for_file,
+    stack::{IgnoreAuditScope, IgnoreStack},
+};
 use crate::files::{DiscoveredFile, FileScope, discover_files};
 
 /// Finds repo files and filters them with [`IgnoreStack`].
@@ -20,13 +23,26 @@ pub fn discover_and_filter_files(
     scope: &FileScope,
 ) -> Result<(Vec<DiscoveredFile>, Vec<Diagnostic>), KibanError> {
     let mut stack = IgnoreStack::new(config.clone(), generated_globs)?;
-    stack.discover_nested_files(repo_root)?;
-    let shared_stack = Arc::new(stack);
-
-    let raw_files = if repo_root.join(".git").exists() {
-        discover_files(repo_root, &[], scope)?
+    let (raw_files, shared_stack) = if repo_root.join(".git").exists() {
+        let files = discover_files(repo_root, generated_globs, scope)?;
+        let folders: Vec<String> = match scope {
+            FileScope::All => files
+                .iter()
+                .filter(|f| stack.is_nested_ignore_path(&f.display_path))
+                .map(|f| folder_for_file(&f.display_path))
+                .collect(),
+            FileScope::Changed { base_branch: _ } => files
+                .iter()
+                .map(|f| folder_for_file(&f.display_path))
+                .collect(),
+        };
+        stack.load_nested_folders(repo_root, folders)?;
+        (files, Arc::new(stack))
     } else {
-        walk_non_git_with_lookahead(repo_root, &shared_stack)
+        stack.discover_nested_files(repo_root)?;
+        let shared = Arc::new(stack);
+        let files = walk_non_git_with_lookahead(repo_root, &shared);
+        (files, shared)
     };
 
     let all_rel_paths: Vec<String> = raw_files.iter().map(|f| f.display_path.clone()).collect();
@@ -66,6 +82,13 @@ fn walk_non_git_with_lookahead(repo_root: &Path, stack: &Arc<IgnoreStack>) -> Ve
             {
                 let rel_str = rel.to_string_lossy().replace('\\', "/");
                 if filter_stack.is_dir_prunable(&rel_str) {
+                    if fs::read_dir(entry.path())
+                        .ok()
+                        .and_then(|mut entries| entries.next())
+                        .is_some()
+                    {
+                        filter_stack.record_pruned_dir(&rel_str);
+                    }
                     return false;
                 }
             }

@@ -31,6 +31,12 @@ use crate::files::compile_glob_set;
 
 const ABSENT_FRAME_HASH: [u8; 32] = [0xff; 32];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FolderLoadMode {
+    RefreshFromDisk,
+    CachedFirst,
+}
+
 /// Controls which folders emit unused-rule and missing-reason audit findings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IgnoreAuditScope<'a> {
@@ -255,10 +261,32 @@ impl IgnoreStack {
             }
         }
 
-        let mut ordered: Vec<String> = folders.into_iter().collect();
-        ordered.sort_by(|a, b| folder_depth(a).cmp(&folder_depth(b)).then_with(|| a.cmp(b)));
-        for folder in ordered {
-            self.ensure_folder_chain(repo_root, &folder)?;
+        self.load_nested_folders(repo_root, folders)
+    }
+
+    /// Loads ancestor chains for `folders` in parent-before-child order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when reading a nested ignore file or compiling a
+    /// glob pattern fails.
+    pub fn load_nested_folders<I>(&mut self, repo_root: &Path, folders: I) -> Result<(), KibanError>
+    where
+        I: IntoIterator<Item = String>,
+    {
+        if !self.config.nested_enabled {
+            return Ok(());
+        }
+        let mut unique: Vec<String> = folders
+            .into_iter()
+            .map(|f| normalize_folder_path(&f))
+            .filter(|f| self.depth_allowed(f))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        unique.sort_by(|a, b| folder_depth(a).cmp(&folder_depth(b)).then_with(|| a.cmp(b)));
+        for folder in unique {
+            self.ensure_folder_chain_with_mode(repo_root, &folder, FolderLoadMode::CachedFirst)?;
         }
         Ok(())
     }
@@ -275,6 +303,15 @@ impl IgnoreStack {
         repo_root: &Path,
         folder_path: &str,
     ) -> Result<(), KibanError> {
+        self.ensure_folder_chain_with_mode(repo_root, folder_path, FolderLoadMode::RefreshFromDisk)
+    }
+
+    fn ensure_folder_chain_with_mode(
+        &mut self,
+        repo_root: &Path,
+        folder_path: &str,
+        mode: FolderLoadMode,
+    ) -> Result<(), KibanError> {
         if !self.config.nested_enabled {
             return Ok(());
         }
@@ -285,6 +322,20 @@ impl IgnoreStack {
         for folder in chain {
             if !self.depth_allowed(&folder) {
                 break;
+            }
+            if mode == FolderLoadMode::CachedFirst
+                && let Some(cached) = self.cache.get_by_folder(&folder)
+                && cached.key.parent_hash == parent_hash
+            {
+                parent_hash = cached.chain_hash;
+                if cached
+                    .frame
+                    .as_ref()
+                    .is_some_and(|frame| frame.has_negation)
+                {
+                    self.folders_with_negations.insert(folder);
+                }
+                continue;
             }
             let raw_bytes = self.read_nested_file_bytes(repo_root, &folder)?;
             let content_hash = raw_bytes
@@ -348,16 +399,41 @@ impl IgnoreStack {
         Ok(self.evaluate_path_loaded(&normalized))
     }
 
+    /// Checks whether `rel_path` is ignored, reusing cached folder frames with
+    /// zero disk reads until a subtree is dropped.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when loading an uncached ignore file fails.
+    pub fn is_path_ignored_cached(
+        &mut self,
+        repo_root: &Path,
+        rel_path: &str,
+    ) -> Result<bool, KibanError> {
+        let normalized = normalize_rel_path(rel_path);
+        if self.is_nested_ignore_path(&normalized) {
+            return Ok(false);
+        }
+        let folder = folder_for_file(&normalized);
+        self.ensure_folder_chain_with_mode(repo_root, &folder, FolderLoadMode::CachedFirst)?;
+        Ok(self.evaluate_path_loaded(&normalized))
+    }
+
     /// Evaluates `rel_path` against already-loaded frames, updating atomic hit
     /// counters for matched rules.
     #[must_use]
     pub fn evaluate_path_loaded(&self, rel_path: &str) -> bool {
         let normalized = normalize_rel_path(rel_path);
-        if self.is_nested_ignore_path(&normalized) {
-            return false;
+        match (
+            self.is_nested_ignore_path(&normalized),
+            self.root_generated.is_match(&normalized),
+        ) {
+            (true, _) => return false,
+            (false, true) => return true,
+            (false, false) => {}
         }
 
-        let mut ignored = self.root_generated.is_match(&normalized);
+        let mut ignored = false;
         for root_entry in &self.root_entries {
             for pat in &root_entry.patterns {
                 if pat.matcher.is_match(&normalized) {
@@ -417,6 +493,41 @@ impl IgnoreStack {
         self.evaluate_dir_ignored(&normalized)
     }
 
+    /// Marks the probe-matching rules that pruned `dir_rel` as used so pruned
+    /// folders do not trigger false `kiban/unused-ignore` findings.
+    pub(super) fn record_pruned_dir(&self, dir_rel: &str) {
+        let normalized = normalize_folder_path(dir_rel);
+        let probe = format!("{normalized}/__kiban_probe__");
+        for root_entry in &self.root_entries {
+            for pat in &root_entry.patterns {
+                if pat.matcher.is_match(&probe) {
+                    root_entry.hits.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+        if !self.config.nested_enabled {
+            return;
+        }
+        let mut ancestors = ancestor_folders(&normalized);
+        let _ = ancestors.pop();
+        for ancestor in ancestors {
+            if !self.depth_allowed(&ancestor) {
+                break;
+            }
+            let Some(Some(frame)) = self.cache.get_by_folder(&ancestor).map(|c| &c.frame) else {
+                continue;
+            };
+            let Some(local_dir) = local_path_in_folder(&normalized, &ancestor) else {
+                continue;
+            };
+            for compiled_rule in &frame.rules {
+                if compiled_rule.dir_matcher.is_match(local_dir) {
+                    compiled_rule.hits.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+
     fn has_ancestor_negation(&self, dir_rel: &str) -> bool {
         self.folders_with_negations
             .iter()
@@ -455,12 +566,14 @@ impl IgnoreStack {
 
     fn evaluate_dir_ignored(&self, dir_rel: &str) -> bool {
         let probe = format!("{dir_rel}/__kiban_probe__");
-        let mut ignored = self.root_generated.is_match(&probe);
+        if self.root_generated.is_match(&probe) {
+            return true;
+        }
+        let mut ignored = false;
         for root_entry in &self.root_entries {
             for pat in &root_entry.patterns {
-                if pat.matcher.is_match(&probe) || pat.matcher.is_match(dir_rel) {
+                if pat.matcher.is_match(&probe) {
                     ignored = !pat.negated;
-                    root_entry.hits.fetch_add(1, Ordering::Relaxed);
                 }
             }
         }
@@ -484,7 +597,6 @@ impl IgnoreStack {
             for compiled_rule in &frame.rules {
                 if compiled_rule.dir_matcher.is_match(local_dir) {
                     ignored = !compiled_rule.rule.negated;
-                    compiled_rule.hits.fetch_add(1, Ordering::Relaxed);
                 }
             }
         }

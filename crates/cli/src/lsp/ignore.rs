@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use kiban_core::{
-    diagnostic::Diagnostic as KibanDiagnostic,
-    plan::{NestedIgnoreOverride, Plan},
+    diagnostic::{Diagnostic as KibanDiagnostic, Span},
+    plan::{NestedIgnoreOverride, Plan, Severity},
 };
-use kiban_engine::ignore_eval::{IgnoreStack, folder_for_file};
+use kiban_engine::ignore_eval::{INVALID_IGNORE_TAG_RULE, IgnoreStack, folder_for_file};
 use kiban_index::is_same_or_descendant;
 
 /// Owns the session [`IgnoreStack`] and drops only changed subtrees when
@@ -45,11 +45,12 @@ impl LspIgnoreState {
     }
 
     /// Returns `true` when `rel_path` is ignored under deepest-wins rules,
-    /// reusing cached folder frames for unchanged directories.
+    /// reusing cached folder frames without disk reads.
     pub(super) fn is_ignored(&mut self, repo_root: &Path, rel_path: &str) -> bool {
-        self.stack
-            .is_path_ignored_live(repo_root, rel_path)
-            .unwrap_or(false)
+        match self.stack.is_path_ignored_cached(repo_root, rel_path) {
+            Ok(ignored) => ignored,
+            Err(_) => self.stack.evaluate_path_loaded(rel_path),
+        }
     }
 
     /// Applies an edit (or clears a live text override) to the ignore file at
@@ -65,10 +66,26 @@ impl LspIgnoreState {
     ) -> (String, Vec<KibanDiagnostic>) {
         let folder = folder_for_file(rel_path);
         let _ = self.stack.set_live_override(&folder, live_text);
-        let diags = self
-            .stack
-            .diagnostics_for_nested_file(repo_root, rel_path)
-            .unwrap_or_default();
+        let diags = match self.stack.diagnostics_for_nested_file(repo_root, rel_path) {
+            Ok(diags) => diags,
+            Err(err) => vec![KibanDiagnostic {
+                rule_id: INVALID_IGNORE_TAG_RULE.to_owned(),
+                path: rel_path.to_owned(),
+                severity: Severity::Error,
+                span: Span {
+                    line: 1,
+                    column: 1,
+                    end_line: 1,
+                    end_column: 1,
+                    byte_start: 0,
+                    byte_end: 0,
+                },
+                message: err.to_string(),
+                note: Some("fix the bad glob pattern in this ignore file".to_owned()),
+                fix: None,
+                related: Vec::new(),
+            }],
+        };
         (folder, diags)
     }
 

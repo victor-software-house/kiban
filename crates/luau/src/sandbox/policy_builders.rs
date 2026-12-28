@@ -208,6 +208,16 @@ pub(super) fn apply_configure_ignore_override(
     cfg: &mut IgnoreConfig,
     val: &JsonValue,
 ) -> Result<(), KibanError> {
+    const KNOWN_IGNORE_KEYS: &[&str] = &[
+        ignore::NESTED_ENABLED,
+        ignore::NESTED_FILENAME,
+        ignore::MAX_NESTED_DEPTH,
+        ignore::ON_UNUSED_IGNORE,
+        ignore::ON_MISSING_REASON,
+        ignore::NESTED_ON_UNUSED,
+        ignore::NESTED_ON_MISSING_REASON,
+        ignore::NESTED_METADATA_KEYS,
+    ];
     let Some(map) = val.as_object() else {
         return Err(KibanError::invalid_option(
             "ignore",
@@ -215,6 +225,16 @@ pub(super) fn apply_configure_ignore_override(
             "expected a table",
         ));
     };
+    if let Some(unknown) = map
+        .keys()
+        .find(|k| !KNOWN_IGNORE_KEYS.contains(&k.as_str()))
+    {
+        return Err(KibanError::invalid_option(
+            "ignore",
+            unknown,
+            "unknown field",
+        ));
+    }
     if let Some(flag) = map.get(ignore::NESTED_ENABLED) {
         cfg.nested_enabled = flag.as_bool().ok_or_else(|| {
             KibanError::invalid_option("ignore", ignore::NESTED_ENABLED, "expected boolean")

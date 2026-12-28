@@ -35,7 +35,8 @@
 
 - [x] 4.1 Update `SkillDoc` in [skill.rs][skill], `CommandMeta`, [AGENTS.md][agents], `docs/`, rustdoc, and add a `.changeset/` note in lockstep.
   Verify `mise run verify` and `mise run specs` pass with zero warnings.
-  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [nested-ignore.md][docs-nested], rustdoc, snapshots, and [nested-kibanignore-walking.md][changeset]; verified `format`, `lint`, `doc`, `test`, `test:doc`, `check:features`, `check:docs`, `deny`, `deps`, `lint:md`, `lint:typos`, and `specs` (`22/22`) pass on a Linux devbox.
+  - 2026-12-28 UTC: Updated [skill.rs][skill], [AGENTS.md][agents], [nested-ignore.md][docs-nested], rustdoc, snapshots, and [nested-kibanignore-walking.md][changeset].
+    Verified `format`, `lint`, `doc`, `test`, `test:doc`, `check:features`, `check:docs`, `deny`, `deps`, `lint:md`, `lint:typos`, and `specs` (`22/22`) pass on a Linux devbox.
 
 [agents]: ../../../AGENTS.md
 [args]: ../../../crates/cli/src/cli/args.rs
