@@ -90,10 +90,10 @@ These slices are specced up front and queued after S0-S9:
 [s7]: ../changes/archive/2026-12-28-intent-drift-outliers-and-reachability/proposal.md
 [s8]: ../changes/archive/2026-12-28-kiban-lsp-client-semantic-bridge/proposal.md
 [s9]: ../changes/archive/2026-12-28-template-parity-cutover-and-error-promotion/proposal.md
-[f1]: ../changes/nested-kibanignore-walking/proposal.md
-[f2]: ../changes/cross-file-extract-to-file/proposal.md
-[f3]: ../changes/style-preserving-organize-imports/proposal.md
-[f4]: ../changes/scip-and-compiler-artifact-ingestion/proposal.md
-[f5]: ../changes/dynamic-tree-sitter-grammars/proposal.md
-[f6]: ../changes/live-task-queue-suppression-hook/proposal.md
-[f7]: ../changes/git-co-change-and-migration-guard/proposal.md
+[f1]: ../changes/archive/2026-12-28-nested-kibanignore-walking/proposal.md
+[f2]: ../changes/archive/2026-12-28-cross-file-extract-to-file/proposal.md
+[f3]: ../changes/archive/2026-12-28-style-preserving-organize-imports/proposal.md
+[f4]: ../changes/archive/2026-12-28-scip-and-compiler-artifact-ingestion/proposal.md
+[f5]: ../changes/archive/2026-12-28-dynamic-tree-sitter-grammars/proposal.md
+[f6]: ../changes/archive/2026-12-28-live-task-queue-suppression-hook/proposal.md
+[f7]: ../changes/archive/2026-12-28-git-co-change-and-migration-guard/proposal.md
