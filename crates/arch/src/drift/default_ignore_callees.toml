@@ -1,6 +1,5 @@
-# Ubiquitous stdlib, collection, conversion, and assertion callees excluded
-# from `arch/drift/outlier-call` by default. Override or clear (`{}`) via
-# `configure "intent_drift" { ignore_callees = { ... } }`.
+# Common stdlib calls skipped by `arch/drift/outlier-call` by default.
+# Override or clear with `{}` in `configure "intent_drift"`.
 callees = [
   "all",
   "any",

@@ -133,8 +133,7 @@ pub struct ReferenceGraph<'a> {
     pub symbol_callers: HashMap<(usize, String), Vec<usize>>,
     /// Observed directed module edges `(from_module, to_module)`.
     pub module_edges: Vec<(String, String)>,
-    /// High-precision reverse adjacency (`definer -> callers`) for blast-radius
-    /// walks, filtered by language compatibility, visibility, and ambiguity.
+    /// Reverse caller links (`definer -> callers`) for impact walks.
     blast_reverse: Vec<Vec<usize>>,
 }
 

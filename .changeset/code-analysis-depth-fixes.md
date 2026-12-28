@@ -7,10 +7,10 @@ patch:
   - kiban-engine
 ---
 
-Improve clone clustering, intent-drift precision, and preflight blast-radius accuracy:
+Improve clone groups, drift alerts, and preflight caller impact:
 
-- Collapse overlapping same-file AST spans per Tier-2/Tier-3 clone cluster before counting occurrences and emitting diagnostics.
-- Skip test files, pure expression-position tags, and configurable generic stdlib callees (`ignore_callees`, `include_tests`, `include_usage_position`) in `arch/drift/outlier-call` by default, with full `.kiban/init.luau` overrides.
-- Skip Rust `..base` / `..Default::default()` struct update literals and recognize shorthand field initializers in `arch/drift/sibling-omission`.
-- Scope `kiban preflight` blast-radius reverse edges by language family, symbol visibility, and definer ambiguity.
-- Scope the primitive-type exemption in `rust/no-passthrough-wrapper` to primitive type paths so module paths like `std::str::from_utf8` remain flagged.
+- Merge overlapping spans inside each file for Tier-2 and Tier-3 clones before counting hits.
+- Skip test files, usage-only tags, and common stdlib calls in `arch/drift/outlier-call` by default, with overrides in `.kiban/init.luau`.
+- Skip Rust `..base` struct updates and handle shorthand fields in `arch/drift/sibling-omission`.
+- Scope `kiban preflight` caller impact by language, export state, and symbol spread.
+- Keep `rust/no-passthrough-wrapper` active on module paths such as `std::str::from_utf8` while skipping bare primitive types.

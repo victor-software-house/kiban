@@ -158,16 +158,14 @@ fn blast_radius_respects_visibility_language_and_overdefined_symbols() {
             pub fn new() {}
         "},
     );
-    // Unrelated crate defines its own `new()` and mentions `emit_diag()`
-    // without visibility.
+    // Other crate defines its own `new()` and names `emit_diag()`.
     parse_and_insert(
         &mut index,
         "crates/arch/src/other.rs",
         "pub fn unrelated_arch() { new(); emit_diag(); }",
     );
 
-    // Luau config file mentioning `run_engine_rules` must never link to Rust
-    // files.
+    // Luau config files must not link to Rust files.
     let mut luau_parser = Parser::new();
     luau_parser
         .set_language(&Language::Luau.grammar())

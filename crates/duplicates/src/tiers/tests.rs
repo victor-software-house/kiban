@@ -165,8 +165,7 @@ fn overlapping_same_file_spans_collapse_in_tier2_and_tier3_clusters() {
         stmt_hashes: vec![10, 20, 30, 40, 50],
     };
 
-    // File A has an outer span [1..12] and two nested inner spans [2..11] and
-    // [3..10] that share edges transitively through File B [20..31].
+    // File A has three nested spans that link through File B.
     let a_outer = make_frag("aaaa1111aaaa1111aaaa1111aaaa1111", 1, 12, 11);
     let a_mid = make_frag("aaaa2222aaaa2222aaaa2222aaaa2222", 2, 11, 9);
     let a_inner = make_frag("aaaa3333aaaa3333aaaa3333aaaa3333", 3, 10, 7);
