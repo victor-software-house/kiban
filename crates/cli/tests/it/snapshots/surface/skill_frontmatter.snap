@@ -69,6 +69,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | Move top-level items into a new or existing file with import splitting | `kiban refactor extract-file --source src/lib.rs --symbol parse_header --target src/header.rs`       |
 | Dump a concrete syntax tree or test a Luau rule in the sandbox         | `kiban ast src/lib.rs --lang rust && kiban test-rule .kiban/checks/rule.luau --inline 'db.query(x)'` |
 | Print Luau API type definitions with runnable examples                 | `kiban luau-api --examples`                                                                          |
+| Preview style-preserving import organization diffs                     | `kiban fix --organize-imports --dry-run`                                                             |
 | Apply safe autofixes across changed files                              | `kiban fix --changed`                                                                                |
 | Regenerate merged Luau type declarations and JSON Schema               | `kiban ide setup --json`                                                                             |
 | Check a stripped release binary against size caps                      | `kiban check-size target/release/kiban --json`                                                       |

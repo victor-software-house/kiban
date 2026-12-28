@@ -9,12 +9,12 @@ use lsp_server::{Request, Response};
 
 use super::{
     convert::{
-        edit_plan_to_workspace_edit, position_to_byte_offset, quick_fix_actions,
+        CodeActionDoc, build_code_actions, edit_plan_to_workspace_edit, position_to_byte_offset,
         resolve_code_action,
     },
     proto::{
-        CODE_ACTION_KIND_REFACTOR_EXTRACT, CodeAction, CodeActionParams, CodeActionResolveToken,
-        Range, Uri,
+        CODE_ACTION_KIND_ORGANIZE_IMPORTS, CODE_ACTION_KIND_REFACTOR_EXTRACT, CodeAction,
+        CodeActionParams, CodeActionResolveToken, Range, Uri,
     },
     session::OpenDocument,
 };
@@ -26,6 +26,7 @@ const INTERNAL_ERROR: i32 = -32603;
 /// Handles `textDocument/codeAction` requests using open session documents.
 pub(super) fn handle_code_action_request(
     repo_root: &Path,
+    plan: &Plan,
     documents: &BTreeMap<String, OpenDocument>,
     req: Request,
 ) -> Response {
@@ -35,21 +36,34 @@ pub(super) fn handle_code_action_request(
             return Response::new_err(req.id, INVALID_PARAMS, format!("invalid params: {err}"));
         }
     };
+    let organize_cfg = plan.resolve_imports_config().map_or_default(|c| c.organize);
+    let only = params.context.only.as_deref();
+    let wants_extract = only.is_none_or(|kinds| {
+        kinds.is_empty()
+            || kinds.iter().any(|kind| {
+                kind == CODE_ACTION_KIND_REFACTOR_EXTRACT
+                    || kind == "refactor"
+                    || kind.starts_with("refactor.extract.")
+                    || kind.is_empty()
+            })
+    });
     let key = params.text_document.uri.as_str();
     let actions = documents.get(key).map_or_else(Vec::new, |doc| {
-        let mut list = quick_fix_actions(
-            repo_root,
-            &doc.uri,
-            &doc.text,
-            &doc.diagnostics,
-            params.range,
-        );
-        list.extend(extract_to_file_actions(
-            &doc.uri,
-            &doc.rel_path,
-            &doc.text,
-            params.range,
-        ));
+        let view = CodeActionDoc {
+            uri: &doc.uri,
+            rel_path: &doc.rel_path,
+            source: &doc.text,
+            diagnostics: &doc.diagnostics,
+        };
+        let mut list = build_code_actions(repo_root, &view, params.range, only, &organize_cfg);
+        if wants_extract {
+            list.extend(extract_to_file_actions(
+                &doc.uri,
+                &doc.rel_path,
+                &doc.text,
+                params.range,
+            ));
+        }
         list
     });
     match serde_json::to_value(actions) {
@@ -58,7 +72,8 @@ pub(super) fn handle_code_action_request(
     }
 }
 
-/// Handles `codeAction/resolve` requests for quick fixes and file moves.
+/// Handles `codeAction/resolve` requests for quick fixes, import sorting, and
+/// file moves.
 pub(super) fn handle_code_action_resolve_request(
     repo_root: &Path,
     plan: &Plan,
@@ -71,22 +86,55 @@ pub(super) fn handle_code_action_resolve_request(
             return Response::new_err(req.id, INVALID_PARAMS, format!("invalid params: {err}"));
         }
     };
+    let organize_cfg = plan.resolve_imports_config().map_or_default(|c| c.organize);
     let resolved = match action.resolve_token.clone() {
         Some(CodeActionResolveToken {
             ref uri,
             expected_content_hash: _,
             diagnostic_index: Some(_),
+            action_category: _,
             extract_rel_path: _,
             extract_symbols: _,
             extract_target_path: _,
         }) => documents.get(uri.as_str()).map_or_else(
             || action.clone(),
-            |doc| resolve_code_action(&doc.uri, &doc.text, &doc.diagnostics, action.clone()),
+            |doc| {
+                resolve_code_action(
+                    &doc.uri,
+                    &doc.rel_path,
+                    &doc.text,
+                    &doc.diagnostics,
+                    &organize_cfg,
+                    action.clone(),
+                )
+            },
+        ),
+        Some(CodeActionResolveToken {
+            ref uri,
+            expected_content_hash: _,
+            diagnostic_index: None,
+            action_category: Some(ref cat),
+            extract_rel_path: _,
+            extract_symbols: _,
+            extract_target_path: _,
+        }) if cat == CODE_ACTION_KIND_ORGANIZE_IMPORTS => documents.get(uri.as_str()).map_or_else(
+            || action.clone(),
+            |doc| {
+                resolve_code_action(
+                    &doc.uri,
+                    &doc.rel_path,
+                    &doc.text,
+                    &doc.diagnostics,
+                    &organize_cfg,
+                    action.clone(),
+                )
+            },
         ),
         Some(CodeActionResolveToken {
             uri,
             expected_content_hash,
             diagnostic_index: _,
+            action_category: _,
             extract_rel_path: Some(rel_path),
             extract_symbols: Some(symbols),
             extract_target_path: Some(target_path),
@@ -155,6 +203,7 @@ pub(super) fn extract_to_file_actions(
                     uri: uri.clone(),
                     expected_content_hash: content_hash.clone(),
                     diagnostic_index: None,
+                    action_category: None,
                     extract_rel_path: Some(rel_path.to_owned()),
                     extract_symbols: Some(vec![decl.name]),
                     extract_target_path: Some(target_path),

@@ -75,8 +75,14 @@ pub(super) fn run_check_cmd(
         })
         .transpose()?;
 
+    let import_override = args
+        .imports
+        .to_cli_override()
+        .map_err(|err| usage_error(err.to_string()))?;
+
     let pack_source = CompositePackSource::for_repo(&repo_root);
-    let plan = load_check_plan(&repo_root, &selectors, config_req, &pack_source)?;
+    let mut plan = load_check_plan(&repo_root, &selectors, config_req, &pack_source)?;
+    plan.apply_organize_imports_cli_override(import_override);
 
     let fallback_format = resolve_fallback_format(&plan, args.profile.as_deref(), explicit_format)?;
 

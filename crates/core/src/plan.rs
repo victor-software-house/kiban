@@ -6,6 +6,7 @@ mod edit_plan;
 mod extract_file;
 mod health;
 mod history;
+mod imports;
 mod overlay;
 mod policy;
 #[cfg(test)]
@@ -41,6 +42,15 @@ pub use self::{
         DEFAULT_MIN_CO_CHANGE_COUNT, DEFAULT_MIN_HISTORY_COMMITS, DEFAULT_MIN_MIGRATED_SITES,
         EvidenceStatus, GuardToggle, HistoryCliOverrides, HistoryConfig, MigrationGuardConfig,
         MigrationRule,
+    },
+    imports::{
+        AutoImportConfig, AutoImportOverride, AutoImportRankWeights, AutoImportRankWeightsOverride,
+        DEFAULT_MIN_SORT_CONFIDENCE, DEFAULT_RANK_WEIGHT_CYCLE_PENALTY,
+        DEFAULT_RANK_WEIGHT_DIRECT_MODULE, DEFAULT_RANK_WEIGHT_EXPLICIT,
+        DEFAULT_RANK_WEIGHT_PATH_LENGTH, DEFAULT_RANK_WEIGHT_PROTECTED_ENTRYPOINT,
+        ImportComparator, ImportGroupRule, ImportGroupStrategy, ImportSortMode, ImportsConfig,
+        ImportsOverride, MAX_SORT_CONFIDENCE_CEIL, MIN_SORT_CONFIDENCE_FLOOR,
+        OrganizeImportsConfig, OrganizeImportsOverride,
     },
     overlay::{MergeField, MergedMap},
     policy::{
@@ -287,6 +297,10 @@ pub struct Plan {
     /// Optional release binary-size budget overrides declared in Phase 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_budget: Option<SizeBudgetOverride>,
+    /// Optional import organization and auto-import overrides declared in
+    /// Phase 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imports: Option<ImportsOverride>,
     /// Unified ordered ignore list and audit levels.
     #[serde(default)]
     pub ignore: IgnoreConfig,
@@ -443,6 +457,63 @@ impl Plan {
         };
         merged.merge_from(&self.artifacts);
         merged.resolve()
+    }
+
+    /// Resolves the active [`ImportsConfig`] from `configure "imports"`,
+    /// `configure "imports.organize"`, `configure "imports.auto_import"`,
+    /// `configure "organize_imports"`, and direct Phase 1 `organize_imports`
+    /// declarations layered over defaults.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`KibanError`] when any override contains unknown fields, bad
+    /// value types, or out-of-range numeric settings.
+    pub fn resolve_imports_config(&self) -> Result<ImportsConfig, KibanError> {
+        let mut merged = ImportsOverride::default();
+        if let Some(val) = self.overrides.get("imports") {
+            let parsed = ImportsOverride::from_flat_organize_json(val)?;
+            merged.merge_from(&parsed);
+        }
+        if let Some(val) = self.overrides.get("imports.organize") {
+            let organize: OrganizeImportsOverride = serde_json::from_value(val.clone())
+                .map_err(|err| KibanError::parse("imports.organize override", err))?;
+            merged.merge_from(&ImportsOverride {
+                organize: Some(organize),
+                auto_import: None,
+            });
+        }
+        if let Some(val) = self.overrides.get("imports.auto_import") {
+            let auto_import: AutoImportOverride = serde_json::from_value(val.clone())
+                .map_err(|err| KibanError::parse("imports.auto_import override", err))?;
+            merged.merge_from(&ImportsOverride {
+                organize: None,
+                auto_import: Some(auto_import),
+            });
+        }
+        if let Some(val) = self.overrides.get("organize_imports") {
+            let parsed = ImportsOverride::from_flat_organize_json(val)?;
+            merged.merge_from(&parsed);
+        }
+        if let Some(direct) = &self.imports {
+            merged.merge_from(direct);
+        }
+        merged.resolve()
+    }
+
+    /// Layers CLI/environment organize-imports flags on top of this plan so
+    /// `kiban check`, `kiban fix`, and buffer formatters see one unified
+    /// configuration.
+    pub fn apply_organize_imports_cli_override(&mut self, cli: OrganizeImportsOverride) {
+        if cli == OrganizeImportsOverride::default() {
+            return;
+        }
+        let next = ImportsOverride {
+            organize: Some(cli),
+            auto_import: None,
+        };
+        self.imports
+            .get_or_insert_with(ImportsOverride::default)
+            .merge_from(&next);
     }
 
     /// Returns active callback-backed checks for `host_os` excluding disabled

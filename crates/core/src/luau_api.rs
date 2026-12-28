@@ -12,8 +12,8 @@ use crate::{
     assets::LUAU_API_EXAMPLES,
     diagnostic::OutputFormat,
     plan::{
-        AuditLevel, BoundaryEnforcement, CompilerJsonFormat, ReexportPolicy, Severity, TargetOs,
-        VisibilityPromotion,
+        AuditLevel, BoundaryEnforcement, CompilerJsonFormat, ImportComparator, ImportGroupStrategy,
+        ImportSortMode, ReexportPolicy, Severity, TargetOs, VisibilityPromotion,
     },
 };
 
@@ -85,6 +85,8 @@ pub mod phase1 {
     pub const SANITY: &str = "sanity";
     /// Global `artifacts { ... }`.
     pub const ARTIFACTS: &str = "artifacts";
+    /// Global `organize_imports { ... }`.
+    pub const ORGANIZE_IMPORTS: &str = "organize_imports";
 
     /// Keys accepted by `RepoSpec`.
     pub mod repo {
@@ -258,6 +260,43 @@ pub mod phase1 {
         pub const SEVERITY: &str = "severity";
         /// JSON pointer to the diagnostic message.
         pub const MESSAGE: &str = "message";
+    }
+
+    /// Keys accepted by `OrganizeImportsSpec` and `AutoImportSpec`.
+    pub mod organize_imports {
+        /// Enable import organization.
+        pub const ENABLED: &str = "enabled";
+        /// Grouping strategy (`preserve_blank_lines` or `rules`).
+        pub const GROUP_STRATEGY: &str = "group_strategy";
+        /// Ordered matcher rules for `"rules"` grouping.
+        pub const GROUPS: &str = "groups";
+        /// Sort mode (`auto`, comparator, or `none`).
+        pub const SORT_MODE: &str = "sort_mode";
+        /// Fallback comparator when `"auto"` falls below confidence floor.
+        pub const DEFAULT_SORT_MODE: &str = "default_sort_mode";
+        /// Minimum normalized inversion confidence in `[0.5, 1.0]`.
+        pub const MIN_SORT_CONFIDENCE: &str = "min_sort_confidence";
+        /// Tie-break order across comparators under `"auto"`.
+        pub const AUTO_SORT_TIEBREAK: &str = "auto_sort_tiebreak";
+        /// Keep side-effect imports as fixed barriers.
+        pub const SIDE_EFFECT_BOUNDARY: &str = "side_effect_boundary";
+        /// Merge duplicate imports from the same module.
+        pub const MERGE_DUPLICATES: &str = "merge_duplicates";
+        /// Drop unused import bindings when true.
+        pub const REMOVE_UNUSED: &str = "remove_unused";
+        /// Nested auto-import ranking settings.
+        pub const AUTO_IMPORT: &str = "auto_import";
+        /// Prefer direct declaring module over barrel re-exports.
+        pub const PREFER_DIRECT_OVER_BARREL: &str = "prefer_direct_over_barrel";
+        /// Query `kiban-arch` strongly connected component reachability to
+        /// avoid cyclic barrels.
+        pub const AVOID_SCC_CYCLES: &str = "avoid_scc_cycles";
+        /// Scoring weights for the auto-import ranking cascade.
+        pub const RANK_WEIGHTS: &str = "rank_weights";
+        /// Ordered preferred path globs.
+        pub const PREFERRED_PATHS: &str = "preferred_paths";
+        /// Ordered avoided path globs.
+        pub const AVOIDED_PATHS: &str = "avoided_paths";
     }
 }
 
@@ -465,6 +504,11 @@ pub const PHASE1_FUNCTIONS: &[LuauFunctionDecl] = &[
         params: "spec: ArtifactsSpec",
         returns: "()",
     },
+    LuauFunctionDecl {
+        name: phase1::ORGANIZE_IMPORTS,
+        params: "spec: OrganizeImportsSpec",
+        returns: "()",
+    },
 ];
 
 /// Ordered Phase 2 host globals bound during check callbacks.
@@ -537,6 +581,17 @@ pub fn render_std_luau_defs() -> String {
         &mut out,
         "BoundaryEnforcement",
         BoundaryEnforcement::LUAU_LITERALS,
+    );
+    write_literal_union(
+        &mut out,
+        "ImportGroupStrategy",
+        ImportGroupStrategy::LUAU_LITERALS,
+    );
+    write_literal_union(&mut out, "ImportSortMode", ImportSortMode::LUAU_LITERALS);
+    write_literal_union(
+        &mut out,
+        "ImportComparator",
+        ImportComparator::LUAU_LITERALS,
     );
     let _ = writeln!(out, "export type StringOrList = string | {{ string }}");
 

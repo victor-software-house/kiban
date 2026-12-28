@@ -119,6 +119,8 @@ Examples
 │                                       ┆ 'db.query(x)'                        │
 │ Print Luau API type definitions with  ┆ kiban luau-api --examples            │
 │ runnable examples                     ┆                                      │
+│ Preview style-preserving import       ┆ kiban fix --organize-imports         │
+│ organization diffs                    ┆ --dry-run                            │
 │ Apply safe autofixes across changed   ┆ kiban fix --changed                  │
 │ files                                 ┆                                      │
 │ Regenerate merged Luau type           ┆ kiban ide setup --json               │

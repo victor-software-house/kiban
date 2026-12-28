@@ -12,6 +12,9 @@ export type CompilerJsonFormat = "cargo" | "tsc" | "go" | "custom"
 export type ReexportPolicy = "never" | "public_only" | "always"
 export type VisibilityPromotion = "minimal" | "none"
 export type BoundaryEnforcement = "error" | "warn" | "ignore"
+export type ImportGroupStrategy = "preserve_blank_lines" | "rules"
+export type ImportSortMode = "auto" | "lex_sensitive" | "lex_insensitive" | "natural" | "path_depth" | "none"
+export type ImportComparator = "lex_sensitive" | "lex_insensitive" | "natural" | "path_depth"
 export type StringOrList = string | { string }
 
 export type RepoSpec = {
@@ -136,6 +139,28 @@ export type ArtifactsSpec = {
         trust_unverified_hashes: boolean?,
 }
 
+export type AutoImportSpec = {
+        prefer_direct_over_barrel: boolean?,
+        avoid_scc_cycles: boolean?,
+        rank_weights: { [string]: number }?,
+        preferred_paths: { string }?,
+        avoided_paths: { string }?,
+}
+
+export type OrganizeImportsSpec = {
+        enabled: boolean?,
+        group_strategy: ImportGroupStrategy?,
+        groups: { any }?,
+        sort_mode: ImportSortMode?,
+        default_sort_mode: ImportComparator?,
+        min_sort_confidence: number?,
+        auto_sort_tiebreak: { ImportComparator }?,
+        side_effect_boundary: boolean?,
+        merge_duplicates: boolean?,
+        remove_unused: boolean?,
+        auto_import: AutoImportSpec?,
+}
+
 export type SyntaxNode = {
         text: (self: SyntaxNode) -> string,
         line_count: (self: SyntaxNode) -> number,
@@ -199,6 +224,7 @@ declare function size_budget(spec: SizeBudgetSpec): ()
 declare function ignore(entries: { string | IgnoreSpec } & IgnoreOptions): ()
 declare function sanity(spec: SanitySpec): ()
 declare function artifacts(spec: ArtifactsSpec): ()
+declare function organize_imports(spec: OrganizeImportsSpec): ()
 
 declare git: GitApi
 declare fs: FsApi
@@ -320,6 +346,21 @@ configure "history" {
     rules = {
       { from = "legacy_parse", to = "parse_v2", allow_remaining = 0, scope = "crates/**/*.rs" },
     },
+  },
+}
+
+organize_imports {
+  enabled = true,
+  group_strategy = "preserve_blank_lines",
+  sort_mode = "auto",
+  default_sort_mode = "lex_insensitive",
+  min_sort_confidence = 0.75,
+  side_effect_boundary = true,
+  merge_duplicates = true,
+  remove_unused = false,
+  auto_import = {
+    prefer_direct_over_barrel = true,
+    avoid_scc_cycles = true,
   },
 }
 

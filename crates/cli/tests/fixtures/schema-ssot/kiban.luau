@@ -38,6 +38,7 @@ check "ssot/introspect" {
 				ignore = type(ignore) == "function",
 				sanity = type(sanity) == "function",
 				artifacts = type(artifacts) == "function",
+				organize_imports = type(organize_imports) == "function",
 			},
 		}
 

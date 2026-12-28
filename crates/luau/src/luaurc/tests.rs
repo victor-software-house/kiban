@@ -1,4 +1,4 @@
-mod fixture;
+pub(crate) mod fixture;
 
 use kiban_core::error::KibanError;
 use rstest::rstest;

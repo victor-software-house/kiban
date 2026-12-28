@@ -18,8 +18,9 @@ pub use self::convert::edit_plan_to_workspace_edit_json;
 use self::{
     convert::resolve_workspace_root,
     proto::{
-        CodeActionOptions, InitializeParams, SYNC_KIND_FULL, SaveOptions, ServerCapabilities,
-        TextDocumentSyncOptions,
+        CODE_ACTION_KIND_ORGANIZE_IMPORTS, CODE_ACTION_KIND_QUICKFIX,
+        CODE_ACTION_KIND_REFACTOR_EXTRACT, CodeActionOptions, InitializeParams, SYNC_KIND_FULL,
+        SaveOptions, ServerCapabilities, TextDocumentSyncOptions,
     },
     session::LspSession,
 };
@@ -86,6 +87,11 @@ fn server_capabilities() -> ServerCapabilities {
             save: SaveOptions { include_text: true },
         },
         code_action_provider: CodeActionOptions {
+            supported_categories: vec![
+                CODE_ACTION_KIND_QUICKFIX.to_owned(),
+                CODE_ACTION_KIND_REFACTOR_EXTRACT.to_owned(),
+                CODE_ACTION_KIND_ORGANIZE_IMPORTS.to_owned(),
+            ],
             resolve_provider: true,
         },
         document_formatting_provider: true,

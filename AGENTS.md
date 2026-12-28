@@ -27,6 +27,8 @@
    Keep `crates/cli/src/cli/skill.rs` and [offline-artifacts.md](docs/offline-artifacts.md) in sync when artifact flags or keys change.
 10. **Cross-file `extract-to-file` parity:** `kiban refactor extract-file` and the lazy `refactor.extract` code action in `kiban lsp` share the same planner (`kiban-engine`), boundary simulation (`kiban-arch`), and `refactor.extract_to_file` config schema (`kiban-core`).
     Preview unified diffs by default and apply writes atomically only with `--apply` or explicit editor code-action resolution.
+11. **Style-preserving import organization:** `kiban check`, `kiban fix`, and `kiban lsp` (`source.organizeImports`) share one pure `EditPlan` organizer in `kiban-engine` and cycle-safe auto-import ranking in `kiban-arch`.
+    See [organize-imports.md](docs/organize-imports.md) for all `.kiban/init.luau` and CLI knobs.
 
 ## Releases
 

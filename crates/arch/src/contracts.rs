@@ -650,7 +650,7 @@ pub(super) fn independence_violates(
     matches!((src_idx, dst_idx), (Some(a), Some(b)) if a != b)
 }
 
-pub(super) fn protected_violates(rule: &ProtectedRule, src: &str, dst: &str) -> bool {
+pub(crate) fn protected_violates(rule: &ProtectedRule, src: &str, dst: &str) -> bool {
     let root_dir = format!("{}/", rule.root.trim_end_matches('/'));
     let dst_inside =
         pattern_matches(&rule.root, dst) || dst == rule.root || dst.starts_with(&root_dir);
@@ -738,7 +738,7 @@ pub(super) fn matches_waiver(waivers: &[(String, String)], src: &str, dst: &str)
         .position(|(w_src, w_dst)| pattern_matches(w_src, src) && pattern_matches(w_dst, dst))
 }
 
-pub(super) fn matches_any_pattern(patterns: &[String], text: &str) -> bool {
+pub(crate) fn matches_any_pattern(patterns: &[String], text: &str) -> bool {
     patterns.iter().any(|pat| pattern_matches(pat, text))
 }
 

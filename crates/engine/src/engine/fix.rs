@@ -16,7 +16,7 @@ use kiban_core::{
 
 use crate::{
     adapters::resolve_active_adapters, buffer::format_buffer_with_adapters, files::DiscoveredFile,
-    rules::CompiledRules,
+    imports::organize_imports_for_buffer, rules::CompiledRules,
 };
 
 /// Count of files and edits written by [`apply_fixes`].
@@ -211,6 +211,7 @@ pub fn build_format_edit_plan(
     cache_dir: Option<&Path>,
 ) -> Result<(EditPlan, Vec<String>), KibanError> {
     let rules = CompiledRules::from_plan(plan)?;
+    let organize_cfg = plan.resolve_imports_config()?.organize;
     let adapters = resolve_active_adapters(plan, &[], trust_level, cache_dir)?;
     let canonical_root =
         fs::canonicalize(repo_root).map_err(|err| KibanError::io(repo_root, err))?;
@@ -224,6 +225,11 @@ pub fn build_format_edit_plan(
         let Ok(source) = fs::read_to_string(&resolved) else {
             continue;
         };
+        let import_outcome = if organize_cfg.enabled {
+            organize_imports_for_buffer(&file.display_path, &source, &organize_cfg)?
+        } else {
+            None
+        };
         match format_buffer_with_adapters(
             repo_root,
             plan,
@@ -233,12 +239,24 @@ pub fn build_format_edit_plan(
             &source,
         ) {
             Ok(Some(formatted)) => {
-                let edit = ByteEdit {
-                    start: 0,
-                    end: source.len(),
-                    replacement: formatted,
+                let fp = match import_outcome {
+                    Some(outcome)
+                        if outcome
+                            .file_plan
+                            .apply_to_str(&source)
+                            .is_ok_and(|applied| applied == formatted) =>
+                    {
+                        outcome.file_plan
+                    }
+                    _ => {
+                        let edit = ByteEdit {
+                            start: 0,
+                            end: source.len(),
+                            replacement: formatted,
+                        };
+                        FileEditPlan::new(PathBuf::from(&file.display_path), &source, vec![edit])?
+                    }
                 };
-                let fp = FileEditPlan::new(PathBuf::from(&file.display_path), &source, vec![edit])?;
                 if !fp.unified_diff.is_empty() {
                     files.push(fp);
                 }

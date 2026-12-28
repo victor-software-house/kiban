@@ -1640,6 +1640,48 @@ expression: __ctl_rendered
           "takes_values": true
         },
         {
+          "id": "organize_imports",
+          "long": "organize-imports",
+          "value_names": [
+            "ORGANIZE_IMPORTS"
+          ],
+          "help": "Organize imports using style-preserving grouping and sort detection",
+          "env": "KIBAN_ORGANIZE_IMPORTS",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "import_groups",
+          "long": "import-groups",
+          "value_names": [
+            "STRATEGY"
+          ],
+          "help": "Import grouping strategy (`preserve_blank_lines` or `rules`)",
+          "env": "KIBAN_IMPORT_GROUPS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "import_sort",
+          "long": "import-sort",
+          "value_names": [
+            "MODE"
+          ],
+          "help": "Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`)",
+          "env": "KIBAN_IMPORT_SORT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
           "id": "selectors",
           "index": 1,
           "value_names": [
@@ -1871,6 +1913,16 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--generated"
           },
+          "import-groups": {
+            "description": "Import grouping strategy (`preserve_blank_lines` or `rules`)",
+            "type": "string",
+            "x-ctl-flag": "--import-groups"
+          },
+          "import-sort": {
+            "description": "Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`)",
+            "type": "string",
+            "x-ctl-flag": "--import-sort"
+          },
           "lookup-table": {
             "description": "Offline lookup table path or glob for symbols and subtypes (repeatable)",
             "items": {
@@ -1967,6 +2019,12 @@ expression: __ctl_rendered
             "description": "Override unused-ignore audit level (`ignore`, `warn`, or `error`)",
             "type": "string",
             "x-ctl-flag": "--on-unused-ignore"
+          },
+          "organize-imports": {
+            "default": false,
+            "description": "Organize imports using style-preserving grouping and sort detection",
+            "type": "boolean",
+            "x-ctl-flag": "--organize-imports"
           },
           "profile": {
             "description": "Named profile from `kiban.luau` or `.kiban/*.luau`",
@@ -2192,6 +2250,48 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "organize_imports",
+          "long": "organize-imports",
+          "value_names": [
+            "ORGANIZE_IMPORTS"
+          ],
+          "help": "Organize imports using style-preserving grouping and sort detection",
+          "env": "KIBAN_ORGANIZE_IMPORTS",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "import_groups",
+          "long": "import-groups",
+          "value_names": [
+            "STRATEGY"
+          ],
+          "help": "Import grouping strategy (`preserve_blank_lines` or `rules`)",
+          "env": "KIBAN_IMPORT_GROUPS",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "import_sort",
+          "long": "import-sort",
+          "value_names": [
+            "MODE"
+          ],
+          "help": "Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`)",
+          "env": "KIBAN_IMPORT_SORT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
         }
       ],
       "inherited_arguments": [
@@ -2349,6 +2449,16 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--dry-run"
           },
+          "import-groups": {
+            "description": "Import grouping strategy (`preserve_blank_lines` or `rules`)",
+            "type": "string",
+            "x-ctl-flag": "--import-groups"
+          },
+          "import-sort": {
+            "description": "Import sort mode (`auto`, `lex_sensitive`, `lex_insensitive`, `natural`, `path_depth`, or `none`)",
+            "type": "string",
+            "x-ctl-flag": "--import-sort"
+          },
           "min-confidence": {
             "description": "Minimum confidence in `[0.0, 1.0]` required before writing edits",
             "type": "number",
@@ -2376,6 +2486,12 @@ expression: __ctl_rendered
             "description": "Disable walking nested per-folder ignore files and use root rules only",
             "type": "boolean",
             "x-ctl-flag": "--no-nested-ignore"
+          },
+          "organize-imports": {
+            "default": false,
+            "description": "Organize imports using style-preserving grouping and sort detection",
+            "type": "boolean",
+            "x-ctl-flag": "--organize-imports"
           },
           "quiet": {
             "default": false,

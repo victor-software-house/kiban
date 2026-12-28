@@ -505,7 +505,7 @@ pub(crate) fn json_to_lua(lua: &Lua, value: &JsonValue) -> mlua::Result<Value> {
     }
 }
 
-fn lua_table_to_json(
+pub(super) fn lua_table_to_json(
     tbl: &Table,
     depth: usize,
     visited: &mut BTreeSet<usize>,

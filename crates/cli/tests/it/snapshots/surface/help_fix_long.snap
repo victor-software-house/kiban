@@ -7,30 +7,46 @@ Usage: kiban fix [OPTIONS]
 Apply fixes and formatters matching `kiban lsp`
 
 Options
-┌──┬───────────────────────────┬───────┬──────────────────────────────────────┐
-│  ┆ --dir                     ┆ PATH  ┆ Repo root path (defaults to current  │
-│  ┆                           ┆       ┆ dir) [env: KIBAN_DIR]                │
-│  ┆ --changed                 ┆       ┆ Fix only files changed against the   │
-│  ┆                           ┆       ┆ default branch [env: KIBAN_CHANGED]  │
-│  ┆ --dry-run                 ┆       ┆ Preview edits as unified diffs       │
-│  ┆                           ┆       ┆ without writing files to disk [env:  │
-│  ┆                           ┆       ┆ KIBAN_DRY_RUN]                       │
-│  ┆ --min-confidence          ┆ SCORE ┆ Minimum confidence in `[0.0, 1.0]`   │
-│  ┆                           ┆       ┆ required before writing edits [env:  │
-│  ┆                           ┆       ┆ KIBAN_MIN_CONFIDENCE]                │
-│  ┆ --nested-ignore           ┆       ┆ Enable walking nested per-folder     │
-│  ┆                           ┆       ┆ ignore files (overrides Luau config) │
-│  ┆                           ┆       ┆ [env: KIBAN_NESTED_IGNORE]           │
-│  ┆ --no-nested-ignore        ┆       ┆ Disable walking nested per-folder    │
-│  ┆                           ┆       ┆ ignore files and use root rules only │
-│  ┆ --nested-ignore-file      ┆ NAME  ┆ Filename scanned for nested          │
-│  ┆                           ┆       ┆ per-folder ignore rules (default     │
-│  ┆                           ┆       ┆ `.kibanignore`) [env:                │
-│  ┆                           ┆       ┆ KIBAN_NESTED_IGNORE_FILE]            │
-│  ┆ --nested-ignore-max-depth ┆ N     ┆ Maximum directory depth below the    │
-│  ┆                           ┆       ┆ repo root for nested ignore walking  │
-│  ┆                           ┆       ┆ [env: KIBAN_NESTED_IGNORE_MAX_DEPTH] │
-└──┴───────────────────────────┴───────┴──────────────────────────────────────┘
+┌──┬───────────────────────────┬──────────┬────────────────────────────────────┐
+│  ┆ --dir                     ┆ PATH     ┆ Repo root path (defaults to        │
+│  ┆                           ┆          ┆ current dir) [env: KIBAN_DIR]      │
+│  ┆ --changed                 ┆          ┆ Fix only files changed against the │
+│  ┆                           ┆          ┆ default branch [env:               │
+│  ┆                           ┆          ┆ KIBAN_CHANGED]                     │
+│  ┆ --dry-run                 ┆          ┆ Preview edits as unified diffs     │
+│  ┆                           ┆          ┆ without writing files to disk      │
+│  ┆                           ┆          ┆ [env: KIBAN_DRY_RUN]               │
+│  ┆ --min-confidence          ┆ SCORE    ┆ Minimum confidence in `[0.0, 1.0]` │
+│  ┆                           ┆          ┆ required before writing edits      │
+│  ┆                           ┆          ┆ [env: KIBAN_MIN_CONFIDENCE]        │
+│  ┆ --nested-ignore           ┆          ┆ Enable walking nested per-folder   │
+│  ┆                           ┆          ┆ ignore files (overrides Luau       │
+│  ┆                           ┆          ┆ config) [env: KIBAN_NESTED_IGNORE] │
+│  ┆ --no-nested-ignore        ┆          ┆ Disable walking nested per-folder  │
+│  ┆                           ┆          ┆ ignore files and use root rules    │
+│  ┆                           ┆          ┆ only                               │
+│  ┆ --nested-ignore-file      ┆ NAME     ┆ Filename scanned for nested        │
+│  ┆                           ┆          ┆ per-folder ignore rules (default   │
+│  ┆                           ┆          ┆ `.kibanignore`) [env:              │
+│  ┆                           ┆          ┆ KIBAN_NESTED_IGNORE_FILE]          │
+│  ┆ --nested-ignore-max-depth ┆ N        ┆ Maximum directory depth below the  │
+│  ┆                           ┆          ┆ repo root for nested ignore        │
+│  ┆                           ┆          ┆ walking [env:                      │
+│  ┆                           ┆          ┆ KIBAN_NESTED_IGNORE_MAX_DEPTH]     │
+│  ┆ --organize-imports        ┆          ┆ Organize imports using             │
+│  ┆                           ┆          ┆ style-preserving grouping and sort │
+│  ┆                           ┆          ┆ detection [env:                    │
+│  ┆                           ┆          ┆ KIBAN_ORGANIZE_IMPORTS]            │
+│  ┆ --import-groups           ┆ STRATEGY ┆ Import grouping strategy           │
+│  ┆                           ┆          ┆ (`preserve_blank_lines` or         │
+│  ┆                           ┆          ┆ `rules`) [env:                     │
+│  ┆                           ┆          ┆ KIBAN_IMPORT_GROUPS]               │
+│  ┆ --import-sort             ┆ MODE     ┆ Import sort mode (`auto`,          │
+│  ┆                           ┆          ┆ `lex_sensitive`,                   │
+│  ┆                           ┆          ┆ `lex_insensitive`, `natural`,      │
+│  ┆                           ┆          ┆ `path_depth`, or `none`) [env:     │
+│  ┆                           ┆          ┆ KIBAN_IMPORT_SORT]                 │
+└──┴───────────────────────────┴──────────┴────────────────────────────────────┘
 
 Output
 ┌────┬────────────┬─────────────────────────────────┬──────────────────────────┐
