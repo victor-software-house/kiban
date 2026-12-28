@@ -1,5 +1,10 @@
 # Changelog
 
+## kiban [0.1.0-rc.6](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.5...v0.1.0-rc.6) - 2026-12-28
+
+- Derive `bok::EnumStr` for ten string enums and `bok::Defaults` for TOML config defaults.
+  Drop runtime default TOML parsing in `kiban-arch`, scope `bok` features per crate, and bump `tree-sitter` to `0.27.3` ([`449f4f3`](https://github.com/victor-software-house/kiban/commit/449f4f3a2e167e5dfd51feb009c48673539687a8)).
+
 ## kiban [0.1.0-rc.5](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.4...v0.1.0-rc.5) - 2026-12-28
 
 - Route Git calls through `kiban_core::git`, use `bok` enum and partial derives, and build pack tables with `quote` ([`eca3b85`](https://github.com/victor-software-house/kiban/commit/eca3b85dfabd9b6fe89c2e7ed0962560358c551e)).
