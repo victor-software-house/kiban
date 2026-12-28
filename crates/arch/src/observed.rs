@@ -1,5 +1,6 @@
 //! Observed boundary diffs and diff guards for changed branches.
 
+pub mod history;
 #[cfg(test)]
 mod tests;
 

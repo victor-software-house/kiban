@@ -46,32 +46,38 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban check`
 
-| Key                  | Type      | Required | Details                                                                              |
-| -------------------- | --------- | -------- | ------------------------------------------------------------------------------------ |
-| `baseline-from-ref`  | `string`  | no       | Gate only findings new relative to a Git ref without a committed baseline file       |
-| `cache-file`         | `string`  | no       | Path to the local cache file                                                         |
-| `cache-signing-key`  | `string`  | no       | Shared secret for BLAKE3 MAC checks on remote cache files                            |
-| `cache-url`          | `string`  | no       | Remote BLAKE3 cache URL (`https://`, `http://`, `file://`)                           |
-| `cache-write`        | `boolean` | no       | Upload updated cache snapshots to the remote cache; default: false                   |
-| `changed`            | `boolean` | no       | Check only files changed against the default branch; default: false                  |
-| `deep`               | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false       |
-| `dir`                | `string`  | no       | Repo root path (defaults to current dir)                                             |
-| `dry-run`            | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false |
-| `fix`                | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                  |
-| `generated`          | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false   |
-| `lsp`                | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false       |
-| `min-confidence`     | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits              |
-| `no-cache`           | `boolean` | no       | Skip cached entries and write nothing to the local cache; default: false             |
-| `no-lsp`             | `boolean` | no       | Disable external language server attachment; default: false                          |
-| `on-missing-reason`  | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                   |
-| `on-unused-disable`  | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                   |
-| `on-unused-ignore`   | `string`  | no       | Override unused-ignore audit level (`ignore`, `warn`, or `error`)                    |
-| `profile`            | `string`  | no       | Named profile from `kiban.luau` or `.kiban/*.luau`                                   |
-| `prune-suppressions` | `boolean` | no       | Lower saved counts in `.kiban/suppressions.toml` to match live hits; default: false  |
-| `quiet`              | `boolean` | no       | Suppress successful pretty output; default: false                                    |
-| `selectors`          | `array`   | no       | Optional rule, check, or group selectors (for example `rust/*`)                      |
-| `suppress-all`       | `boolean` | no       | Record current finding counts into `.kiban/suppressions.toml`; default: false        |
-| `timings`            | `boolean` | no       | Include per-rule timing totals in microseconds; default: false                       |
+| Key                  | Type      | Required | Details                                                                                     |
+| -------------------- | --------- | -------- | ------------------------------------------------------------------------------------------- |
+| `baseline-from-ref`  | `string`  | no       | Gate only findings new relative to a Git ref without a committed baseline file              |
+| `cache-file`         | `string`  | no       | Path to the local cache file                                                                |
+| `cache-signing-key`  | `string`  | no       | Shared secret for BLAKE3 MAC checks on remote cache files                                   |
+| `cache-url`          | `string`  | no       | Remote BLAKE3 cache URL (`https://`, `http://`, `file://`)                                  |
+| `cache-write`        | `boolean` | no       | Upload updated cache snapshots to the remote cache; default: false                          |
+| `changed`            | `boolean` | no       | Check only files changed against the default branch; default: false                         |
+| `co-change`          | `boolean` | no       | Enable bounded git co-change partner checks on diff runs; default: false                    |
+| `co-change-window`   | `integer` | no       | Override maximum non-merge commits mined for co-change history                              |
+| `deep`               | `boolean` | no       | Enable deep semantic enrichment via installed language servers; default: false              |
+| `dir`                | `string`  | no       | Repo root path (defaults to current dir)                                                    |
+| `dry-run`            | `boolean` | no       | Preview `--fix` edits as unified diffs without writing files to disk; default: false        |
+| `fix`                | `boolean` | no       | Apply safe fixes in place and re-check edited files; default: false                         |
+| `generated`          | `boolean` | no       | Include generated and minified files instead of auto-skipping them; default: false          |
+| `lsp`                | `boolean` | no       | Enable external language server enrichment for candidate spans; default: false              |
+| `migration-guard`    | `boolean` | no       | Enable declarative and heuristic unfinished-migration guards; default: false                |
+| `min-confidence`     | `number`  | no       | Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits                     |
+| `no-cache`           | `boolean` | no       | Skip cached entries and write nothing to the local cache; default: false                    |
+| `no-co-change`       | `boolean` | no       | Disable git co-change partner checks; default: false                                        |
+| `no-lsp`             | `boolean` | no       | Disable external language server attachment; default: false                                 |
+| `no-migration-guard` | `boolean` | no       | Disable unfinished-migration guards; default: false                                         |
+| `on-missing-reason`  | `string`  | no       | Override missing-reason audit level (`ignore`, `warn`, or `error`)                          |
+| `on-unused-disable`  | `string`  | no       | Override unused-disable audit level (`ignore`, `warn`, or `error`)                          |
+| `on-unused-ignore`   | `string`  | no       | Override unused-ignore audit level (`ignore`, `warn`, or `error`)                           |
+| `profile`            | `string`  | no       | Named profile from `kiban.luau` or `.kiban/*.luau`                                          |
+| `prune-suppressions` | `boolean` | no       | Lower saved counts in `.kiban/suppressions.toml` to match live hits; default: false         |
+| `quiet`              | `boolean` | no       | Suppress successful pretty output; default: false                                           |
+| `require-evidence`   | `boolean` | no       | Fail when parse errors, dynamic imports, or shallow history reduce coverage; default: false |
+| `selectors`          | `array`   | no       | Optional rule, check, or group selectors (for example `rust/*`)                             |
+| `suppress-all`       | `boolean` | no       | Record current finding counts into `.kiban/suppressions.toml`; default: false               |
+| `timings`            | `boolean` | no       | Include per-rule timing totals in microseconds; default: false                              |
 
 #### `kiban fix`
 
@@ -304,6 +310,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | Evaluate active rules and Luau checks as JSON                     | `kiban check --format json`                                                                          |
 | Seed or prune count-ratchet suppressions                          | `kiban check --suppress-all && kiban check --prune-suppressions`                                     |
 | Gate new findings against a git ref                               | `kiban check --baseline-from-ref origin/main`                                                        |
+| Run bounded git co-change and migration guards in strict CI       | `kiban check --changed --co-change --migration-guard --require-evidence`                             |
 | Render a token-capped workspace map with utility hotspots         | `kiban map --tokens 1024 --json`                                                                     |
 | Run a pre-write clash, clone, boundary, and blast-radius gate     | `kiban preflight --target crates/engine/src/new.rs --name atomic_write_file --json`                  |
 | Search or preview syntax template rewrites with safe auto-parens  | `kiban rewrite --lang rust --pattern 'double($X)' --replace '$X * 2' --dry-run`                      |
@@ -365,6 +372,8 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 
 - Run native Git hook checks with `kiban hook head`, `kiban hook pushed`, `kiban hook lockfile`, and `kiban commit-msg`.
 - Audit module boundaries, cycles, containment, and `#L` links with `kiban arch`, or render a dependency matrix with `kiban arch dsm --render ascii|json|html`.
+- Enable bounded git co-change partner checks and unfinished-migration guards in `configure "history" { ... }` or via `--co-change`, `--no-co-change`, `--co-change-window`, `--migration-guard`, `--no-migration-guard`, and pass `--require-evidence` in CI to fail on shallow git clones.
+- Long CLI options bind `KIBAN_<FLAG>` environment variables (for example `KIBAN_CO_CHANGE` and `KIBAN_CO_CHANGE_WINDOW`); explicit CLI flags win over environment variables and config.
 - Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]`.
 - Opt into external language server enrichment with `--lsp`, `--deep`, `--no-lsp` or configure warm sockets in `configure "lsp_clients"`.
 

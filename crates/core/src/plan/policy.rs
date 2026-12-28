@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::Severity;
 use crate::error::KibanError;
 
 /// Default LSP debounce window in milliseconds for `didChange` peer checks.
@@ -36,13 +37,15 @@ pub const DEFAULT_DISABLE_PREFIX: &str = "kiban-disable";
 pub const DEFAULT_SUPPRESSIONS_PATH: &str = ".kiban/suppressions.toml";
 
 /// Audit mode for unused ignores, missing reasons, and unused mutes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AuditLevel {
     /// Skip this audit check.
+    #[serde(alias = "off")]
     Ignore,
     /// Report a warning and keep the check passing.
     #[default]
+    #[serde(alias = "warning")]
     Warn,
     /// Report an error and fail `kiban check`.
     Error,
@@ -51,6 +54,16 @@ pub enum AuditLevel {
 impl AuditLevel {
     /// Accepted Luau string literals for `AuditLevel`.
     pub const LUAU_LITERALS: &[&str] = &["ignore", "warn", "warning", "error"];
+
+    /// Converts this audit level into the matching diagnostic [`Severity`].
+    #[must_use]
+    pub const fn to_severity(self) -> Severity {
+        match self {
+            Self::Ignore => Severity::Off,
+            Self::Warn => Severity::Warn,
+            Self::Error => Severity::Error,
+        }
+    }
 
     /// Parses an audit level string (`ignore`, `warn`, `warning`, or `error`).
     ///

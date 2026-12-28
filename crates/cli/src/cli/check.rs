@@ -7,12 +7,13 @@ use std::{
 
 use anyhow::Result;
 use ctl_core::format::FormatName;
+use kiban_arch::EvidencePolicy;
 use kiban_core::{
     cache::{CacheMode, RemoteCacheConfig, RemoteCacheWrite},
     diagnostic::{OutputFormat, sort_diagnostics},
     error::KibanError,
     pack::{CompositePackSource, PackSource},
-    plan::{AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, Plan, TargetOs},
+    plan::{AuditLevel, DEFAULT_FIX_MIN_CONFIDENCE, HistoryCliOverrides, Plan, TargetOs},
 };
 use kiban_engine::{
     checks::{Selector, rule_selected},
@@ -33,12 +34,17 @@ use super::{
     output::{CheckOutcome, CliOutput},
     resolve_root, usage_error,
 };
-use crate::commands::{CheckDiffTarget, enrich_check_report, run_arch_for_check};
+use crate::commands::{ArchCheckOptions, CheckDiffTarget, enrich_check_report, run_arch_for_check};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FixPassStatus {
     Clean,
     FileErrors,
+}
+
+fn parse_audit_level_arg(raw: Option<&str>) -> Result<Option<AuditLevel>> {
+    raw.map(|value| AuditLevel::parse(value).map_err(|err| usage_error(err.to_string())))
+        .transpose()
 }
 
 pub(super) fn run_check_cmd(
@@ -74,27 +80,22 @@ pub(super) fn run_check_cmd(
     let remote_cache =
         resolve_remote_cache_config(args.cache_url, args.cache_signing_key, cache_write);
 
-    let on_unused_ignore = args
-        .on_unused_ignore
-        .as_deref()
-        .map(|raw| AuditLevel::parse(raw).map_err(|err| usage_error(err.to_string())))
-        .transpose()?;
-    let on_missing_reason = args
-        .on_missing_reason
-        .as_deref()
-        .map(|raw| AuditLevel::parse(raw).map_err(|err| usage_error(err.to_string())))
-        .transpose()?;
-    let on_unused_disable = args
-        .on_unused_disable
-        .as_deref()
-        .map(|raw| AuditLevel::parse(raw).map_err(|err| usage_error(err.to_string())))
-        .transpose()?;
-    let ratchet_mode = if args.suppress_all {
-        RatchetMode::SuppressAll
-    } else if args.prune_suppressions {
-        RatchetMode::Prune
+    let on_unused_ignore = parse_audit_level_arg(args.on_unused_ignore.as_deref())?;
+    let on_missing_reason = parse_audit_level_arg(args.on_missing_reason.as_deref())?;
+    let on_unused_disable = parse_audit_level_arg(args.on_unused_disable.as_deref())?;
+    if args.history.co_change_window == Some(0) {
+        return Err(usage_error("--co-change-window must be an integer >= 1"));
+    }
+    let history_overrides = HistoryCliOverrides::from(args.history);
+    let evidence_policy = if args.require_evidence {
+        EvidencePolicy::RequireStrict
     } else {
-        RatchetMode::Check
+        EvidencePolicy::FromConfig
+    };
+    let ratchet_mode = match (args.suppress_all, args.prune_suppressions) {
+        (true, _) => RatchetMode::SuppressAll,
+        (false, true) => RatchetMode::Prune,
+        (false, false) => RatchetMode::Check,
     };
 
     let options = CheckOptions::builder()
@@ -146,7 +147,12 @@ pub(super) fn run_check_cmd(
     )?;
 
     let diff_target = resolve_diff_target(&options, &plan);
-    run_arch_for_check(&repo_root, &plan, &selectors, diff_target, &mut report)?;
+    let arch_opts = ArchCheckOptions {
+        diff_target,
+        history: history_overrides,
+        evidence_policy,
+    };
+    run_arch_for_check(&repo_root, &plan, &selectors, &arch_opts, &mut report)?;
     enrich_check_report(&repo_root, &plan, args.lsp, &mut report)?;
 
     Ok(CliOutput::Check(CheckOutcome {

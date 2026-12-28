@@ -530,6 +530,7 @@ dependencies = [
 name = "kiban-arch"
 version = "0.1.0-rc.3"
 dependencies = [
+ "blake3",
  "globset",
  "indoc",
  "insta",

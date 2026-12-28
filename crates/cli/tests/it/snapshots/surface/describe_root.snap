@@ -971,6 +971,97 @@ expression: __ctl_rendered
           "takes_values": true
         },
         {
+          "id": "require_evidence",
+          "long": "require-evidence",
+          "value_names": [
+            "REQUIRE_EVIDENCE"
+          ],
+          "help": "Fail when parse errors, dynamic imports, or shallow history reduce coverage",
+          "env": "KIBAN_REQUIRE_EVIDENCE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "co_change",
+          "long": "co-change",
+          "value_names": [
+            "CO_CHANGE"
+          ],
+          "help": "Enable bounded git co-change partner checks on diff runs",
+          "env": "KIBAN_CO_CHANGE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_co_change",
+          "long": "no-co-change",
+          "value_names": [
+            "NO_CO_CHANGE"
+          ],
+          "help": "Disable git co-change partner checks",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "co_change_window",
+          "long": "co-change-window",
+          "value_names": [
+            "N"
+          ],
+          "help": "Override maximum non-merge commits mined for co-change history",
+          "env": "KIBAN_CO_CHANGE_WINDOW",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "migration_guard",
+          "long": "migration-guard",
+          "value_names": [
+            "MIGRATION_GUARD"
+          ],
+          "help": "Enable declarative and heuristic unfinished-migration guards",
+          "env": "KIBAN_MIGRATION_GUARD",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_migration_guard",
+          "long": "no-migration-guard",
+          "value_names": [
+            "NO_MIGRATION_GUARD"
+          ],
+          "help": "Disable unfinished-migration guards",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
           "id": "lsp",
           "long": "lsp",
           "value_names": [
@@ -1199,6 +1290,18 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--changed"
           },
+          "co-change": {
+            "default": false,
+            "description": "Enable bounded git co-change partner checks on diff runs",
+            "type": "boolean",
+            "x-ctl-flag": "--co-change"
+          },
+          "co-change-window": {
+            "description": "Override maximum non-merge commits mined for co-change history",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--co-change-window"
+          },
           "deep": {
             "default": false,
             "description": "Enable deep semantic enrichment via installed language servers",
@@ -1234,6 +1337,12 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--lsp"
           },
+          "migration-guard": {
+            "default": false,
+            "description": "Enable declarative and heuristic unfinished-migration guards",
+            "type": "boolean",
+            "x-ctl-flag": "--migration-guard"
+          },
           "min-confidence": {
             "description": "Minimum confidence in `[0.0, 1.0]` required before `--fix` writes edits",
             "type": "number",
@@ -1245,11 +1354,23 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--no-cache"
           },
+          "no-co-change": {
+            "default": false,
+            "description": "Disable git co-change partner checks",
+            "type": "boolean",
+            "x-ctl-flag": "--no-co-change"
+          },
           "no-lsp": {
             "default": false,
             "description": "Disable external language server attachment",
             "type": "boolean",
             "x-ctl-flag": "--no-lsp"
+          },
+          "no-migration-guard": {
+            "default": false,
+            "description": "Disable unfinished-migration guards",
+            "type": "boolean",
+            "x-ctl-flag": "--no-migration-guard"
           },
           "on-missing-reason": {
             "description": "Override missing-reason audit level (`ignore`, `warn`, or `error`)",
@@ -1282,6 +1403,12 @@ expression: __ctl_rendered
             "description": "Suppress successful pretty output",
             "type": "boolean",
             "x-ctl-flag": "--quiet"
+          },
+          "require-evidence": {
+            "default": false,
+            "description": "Fail when parse errors, dynamic imports, or shallow history reduce coverage",
+            "type": "boolean",
+            "x-ctl-flag": "--require-evidence"
           },
           "selectors": {
             "description": "Optional rule, check, or group selectors (for example `rust/*`)",

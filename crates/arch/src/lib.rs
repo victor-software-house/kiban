@@ -18,7 +18,7 @@ use std::path::Path;
 use kiban_core::{
     diagnostic::{Diagnostic, Span},
     error::KibanError,
-    plan::{HealthReport, PillarEvidence, compute_health_score},
+    plan::{EvidenceStatus, HealthReport, PillarEvidence, compute_health_score},
 };
 use kiban_index::FileIndexEntry;
 use serde::{Deserialize, Serialize};
@@ -37,8 +37,13 @@ pub use self::{
     },
     dsm::{DsmMatrix, DsmOptions, build_dsm, render_dsm_ascii, render_dsm_html},
     graph::{EvidenceSummary, ModuleEdge, ModuleGraph, ModuleNode, ModuleRole, StubEdgeCache},
+    history::{
+        CO_CHANGE_RULE_ID, CoChangeMap, CoChangeSource, FileCoChangeStat, HistoryReport,
+        MIGRATION_HEURISTIC_RULE_ID, MIGRATION_RULE_ID, PairCoChangeStat, SHALLOW_HISTORY_RULE_ID,
+        analyze_history,
+    },
     line_anchor::check_line_anchors,
-    observed::{diff_observed_boundaries, scan_unified_diff_regressions},
+    observed::{diff_observed_boundaries, history, scan_unified_diff_regressions},
     reachability::{
         BaseScores, ConfidenceStep, DeadSymbolClass, DualParamFixes, PenaltySignal, PenaltyTable,
         ReachabilityClass, ReachabilityConfig, ReachabilityFinding, ReachabilityReport,
@@ -57,6 +62,8 @@ pub struct ArchitectureReport {
     pub drift: DriftReport,
     /// Dual-root dead-code reachability report.
     pub reachability: ReachabilityReport,
+    /// Git co-change and unfinished-migration history report.
+    pub history: HistoryReport,
     /// Bayesian shrinkage health score across active pillars.
     pub health: HealthReport,
     /// File parse and dynamic import stats.
@@ -72,6 +79,12 @@ pub struct AuditDiffContext<'a> {
     pub baseline_graph: Option<&'a ModuleGraph>,
     /// Unified diff text for diff guard scans.
     pub unified_diff: Option<&'a str>,
+    /// Repository-relative paths edited in this diff (enables co-change
+    /// partner checks).
+    pub changed_paths: Option<&'a [String]>,
+    /// Resolved base Git ref so heuristic migration history skips already
+    /// diffed commits.
+    pub base_ref: Option<&'a str>,
 }
 
 /// Controls whether degraded evidence fails the architecture audit.
@@ -130,6 +143,24 @@ pub fn run_architecture_audit(
     let reachability = analyze_reachability(repo_root, entries, &graph, &config.reachability);
     diagnostics.extend(reachability.diagnostics.iter().cloned());
 
+    let history = analyze_history(
+        repo_root,
+        entries,
+        &config.history,
+        diff_ctx,
+        &config.repo_ignore_patterns,
+    );
+    diagnostics.extend(history.diagnostics.iter().cloned());
+    if history.evidence_status == EvidenceStatus::DegradedHistory {
+        if graph.evidence.status == EvidenceStatus::Complete {
+            graph.evidence.status = EvidenceStatus::DegradedHistory;
+        }
+        graph
+            .evidence
+            .degraded_checks
+            .push("history/co-change".to_owned());
+    }
+
     let analyzed_lines = estimate_workspace_lines(entries);
     let coverage_ratio = if graph.evidence.parsed_files == 0 {
         1.0
@@ -171,6 +202,7 @@ pub fn run_architecture_audit(
         cycles,
         drift,
         reachability,
+        history,
         health,
         evidence: graph.evidence,
         evidence_failed,

@@ -2,6 +2,8 @@
 
 pub(crate) mod builders;
 mod policy_builders;
+#[cfg(test)]
+mod tests;
 
 use std::{
     cell::RefCell,

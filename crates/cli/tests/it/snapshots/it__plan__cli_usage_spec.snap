@@ -83,6 +83,14 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
     flag --baseline-from-ref help="Gate only findings new relative to a Git ref without a committed baseline file" {
         arg <GIT_REF>
     }
+    flag --require-evidence help="Fail when parse errors, dynamic imports, or shallow history reduce coverage"
+    flag --co-change help="Enable bounded git co-change partner checks on diff runs"
+    flag --no-co-change help="Disable git co-change partner checks"
+    flag --co-change-window help="Override maximum non-merge commits mined for co-change history" {
+        arg <N>
+    }
+    flag --migration-guard help="Enable declarative and heuristic unfinished-migration guards"
+    flag --no-migration-guard help="Disable unfinished-migration guards"
     flag --lsp help="Enable external language server enrichment for candidate spans" conflicts=--no-lsp
     flag --no-lsp help="Disable external language server attachment" {
         conflicts "--lsp" "--deep"

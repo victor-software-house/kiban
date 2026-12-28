@@ -12,7 +12,10 @@ pub(crate) mod stm;
 
 pub use self::mcp::{McpConfig, SymbolicMcpServer, ToolMask};
 pub(crate) use self::{
-    arch::{ArchOutcome, CheckDiffTarget, DsmOutcome, run_arch_cmd, run_arch_for_check},
+    arch::{
+        ArchCheckOptions, ArchOutcome, CheckDiffTarget, DsmOutcome, run_arch_cmd,
+        run_arch_for_check,
+    },
     authoring::{
         AstOutcome, LuauApiOutcome, TestRuleOutcome, run_ast_cmd, run_luau_api_cmd,
         run_test_rule_cmd,
