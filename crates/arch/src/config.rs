@@ -420,7 +420,9 @@ impl ArchConfig {
                 "on_stale_waiver" => self.on_stale_waiver = parse_severity(val, key)?,
                 "detect_cycles" => self.detect_cycles = parse_bool(val, key)?,
                 "acyclic_siblings" => self.acyclic_siblings = parse_bool(val, key)?,
-                "layer_breaker_weight" => self.layer_breaker_weight = parse_pos_f64(val, key)?,
+                "layer_breaker_weight" => {
+                    self.layer_breaker_weight = parse_pos_f64(val, "architecture", key)?;
+                }
                 "cycle_severity" => self.cycle_severity = parse_severity(val, key)?,
                 "max_fan_in" => self.max_fan_in = parse_opt_usize(val, key)?,
                 "max_fan_out" => self.max_fan_out = parse_opt_usize(val, key)?,

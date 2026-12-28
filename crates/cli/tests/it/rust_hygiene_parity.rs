@@ -183,6 +183,20 @@ use crate::common::{Fixture, ReportExt as _, render_diagnostics};
     "rust/no-early-return-ladder",
     None
 )]
+#[case::no_early_return_ladder_non_consecutive_guards_clean(
+    indoc! {"
+        pub fn parse(a: Option<i32>, b: Option<i32>) -> i32 {
+            let Some(x) = a else { return 0; };
+            let doubled = x * 2;
+            let Some(y) = b else { return doubled; };
+            let summed = doubled + y;
+            if summed < 0 { return 0; }
+            summed
+        }
+    "},
+    "rust/no-early-return-ladder",
+    None
+)]
 #[case::no_manual_field_projection_struct_three_error(
     indoc! {"
         pub fn project(src: &Src) -> Dst {
@@ -272,6 +286,9 @@ use crate::common::{Fixture, ReportExt as _, render_diagnostics};
         pub fn platform(x: i32) -> i32 { inner::platform(x) }
         pub fn renamed(x: i32) -> i32 { inner::other(x) }
         pub fn transformed(x: i32) -> i32 { inner::transformed(x + 1) }
+        pub fn now() -> Instant { Instant::now() }
+        pub fn default() -> Thing { Thing::default() }
+        pub fn new() -> Vec<u8> { Vec::<u8>::new() }
         impl S {
             pub fn method(x: i32) -> i32 { inner::method(x) }
         }
@@ -397,6 +414,9 @@ fn rust_hygiene_configure_paths_and_wrappers() {
                 severity = "warn",
                 allow = { "generated::" },
             }
+            configure "rust:max-path-segments" {
+                allow = { "compat::" },
+            }
             configure "rust/no-super-super" { severity = "warn" }
             configure "rust/no-passthrough-wrapper" { severity = "off" }
         "#},
@@ -409,6 +429,7 @@ fn rust_hygiene_configure_paths_and_wrappers() {
             pub fn paths() {
                 let _ = a::b::c();
                 let _ = generated::a::b::c();
+                let _ = compat::a::b::c();
                 let _ = a::b::c::d();
             }
         "},
@@ -419,9 +440,42 @@ fn rust_hygiene_configure_paths_and_wrappers() {
         render_diagnostics(&report.diagnostics),
         @"
         src/lib.rs:1:5 [warn] rust/no-super-super: Avoid `super::super::` relative climbs; import from `crate::` instead
-        src/lib.rs:6:13 [warn] rust/max-path-segments: Rust path has 4 segments (max 3); import or alias the parent module or type with `use`
+        src/lib.rs:7:13 [warn] rust/max-path-segments: Rust path has 4 segments (max 3); import or alias the parent module or type with `use`
         "
     );
+}
+
+#[test]
+fn custom_rule_allows_normalize_colon_and_slash_ids() {
+    let report = Fixture::with_luau(
+        "custom-rule-allow-norm",
+        indoc! {r#"
+            disable { "duplicates", "rust/structure" }
+            rule "custom:ban-call" {
+                lang = "rust",
+                on = "call_expression",
+                severity = "error",
+                message = "banned call",
+            }
+            configure "custom/ban-call" {
+                allow = { "allowed_call" },
+            }
+        "#},
+    )
+    .file(
+        "src/lib.rs",
+        indoc! {"
+            pub fn run() {
+                allowed_call();
+                blocked_call();
+            }
+        "},
+    )
+    .check();
+
+    let hits = report.rule_diags("custom:ban-call");
+    assert_eq!(hits.len(), 1, "only blocked_call should fire: {hits:?}");
+    assert_eq!(hits[0].span.line, 3);
 }
 
 #[test]

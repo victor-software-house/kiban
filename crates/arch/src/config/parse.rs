@@ -18,13 +18,13 @@ pub(super) fn parse_bool(raw: &Value, key: &str) -> Result<bool, KibanError> {
         .ok_or_else(|| KibanError::invalid_option("architecture", key, "must be a boolean"))
 }
 
-pub(super) fn parse_pos_f64(raw: &Value, key: &str) -> Result<f64, KibanError> {
+pub(super) fn parse_pos_f64(raw: &Value, section: &str, key: &str) -> Result<f64, KibanError> {
     let val = raw
         .as_f64()
-        .ok_or_else(|| KibanError::invalid_option("architecture", key, "must be a number"))?;
+        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a number"))?;
     if !val.is_finite() || val <= 0.0 {
         return Err(KibanError::out_of_range(
-            format!("architecture.{key}"),
+            format!("{section}.{key}"),
             val,
             "must be > 0",
         ));
@@ -469,7 +469,9 @@ pub(super) fn parse_containment_rules(raw: &Value) -> Result<Vec<ContainmentRule
         };
         let min_similarity = obj
             .get("min_similarity")
-            .map_or(Ok(0.75), |v| parse_pos_f64(v, "min_similarity"))?
+            .map_or(Ok(0.75), |v| {
+                parse_pos_f64(v, "containment.rules[]", "min_similarity")
+            })?
             .clamp(0.05, 1.0);
         let because = obj
             .get("because")

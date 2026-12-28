@@ -407,22 +407,35 @@ fn check_no_early_return_ladder(
     block: Node<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
-    let mut first_guard: Option<Node<'_>> = None;
-    let mut count = 0usize;
+    let mut run_start: Option<Node<'_>> = None;
+    let mut run_len = 0usize;
     let mut cursor = block.walk();
     for stmt in block.named_children(&mut cursor) {
         if matches!(stmt.kind(), "line_comment" | "block_comment") {
             continue;
         }
         if is_early_return_guard(stmt) {
-            if first_guard.is_none() {
-                first_guard = Some(stmt);
+            if run_start.is_none() {
+                run_start = Some(stmt);
             }
-            count += 1;
+            run_len += 1;
+        } else {
+            flush_early_return_run(cfg, path, run_start, run_len, out);
+            run_start = None;
+            run_len = 0;
         }
     }
+    flush_early_return_run(cfg, path, run_start, run_len, out);
+}
 
-    let Some(first) = first_guard else {
+fn flush_early_return_run(
+    cfg: EarlyReturnConfig,
+    path: &str,
+    run_start: Option<Node<'_>>,
+    count: usize,
+    out: &mut Vec<Diagnostic>,
+) {
+    let Some(first) = run_start else {
         return;
     };
     if let Some(fail_limit) = cfg.thresholds.fail

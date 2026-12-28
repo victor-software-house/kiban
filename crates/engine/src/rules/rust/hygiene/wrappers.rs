@@ -155,7 +155,9 @@ fn is_forwarding_body(body: Node<'_>, fn_name: &str, params: &[&str], source: &[
                     .child_by_field_name("function")
                     .filter(|func| {
                         func.kind() == "scoped_identifier"
-                            && func.child_by_field_name("path").is_some()
+                            && func
+                                .child_by_field_name("path")
+                                .is_some_and(|path| is_reexportable_module_path(path, source))
                     })
                     .and_then(|func| func.child_by_field_name("name"))
                     .and_then(|name| name.utf8_text(source).ok())
@@ -165,6 +167,17 @@ fn is_forwarding_body(body: Node<'_>, fn_name: &str, params: &[&str], source: &[
         .filter(|args| args.kind() == "arguments")
         .and_then(|args| collect_ident_args(args, source))
         .is_some_and(|actual| actual.as_slice() == params)
+}
+
+fn is_reexportable_module_path(path: Node<'_>, source: &[u8]) -> bool {
+    !matches!(path.kind(), "generic_type" | "bracketed_type")
+        && path
+            .utf8_text(source)
+            .ok()
+            .and_then(|raw| raw.trim().rsplit("::").next())
+            .is_some_and(|seg| {
+                !seg.is_empty() && !seg.starts_with(|ch: char| ch.is_ascii_uppercase())
+            })
 }
 
 fn unwrap_forwarding_call(body: Node<'_>) -> Option<Node<'_>> {
