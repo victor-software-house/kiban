@@ -220,11 +220,10 @@ fn load_reports_io_parse_and_unknown_option_errors() {
 
     let malformed = dir.write_bytes(
         "malformed.toml",
-        indoc! {"
+        indoc! {b"
             [counts
             not valid =
-        "}
-        .as_bytes(),
+        "},
     );
     let parse_err = SuppressionRatchetFile::load(&malformed).expect_err("malformed toml must fail");
     let KibanError::Parse { format, detail } = parse_err else {
@@ -239,11 +238,10 @@ fn load_reports_io_parse_and_unknown_option_errors() {
 
     let unknown = dir.write_bytes(
         "unknown.toml",
-        indoc! {"
+        indoc! {b"
             version = 1
             extra = true
-        "}
-        .as_bytes(),
+        "},
     );
     let unk_err = SuppressionRatchetFile::load(&unknown).expect_err("unknown key must fail");
     let KibanError::UnknownOption { section, key } = unk_err else {
