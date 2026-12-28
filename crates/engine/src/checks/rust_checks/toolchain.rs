@@ -1,17 +1,12 @@
 //! Pinned Rust toolchain agreement checks (`rust/toolchain`).
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::Severity;
-use toml::Value as TomlValue;
-use toml::map::Map as TomlMap;
+use kiban_core::{diagnostic::Diagnostic, error::KibanError, plan::Severity};
+use toml::{Value as TomlValue, map::Map as TomlMap};
 
-use super::super::file_diag;
 use super::{RUST_TOOLCHAIN_RULE, is_fixture_manifest};
-use crate::files::DiscoveredFile;
+use crate::{checks::file_diag, files::DiscoveredFile};
 
 /// Checks that `mise.toml`, `rust-toolchain.toml`, and every workspace
 /// `Cargo.toml` `rust-version` pin the exact same stable Rust version.
@@ -99,13 +94,12 @@ fn read_mise_rust_version(repo_root: &Path) -> Result<Option<String>, KibanError
         return Ok(None);
     }
     let raw = fs::read_to_string(&path).map_err(|err| KibanError::io(&path, err))?;
-    let Ok(doc) = toml::from_str::<TomlValue>(&raw) else {
-        return Ok(None);
-    };
-    let Some(val) = doc.get("tools").and_then(|t| t.get("rust")) else {
-        return Ok(None);
-    };
-    Ok(extract_mise_rust_version(val).map(str::to_owned))
+    Ok(toml::from_str::<TomlValue>(&raw).ok().and_then(|doc| {
+        doc.get("tools")
+            .and_then(|t| t.get("rust"))
+            .and_then(extract_mise_rust_version)
+            .map(str::to_owned)
+    }))
 }
 
 fn extract_mise_rust_version(val: &TomlValue) -> Option<&str> {

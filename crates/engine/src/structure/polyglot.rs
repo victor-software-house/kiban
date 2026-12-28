@@ -1,19 +1,21 @@
 //! File and folder line caps for non-Rust code.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
+use std::{collections::BTreeMap, fs, path::Path};
 
 use globset::GlobSet;
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::error::KibanError;
-use kiban_core::fs_path::parent_dir;
-use kiban_core::pack::CODE_PACKS;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    fs_path::parent_dir,
+    pack::CODE_PACKS,
+    plan::{Plan, Severity},
+};
 use serde::Deserialize;
 
-use crate::checks::parse_rule_config;
-use crate::files::{DiscoveredFile, compile_glob_set};
+use crate::{
+    checks::parse_rule_config,
+    files::{DiscoveredFile, compile_glob_set},
+};
 
 /// Rule ID emitted by polyglot non-Rust file and directory structure checks.
 pub const CODE_STRUCTURE_RULE: &str = "code/structure";
@@ -26,6 +28,22 @@ pub(super) struct LimitCap {
     pub(super) max_lines: Option<usize>,
     pub(super) warn_dir_files: Option<usize>,
     pub(super) max_dir_files: Option<usize>,
+}
+
+impl LimitCap {
+    const fn new(
+        warn_lines: Option<usize>,
+        max_lines: Option<usize>,
+        warn_dir_files: Option<usize>,
+        max_dir_files: Option<usize>,
+    ) -> Self {
+        Self {
+            warn_lines,
+            max_lines,
+            warn_dir_files,
+            max_dir_files,
+        }
+    }
 }
 
 /// Glob-scoped override entry for non-Rust structure limits.
@@ -45,12 +63,12 @@ pub(super) struct GlobLimitOverride {
 
 impl GlobLimitOverride {
     const fn cap(&self) -> LimitCap {
-        LimitCap {
-            warn_lines: self.warn_lines,
-            max_lines: self.max_lines,
-            warn_dir_files: self.warn_dir_files,
-            max_dir_files: self.max_dir_files,
-        }
+        LimitCap::new(
+            self.warn_lines,
+            self.max_lines,
+            self.warn_dir_files,
+            self.max_dir_files,
+        )
     }
 }
 
@@ -68,12 +86,12 @@ struct CodeStructureOptions {
 
 impl CodeStructureOptions {
     const fn cap(&self) -> LimitCap {
-        LimitCap {
-            warn_lines: self.warn_lines,
-            max_lines: self.max_lines,
-            warn_dir_files: self.warn_dir_files,
-            max_dir_files: self.max_dir_files,
-        }
+        LimitCap::new(
+            self.warn_lines,
+            self.max_lines,
+            self.warn_dir_files,
+            self.max_dir_files,
+        )
     }
 }
 

@@ -1,7 +1,9 @@
-//! Target path resolution and Cargo workspace dependency discovery.
+//! Import path lookup and Cargo workspace crate graph.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use globset::GlobBuilder;
 use toml::Value as TomlValue;
@@ -188,28 +190,24 @@ pub(super) fn resolve_or_create_target(
     nodes: &mut Vec<ModuleNode>,
     path_to_id: &mut BTreeMap<String, usize>,
 ) -> Option<usize> {
-    if let Some(found) = try_resolve_internal(src, specifier, crates, dir_index, path_to_id) {
-        return Some(found);
-    }
-    if is_rust_internal_specifier(specifier) {
-        return None;
-    }
-    let ext_key = format!("ext:{}", normalize_external_name(specifier));
-    if let Some(&existing) = path_to_id.get(&ext_key) {
-        return Some(existing);
-    }
-    let id = nodes.len();
-    path_to_id.insert(ext_key.clone(), id);
-    nodes.push(ModuleNode {
-        id,
-        path: ext_key.clone(),
-        module_key: ext_key.clone(),
-        owner: ext_key,
-        role: ModuleRole::External,
-        parse_healthy: true,
-        stub_hash: [0u8; 32],
-    });
-    Some(id)
+    try_resolve_internal(src, specifier, crates, dir_index, path_to_id).or_else(|| {
+        (!is_rust_internal_specifier(specifier)).then(|| {
+            let ext_key = format!("ext:{}", normalize_external_name(specifier));
+            *path_to_id.entry(ext_key.clone()).or_insert_with(|| {
+                let id = nodes.len();
+                nodes.push(ModuleNode {
+                    id,
+                    path: ext_key.clone(),
+                    module_key: ext_key.clone(),
+                    owner: ext_key,
+                    role: ModuleRole::External,
+                    parse_healthy: true,
+                    stub_hash: [0u8; 32],
+                });
+                id
+            })
+        })
+    })
 }
 
 fn is_rust_internal_specifier(specifier: &str) -> bool {
@@ -279,104 +277,121 @@ fn try_resolve_internal(
     path_to_id: &BTreeMap<String, usize>,
 ) -> Option<usize> {
     let src_dir = src.path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    resolve_relative_specifier(src_dir, specifier, path_to_id)
+        .or_else(|| resolve_rust_local_specifier(src, src_dir, specifier, crates, path_to_id))
+        .or_else(|| resolve_workspace_crate_specifier(specifier, crates, path_to_id))
+        .or_else(|| resolve_bare_specifier(src, specifier, dir_index, path_to_id))
+}
 
-    // Relative paths (`./foo`, `../bar`, `./foo.sh`, `./bar.nix`).
-    if specifier.starts_with("./") || specifier.starts_with("../") {
-        let base = join_posix_relative(src_dir, specifier);
-        for candidate in [
-            base.clone(),
-            format!("{base}.rs"),
-            format!("{base}/mod.rs"),
-            format!("{base}.ts"),
-            format!("{base}.tsx"),
-            format!("{base}.js"),
-            format!("{base}/index.ts"),
-            format!("{base}/index.tsx"),
-            format!("{base}/index.js"),
-            format!("{base}.luau"),
-            format!("{base}.nix"),
-            format!("{base}/default.nix"),
-            format!("{base}.sh"),
-        ] {
-            if let Some(&id) = path_to_id.get(&candidate) {
-                return Some(id);
-            }
+fn resolve_relative_specifier(
+    src_dir: &str,
+    specifier: &str,
+    path_to_id: &BTreeMap<String, usize>,
+) -> Option<usize> {
+    if !specifier.starts_with("./") && !specifier.starts_with("../") {
+        return None;
+    }
+    let base = join_posix_relative(src_dir, specifier);
+    [
+        base.clone(),
+        format!("{base}.rs"),
+        format!("{base}/mod.rs"),
+        format!("{base}.ts"),
+        format!("{base}.tsx"),
+        format!("{base}.js"),
+        format!("{base}/index.ts"),
+        format!("{base}/index.tsx"),
+        format!("{base}/index.js"),
+        format!("{base}.luau"),
+        format!("{base}.nix"),
+        format!("{base}/default.nix"),
+        format!("{base}.sh"),
+    ]
+    .into_iter()
+    .find_map(|candidate| path_to_id.get(&candidate).copied())
+}
+
+fn resolve_rust_local_specifier(
+    src: &ModuleNode,
+    src_dir: &str,
+    specifier: &str,
+    crates: &[CrateMeta],
+    path_to_id: &BTreeMap<String, usize>,
+) -> Option<usize> {
+    match specifier.split_once("::") {
+        Some(("mod", child)) => {
+            find_rust_module(module_stem_dir(&src.path, src_dir), child, path_to_id)
         }
-    }
-
-    // Rust `mod::child` and `self::child` resolve inside the current module
-    // directory.
-    if let Some(child) = specifier
-        .strip_prefix("mod::")
-        .or_else(|| specifier.strip_prefix("self::").map(first_rust_segment))
-    {
-        let stem = module_stem_dir(&src.path, src_dir);
-        for candidate in [
-            format!("{stem}/{child}.rs"),
-            format!("{stem}/{child}/mod.rs"),
-        ] {
-            if let Some(&id) = path_to_id.get(&candidate) {
-                return Some(id);
-            }
+        Some(("self", rest)) => find_rust_module(
+            module_stem_dir(&src.path, src_dir),
+            first_rust_segment(rest),
+            path_to_id,
+        ),
+        Some(("crate", rest)) => {
+            let crate_dir = crates
+                .iter()
+                .find(|c| c.name == src.owner)
+                .map_or("", |c| c.dir.as_str());
+            let src_prefix =
+                if crate_dir.is_empty() { "src".to_owned() } else { format!("{crate_dir}/src") };
+            find_rust_module(&src_prefix, first_rust_segment(rest), path_to_id)
         }
+        Some(("super", rest)) => resolve_rust_super(&src.path, src_dir, rest, path_to_id),
+        Some(_) | None => None,
     }
+}
 
-    // Rust `crate::...` or `super::...` or sibling crate `<crate_name>::...`.
-    if let Some(rest) = specifier.strip_prefix("crate::") {
-        let crate_dir = crates
-            .iter()
-            .find(|c| c.name == src.owner)
-            .map_or("", |c| c.dir.as_str());
-        let src_prefix =
-            if crate_dir.is_empty() { "src".to_owned() } else { format!("{crate_dir}/src") };
-        let seg = first_rust_segment(rest);
-        for candidate in [
-            format!("{src_prefix}/{seg}.rs"),
-            format!("{src_prefix}/{seg}/mod.rs"),
-        ] {
-            if let Some(&id) = path_to_id.get(&candidate) {
-                return Some(id);
-            }
-        }
-    }
-    if let Some(rest) = specifier.strip_prefix("super::")
-        && let Some(id) = resolve_rust_super(&src.path, src_dir, rest, path_to_id)
-    {
-        return Some(id);
-    }
+fn find_rust_module(
+    base: &str,
+    segment: &str,
+    path_to_id: &BTreeMap<String, usize>,
+) -> Option<usize> {
+    [
+        format!("{base}/{segment}.rs"),
+        format!("{base}/{segment}/mod.rs"),
+    ]
+    .into_iter()
+    .find_map(|candidate| path_to_id.get(&candidate).copied())
+}
 
-    // Cross-crate Rust import (`kiban_core::...` -> crate `kiban-core`).
+fn resolve_workspace_crate_specifier(
+    specifier: &str,
+    crates: &[CrateMeta],
+    path_to_id: &BTreeMap<String, usize>,
+) -> Option<usize> {
     let first_seg = first_rust_segment(specifier);
     let hyphenated = first_seg.replace('_', "-");
-    for meta in crates {
-        if meta.name == first_seg || meta.name == hyphenated {
+    crates
+        .iter()
+        .filter(|meta| meta.name == first_seg || meta.name == hyphenated)
+        .find_map(|meta| {
             let lib_path = if meta.dir.is_empty() {
                 "src/lib.rs".to_owned()
             } else {
                 format!("{}/src/lib.rs", meta.dir)
             };
-            if let Some(&id) = path_to_id.get(&lib_path) {
-                return Some(id);
-            }
-        }
-    }
+            path_to_id.get(&lib_path).copied()
+        })
+}
 
+fn resolve_bare_specifier(
+    src: &ModuleNode,
+    specifier: &str,
+    dir_index: &BTreeMap<String, usize>,
+    path_to_id: &BTreeMap<String, usize>,
+) -> Option<usize> {
     // Qualified Rust paths that did not match a local crate are external
     // (`std::`, `serde::`).
     if specifier.contains("::") {
         return None;
     }
-
-    // Exact path match or preindexed Go/Swift internal module target.
-    if let Some(&id) = path_to_id.get(specifier) {
-        return Some(id);
-    }
-    if (has_ext(&src.path, "go") || has_ext(&src.path, "swift"))
-        && let Some(&id) = dir_index.get(specifier)
-    {
-        return Some(id);
-    }
-    None
+    path_to_id.get(specifier).copied().or_else(|| {
+        if has_ext(&src.path, "go") || has_ext(&src.path, "swift") {
+            dir_index.get(specifier).copied()
+        } else {
+            None
+        }
+    })
 }
 
 fn module_stem_dir<'a>(src_path: &'a str, src_dir: &'a str) -> &'a str {

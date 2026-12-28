@@ -2,10 +2,12 @@ use anyhow::Result;
 use kiban_core::pack::CompositePackSource;
 use kiban_engine::ide::{IdeSetupOptions, run_ide_setup};
 
-use super::args::{IdeArgs, IdeCommand};
-use super::hooks::load_optional_plan;
-use super::output::CliOutput;
-use super::resolve_root;
+use super::{
+    args::{IdeArgs, IdeCommand},
+    hooks::load_optional_plan,
+    output::CliOutput,
+    resolve_root,
+};
 
 pub(super) fn run_ide_cmd(args: IdeArgs) -> Result<CliOutput> {
     match args.command {

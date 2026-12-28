@@ -11,29 +11,33 @@ pub mod queries;
 pub mod registry;
 pub mod transport;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    path::{Path, PathBuf},
+};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::trust::TrustLevel;
+use kiban_core::{diagnostic::Diagnostic, trust::TrustLevel};
 use serde::{Deserialize, Serialize};
 
-pub use self::config::{
-    BinarySpec, CliLspOverride, DEFAULT_PROBE_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS,
-    DEFAULT_STARTUP_TIMEOUT_MS, ExecutionSurface, FeatureMask, FeatureMaskOverlay, LspBridgeConfig,
-    ServerOverlay, ServerSpec, SurfaceMode,
-};
-pub use self::encoding::{OffsetEncoding, byte_offset_to_position, position_to_byte_offset};
-pub use self::queries::{
-    CallDirection, CallHierarchyHit, HoverSignature, InlayTypeHint, LocationHit, SemanticTokenHit,
-};
-pub use self::registry::{
-    BinaryOrigin, ResolvedBinary, builtin_servers, default_server_ids_for_language,
-    discover_server_binary, discover_server_binary_with_trust, probe_binary,
-    resolve_language_server_ids, resolve_servers_for_language,
-};
 use self::transport::{LspConnection, path_to_file_uri};
+pub use self::{
+    config::{
+        BinarySpec, CliLspOverride, DEFAULT_PROBE_TIMEOUT_MS, DEFAULT_REQUEST_TIMEOUT_MS,
+        DEFAULT_STARTUP_TIMEOUT_MS, ExecutionSurface, FeatureMask, FeatureMaskOverlay,
+        LspBridgeConfig, ServerOverlay, ServerSpec, SurfaceMode,
+    },
+    encoding::{OffsetEncoding, byte_offset_to_position, position_to_byte_offset},
+    queries::{
+        CallDirection, CallHierarchyHit, HoverSignature, InlayTypeHint, LocationHit,
+        SemanticTokenHit,
+    },
+    registry::{
+        BinaryOrigin, ResolvedBinary, builtin_servers, default_server_ids_for_language,
+        discover_server_binary, discover_server_binary_with_trust, probe_binary,
+        resolve_language_server_ids, resolve_servers_for_language,
+    },
+};
 
 /// One diagnostic note recorded when Layer-2 enrichment degrades or times out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

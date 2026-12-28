@@ -1,17 +1,22 @@
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
-use kiban::core::cache::{
-    CacheMode, CacheSource, DuplicateFragment, EvalCache, FileStructureSummary, RemoteCacheConfig,
-    RemoteCacheWrite,
+use kiban::{
+    core::{
+        cache::{
+            CacheMode, CacheSource, DuplicateFragment, EvalCache, FileStructureSummary,
+            RemoteCacheConfig, RemoteCacheWrite,
+        },
+        diagnostic::{Diagnostic, Span},
+        pack::BuiltinPackSource,
+        plan::Severity,
+        trust::{TrustLevel, TrustStore},
+    },
+    engine::{
+        engine::{CheckOptions, run_check},
+        files::FileScope,
+    },
+    luau::sandbox::evaluate_plan,
 };
-use kiban::core::diagnostic::{Diagnostic, Span};
-use kiban::core::pack::BuiltinPackSource;
-use kiban::core::plan::Severity;
-use kiban::core::trust::{TrustLevel, TrustStore};
-use kiban::engine::engine::{CheckOptions, run_check};
-use kiban::engine::files::FileScope;
-use kiban::luau::sandbox::evaluate_plan;
 use rstest::rstest;
 
 use crate::common::{Fixture, Suite};

@@ -1,8 +1,6 @@
 //! Settings for call-site outlier checks and resource symmetry rules.
 
-use kiban_core::define_overlay_struct;
-use kiban_core::error::KibanError;
-use kiban_core::plan::Severity;
+use kiban_core::{define_overlay_struct, error::KibanError, plan::Severity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -81,44 +79,45 @@ impl DriftConfig {
             ));
         }
         let overlay: DriftOverlay = serde_json::from_value(val.clone())
-            .map_err(|err| KibanError::Plan(format!("invalid `intent_drift` override: {err}")))?;
+            .map_err(|err| KibanError::parse("intent_drift override", err))?;
         let cfg = self.with_overlay(overlay);
         cfg.validate()?;
         Ok(cfg)
     }
 
     fn validate(&self) -> Result<(), KibanError> {
-        if self.min_sites < 2 {
-            return Err(KibanError::Plan(
-                "intent_drift.min_sites must be an integer >= 2".to_owned(),
-            ));
+        match self {
+            cfg if cfg.min_sites < 2 => Err(KibanError::out_of_range(
+                "intent_drift.min_sites",
+                cfg.min_sites,
+                "must be an integer >= 2",
+            )),
+            cfg if !cfg.dominant_ratio.is_finite()
+                || cfg.dominant_ratio <= 0.5
+                || cfg.dominant_ratio > 1.0 =>
+            {
+                Err(KibanError::out_of_range(
+                    "intent_drift.dominant_ratio",
+                    cfg.dominant_ratio,
+                    "must be in (0.5, 1.0]",
+                ))
+            }
+            cfg if !(0.0..=1.0).contains(&cfg.distance_threshold) => Err(KibanError::out_of_range(
+                "intent_drift.distance_threshold",
+                cfg.distance_threshold,
+                "must be in [0.0, 1.0]",
+            )),
+            cfg if cfg.axis_min_peers < 2 => Err(KibanError::out_of_range(
+                "intent_drift.axis_min_peers",
+                cfg.axis_min_peers,
+                "must be an integer >= 2",
+            )),
+            cfg if cfg.sibling_min_peers < 2 => Err(KibanError::out_of_range(
+                "intent_drift.sibling_min_peers",
+                cfg.sibling_min_peers,
+                "must be an integer >= 2",
+            )),
+            _ => Ok(()),
         }
-        if !self.dominant_ratio.is_finite()
-            || self.dominant_ratio <= 0.5
-            || self.dominant_ratio > 1.0
-        {
-            return Err(KibanError::Plan(
-                "intent_drift.dominant_ratio must be in (0.5, 1.0]".to_owned(),
-            ));
-        }
-        if !self.distance_threshold.is_finite()
-            || self.distance_threshold < 0.0
-            || self.distance_threshold > 1.0
-        {
-            return Err(KibanError::Plan(
-                "intent_drift.distance_threshold must be in [0.0, 1.0]".to_owned(),
-            ));
-        }
-        if self.axis_min_peers < 2 {
-            return Err(KibanError::Plan(
-                "intent_drift.axis_min_peers must be an integer >= 2".to_owned(),
-            ));
-        }
-        if self.sibling_min_peers < 2 {
-            return Err(KibanError::Plan(
-                "intent_drift.sibling_min_peers must be an integer >= 2".to_owned(),
-            ));
-        }
-        Ok(())
     }
 }

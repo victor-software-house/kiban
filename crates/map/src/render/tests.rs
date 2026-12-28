@@ -1,7 +1,6 @@
 use indoc::indoc;
 use kiban_index::{IndexConfig, WorkspaceIndex, extract_file_entry};
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
 use super::{MapQuery, build_map_report, count_tokens, render_map_text};
 use crate::config::{CollisionConfig, MapConfig, TokenCounterMode};
@@ -88,7 +87,7 @@ fn token_cap_and_shared_utility_hotspots_work() {
     assert!(
         full.hotspots
             .iter()
-            .any(|h| h.name == "atomic_write" && h.callers == 2),
+            .any(|h| h.symbol.name == "atomic_write" && h.callers == 2),
         "Shared Utility Hotspots lists atomic_write with 2 callers"
     );
     assert!(
@@ -135,11 +134,11 @@ fn file_context_and_module_api_filter_unrelated_and_private_symbols() {
     assert_eq!(api.files.len(), 1, "only crates/core files included");
     let syms = &api.files.first().expect("core file").symbols;
     assert!(
-        syms.iter().any(|s| s.name == "atomic_write"),
+        syms.iter().any(|s| s.symbol.name == "atomic_write"),
         "public function included"
     );
     assert!(
-        !syms.iter().any(|s| s.name == "private_helper"),
+        !syms.iter().any(|s| s.symbol.name == "private_helper"),
         "private function excluded from module API"
     );
 }

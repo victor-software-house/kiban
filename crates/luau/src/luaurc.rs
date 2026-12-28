@@ -1,8 +1,10 @@
 //! `.luaurc` reader and `@alias` path lookup.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Component, Path, PathBuf},
+};
 
 use kiban_core::error::KibanError;
 use serde::Deserialize;
@@ -85,48 +87,8 @@ impl LuauRc {
         caller_file: &Path,
         specifier: &str,
     ) -> Result<PathBuf, KibanError> {
-        if specifier.is_empty() {
-            return Err(KibanError::UnsafeRequire {
-                specifier: specifier.to_owned(),
-                reason: "module specifier must not be empty".to_owned(),
-            });
-        }
-        if specifier.contains("..") {
-            return Err(KibanError::UnsafeRequire {
-                specifier: specifier.to_owned(),
-                reason:
-                    "parent-directory traversal ('..') is forbidden; declare an @alias in .luaurc"
-                        .to_owned(),
-            });
-        }
-        if specifier.starts_with('/') || specifier.starts_with('\\') {
-            return Err(KibanError::UnsafeRequire {
-                specifier: specifier.to_owned(),
-                reason: "absolute paths are forbidden in require(...)".to_owned(),
-            });
-        }
-
-        let base = if let Some(rest) = specifier.strip_prefix('@') {
-            let (alias_raw, sub) = rest.split_once('/').unwrap_or((rest, ""));
-            let key = alias_raw.to_ascii_lowercase();
-            let root = self
-                .aliases
-                .get(&key)
-                .ok_or_else(|| KibanError::UnsafeRequire {
-                    specifier: specifier.to_owned(),
-                    reason: format!("unknown alias '@{alias_raw}'; define it in .luaurc"),
-                })?;
-            if sub.is_empty() { root.clone() } else { root.join(sub) }
-        } else if let Some(rest) = specifier.strip_prefix("./") {
-            let caller_dir = caller_file.parent().unwrap_or(repo_root);
-            caller_dir.join(rest)
-        } else {
-            return Err(KibanError::UnsafeRequire {
-                specifier: specifier.to_owned(),
-                reason: "require(...) must start with '@alias/' or './'".to_owned(),
-            });
-        };
-
+        validate_require_specifier(specifier)?;
+        let base = self.resolve_require_base(repo_root, caller_file, specifier)?;
         let resolved = find_luau_module(&base).ok_or_else(|| KibanError::UnsafeRequire {
             specifier: specifier.to_owned(),
             reason: format!("no .luau module found at {}", base.display()),
@@ -147,6 +109,51 @@ impl LuauRc {
 
         Ok(canonical_target)
     }
+
+    fn resolve_require_base(
+        &self,
+        repo_root: &Path,
+        caller_file: &Path,
+        specifier: &str,
+    ) -> Result<PathBuf, KibanError> {
+        if let Some(rest) = specifier.strip_prefix('@') {
+            let (alias_raw, sub) = rest.split_once('/').unwrap_or((rest, ""));
+            let key = alias_raw.to_ascii_lowercase();
+            let root = self
+                .aliases
+                .get(&key)
+                .ok_or_else(|| KibanError::UnsafeRequire {
+                    specifier: specifier.to_owned(),
+                    reason: format!("unknown alias '@{alias_raw}'; define it in .luaurc"),
+                })?;
+            Ok(if sub.is_empty() { root.clone() } else { root.join(sub) })
+        } else if let Some(rest) = specifier.strip_prefix("./") {
+            let caller_dir = caller_file.parent().unwrap_or(repo_root);
+            Ok(caller_dir.join(rest))
+        } else {
+            Err(KibanError::UnsafeRequire {
+                specifier: specifier.to_owned(),
+                reason: "require(...) must start with '@alias/' or './'".to_owned(),
+            })
+        }
+    }
+}
+
+fn validate_require_specifier(specifier: &str) -> Result<(), KibanError> {
+    let reason = match specifier {
+        "" => Some("module specifier must not be empty"),
+        s if s.contains("..") => {
+            Some("parent-directory traversal ('..') is forbidden; declare an @alias in .luaurc")
+        }
+        s if s.starts_with(['/', '\\']) => Some("absolute paths are forbidden in require(...)"),
+        _ => None,
+    };
+    reason.map_or(Ok(()), |reason| {
+        Err(KibanError::UnsafeRequire {
+            specifier: specifier.to_owned(),
+            reason: reason.to_owned(),
+        })
+    })
 }
 
 fn is_valid_alias_name(name: &str) -> bool {

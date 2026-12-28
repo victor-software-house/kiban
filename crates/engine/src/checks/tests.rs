@@ -48,18 +48,18 @@ fn disables_both_limits_when_both_are_zero() {
 #[test]
 fn rejects_explicit_inverted_limits() {
     let err = ThresholdPair::resolve(spec(Some(600), Some(400))).unwrap_err();
-    assert!(
-        err.to_string()
-            .contains("max_lines (400) must be at least warn_lines (600)")
+    assert_eq!(
+        err.to_string(),
+        "rust/structure.max_lines `400` out of range: must be at least warn_lines (600)"
     );
 }
 
 #[test]
 fn rejects_explicit_warn_above_default_fail() {
     let err = ThresholdPair::resolve(spec(Some(900), None)).unwrap_err();
-    assert!(
-        err.to_string()
-            .contains("max_lines (800) must be at least warn_lines (900)")
+    assert_eq!(
+        err.to_string(),
+        "rust/structure.max_lines `800` out of range: must be at least warn_lines (900)"
     );
 }
 
@@ -68,5 +68,8 @@ fn rejects_values_above_upper_bound() {
     let mut bounded = spec(Some(105), None);
     bounded.upper_bound = Some(100);
     let err = ThresholdPair::resolve(bounded).unwrap_err();
-    assert!(err.to_string().contains("must be at most 100"));
+    assert_eq!(
+        err.to_string(),
+        "rust/structure.warn_lines `105` out of range: must be at most 100"
+    );
 }

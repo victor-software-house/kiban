@@ -4,28 +4,38 @@
 mod schemas;
 mod tools;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::io::{self, BufRead as _, Write as _};
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::UNIX_EPOCH;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::{self, BufRead as _, Write as _},
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+    time::UNIX_EPOCH,
+};
 
 use anyhow::Result;
 use kiban_core::plan::Plan;
-use kiban_engine::files::{FileScope, discover_files};
-use kiban_engine::ignore_eval::filter_ignored_paths;
+use kiban_engine::{
+    files::{FileScope, discover_files},
+    ignore_eval::filter_ignored_paths,
+};
 use kiban_index::{IndexConfig, WorkspaceIndex, default_index_file, extract_file_entry};
-use kiban_syntax::Parser;
-use kiban_syntax::generated::{GeneratedFilterConfig, classify_generated};
-use kiban_syntax::lang::Language;
+use kiban_syntax::{
+    Parser,
+    generated::{GeneratedFilterConfig, classify_generated},
+    lang::Language,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use self::schemas::{ALL_TOOL_NAMES, symbolic_tool_schemas};
-use self::tools::dispatch_symbolic_tool;
-use crate::cli::{CliOutput, EmptyOutcome, McpArgs, build_app, execute, resolve_root};
-use crate::commands::index_cache::load_plan_or_default;
+use self::{
+    schemas::{ALL_TOOL_NAMES, symbolic_tool_schemas},
+    tools::dispatch_symbolic_tool,
+};
+use crate::{
+    cli::{CliOutput, EmptyOutcome, McpArgs, build_app, execute, resolve_root},
+    commands::index_cache::load_plan_or_default,
+};
 
 const DEFAULT_PAGE_TOKENS: usize = 1_200;
 const DEFAULT_MAX_SEARCH_RESULTS: usize = 50;
@@ -268,26 +278,29 @@ impl SymbolicMcpServer {
         Ok(())
     }
 
-    fn handle_tool_call(&self, req_id: &Value, params: &Value) -> Value {
-        let Some(name) = params.get("name").and_then(Value::as_str) else {
-            return json_rpc_error(req_id, -32602, "missing tool name");
-        };
-        if !ALL_TOOL_NAMES.contains(&name) {
-            return json_rpc_error(req_id, -32602, &format!("unknown tool {name:?}"));
-        }
-        if !self.mask.allows(name) {
-            return json_rpc_error(
-                req_id,
-                -32602,
-                &format!("tool {name:?} is disabled by tool mask"),
-            );
-        }
+    fn resolve_tool_call<'a>(
+        &self,
+        params: &'a Value,
+    ) -> Result<(&'a str, Value, PathBuf), String> {
+        let name = match params.get("name").and_then(Value::as_str) {
+            None => Err("missing tool name".to_owned()),
+            Some(name) if !ALL_TOOL_NAMES.contains(&name) => Err(format!("unknown tool {name:?}")),
+            Some(name) if !self.mask.allows(name) => {
+                Err(format!("tool {name:?} is disabled by tool mask"))
+            }
+            Some(name) => Ok(name),
+        }?;
         let args = params
             .get("arguments")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let root = match self.resolve_scoped_root(&args) {
-            Ok(path) => path,
+        let root = self.resolve_scoped_root(&args)?;
+        Ok((name, args, root))
+    }
+
+    fn handle_tool_call(&self, req_id: &Value, params: &Value) -> Value {
+        let (name, args, root) = match self.resolve_tool_call(params) {
+            Ok(resolved) => resolved,
             Err(msg) => return json_rpc_error(req_id, -32602, &msg),
         };
 

@@ -1,7 +1,6 @@
 //! Serde buffering rules for `#[derive(Deserialize)]` types.
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::Severity;
+use kiban_core::{diagnostic::Diagnostic, plan::Severity};
 use kiban_syntax::{Node, node_span};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

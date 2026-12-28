@@ -1,22 +1,22 @@
 //! Incremental disk-backed [`WorkspaceIndex`] loader shared by `kiban map`
 //! and `kiban preflight`.
 
-use std::collections::BTreeSet;
-use std::fs;
-use std::path::Path;
+use std::{collections::BTreeSet, fs, path::Path};
 
 use anyhow::Result;
-use kiban_core::pack::CompositePackSource;
-use kiban_core::plan::Plan;
-use kiban_engine::files::{FileScope, discover_files};
-use kiban_engine::ignore_eval::filter_ignored_paths;
+use kiban_core::{pack::CompositePackSource, plan::Plan};
+use kiban_engine::{
+    files::{FileScope, discover_files},
+    ignore_eval::filter_ignored_paths,
+};
 use kiban_index::{IndexConfig, WorkspaceIndex, default_index_file, extract_file_entry};
-use kiban_luau::loader::has_config;
-use kiban_luau::sandbox::evaluate_plan;
+use kiban_luau::{loader::has_config, sandbox::evaluate_plan};
 use kiban_map::CacheWarmth;
-use kiban_syntax::Parser;
-use kiban_syntax::generated::{GeneratedFilterConfig, classify_generated};
-use kiban_syntax::lang::Language;
+use kiban_syntax::{
+    Parser,
+    generated::{GeneratedFilterConfig, classify_generated},
+    lang::Language,
+};
 
 /// Loads the Phase 1 [`Plan`] if a repo config exists, or returns defaults.
 pub(crate) fn load_plan_or_default(repo_root: &Path) -> Result<Plan> {

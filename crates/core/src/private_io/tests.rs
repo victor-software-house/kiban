@@ -1,8 +1,9 @@
-use std::io::{Error, ErrorKind};
-use std::path::Path;
+use std::{
+    io::{Error, ErrorKind},
+    path::Path,
+};
 
-use unixd_os::lock::LockError;
-use unixd_os::private::PathError;
+use unixd_os::{lock::LockError, private::PathError};
 
 use super::{lock_error_to_kiban, path_error_to_kiban};
 use crate::error::KibanError;

@@ -4,8 +4,10 @@ mod parse;
 #[cfg(test)]
 mod tests;
 
-use kiban_core::error::KibanError;
-use kiban_core::plan::{HealthConfig, Plan, Severity};
+use kiban_core::{
+    error::KibanError,
+    plan::{HealthConfig, Plan, Severity},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -15,8 +17,7 @@ use self::parse::{
     parse_layers_list, parse_opt_usize, parse_pos_f64, parse_protected_list, parse_required_list,
     parse_severity, parse_str_list,
 };
-use crate::drift::DriftConfig;
-use crate::reachability::ReachabilityConfig;
+use crate::{drift::DriftConfig, reachability::ReachabilityConfig};
 
 /// Allow and deny edge pairs checked on load.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -433,9 +434,7 @@ impl ArchConfig {
                 "containment" => self.apply_containment_json(val)?,
                 "line_anchor" => self.apply_line_anchor_json(val)?,
                 other => {
-                    return Err(KibanError::Plan(format!(
-                        "unknown architecture config key {other:?}"
-                    )));
+                    return Err(KibanError::unknown_option("architecture", other));
                 }
             }
         }
@@ -449,9 +448,7 @@ impl ArchConfig {
                 "on_idle" => self.containment.on_idle = parse_severity(val, key)?,
                 "rules" => self.containment.rules = parse_containment_rules(val)?,
                 other => {
-                    return Err(KibanError::Plan(format!(
-                        "unknown containment config key {other:?}"
-                    )));
+                    return Err(KibanError::unknown_option("containment", other));
                 }
             }
         }
@@ -467,9 +464,7 @@ impl ArchConfig {
                 "ignore" => self.line_anchor.ignore = parse_str_list(val, key)?,
                 "severity" => self.line_anchor.severity = parse_severity(val, key)?,
                 other => {
-                    return Err(KibanError::Plan(format!(
-                        "unknown docs/line-anchor config key {other:?}"
-                    )));
+                    return Err(KibanError::unknown_option("docs/line-anchor", other));
                 }
             }
         }

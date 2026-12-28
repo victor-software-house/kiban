@@ -2,26 +2,38 @@
 
 use std::path::Path;
 
-use kiban_core::diagnostic::{Diagnostic, TextEdit, sort_diagnostics};
-use kiban_core::error::KibanError;
-use kiban_core::fs_path::is_executable_file;
-use kiban_core::plan::{DisableConfig, Plan};
-use kiban_core::trust::TrustLevel;
-use kiban_syntax::Parser;
-use kiban_syntax::generated::{GeneratedFilterConfig, classify_generated};
-use kiban_syntax::ignore::{apply_suppressions_with_config, collect_suppressions_with_config};
-use kiban_syntax::lang::Language;
-
-use super::duplicates::{DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions};
-use super::{effective_disable_from_plan, effective_generated_from_plan};
-use crate::adapters::{
-    ResolvedAdapter, format_with_adapters, format_with_resolved_adapters, run_adapters_on_buffer,
+use kiban_core::{
+    diagnostic::{Diagnostic, TextEdit, sort_diagnostics},
+    error::KibanError,
+    fs_path::is_executable_file,
+    plan::{DisableConfig, Plan},
+    trust::TrustLevel,
 };
-use crate::checks::mise_layout::{ScriptMode, evaluate_mise_buffer};
-use crate::checks::specs::evaluate_specs_buffer;
-use crate::checks::{Selector, rule_selected};
-use crate::fix::apply_text_edits;
-use crate::rules::CompiledRules;
+use kiban_syntax::{
+    Parser,
+    generated::{GeneratedFilterConfig, classify_generated},
+    ignore::{apply_suppressions_with_config, collect_suppressions_with_config},
+    lang::Language,
+};
+
+use super::{
+    duplicates::{DuplicateRunner, is_duplicates_enabled, strip_duplicate_suppressions},
+    effective_disable_from_plan, effective_generated_from_plan,
+};
+use crate::{
+    adapters::{
+        ResolvedAdapter, format_with_adapters, format_with_resolved_adapters,
+        run_adapters_on_buffer,
+    },
+    checks::{
+        Selector,
+        mise_layout::{ScriptMode, evaluate_mise_buffer},
+        rule_selected,
+        specs::evaluate_specs_buffer,
+    },
+    fix::apply_text_edits,
+    rules::CompiledRules,
+};
 
 /// Runs only in-process Tree-sitter and native policy checks on one buffer
 /// without spawning external Tier 3 tools.
@@ -219,25 +231,21 @@ fn evaluate_tree_sitter_buffer(
     selectors: &[Selector],
 ) -> Result<Vec<Diagnostic>, KibanError> {
     let bytes = source.as_bytes();
-    if classify_generated(rel_path, bytes, generated_cfg).is_some() {
-        return Ok(Vec::new());
-    }
-    let Some(lang) = detect_buffer_language(rel_path, source, rules, duplicate_runner, selectors)
+    let Some((lang, grammar)) = classify_generated(rel_path, bytes, generated_cfg)
+        .is_none()
+        .then(|| detect_buffer_language(rel_path, source, rules, duplicate_runner, selectors))
+        .flatten()
+        .and_then(|lang| lang.try_grammar().map(|grammar| (lang, grammar)))
     else {
         return Ok(Vec::new());
     };
     let mut parser = Parser::new();
-    let Some(grammar) = lang.try_grammar() else {
-        return Ok(Vec::new());
-    };
-    parser.set_language(&grammar).map_err(|err| {
-        KibanError::Eval(format!("failed to load {} grammar: {err}", lang.as_key()))
-    })?;
-    let Some(tree) = parser.parse(bytes, None) else {
-        return Err(KibanError::Eval(format!(
-            "tree-sitter failed to parse {rel_path}"
-        )));
-    };
+    parser
+        .set_language(&grammar)
+        .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
+    let tree = parser
+        .parse(bytes, None)
+        .ok_or_else(|| KibanError::operation("tree-sitter parse", rel_path))?;
     let mut suppressions = collect_suppressions_with_config(rel_path, &tree, bytes, disable_cfg);
     let mut raw_diags = rules.evaluate_tree(lang, rel_path, &tree, bytes);
     if let Some(runner) = duplicate_runner {

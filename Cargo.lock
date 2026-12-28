@@ -132,9 +132,9 @@ dependencies = [
 
 [[package]]
 name = "clap_complete"
-version = "4.6.11"
+version = "4.6.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "037e2a1a92236d0aff7e845093f64661d6df4c02c9fcc61a60e9e1d736fa392f"
+checksum = "6a35200383f20018d41c14d1ab19c1727c697f544492143f7d93aa39f0187848"
 dependencies = [
  "clap",
  "clap_lex",
@@ -214,15 +214,15 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "ctl-agents"
-version = "0.9.0-rc.19"
+version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24114ad17096a697450b816356bf1c632714a6da56a46ebf9b70c68822f240f3"
+checksum = "14b7f1e7801a2faaa87ab0ff9aa51451140249ec5d5e351decbfcb889e264c7d"
 
 [[package]]
 name = "ctl-core"
-version = "0.9.0-rc.19"
+version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db7b2357fff07f824699e942abb6da1437cff0119b2e5115d0981bcb4f0fd98e"
+checksum = "b9f5a264f42c6befebf986701d612971c5087d3d27cbd5e08673e8b2ef33d0e5"
 dependencies = [
  "anyhow",
  "bok",
@@ -245,9 +245,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-fixture"
-version = "0.9.0-rc.19"
+version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2fca6baff4f361287545a821e5461a8230847b75bbc43525067d85037e0488d2"
+checksum = "dab8ba92b31dc29b9b39baf7e04d336edfeb4baa1f75aacea152df68ba3d4084"
 dependencies = [
  "bok",
  "ctl-agents",
@@ -256,9 +256,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-input"
-version = "0.9.0-rc.19"
+version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23310318517ab62ae92dc07151d1dc9307907f31555592177292fe528f6d4614"
+checksum = "b5b0eacf7a17cc43009c7fd3215e15f15350650a6f077998b1d933c69ee2f40c"
 dependencies = [
  "bok",
  "document-features",
@@ -268,9 +268,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-layout"
-version = "0.9.0-rc.19"
+version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55f1d036e0138e6344513ee60d0996722ed18f8162cb227901f9d2792045b005"
+checksum = "59cbefe19950e127519966079a8ba48cf41bce600f6ff9bea385bf6ac6e39c19"
 dependencies = [
  "bok",
  "ctl-text",
@@ -278,9 +278,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-macros"
-version = "0.9.0-rc.19"
+version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c5f427a7df41c15fdc2cb58841e9d51bc4765f4d75282054d9419fcc82946b0"
+checksum = "e2e63af2c6537ea702a973b3a99f1bc066a0524a2aef8b634dceea32cd32e90e"
 dependencies = [
  "litrs",
  "proc-macro2",
@@ -290,9 +290,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-term"
-version = "0.9.0-rc.19"
+version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae409bc48e8659c2762089e9ae377e04196ca54dc5e1da7226bb1eccb0972add"
+checksum = "f2542050735c3e89564477c083668ce0e08082ff5ea82bf942248e0eec1a3e29"
 dependencies = [
  "anstyle",
  "ctl-text",
@@ -301,9 +301,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-text"
-version = "0.9.0-rc.19"
+version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d18e11eb23437958d9d66c4a52fbf0f355ef1b38f9f85770a36554fb58edc87"
+checksum = "d0364bcc37b240dc118069bc6b6944075ceb2af0c05c28f16cf690b45f42faf3"
 dependencies = [
  "anstyle",
  "unicode-bidi",
@@ -334,9 +334,9 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "erased-serde"
-version = "0.4.11"
+version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66"
+checksum = "8c54bb9649de9c5a40d6b8cca14d0f3d5e785b4351af73ba52de5e3b98809075"
 dependencies = [
  "serde",
  "serde_core",
@@ -453,9 +453,9 @@ dependencies = [
 
 [[package]]
 name = "indoc"
-version = "2.0.8"
+version = "2.0.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a37b2691796cffeb8a8cd305ac66e65841559f147f4e63231d0eafa4db5384d1"
+checksum = "76e7217d10630ccd0e2f599fb4093264334839c620648a103ac60b863438b05d"
 dependencies = [
  "rustversion",
 ]
@@ -555,6 +555,7 @@ dependencies = [
  "saphyr",
  "serde",
  "serde_json",
+ "thiserror",
  "unixd-os",
 ]
 
@@ -676,9 +677,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "linux-raw-sys"
@@ -954,9 +955,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.6"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags",
  "errno",
@@ -1137,18 +1138,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1335,9 +1336,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "unicode-segmentation"
-version = "1.13.3"
+version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unicode-width"

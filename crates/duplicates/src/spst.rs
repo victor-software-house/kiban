@@ -9,8 +9,7 @@ mod tests;
 use std::collections::HashMap;
 
 use blake3::Hasher;
-use kiban_syntax::Node;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Node, lang::Language};
 
 pub use self::syntax::{
     compute_ast_shape, enclosing_decl_name, is_class_member_container, is_exported_node,
@@ -20,8 +19,10 @@ use self::syntax::{
     is_decl_name_position, is_delimiter_bytes, is_docstring_node, is_label_syntax,
     is_member_syntax, is_swift_bodyless_property, is_swift_zero_weight, is_type_syntax, node_bytes,
 };
-use crate::config::{DuplicateConfig, IdentifierMode, LiteralMode};
-use crate::profile::LanguageProfile;
+use crate::{
+    config::{DuplicateConfig, IdentifierMode, LiteralMode},
+    profile::LanguageProfile,
+};
 
 /// Five lexical pools used in SPST mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -115,53 +116,54 @@ pub fn collect_spst_tokens<'a>(
     out: &mut Vec<SpstToken<'a>>,
 ) {
     let kind = node.kind();
-    if profile.is_comment(kind) || profile.is_skipped_subtree(kind) {
-        return;
-    }
-    if config.noise_guards.skip_docstrings && is_docstring_node(node, source) {
-        return;
-    }
-    if config.noise_guards.skip_constructors && is_constructor_node(node, source) {
-        return;
-    }
-    if lang == Language::Swift
-        && config.noise_guards.skip_swift_stored_props
-        && is_swift_bodyless_property(node)
+    if should_skip_spst_node(node, lang, profile, source, config)
+        || (is_binary_expr_syntax(kind)
+            && emit_normalized_binary(node, lang, profile, source, config, enclosing_name, out))
     {
         return;
     }
 
-    // Algebraic normalization on binary / comparison expressions.
-    if is_binary_expr_syntax(kind)
-        && emit_normalized_binary(node, lang, profile, source, config, enclosing_name, out)
-    {
-        return;
-    }
-
-    // Swift dual-label parameter: external label stays Exact selector, internal
-    // name maps to Value.
-    if lang == Language::Swift && kind == "parameter" {
-        emit_swift_parameter(node, lang, profile, source, config, enclosing_name, out);
-        return;
-    }
-
-    if profile.is_literal(kind) {
-        let slice = node_bytes(node, source);
-        if !slice.is_empty() {
-            out.push(SpstToken::Literal(slice));
+    match (
+        lang == Language::Swift && kind == "parameter",
+        profile.is_literal(kind),
+        node.child_count() == 0,
+    ) {
+        (true, _, _) => {
+            emit_swift_parameter(node, lang, profile, source, config, enclosing_name, out);
         }
-        return;
+        (false, true, _) => {
+            let slice = node_bytes(node, source);
+            if !slice.is_empty() {
+                out.push(SpstToken::Literal(slice));
+            }
+        }
+        (false, false, true) => {
+            emit_leaf_token(node, lang, profile, source, config, enclosing_name, out);
+        }
+        (false, false, false) => {
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                collect_spst_tokens(child, lang, profile, source, config, enclosing_name, out);
+            }
+        }
     }
+}
 
-    if node.child_count() == 0 {
-        emit_leaf_token(node, lang, profile, source, config, enclosing_name, out);
-        return;
-    }
-
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        collect_spst_tokens(child, lang, profile, source, config, enclosing_name, out);
-    }
+fn should_skip_spst_node(
+    node: Node<'_>,
+    lang: Language,
+    profile: &LanguageProfile,
+    source: &[u8],
+    config: &DuplicateConfig,
+) -> bool {
+    let kind = node.kind();
+    profile.is_comment(kind)
+        || profile.is_skipped_subtree(kind)
+        || (config.noise_guards.skip_docstrings && is_docstring_node(node, source))
+        || (config.noise_guards.skip_constructors && is_constructor_node(node, source))
+        || (lang == Language::Swift
+            && config.noise_guards.skip_swift_stored_props
+            && is_swift_bodyless_property(node))
 }
 
 fn emit_leaf_token<'a>(
@@ -178,28 +180,25 @@ fn emit_leaf_token<'a>(
         return;
     }
     let kind = node.kind();
-
-    if config.noise_guards.zero_weight_delimiters
+    let token = if config.noise_guards.zero_weight_delimiters
         && (is_delimiter_bytes(slice) || (lang == Language::Swift && is_swift_zero_weight(kind)))
     {
-        out.push(SpstToken::Exact {
+        SpstToken::Exact {
             syntax_id: node.kind_id(),
             raw: slice,
             weight: 0,
-        });
-        return;
-    }
-
-    if let Some(space) = classify_identifier_space(node, profile, slice, config, enclosing_name) {
-        out.push(SpstToken::Spaced { space, raw: slice });
-        return;
-    }
-
-    out.push(SpstToken::Exact {
-        syntax_id: node.kind_id(),
-        raw: slice,
-        weight: 1,
-    });
+        }
+    } else {
+        classify_identifier_space(node, profile, slice, config, enclosing_name).map_or_else(
+            || SpstToken::Exact {
+                syntax_id: node.kind_id(),
+                raw: slice,
+                weight: 1,
+            },
+            |space| SpstToken::Spaced { space, raw: slice },
+        )
+    };
+    out.push(token);
 }
 
 fn classify_identifier_space(
@@ -210,49 +209,65 @@ fn classify_identifier_space(
     enclosing_name: Option<&[u8]>,
 ) -> Option<LexicalSpace> {
     let kind = node.kind();
+    match (
+        is_type_syntax(kind),
+        is_label_syntax(kind),
+        is_member_syntax(node, kind),
+    ) {
+        (true, _, _) => config.spaces.type_names.then_some(LexicalSpace::TypeName),
+        (false, true, _) => config.spaces.label.then_some(LexicalSpace::Label),
+        (false, false, true) => (!(is_callee_position(node) && config.preserve_callees)
+            && config.spaces.member)
+            .then_some(LexicalSpace::Member),
+        (false, false, false) => profile
+            .is_identifier(kind)
+            .then(|| classify_plain_identifier(node, raw, config, enclosing_name))
+            .flatten(),
+    }
+}
 
-    if is_type_syntax(kind) {
-        return config.spaces.type_names.then_some(LexicalSpace::TypeName);
+fn classify_plain_identifier(
+    node: Node<'_>,
+    raw: &[u8],
+    config: &DuplicateConfig,
+    enclosing_name: Option<&[u8]>,
+) -> Option<LexicalSpace> {
+    let matches_enclosing =
+        config.spaces.self_name && enclosing_name.is_some_and(|enc| !enc.is_empty() && enc == raw);
+    let is_callee = is_callee_position(node);
+    match (matches_enclosing, is_callee) {
+        (true, callee) if callee || is_decl_name_position(node) => Some(LexicalSpace::SelfName),
+        (false, true) if config.preserve_callees => None,
+        (true | false, true | false) => config.spaces.locals.then_some(LexicalSpace::Local),
     }
-    if is_label_syntax(kind) {
-        return config.spaces.label.then_some(LexicalSpace::Label);
-    }
-    if is_member_syntax(node, kind) {
-        if is_callee_position(node) && config.preserve_callees {
-            return None;
-        }
-        return config.spaces.member.then_some(LexicalSpace::Member);
-    }
+}
 
-    if !profile.is_identifier(kind) {
-        return None;
-    }
+enum BinaryNormalization {
+    Mirror(&'static [u8]),
+    Canonical(&'static [u8]),
+    Commutative,
+}
 
-    // Self-recursive calls to the enclosing function or type normalize into
-    // SelfName so renamed recursive twins match.
-    if config.spaces.self_name
-        && enclosing_name.is_some_and(|enc| !enc.is_empty() && enc == raw)
-        && is_callee_position(node)
-    {
-        return Some(LexicalSpace::SelfName);
-    }
-
-    // Keep function and method callees distinct by default unless skeleton
-    // mode is enabled (`preserve_callees = false`).
-    if config.preserve_callees && is_callee_position(node) {
-        return None;
-    }
-
-    // Keep declaration names inside `fn name` / `struct Name` partitioned
-    // cleanly into SelfName when matching the enclosing declaration.
-    if config.spaces.self_name
-        && enclosing_name.is_some_and(|enc| !enc.is_empty() && enc == raw)
-        && is_decl_name_position(node)
-    {
-        return Some(LexicalSpace::SelfName);
-    }
-
-    config.spaces.locals.then_some(LexicalSpace::Local)
+fn classify_binary_op(op_str: &str, config: &DuplicateConfig) -> Option<BinaryNormalization> {
+    config
+        .relational_mirrors
+        .iter()
+        .find(|(_, mirror)| mirror == op_str)
+        .map(|(canon, _)| BinaryNormalization::Mirror(canonical_op_bytes(canon)))
+        .or_else(|| {
+            config
+                .relational_mirrors
+                .iter()
+                .find(|(canon, _)| canon == op_str)
+                .map(|(canon, _)| BinaryNormalization::Canonical(canonical_op_bytes(canon)))
+        })
+        .or_else(|| {
+            config
+                .commutative_ops
+                .iter()
+                .any(|op| op == op_str)
+                .then_some(BinaryNormalization::Commutative)
+        })
 }
 
 fn emit_normalized_binary<'a>(
@@ -264,98 +279,84 @@ fn emit_normalized_binary<'a>(
     enclosing_name: Option<&'a [u8]>,
     out: &mut Vec<SpstToken<'a>>,
 ) -> bool {
-    let Some((left_node, op_node, right_node)) = extract_binary_parts(node) else {
+    let Some((left_node, op_node, right_node, op_raw, op_norm)) = extract_binary_parts(node)
+        .and_then(|(l, op, r)| {
+            let raw = node_bytes(op, source);
+            let op_str = str::from_utf8(raw).ok()?;
+            let norm = classify_binary_op(op_str, config)?;
+            Some((l, op, r, raw, norm))
+        })
+    else {
         return false;
     };
-    let op_raw = node_bytes(op_node, source);
-    let Ok(op_str) = str::from_utf8(op_raw) else {
-        return false;
-    };
 
-    // Check mirrored relational operators (for example `>` -> `<`, `>=` ->
-    // `<=`).
-    if let Some((canon, _mirror)) = config
-        .relational_mirrors
-        .iter()
-        .find(|(_, mirror)| mirror == op_str)
-    {
-        emit_relational_pair(
-            right_node,
-            left_node,
-            canonical_op_bytes(canon),
-            lang,
-            profile,
-            source,
-            config,
-            enclosing_name,
-            out,
-        );
-        return true;
-    }
-
-    // Normalize canonical relational op too so its token matches flipped peers.
-    if let Some((canon, _)) = config
-        .relational_mirrors
-        .iter()
-        .find(|(canon, _)| canon == op_str)
-    {
-        emit_relational_pair(
-            left_node,
-            right_node,
-            canonical_op_bytes(canon),
-            lang,
-            profile,
-            source,
-            config,
-            enclosing_name,
-            out,
-        );
-        return true;
-    }
-
-    // Commutative operators: sort operands deterministically by local-blind
-    // subtree hash so `a + b` and `b + a` align before Baker renaming.
-    if config.commutative_ops.iter().any(|op| op == op_str) {
-        let mut lhs = Vec::new();
-        let mut rhs = Vec::new();
-        collect_spst_tokens(
-            left_node,
-            lang,
-            profile,
-            source,
-            config,
-            enclosing_name,
-            &mut lhs,
-        );
-        collect_spst_tokens(
-            right_node,
-            lang,
-            profile,
-            source,
-            config,
-            enclosing_name,
-            &mut rhs,
-        );
-        let lhs_key = operand_order_key(&lhs);
-        let rhs_key = operand_order_key(&rhs);
-        let op_tok = SpstToken::Exact {
-            syntax_id: op_node.kind_id(),
-            raw: op_raw,
-            weight: 1,
-        };
-        if rhs_key < lhs_key {
-            out.extend(rhs);
-            out.push(op_tok);
-            out.extend(lhs);
-        } else {
-            out.extend(lhs);
-            out.push(op_tok);
-            out.extend(rhs);
+    match op_norm {
+        BinaryNormalization::Mirror(op_bytes) => {
+            emit_relational_pair(
+                right_node,
+                left_node,
+                op_bytes,
+                lang,
+                profile,
+                source,
+                config,
+                enclosing_name,
+                out,
+            );
         }
-        return true;
+        BinaryNormalization::Canonical(op_bytes) => {
+            emit_relational_pair(
+                left_node,
+                right_node,
+                op_bytes,
+                lang,
+                profile,
+                source,
+                config,
+                enclosing_name,
+                out,
+            );
+        }
+        BinaryNormalization::Commutative => {
+            let mut lhs = Vec::new();
+            let mut rhs = Vec::new();
+            collect_spst_tokens(
+                left_node,
+                lang,
+                profile,
+                source,
+                config,
+                enclosing_name,
+                &mut lhs,
+            );
+            collect_spst_tokens(
+                right_node,
+                lang,
+                profile,
+                source,
+                config,
+                enclosing_name,
+                &mut rhs,
+            );
+            let lhs_key = operand_order_key(&lhs);
+            let rhs_key = operand_order_key(&rhs);
+            let op_tok = SpstToken::Exact {
+                syntax_id: op_node.kind_id(),
+                raw: op_raw,
+                weight: 1,
+            };
+            if rhs_key < lhs_key {
+                out.extend(rhs);
+                out.push(op_tok);
+                out.extend(lhs);
+            } else {
+                out.extend(lhs);
+                out.push(op_tok);
+                out.extend(rhs);
+            }
+        }
     }
-
-    false
+    true
 }
 
 fn canonical_op_bytes(op: &str) -> &'static [u8] {

@@ -1,7 +1,6 @@
 //! End-to-end tests for `kiban map` and `kiban preflight`.
 
-use std::io;
-use std::process::Command;
+use std::{io, process::Command};
 
 use indoc::indoc;
 use serde_json::Value;

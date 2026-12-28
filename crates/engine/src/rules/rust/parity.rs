@@ -6,16 +6,15 @@
 use std::collections::BTreeMap;
 
 use globset::GlobSet;
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::Plan;
-use kiban_syntax::Node;
-use kiban_syntax::rust_scope::is_in_rust_test_code;
+use kiban_core::{diagnostic::Diagnostic, error::KibanError, plan::Plan};
+use kiban_syntax::{Node, rust_scope::is_in_rust_test_code};
 use serde::Deserialize;
 
 use super::declarative_tests::compile_fixture_support_globs;
-use crate::checks::parse_rule_config;
-use crate::rules::{push_error_diag, rule_enabled};
+use crate::{
+    checks::parse_rule_config,
+    rules::{push_error_diag, rule_enabled},
+};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,26 +40,16 @@ pub(super) fn check_no_chained_unwrap(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if !has_empty_args(node, source) {
-        return;
-    }
-    let Some(func) = node.child_by_field_name("function") else {
-        return;
-    };
-    if func.kind() != "field_expression" || !field_is(func, source, "unwrap") {
-        return;
-    }
-    let Some(inner) = func.child_by_field_name("value") else {
-        return;
-    };
-    if inner.kind() != "call_expression" || !has_empty_args(inner, source) {
-        return;
-    }
-    if inner
-        .child_by_field_name("function")
-        .filter(|f| f.kind() == "field_expression")
-        .is_some_and(|f| field_is(f, source, "unwrap"))
-    {
+    let is_chained = has_empty_args(node, source)
+        && node
+            .child_by_field_name("function")
+            .filter(|func| func.kind() == "field_expression" && field_is(*func, source, "unwrap"))
+            .and_then(|func| func.child_by_field_name("value"))
+            .filter(|inner| inner.kind() == "call_expression" && has_empty_args(*inner, source))
+            .and_then(|inner| inner.child_by_field_name("function"))
+            .filter(|f| f.kind() == "field_expression")
+            .is_some_and(|f| field_is(f, source, "unwrap"));
+    if is_chained {
         push_error_diag(
             path,
             node,
@@ -116,23 +105,18 @@ pub(super) fn check_no_literal_line_join_call(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if !is_newline_or_empty_join_or_concat(node, source) {
-        return;
-    }
-    let Some(func) = node.child_by_field_name("function") else {
-        return;
-    };
-    if func.kind() != "field_expression" {
-        return;
-    }
-    let Some(receiver) = func.child_by_field_name("value") else {
-        return;
-    };
-    let is_literal = is_literal_string_list(receiver, source)
-        || (receiver.kind() == "identifier"
-            && receiver
-                .utf8_text(source)
-                .is_ok_and(|name| has_enclosing_literal_list_binding(node, name, source)));
+    let is_literal = is_newline_or_empty_join_or_concat(node, source)
+        && node
+            .child_by_field_name("function")
+            .filter(|func| func.kind() == "field_expression")
+            .and_then(|func| func.child_by_field_name("value"))
+            .is_some_and(|receiver| {
+                is_literal_string_list(receiver, source)
+                    || (receiver.kind() == "identifier"
+                        && receiver.utf8_text(source).is_ok_and(|name| {
+                            has_enclosing_literal_list_binding(node, name, source)
+                        }))
+            });
     if is_literal {
         push_error_diag(
             path,
@@ -151,26 +135,18 @@ pub(super) fn check_no_literal_line_join_binary(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if node
+    let matched = node
         .child_by_field_name("operator")
         .and_then(|o| o.utf8_text(source).ok())
-        != Some("+")
-    {
-        return;
-    }
-    let Some(right) = node.child_by_field_name("right") else {
-        return;
-    };
-    if !is_rust_string_lit(right) {
-        return;
-    }
-    let Some(left) = node.child_by_field_name("left") else {
-        return;
-    };
-    if left.kind() != "call_expression" {
-        return;
-    }
-    if is_owned_string_literal_call(left, source) {
+        == Some("+")
+        && node
+            .child_by_field_name("right")
+            .is_some_and(is_rust_string_lit)
+        && node
+            .child_by_field_name("left")
+            .filter(|left| left.kind() == "call_expression")
+            .is_some_and(|left| is_owned_string_literal_call(left, source));
+    if matched {
         push_error_diag(
             path,
             node,
@@ -235,22 +211,18 @@ pub(super) fn check_no_stuttering_call(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(func) = node.child_by_field_name("function") else {
-        return;
-    };
-    if func.kind() != "scoped_identifier" {
-        return;
-    }
-    let Some(path_node) = func.child_by_field_name("path") else {
-        return;
-    };
-    let Some(name_node) = func.child_by_field_name("name") else {
-        return;
-    };
-    if path_node.kind() != "identifier" || name_node.kind() != "identifier" {
-        return;
-    }
-    if let (Ok(mod_name), Ok(fn_name)) = (path_node.utf8_text(source), name_node.utf8_text(source))
+    if let Some(func) = node
+        .child_by_field_name("function")
+        .filter(|f| f.kind() == "scoped_identifier")
+        && let Some((mod_name, fn_name)) = func
+            .child_by_field_name("path")
+            .filter(|p| p.kind() == "identifier")
+            .and_then(|p| p.utf8_text(source).ok())
+            .zip(
+                func.child_by_field_name("name")
+                    .filter(|n| n.kind() == "identifier")
+                    .and_then(|n| n.utf8_text(source).ok()),
+            )
         && mod_name == fn_name
         && mod_name
             .bytes()
@@ -328,15 +300,13 @@ fn is_unwrap_err_call(node: Node<'_>, source: &[u8]) -> bool {
 }
 
 fn is_newline_or_empty_join_or_concat(call: Node<'_>, source: &[u8]) -> bool {
-    let Some(func) = call.child_by_field_name("function") else {
-        return false;
-    };
-    if func.kind() != "field_expression" {
-        return false;
-    }
-    let Some(args) = call
-        .child_by_field_name("arguments")
-        .and_then(|a| a.utf8_text(source).ok())
+    let Some((func, args)) = call
+        .child_by_field_name("function")
+        .filter(|func| func.kind() == "field_expression")
+        .zip(
+            call.child_by_field_name("arguments")
+                .and_then(|a| a.utf8_text(source).ok()),
+        )
     else {
         return false;
     };
@@ -464,36 +434,32 @@ fn has_enclosing_literal_list_binding(node: Node<'_>, name: &str, source: &[u8])
 }
 
 fn is_owned_string_literal_call(call: Node<'_>, source: &[u8]) -> bool {
-    let Some(func) = call.child_by_field_name("function") else {
-        return false;
-    };
-    if func.kind() == "field_expression" {
-        return has_empty_args(call, source)
-            && func
-                .child_by_field_name("field")
-                .and_then(|f| f.utf8_text(source).ok())
-                .is_some_and(|m| matches!(m, "to_owned" | "to_string"))
-            && func
-                .child_by_field_name("value")
-                .is_some_and(is_rust_string_lit);
-    }
-    if func.utf8_text(source).is_ok_and(|name| {
-        matches!(
-            name,
-            "String::from" | "std::string::String::from" | "alloc::string::String::from"
-        )
-    }) {
-        let Some(args) = call.child_by_field_name("arguments") else {
-            return false;
-        };
-        let mut cursor = args.walk();
-        let named: Vec<Node<'_>> = args
-            .named_children(&mut cursor)
-            .filter(|c| !matches!(c.kind(), "line_comment" | "block_comment"))
-            .collect();
-        return matches!(named.as_slice(), [only] if is_rust_string_lit(*only));
-    }
-    false
+    call.child_by_field_name("function").is_some_and(|func| {
+        if func.kind() == "field_expression" {
+            has_empty_args(call, source)
+                && func
+                    .child_by_field_name("field")
+                    .and_then(|f| f.utf8_text(source).ok())
+                    .is_some_and(|m| matches!(m, "to_owned" | "to_string"))
+                && func
+                    .child_by_field_name("value")
+                    .is_some_and(is_rust_string_lit)
+        } else {
+            func.utf8_text(source).is_ok_and(|name| {
+                matches!(
+                    name,
+                    "String::from" | "std::string::String::from" | "alloc::string::String::from"
+                )
+            }) && call.child_by_field_name("arguments").is_some_and(|args| {
+                let mut cursor = args.walk();
+                let mut named = args
+                    .named_children(&mut cursor)
+                    .filter(|c| !matches!(c.kind(), "line_comment" | "block_comment"));
+                let first = named.next();
+                first.is_some_and(|only| named.next().is_none() && is_rust_string_lit(only))
+            })
+        }
+    })
 }
 
 fn is_env_cargo_manifest_dir(node: Node<'_>, source: &[u8]) -> bool {
@@ -505,26 +471,22 @@ fn is_env_cargo_manifest_dir(node: Node<'_>, source: &[u8]) -> bool {
         return false;
     }
     let mut cursor = node.walk();
-    let Some(tt) = node
-        .children(&mut cursor)
+    node.children(&mut cursor)
         .find(|c| c.kind() == "token_tree")
-    else {
-        return false;
-    };
-    let Ok(raw) = tt.utf8_text(source) else {
-        return false;
-    };
-    let trimmed = raw
-        .trim()
-        .strip_prefix(['(', '[', '{'])
-        .and_then(|s| s.strip_suffix([')', ']', '}']))
-        .map_or("", str::trim);
-    let first_arg = trimmed.split(',').next().map_or("", str::trim);
-    first_arg
-        .strip_prefix('r')
-        .unwrap_or(first_arg)
-        .trim_matches('#')
-        == r#""CARGO_MANIFEST_DIR""#
+        .and_then(|tt| tt.utf8_text(source).ok())
+        .is_some_and(|raw| {
+            let trimmed = raw
+                .trim()
+                .strip_prefix(['(', '[', '{'])
+                .and_then(|s| s.strip_suffix([')', ']', '}']))
+                .map_or("", str::trim);
+            let first_arg = trimmed.split(',').next().map_or("", str::trim);
+            first_arg
+                .strip_prefix('r')
+                .unwrap_or(first_arg)
+                .trim_matches('#')
+                == r#""CARGO_MANIFEST_DIR""#
+        })
 }
 
 fn is_it_or_tests_file(path: &str) -> bool {

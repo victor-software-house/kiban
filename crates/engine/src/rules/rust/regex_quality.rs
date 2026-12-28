@@ -1,17 +1,12 @@
 //! Regex pattern checks (`rust/regex-quality`) using `regex-syntax` AST.
 
-use std::collections::BTreeSet;
-use std::convert::Infallible;
-use std::mem;
+use std::{collections::BTreeSet, convert::Infallible, mem};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::Severity;
-use kiban_syntax::rust_scope::is_in_rust_test_code;
-use kiban_syntax::rust_string::RustString;
-use kiban_syntax::{Node, node_span};
-use regex_syntax::ast::parse::Parser as AstParser;
+use kiban_core::{diagnostic::Diagnostic, plan::Severity};
+use kiban_syntax::{Node, node_span, rust_scope::is_in_rust_test_code, rust_string::RustString};
 use regex_syntax::ast::{
     self, Ast, ClassBracketed, ClassPerlKind, ClassSet, ClassSetItem, Literal, LiteralKind,
+    parse::Parser as AstParser,
 };
 
 const RULE_ID: &str = "rust/regex-quality";
@@ -22,24 +17,16 @@ pub(super) fn check_regex_quality(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if is_in_rust_test_code(path, node, source) {
-        return;
-    }
-    let Some(func) = node.child_by_field_name("function") else {
-        return;
-    };
-    let Ok(func_text) = func.utf8_text(source) else {
-        return;
-    };
-    let Some(call_kind) = match_regex_constructor(func_text) else {
-        return;
-    };
-    let Some(args) = node.child_by_field_name("arguments") else {
-        return;
-    };
-
-    let mut cursor = args.walk();
-    let Some(first_arg) = args.named_children(&mut cursor).next() else {
+    let Some((call_kind, first_arg)) = (!is_in_rust_test_code(path, node, source))
+        .then(|| node.child_by_field_name("function"))
+        .flatten()
+        .and_then(|func| func.utf8_text(source).ok())
+        .and_then(match_regex_constructor)
+        .zip(node.child_by_field_name("arguments").and_then(|args| {
+            let mut cursor = args.walk();
+            args.named_children(&mut cursor).next()
+        }))
+    else {
         return;
     };
 

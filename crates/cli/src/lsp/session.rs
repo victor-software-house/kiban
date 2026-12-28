@@ -1,38 +1,48 @@
 //! Live LSP loop for open files, peer sync, and trust checks.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::{Duration, Instant, SystemTime};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+    sync::mpsc::{Receiver, TryRecvError},
+    time::{Duration, Instant, SystemTime},
+};
 
-use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics};
-use kiban_core::error::KibanError;
-use kiban_core::pack::CompositePackSource;
-use kiban_core::plan::{LspPolicyConfig, Plan, TargetOs};
-use kiban_core::trust::{TrustLevel, TrustStore, default_trust_file};
-use kiban_engine::adapters::run_adapters_on_buffer;
-use kiban_engine::buffer::{evaluate_in_process_buffer, format_buffer};
-use kiban_engine::duplicates::DuplicateRunner;
-use kiban_engine::rules::CompiledRules;
-use kiban_luau::sandbox::evaluate_plan;
-use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
+use kiban_core::{
+    diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics},
+    error::KibanError,
+    pack::CompositePackSource,
+    plan::{LspPolicyConfig, Plan, TargetOs},
+    trust::{TrustLevel, TrustStore, default_trust_file},
+};
+use kiban_engine::{
+    adapters::run_adapters_on_buffer,
+    buffer::{evaluate_in_process_buffer, format_buffer},
+    duplicates::DuplicateRunner,
+    rules::CompiledRules,
+};
+use kiban_luau::{
+    sandbox::evaluate_plan,
+    worker::{LuauCheckRequest, Phase2Budget, run_luau_checks},
+};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use serde_json::Value as JsonValue;
 
-use super::bridge::SessionLspBridge;
-use super::convert::{
-    full_document_edit, path_to_uri, quick_fix_actions, rel_path_for_uri, resolve_code_action,
-    to_lsp_diagnostic,
+use super::{
+    bridge::SessionLspBridge,
+    convert::{
+        full_document_edit, path_to_uri, quick_fix_actions, rel_path_for_uri, resolve_code_action,
+        to_lsp_diagnostic,
+    },
+    proto::{
+        CodeAction, CodeActionParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+        DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentFormattingParams,
+        LspDiagnostic, LspTextEdit, METHOD_CODE_ACTION, METHOD_CODE_ACTION_RESOLVE,
+        METHOD_DID_CHANGE, METHOD_DID_CLOSE, METHOD_DID_OPEN, METHOD_DID_SAVE, METHOD_FORMATTING,
+        METHOD_PUBLISH_DIAGNOSTICS, PublishDiagnosticsParams, Uri,
+    },
+    workspace::{SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool, spawn_warmup},
 };
-use super::proto::{
-    CodeAction, CodeActionParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentFormattingParams, LspDiagnostic,
-    LspTextEdit, METHOD_CODE_ACTION, METHOD_CODE_ACTION_RESOLVE, METHOD_DID_CHANGE,
-    METHOD_DID_CLOSE, METHOD_DID_OPEN, METHOD_DID_SAVE, METHOD_FORMATTING,
-    METHOD_PUBLISH_DIAGNOSTICS, PublishDiagnosticsParams, Uri,
-};
-use super::workspace::{SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool, spawn_warmup};
 use crate::cli::current_host_os;
 
 const METHOD_NOT_FOUND: i32 = -32601;
@@ -215,7 +225,7 @@ impl LspSession {
             Message::Request(req) => {
                 if connection
                     .handle_shutdown(&req)
-                    .map_err(|err| KibanError::Eval(format!("LSP shutdown error: {err}")))?
+                    .map_err(|err| KibanError::lsp("shutdown", err))?
                 {
                     return Ok(true);
                 }
@@ -223,7 +233,7 @@ impl LspSession {
                 connection
                     .sender
                     .send(Message::Response(resp))
-                    .map_err(|err| KibanError::Eval(format!("LSP send failed: {err}")))?;
+                    .map_err(|err| KibanError::lsp("send", err))?;
             }
             Message::Notification(not) => {
                 self.handle_notification(connection, not)?;
@@ -295,15 +305,7 @@ impl LspSession {
             .and_then(|token| self.documents.get(token.uri.as_str()))
             .map_or_else(
                 || action.clone(),
-                |doc| {
-                    resolve_code_action(
-                        &doc.rel_path,
-                        &doc.uri,
-                        &doc.text,
-                        &doc.diagnostics,
-                        action.clone(),
-                    )
-                },
+                |doc| resolve_code_action(&doc.uri, &doc.text, &doc.diagnostics, action.clone()),
             );
         match serde_json::to_value(resolved) {
             Ok(val) => Response::new_ok(req.id, val),
@@ -747,12 +749,12 @@ fn publish_diagnostics(
         version,
     };
     let encoded = serde_json::to_value(params)
-        .map_err(|err| KibanError::Eval(format!("failed to encode publishDiagnostics: {err}")))?;
+        .map_err(|err| KibanError::serialization("publishDiagnostics", err))?;
     let note = Notification::new(METHOD_PUBLISH_DIAGNOSTICS.to_owned(), encoded);
     connection
         .sender
         .send(Message::Notification(note))
-        .map_err(|err| KibanError::Eval(format!("LSP notify failed: {err}")))
+        .map_err(|err| KibanError::lsp("notify", err))
 }
 
 fn load_workspace_plan(repo_root: &Path) -> (CompositePackSource, Plan) {

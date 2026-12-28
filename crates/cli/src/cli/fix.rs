@@ -1,16 +1,18 @@
 use std::io::{self, Write as _};
 
 use anyhow::Result;
-use kiban_core::pack::CompositePackSource;
-use kiban_core::plan::DEFAULT_FIX_MIN_CONFIDENCE;
-use kiban_core::trust::TrustLevel;
-use kiban_engine::files::{FileScope, discover_files};
-use kiban_engine::fix::{build_format_edit_plan, format_repo_files};
+use kiban_core::{pack::CompositePackSource, plan::DEFAULT_FIX_MIN_CONFIDENCE, trust::TrustLevel};
+use kiban_engine::{
+    files::{FileScope, discover_files},
+    fix::{build_format_edit_plan, format_repo_files},
+};
 use kiban_luau::sandbox::evaluate_plan;
 
-use super::args::FixArgs;
-use super::output::{CliOutput, FixOutcome};
-use super::{resolve_root, usage_error};
+use super::{
+    args::FixArgs,
+    output::{CliOutput, FixOutcome},
+    resolve_root, usage_error,
+};
 
 pub(super) fn run_fix_cmd(args: FixArgs) -> Result<CliOutput> {
     let repo_root = resolve_root(args.dir)?;

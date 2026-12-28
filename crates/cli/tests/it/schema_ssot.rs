@@ -1,15 +1,20 @@
-use std::collections::BTreeSet;
-use std::fs;
+use std::{collections::BTreeSet, fs};
 
-use kiban::core::diagnostic::OutputFormat;
-use kiban::core::luau_api::{
-    LUAU_TABLES, PHASE1_FUNCTIONS, PHASE2_GLOBALS, find_table, render_std_luau_defs,
+use kiban::{
+    core::{
+        diagnostic::OutputFormat,
+        luau_api::{
+            LUAU_TABLES, PHASE1_FUNCTIONS, PHASE2_GLOBALS, find_table, render_std_luau_defs,
+        },
+        pack::{BUILTIN_PACKS, BuiltinPackSource},
+        plan::{AuditLevel, Severity, TargetOs},
+    },
+    engine::structure::BaselineFile,
+    luau::{
+        sandbox::evaluate_plan,
+        worker::{LuauCheckRequest, Phase2Budget, run_luau_checks},
+    },
 };
-use kiban::core::pack::{BUILTIN_PACKS, BuiltinPackSource};
-use kiban::core::plan::{AuditLevel, Severity, TargetOs};
-use kiban::engine::structure::BaselineFile;
-use kiban::luau::sandbox::evaluate_plan;
-use kiban::luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 use serde_json::Value;
 
 use crate::common::{fixture_dir, repo_root};

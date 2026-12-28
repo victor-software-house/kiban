@@ -1,20 +1,32 @@
 //! Groups clone hits across files, prunes spans, and checks caps.
 
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
-use kiban_core::cache::DuplicateFragment;
-use kiban_core::diagnostic::{Diagnostic, RelatedLocation, Span};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    cache::DuplicateFragment,
+    diagnostic::{Diagnostic, RelatedLocation, Span},
+    plan::Severity,
+};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{DUPLICATES_RULE, DuplicateConfig};
-use crate::tiers::{
-    CloneOccurrence, DetectedGroup, detect_tier2_gapped, detect_tier3_near_miss,
-    rank_canonical_copy,
+use crate::{
+    config::{DUPLICATES_RULE, DuplicateConfig},
+    tiers::{
+        CloneOccurrence, DetectedGroup, detect_tier2_gapped, detect_tier3_near_miss,
+        rank_canonical_copy,
+    },
 };
 
 const BASELINE_REL_PATH: &str = ".kiban/baseline.toml";
+
+/// Token and line size metrics for a clone site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteMetrics {
+    /// Token count of this site.
+    pub tokens: usize,
+    /// Line count of this site.
+    pub lines: usize,
+}
 
 /// One occurrence inside a detected clone cluster exported for refactoring.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,10 +35,8 @@ pub struct ClusterSite {
     pub path: String,
     /// Exact source span in the file.
     pub span: Span,
-    /// Token count of this site.
-    pub tokens: usize,
-    /// Line count of this site.
-    pub lines: usize,
+    /// Token and line size metrics of this site.
+    pub metrics: SiteMetrics,
 }
 
 /// One Tier-1, Tier-2, or Tier-3 clone cluster with exact byte spans.
@@ -57,9 +67,11 @@ pub fn detect_clone_clusters(
                 .into_iter()
                 .map(|occ| ClusterSite {
                     path: occ.path.to_owned(),
-                    span: occ.span,
-                    tokens: occ.tokens,
-                    lines: occ.lines,
+                    span: occ.fragment.span,
+                    metrics: SiteMetrics {
+                        tokens: occ.fragment.tokens,
+                        lines: occ.fragment.lines,
+                    },
                 })
                 .collect(),
         })
@@ -107,11 +119,7 @@ fn collect_accepted_groups<'a>(
             }
             let occ = CloneOccurrence {
                 path,
-                span: frag.span,
-                tokens: frag.tokens,
-                lines: frag.lines,
-                scope: frag.scope.as_deref(),
-                is_exported: frag.is_exported,
+                fragment: frag,
             };
             match by_key.entry((frag.language.as_str(), frag.digest.as_str())) {
                 Entry::Vacant(slot) => {
@@ -136,15 +144,23 @@ fn collect_accepted_groups<'a>(
         occs.sort_unstable_by(|a, b| {
             a.path
                 .cmp(b.path)
-                .then_with(|| a.span.byte_start.cmp(&b.span.byte_start))
-                .then_with(|| b.span.byte_end.cmp(&a.span.byte_end))
+                .then_with(|| a.fragment.span.byte_start.cmp(&b.fragment.span.byte_start))
+                .then_with(|| b.fragment.span.byte_end.cmp(&a.fragment.span.byte_end))
         });
         let non_overlapping = drop_overlapping(occs);
         if non_overlapping.len() < config.warn_occurrences {
             continue;
         }
-        let max_tokens = non_overlapping.iter().map(|o| o.tokens).max().unwrap_or(0);
-        let max_lines = non_overlapping.iter().map(|o| o.lines).max().unwrap_or(0);
+        let max_tokens = non_overlapping
+            .iter()
+            .map(|o| o.fragment.tokens)
+            .max()
+            .unwrap_or(0);
+        let max_lines = non_overlapping
+            .iter()
+            .map(|o| o.fragment.lines)
+            .max()
+            .unwrap_or(0);
         let short_hash = digest.get(..digest.len().min(16)).unwrap_or(digest);
         groups.push(DetectedGroup {
             fingerprint: format!("{lang}:{short_hash}"),
@@ -186,9 +202,13 @@ fn accept_non_overlapping<'a>(
 ) {
     for mut candidate in candidates {
         candidate.occurrences.retain(|occ| {
-            covered_by_file
-                .get(occ.path)
-                .is_none_or(|spans| !overlaps_any(occ.span.byte_start, occ.span.byte_end, spans))
+            covered_by_file.get(occ.path).is_none_or(|spans| {
+                !overlaps_any(
+                    occ.fragment.span.byte_start,
+                    occ.fragment.span.byte_end,
+                    spans,
+                )
+            })
         });
         if candidate.occurrences.len() < config.warn_occurrences {
             continue;
@@ -197,7 +217,7 @@ fn accept_non_overlapping<'a>(
             covered_by_file
                 .entry(occ.path)
                 .or_default()
-                .push((occ.span.byte_start, occ.span.byte_end));
+                .push((occ.fragment.span.byte_start, occ.fragment.span.byte_end));
         }
         accepted.push(candidate);
     }
@@ -206,9 +226,9 @@ fn accept_non_overlapping<'a>(
 fn drop_overlapping(occs: Vec<CloneOccurrence<'_>>) -> Vec<CloneOccurrence<'_>> {
     let mut kept: Vec<CloneOccurrence<'_>> = Vec::with_capacity(occs.len());
     for occ in occs {
-        let overlaps_prev = kept
-            .last()
-            .is_some_and(|prev| prev.path == occ.path && occ.span.byte_start < prev.span.byte_end);
+        let overlaps_prev = kept.last().is_some_and(|prev| {
+            prev.path == occ.path && occ.fragment.span.byte_start < prev.fragment.span.byte_end
+        });
         if !overlaps_prev {
             kept.push(occ);
         }
@@ -313,27 +333,30 @@ fn emit_group_occurrences(
             }
             peers.push(format!(
                 "{}:{}..{}",
-                peer.path, peer.span.line, peer.span.end_line
+                peer.path, peer.fragment.span.line, peer.fragment.span.end_line
             ));
             let rel_msg = if other_idx == canonical_idx {
                 format!(
                     "Canonical shared copy ({} lines, {} tokens)",
-                    peer.lines, peer.tokens
+                    peer.fragment.lines, peer.fragment.tokens
                 )
             } else {
                 format!(
                     "Duplicate peer ({} lines, {} tokens)",
-                    peer.lines, peer.tokens
+                    peer.fragment.lines, peer.fragment.tokens
                 )
             };
             related.push(RelatedLocation {
                 path: peer.path.to_owned(),
-                span: peer.span,
+                span: peer.fragment.span,
                 message: rel_msg,
             });
         }
         let canonical_hint = canonical.map_or_else(String::new, |best| {
-            format!("; canonical copy: {}:{}", best.path, best.span.line)
+            format!(
+                "; canonical copy: {}:{}",
+                best.path, best.fragment.span.line
+            )
         });
         let note = Some(format!(
             "Also found at: {}{} (fingerprint {})",
@@ -344,7 +367,7 @@ fn emit_group_occurrences(
         out.push(Diagnostic {
             rule_id: DUPLICATES_RULE.to_owned(),
             path: occ.path.to_owned(),
-            span: occ.span,
+            span: occ.fragment.span,
             severity,
             message: message.to_owned(),
             note,

@@ -19,6 +19,7 @@ bok.workspace = true
 saphyr = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 unixd-os.workspace = true
 
 [features]

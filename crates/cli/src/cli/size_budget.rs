@@ -3,19 +3,18 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt::Write as _;
-use std::fs;
-use std::io::Read as _;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::Read as _,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
 
 use anyhow::{Result, anyhow};
-use ctl_core::document::Document;
-use ctl_core::view::Present;
-use kiban_core::pack::CompositePackSource;
-use kiban_core::plan::SizeBudgetConfig;
-use kiban_luau::loader::has_config;
-use kiban_luau::sandbox::evaluate_plan;
+use ctl_core::{document::Document, view::Present};
+use kiban_core::{pack::CompositePackSource, plan::SizeBudgetConfig};
+use kiban_luau::{loader::has_config, sandbox::evaluate_plan};
 use serde::Serialize;
 
 use super::{CheckSizeArgs, CliOutput, resolve_root, usage_error};

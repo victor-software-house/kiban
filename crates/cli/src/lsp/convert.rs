@@ -1,13 +1,17 @@
 //! UTF-8/UTF-16 range conversions, file URIs, and LSP type mapping.
 
-use std::collections::BTreeMap;
-use std::env;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    env,
+    path::{Path, PathBuf},
+};
 
-use kiban_core::diagnostic::{Diagnostic as KibanDiagnostic, Span, TextEdit as KibanTextEdit};
-use kiban_core::error::KibanError;
-use kiban_core::fs_path::percent_decode;
-use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan, Severity};
+use kiban_core::{
+    diagnostic::{Diagnostic as KibanDiagnostic, Span, TextEdit as KibanTextEdit},
+    error::KibanError,
+    fs_path::percent_decode,
+    plan::{EditPlan, Severity},
+};
 
 use super::proto::{
     CODE_ACTION_KIND_QUICKFIX, CodeAction, CodeActionResolveToken, DiagnosticRelatedInformation,
@@ -19,23 +23,24 @@ pub(super) fn resolve_workspace_root(
     params: &InitializeParams,
     override_root: Option<&Path>,
 ) -> Result<PathBuf, KibanError> {
-    if let Some(root) = override_root {
-        return Ok(canonical_or_raw(root));
-    }
-    if let Some(folders) = &params.workspace_folders
-        && let Some(first) = folders.first()
-        && let Some(path) = uri_to_path(&first.uri)
-    {
-        return Ok(canonical_or_raw(&path));
-    }
-    if let Some(root_uri) = &params.root_uri
-        && let Some(path) = uri_to_path(root_uri)
-    {
-        return Ok(canonical_or_raw(&path));
-    }
-    let cwd = env::current_dir()
-        .map_err(|err| KibanError::Eval(format!("cannot read current directory: {err}")))?;
-    Ok(canonical_or_raw(&cwd))
+    let root = override_root
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            params
+                .workspace_folders
+                .as_deref()
+                .and_then(<[_]>::first)
+                .and_then(|folder| uri_to_path(&folder.uri))
+        })
+        .or_else(|| params.root_uri.as_ref().and_then(uri_to_path))
+        .map_or_else(
+            || {
+                env::current_dir()
+                    .map_err(|err| KibanError::operation("cannot read current directory", err))
+            },
+            Ok,
+        )?;
+    Ok(canonical_or_raw(&root))
 }
 
 pub(super) fn uri_to_path(uri: &Uri) -> Option<PathBuf> {
@@ -183,7 +188,6 @@ pub(super) fn quick_fix_actions(
 }
 
 pub(super) fn resolve_code_action(
-    rel_path: &str,
     uri: &Uri,
     source: &str,
     diagnostics: &[KibanDiagnostic],
@@ -192,34 +196,19 @@ pub(super) fn resolve_code_action(
     let Some(token) = action.resolve_token.as_ref() else {
         return action;
     };
-    let current_hash = blake3::hash(source.as_bytes()).to_hex().to_string();
-    if current_hash != token.expected_content_hash {
-        action.edit = None;
-        return action;
-    }
-    let Some(diag) = diagnostics.get(token.diagnostic_index) else {
-        action.edit = None;
-        return action;
-    };
-    let Some(fix) = &diag.fix else {
-        action.edit = None;
-        return action;
-    };
-    let byte_edit = ByteEdit {
-        start: fix.byte_start,
-        end: fix.byte_end,
-        replacement: fix.replacement.clone(),
-    };
-    if FileEditPlan::new(PathBuf::from(rel_path), source, vec![byte_edit]).is_err() {
-        action.edit = None;
-        return action;
-    }
-    let lsp_edit = text_edit_to_lsp(source, fix);
-    let mut changes = BTreeMap::new();
-    changes.insert(uri.clone(), vec![lsp_edit]);
-    action.edit = Some(WorkspaceEdit {
-        changes: Some(changes),
-    });
+    let current_hash = blake3::hash(source.as_bytes()).to_hex();
+    action.edit = (current_hash.as_str() == token.expected_content_hash.as_str())
+        .then(|| diagnostics.get(token.diagnostic_index))
+        .flatten()
+        .and_then(|diag| diag.fix.as_ref())
+        .filter(|fix| source.get(fix.byte_start..fix.byte_end).is_some())
+        .map(|fix| {
+            let mut changes = BTreeMap::new();
+            changes.insert(uri.clone(), vec![text_edit_to_lsp(source, fix)]);
+            WorkspaceEdit {
+                changes: Some(changes),
+            }
+        });
     action
 }
 

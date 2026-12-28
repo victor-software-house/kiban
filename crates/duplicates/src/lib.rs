@@ -18,23 +18,25 @@ pub mod tiers;
 use std::collections::BTreeMap;
 
 use kiban_core::diagnostic::Diagnostic;
-use kiban_syntax::Tree;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Tree, lang::Language};
 
-pub use self::config::{
-    CanonicalWeights, DEFAULT_BOILERPLATE_Z_MAX, DEFAULT_ERROR_LINES, DEFAULT_ERROR_OCCURRENCES,
-    DEFAULT_ERROR_TOKENS, DEFAULT_MAX_BUCKET_SIZE, DEFAULT_MAX_GAP_LINES, DEFAULT_MAX_GAP_STMTS,
-    DEFAULT_MAX_UNIT_TOKENS, DEFAULT_MIN_GAP_SIMILARITY, DEFAULT_RNR_MIN, DEFAULT_TIER3_MIN_SIM,
-    DEFAULT_UNCERTAIN_HIGH, DEFAULT_UNCERTAIN_LOW, DEFAULT_WARN_LINES, DEFAULT_WARN_OCCURRENCES,
-    DEFAULT_WARN_TOKENS, DUPLICATES_RULE, DuplicateConfig, DuplicateOptions, IdentifierMode,
-    LiteralMode, NoiseGuards, SpaceConfig, TestScope,
+pub use self::{
+    config::{
+        CanonicalWeights, DEFAULT_BOILERPLATE_Z_MAX, DEFAULT_ERROR_LINES,
+        DEFAULT_ERROR_OCCURRENCES, DEFAULT_ERROR_TOKENS, DEFAULT_MAX_BUCKET_SIZE,
+        DEFAULT_MAX_GAP_LINES, DEFAULT_MAX_GAP_STMTS, DEFAULT_MAX_UNIT_TOKENS,
+        DEFAULT_MIN_GAP_SIMILARITY, DEFAULT_RNR_MIN, DEFAULT_TIER3_MIN_SIM, DEFAULT_UNCERTAIN_HIGH,
+        DEFAULT_UNCERTAIN_LOW, DEFAULT_WARN_LINES, DEFAULT_WARN_OCCURRENCES, DEFAULT_WARN_TOKENS,
+        DUPLICATES_RULE, DuplicateConfig, DuplicateOptions, IdentifierMode, LiteralMode,
+        NoiseGuards, SpaceConfig, TestScope,
+    },
+    extract::extract_fragments,
+    index::{
+        CloneCluster, ClusterSite, SiteMetrics, detect_clone_clusters, detect_duplicates,
+        detect_duplicates_with_fan_in,
+    },
+    profile::{LanguageProfile, profile_for},
 };
-pub use self::extract::extract_fragments;
-pub use self::index::{
-    CloneCluster, ClusterSite, detect_clone_clusters, detect_duplicates,
-    detect_duplicates_with_fan_in,
-};
-pub use self::profile::{LanguageProfile, profile_for};
 
 /// Detects intra-file clones in one in-memory buffer for fast `kiban lsp`
 /// updates during initial workspace warmup.

@@ -8,20 +8,19 @@ use std::cmp::Ordering;
 use kiban_index::{IndexConfig, IndexedSymbol, SymbolRole, WorkspaceIndex};
 use serde::Serialize;
 
-use crate::config::CollisionConfig;
-use crate::graph::{ReferenceGraph, file_module_key, is_test_path};
+use crate::{
+    config::CollisionConfig,
+    graph::{ReferenceGraph, file_module_key, is_test_path},
+};
 
 /// One existing symbol matching a preflight clash query.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SymbolClashCandidate {
     /// Repository-relative path where the symbol is defined.
     pub path: String,
-    /// 1-based line number of the declaration.
-    pub line: usize,
-    /// Declared symbol name.
-    pub name: String,
-    /// Normalized single-line signature.
-    pub signature: String,
+    /// Indexed symbol declaration metadata.
+    #[serde(flatten)]
+    pub symbol: IndexedSymbol,
     /// Module or crate key owning this symbol.
     pub module: String,
     /// Number of distinct files calling this symbol.
@@ -207,9 +206,7 @@ pub fn find_clashes_for_query(
                 let fan_in = graph.caller_count_for(path, &sym.name);
                 matches.push(SymbolClashCandidate {
                     path: path.to_owned(),
-                    line: sym.line,
-                    name: sym.name.clone(),
-                    signature: sym.signature.clone(),
+                    symbol: sym.clone(),
                     module: file_module_key(path),
                     fan_in,
                     score,
@@ -225,7 +222,7 @@ pub fn find_clashes_for_query(
             .unwrap_or(Ordering::Equal)
             .then_with(|| b.fan_in.cmp(&a.fan_in))
             .then_with(|| a.path.cmp(&b.path))
-            .then_with(|| a.line.cmp(&b.line))
+            .then_with(|| a.symbol.line.cmp(&b.symbol.line))
     });
     matches.truncate(max_results);
     matches
@@ -374,18 +371,11 @@ fn score_symbol_pair(
     config: &CollisionConfig,
 ) -> Option<(f64, Vec<String>)> {
     let target_stems = normalized_stems(&sym.name, config);
-    if target_stems.is_empty() {
-        return None;
-    }
-
     let mut shared = Vec::new();
     for stem in query_stems {
         if target_stems.contains(stem) && !shared.contains(stem) {
             shared.push(stem.clone());
         }
-    }
-    if shared.is_empty() {
-        return None;
     }
 
     let shared_non_stop = count_non_stop_stems(&shared, config);

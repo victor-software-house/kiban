@@ -2,8 +2,10 @@ use indoc::indoc;
 use rstest::rstest;
 
 use super::{diff_observed_boundaries, scan_unified_diff_regressions};
-use crate::config::{DiffGuardConfig, ObservedConfig};
-use crate::graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole};
+use crate::{
+    config::{DiffGuardConfig, ObservedConfig},
+    graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole},
+};
 
 fn node(id: usize, path: &str, owner: &str) -> ModuleNode {
     ModuleNode {

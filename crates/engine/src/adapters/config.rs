@@ -1,12 +1,13 @@
 //! Hashed `--config` file rendering under `${XDG_CACHE_HOME}/kiban/cfg/`.
 
-use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-use std::{fs, process};
+use std::{
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+    process,
+};
 
-use kiban_core::cache::xdg_cache_dir;
-use kiban_core::error::KibanError;
-use kiban_core::plan::Plan;
+use kiban_core::{cache::xdg_cache_dir, error::KibanError, plan::Plan};
 use serde_json::{Map, Value, json};
 
 use super::{AdapterId, has_explicit_override};
@@ -132,10 +133,7 @@ fn render_adapter_config(
     match adapter {
         AdapterId::Typos | AdapterId::Rumdl | AdapterId::Stylua => {
             let rendered = toml::to_string_pretty(&merged).map_err(|err| {
-                KibanError::Eval(format!(
-                    "failed to encode {} TOML config: {err}",
-                    adapter.as_str()
-                ))
+                KibanError::serialization(format!("{} TOML config", adapter.as_str()), err)
             })?;
             Ok(Some(("toml", rendered)))
         }
@@ -152,10 +150,7 @@ fn render_adapter_config(
         }
         AdapterId::Shfmt | AdapterId::Nixfmt => {
             let rendered = serde_json::to_string_pretty(&merged).map_err(|err| {
-                KibanError::Eval(format!(
-                    "failed to encode {} config: {err}",
-                    adapter.as_str()
-                ))
+                KibanError::serialization(format!("{} config", adapter.as_str()), err)
             })?;
             Ok(Some(("json", rendered)))
         }

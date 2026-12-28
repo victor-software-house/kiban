@@ -1,13 +1,18 @@
 use std::process::ExitCode;
 
 use insta::assert_snapshot;
-use kiban::core::cache::{CacheMode, CacheSource, RemoteCacheConfig, RemoteCacheWrite};
-use kiban::core::pack::BuiltinPackSource;
-use kiban::engine::engine::{CheckOptions, run_check};
-use kiban::engine::files::FileScope;
-use kiban::luau::sandbox::evaluate_plan;
-use kiban::syntax::Parser;
-use kiban::syntax::lang::Language;
+use kiban::{
+    core::{
+        cache::{CacheMode, CacheSource, RemoteCacheConfig, RemoteCacheWrite},
+        pack::BuiltinPackSource,
+    },
+    engine::{
+        engine::{CheckOptions, run_check},
+        files::FileScope,
+    },
+    luau::sandbox::evaluate_plan,
+    syntax::{Parser, lang::Language},
+};
 use rstest::rstest;
 
 use crate::common::{Suite, check_dir, fixture_dir, render_diagnostics, run_kiban_bin};

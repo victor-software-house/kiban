@@ -1,7 +1,10 @@
 //! Schema definitions and symbolic dispatch for the seven `kiban mcp` tools.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    result::Result as StdResult,
+};
 
 use anyhow::{Result, anyhow};
 use kiban_arch::{
@@ -9,14 +12,18 @@ use kiban_arch::{
     build_dsm, detect_call_site_outliers, extract_call_site_bags, render_dsm_ascii,
     run_architecture_audit,
 };
-use kiban_core::cache::CacheMode;
-use kiban_core::plan::{EditPlan, Plan};
+use kiban_core::{
+    cache::CacheMode,
+    plan::{EditPlan, Plan},
+};
 use kiban_duplicates::refactor::RefactorConfig;
-use kiban_engine::checks::Selector;
-use kiban_engine::engine::{CheckOptions, run_check};
-use kiban_engine::files::{FileScope, discover_files};
-use kiban_engine::suppressions::RatchetMode;
-use kiban_index::{IndexConfig, WorkspaceIndex};
+use kiban_engine::{
+    checks::Selector,
+    engine::{CheckOptions, run_check},
+    files::{FileScope, discover_files},
+    suppressions::RatchetMode,
+};
+use kiban_index::{IndexConfig, IndexedSymbol, WorkspaceIndex};
 use kiban_map::{
     CacheWarmth, CollisionConfig, MapConfig, MapQuery, PreflightConfig, PreflightQuery,
     build_map_report, find_all_clashes, render_map_text, render_preflight_text, run_preflight,
@@ -24,15 +31,18 @@ use kiban_map::{
 use kiban_stm::{
     RewriteRequest, StmConfig, build_edit_plan_for_file, compile_template, find_matches,
 };
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
-use serde::Serialize;
+use kiban_syntax::{Parser, lang::Language};
+use serde::{Serialize, Serializer, ser::SerializeStruct as _};
 use serde_json::{Value, json};
 
 use super::McpConfig;
-use crate::cli::formats::render_ai_diagnostics;
-use crate::commands::arch::{CheckDiffTarget, run_arch_for_check};
-use crate::commands::refactor::{resolve_refactor_config, run_clone_refactor};
+use crate::{
+    cli::formats::render_ai_diagnostics,
+    commands::{
+        arch::{CheckDiffTarget, run_arch_for_check},
+        refactor::{resolve_refactor_config, run_clone_refactor},
+    },
+};
 
 pub(super) fn dispatch_symbolic_tool(
     name: &str,
@@ -225,13 +235,22 @@ fn run_tool_preflight(
     Ok((text, structured))
 }
 
-#[derive(Debug, Serialize)]
-struct SymbolMatch {
-    path: String,
-    name: String,
-    container: Option<String>,
-    line: usize,
-    is_exported: bool,
+#[derive(Debug)]
+struct SymbolMatch<'a> {
+    path: &'a str,
+    symbol: &'a IndexedSymbol,
+}
+
+impl Serialize for SymbolMatch<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> StdResult<S::Ok, S::Error> {
+        let mut state = serializer.serialize_struct("SymbolMatch", 5)?;
+        state.serialize_field("path", self.path)?;
+        state.serialize_field("name", &self.symbol.name)?;
+        state.serialize_field("container", &self.symbol.container)?;
+        state.serialize_field("line", &self.symbol.line)?;
+        state.serialize_field("is_exported", &self.symbol.is_public)?;
+        state.end()
+    }
 }
 
 fn run_tool_symbols(
@@ -272,16 +291,18 @@ fn run_tool_symbols(
                 || (max_edits > 0 && edit_distance_le(&query_lower, &name_lower, max_edits))
             {
                 matches.push(SymbolMatch {
-                    path: entry.path.clone(),
-                    name: sym.name.clone(),
-                    container: sym.container.clone(),
-                    line: sym.line,
-                    is_exported: sym.is_public,
+                    path: entry.path.as_str(),
+                    symbol: sym,
                 });
             }
         }
     }
-    matches.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
+    matches.sort_by(|a, b| {
+        a.symbol
+            .name
+            .cmp(&b.symbol.name)
+            .then_with(|| a.path.cmp(b.path))
+    });
     matches.truncate(max_results);
 
     let col_cfg = match plan.overrides.get("collisions") {

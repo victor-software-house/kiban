@@ -2,8 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kiban_syntax::lang::Language;
-use kiban_syntax::{Node, Parser};
+use kiban_syntax::{Node, Parser, lang::Language};
 
 use super::anti_unify::CloneSite;
 
@@ -15,48 +14,71 @@ pub(super) fn resolve_free_input_annotations(
     if free_inputs.is_empty() {
         return Ok(Vec::new());
     }
-    if matches!(lang, Language::TypeScript | Language::Tsx | Language::Luau) {
-        return Ok(free_inputs
+    match lang {
+        Language::TypeScript | Language::Tsx | Language::Luau => Ok(free_inputs
             .iter()
             .map(|name| (name.clone(), String::new()))
-            .collect());
-    }
-    let mut parser = Parser::new();
-    let Some(grammar) = lang.try_grammar() else {
-        return Err(format!("grammar unavailable for {lang:?}"));
-    };
-    if parser.set_language(&grammar).is_err() {
-        return Err(format!("grammar unavailable for {lang:?}"));
-    }
-    let mut site_param_maps = Vec::with_capacity(sites.len());
-    for site in sites {
-        let map = extract_enclosing_param_annotations(
-            &mut parser,
-            lang,
-            &site.source,
-            site.byte_start,
-            site.byte_end,
-        );
-        site_param_maps.push(map);
-    }
-    let mut out = Vec::with_capacity(free_inputs.len());
-    for name in free_inputs {
-        let Some(first_ty) = site_param_maps.first().and_then(|m| m.get(name)) else {
-            return Err(format!(
-                "cannot prove parameter annotation for free input {name:?} in {lang:?}"
-            ));
-        };
-        let all_match = site_param_maps
-            .iter()
-            .all(|m| m.get(name) == Some(first_ty));
-        if !all_match {
-            return Err(format!(
-                "free input {name:?} has differing parameter annotations across sites"
-            ));
+            .collect()),
+        Language::Rust
+        | Language::Go
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => {
+            let mut parser = init_parser(lang)?;
+            let site_param_maps: Vec<_> = sites
+                .iter()
+                .map(|site| {
+                    extract_enclosing_param_annotations(
+                        &mut parser,
+                        lang,
+                        &site.source,
+                        site.byte_start,
+                        site.byte_end,
+                    )
+                })
+                .collect();
+            free_inputs
+                .iter()
+                .map(|name| resolve_shared_param_annotation(lang, name, &site_param_maps))
+                .collect()
         }
-        out.push((name.clone(), first_ty.clone()));
     }
-    Ok(out)
+}
+
+fn init_parser(lang: Language) -> Result<Parser, String> {
+    let mut parser = Parser::new();
+    let grammar = lang
+        .try_grammar()
+        .ok_or_else(|| format!("grammar unavailable for {lang:?}"))?;
+    parser
+        .set_language(&grammar)
+        .map_err(|err| format!("grammar unavailable for {lang:?}: {err}"))?;
+    Ok(parser)
+}
+
+fn resolve_shared_param_annotation(
+    lang: Language,
+    name: &str,
+    site_param_maps: &[BTreeMap<String, String>],
+) -> Result<(String, String), String> {
+    let first_ty = site_param_maps
+        .first()
+        .and_then(|m| m.get(name))
+        .ok_or_else(|| {
+            format!("cannot prove parameter annotation for free input {name:?} in {lang:?}")
+        })?;
+    if site_param_maps
+        .iter()
+        .all(|m| m.get(name) == Some(first_ty))
+    {
+        Ok((name.to_owned(), first_ty.clone()))
+    } else {
+        Err(format!(
+            "free input {name:?} has differing parameter annotations across sites"
+        ))
+    }
 }
 
 fn extract_enclosing_param_annotations(

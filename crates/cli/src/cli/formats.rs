@@ -1,12 +1,16 @@
 //! Output formats registered on `kiban`'s [`ctl_core::App`]: `terminal`,
 //! `github`, `ai`, and `json`.
 
-use std::fmt::Write as _;
-use std::io::{self, Write as _};
+use std::{
+    fmt::Write as _,
+    io::{self, Write as _},
+};
 
 use ctl_core::format::{Format, FormatName, Formats, Output, Sink};
-use kiban_core::diagnostic::{Diagnostic, OutputFormat, write_diagnostics};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, OutputFormat, write_diagnostics},
+    plan::Severity,
+};
 use serde_json::Value;
 
 /// `--format terminal` name.

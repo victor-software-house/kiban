@@ -1,16 +1,19 @@
-use std::fmt::Write as _;
-use std::io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write};
-use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::{
+    fmt::Write as _,
+    io::{self, BufRead, BufReader, Error, ErrorKind, Read, Write},
+    path::Path,
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+};
 
 use indoc::indoc;
-use kiban::core::diagnostic::Diagnostic;
-use kiban::core::error::KibanError;
-use kiban::core::pack::CompositePackSource;
-use kiban::core::plan::Plan;
-use kiban::engine::engine::{CheckOptions, CheckReport, run_check};
-use kiban::engine::files::FileScope;
-use kiban::luau::sandbox::evaluate_plan;
+use kiban::{
+    core::{diagnostic::Diagnostic, error::KibanError, pack::CompositePackSource, plan::Plan},
+    engine::{
+        engine::{CheckOptions, CheckReport, run_check},
+        files::FileScope,
+    },
+    luau::sandbox::evaluate_plan,
+};
 use serde_json::{Value, json};
 
 use crate::common::Suite;

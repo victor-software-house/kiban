@@ -1,16 +1,18 @@
-use std::env;
-use std::process::ExitCode;
+use std::{env, process::ExitCode};
 
 use indoc::indoc;
-use kiban::core::error::KibanError;
-use kiban::core::pack::{
-    BuiltinPackSource, CompositePackSource, DirectoryPackSource, PackSource as _, PmEnv,
-    default_pack_roots, pack_roots_for_repo, pm_state_kiban_root,
+use kiban::{
+    core::{
+        error::KibanError,
+        pack::{
+            BuiltinPackSource, CompositePackSource, DirectoryPackSource, PackSource as _, PmEnv,
+            default_pack_roots, pack_roots_for_repo, pm_state_kiban_root,
+        },
+        plan::{PlanFilter, Severity, TargetOs},
+    },
+    engine::ide::{IdeSetupOptions, run_ide_setup},
+    luau::{loader::discover_config_sources, sandbox::evaluate_plan},
 };
-use kiban::core::plan::{PlanFilter, Severity, TargetOs};
-use kiban::engine::ide::{IdeSetupOptions, run_ide_setup};
-use kiban::luau::loader::discover_config_sources;
-use kiban::luau::sandbox::evaluate_plan;
 use rstest::rstest;
 use serde_json::Value;
 

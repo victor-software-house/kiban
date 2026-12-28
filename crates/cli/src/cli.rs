@@ -13,40 +13,42 @@ mod size_budget;
 mod skill;
 mod trust;
 
-use std::mem::DropGuard;
-use std::num::NonZeroU8;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::{env, fs};
+use std::{
+    env, fs,
+    mem::DropGuard,
+    num::NonZeroU8,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use anyhow::{Result, anyhow};
-use ctl_core::prelude::*;
-use ctl_core::shell;
-use kiban_core::plan::TargetOs;
-use kiban_core::private_io;
+use ctl_core::{prelude::*, shell};
+use kiban_core::{plan::TargetOs, private_io};
 use kiban_luau::loader::has_config;
 
-pub use self::args::{
-    ArchArgs, ArchDsmArgs, ArchSubcommand, AstArgs, CheckArgs, CheckSizeArgs, Cli, Command,
-    CommitMsgArgs, FixArgs, HookArgs, HookCommand, HookCommonArgs, HookLockfileArgs,
-    HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs, LspBridgeArgs, LuauApiArgs,
-    MapArgs, McpArgs, PlanArgs, PreflightArgs, RefactorArgs, RewriteArgs, SearchArgs, TestRuleArgs,
-    TrustArgs,
+pub use self::{
+    args::{
+        ArchArgs, ArchDsmArgs, ArchSubcommand, AstArgs, CheckArgs, CheckSizeArgs, Cli, Command,
+        CommitMsgArgs, FixArgs, HookArgs, HookCommand, HookCommonArgs, HookLockfileArgs,
+        HookPushedArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs, LspBridgeArgs, LuauApiArgs,
+        MapArgs, McpArgs, PlanArgs, PreflightArgs, RefactorArgs, RewriteArgs, SearchArgs,
+        TestRuleArgs, TrustArgs,
+    },
+    output::{CheckOutcome, CliOutput, DiagnosticsOutcome, EmptyOutcome, FixOutcome, TrustOutcome},
+    size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMetricReport},
 };
-use self::check::run_check_cmd;
-use self::fix::run_fix_cmd;
-use self::formats::kiban_formats;
-use self::hooks::{run_commit_msg_cmd, run_hook_cmd};
-use self::ide::run_ide_cmd;
-use self::lsp::run_lsp_cmd;
-pub use self::output::{
-    CheckOutcome, CliOutput, DiagnosticsOutcome, EmptyOutcome, FixOutcome, TrustOutcome,
+use self::{
+    check::run_check_cmd,
+    fix::run_fix_cmd,
+    formats::kiban_formats,
+    hooks::{run_commit_msg_cmd, run_hook_cmd},
+    ide::run_ide_cmd,
+    lsp::run_lsp_cmd,
+    plan::run_plan_cmd,
+    size_budget::run_check_size_cmd,
+    skill::{command_meta, skill_doc},
+    trust::run_trust_cmd,
 };
-use self::plan::run_plan_cmd;
-use self::size_budget::run_check_size_cmd;
-pub use self::size_budget::{BudgetStatus, SectionSize, SizeBudgetOutcome, SizeMetricReport};
-use self::skill::{command_meta, skill_doc};
-use self::trust::run_trust_cmd;
 use crate::commands::{
     run_arch_cmd, run_ast_cmd, run_luau_api_cmd, run_map_cmd, run_mcp_cmd, run_preflight_cmd,
     run_refactor_cmd, run_rewrite_cmd, run_search_cmd, run_test_rule_cmd,
@@ -186,28 +188,29 @@ impl WalkBoundaries {
         position: WalkPosition,
         git: GitPresence,
     ) -> bool {
-        if position == WalkPosition::Start {
-            return true;
-        }
-        if dir.parent().is_none() || self.temp.as_deref() == Some(dir) {
-            return false;
-        }
-        #[cfg(unix)]
-        if !self.is_trusted_ancestor(dir) {
-            return false;
-        }
-        if self.home.as_deref() == Some(dir) {
-            if git != GitPresence::Present {
-                return false;
+        match position {
+            WalkPosition::Start => true,
+            WalkPosition::Ancestor => {
+                let within_bounds = dir.parent().is_some() && self.temp.as_deref() != Some(dir);
+                #[cfg(unix)]
+                let trusted = within_bounds && self.is_trusted_ancestor(dir);
+                #[cfg(not(unix))]
+                let trusted = within_bounds;
+                trusted
+                    && (self.home.as_deref() != Some(dir) || {
+                        #[cfg(unix)]
+                        {
+                            git == GitPresence::Present
+                                && entry_uid(marker) == Some(self.process_uid)
+                        }
+                        #[cfg(not(unix))]
+                        {
+                            let _ = marker;
+                            git == GitPresence::Present
+                        }
+                    })
             }
-            #[cfg(unix)]
-            if entry_uid(marker) != Some(self.process_uid) {
-                return false;
-            }
-            return true;
         }
-        let _ = marker;
-        true
     }
 
     #[cfg(unix)]

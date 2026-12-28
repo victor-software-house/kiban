@@ -4,14 +4,13 @@ use std::fs::Permissions;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 #[cfg(unix)]
 use std::path::Path;
-use std::process::ExitCode;
-use std::sync::Arc;
-use std::{fs, thread};
+use std::{fs, process::ExitCode, sync::Arc, thread};
 
 use indoc::indoc;
-use kiban::cli::{build_app, execute};
-use kiban::core::cache::EvalCache;
-use kiban::core::trust::TrustStore;
+use kiban::{
+    cli::{build_app, execute},
+    core::{cache::EvalCache, trust::TrustStore},
+};
 use rstest::rstest;
 use serde_json::{Value, json};
 

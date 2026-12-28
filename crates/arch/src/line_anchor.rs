@@ -3,16 +3,13 @@
 #[cfg(test)]
 mod tests;
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::Severity;
+use kiban_core::{diagnostic::Diagnostic, plan::Severity};
 use regex::Regex;
 
-use crate::config::LineAnchorConfig;
-use crate::line_span;
+use crate::{config::LineAnchorConfig, line_span};
 
 /// Scans `markdown_paths` (repo-relative) matching `config.globs` minus
 /// `config.ignore` and verifies relative `#L<line>` and `#L<start>-L<end>`

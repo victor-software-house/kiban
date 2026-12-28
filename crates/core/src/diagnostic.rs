@@ -5,8 +5,7 @@ use std::io::{self, Error, Write};
 use bok::Builder;
 use serde::{Deserialize, Serialize};
 
-use crate::error::KibanError;
-use crate::plan::Severity;
+use crate::{error::KibanError, plan::Severity};
 
 /// One 1-indexed source range with exact UTF-8 byte offsets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -103,15 +102,18 @@ impl OutputFormat {
     ///
     /// # Errors
     ///
-    /// Fails with [`KibanError::Plan`] when the format name is unknown.
+    /// Fails with [`KibanError::InvalidSetting`] when the format name is
+    /// unknown.
     pub fn parse(raw: &str) -> Result<Self, KibanError> {
         match raw {
             "terminal" => Ok(Self::Terminal),
             "github" => Ok(Self::Github),
             "json" => Ok(Self::Json),
-            other => Err(KibanError::Plan(format!(
-                r#"unknown format {other:?}; expected "terminal", "github", or "json""#
-            ))),
+            other => Err(KibanError::invalid_setting(
+                "format",
+                other,
+                r#""terminal", "github", or "json""#,
+            )),
         }
     }
 }

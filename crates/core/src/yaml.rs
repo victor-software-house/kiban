@@ -21,10 +21,9 @@ enum YamlMode {
 ///
 /// # Errors
 ///
-/// Returns [`KibanError::Eval`] when `raw` is not valid YAML.
+/// Returns [`KibanError::Parse`] when `raw` is not valid YAML.
 pub fn parse_yaml_to_json(raw: &str) -> Result<Value, KibanError> {
-    let docs = Yaml::load_from_str(raw)
-        .map_err(|err| KibanError::Eval(format!("invalid YAML document: {err}")))?;
+    let docs = Yaml::load_from_str(raw).map_err(|err| KibanError::parse("YAML document", err))?;
     let Some(first) = docs.first() else {
         return Ok(Value::Object(Map::new()));
     };
@@ -38,11 +37,10 @@ pub fn parse_yaml_to_json(raw: &str) -> Result<Value, KibanError> {
 ///
 /// # Errors
 ///
-/// Returns [`KibanError::Eval`] when `raw` is invalid YAML or contains
-/// unsupported constructs.
+/// Returns [`KibanError::Parse`] or [`KibanError::Eval`] when `raw` is invalid
+/// YAML or contains unsupported constructs.
 pub fn parse_yaml_to_json_strict(raw: &str) -> Result<Value, KibanError> {
-    let docs =
-        Yaml::load_from_str(raw).map_err(|err| KibanError::Eval(format!("invalid YAML: {err}")))?;
+    let docs = Yaml::load_from_str(raw).map_err(|err| KibanError::parse("YAML", err))?;
     let Some(first) = docs.first() else {
         return Ok(Value::Null);
     };

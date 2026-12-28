@@ -7,8 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::error::KibanError;
-use crate::plan::Plan;
+use crate::{error::KibanError, plan::Plan};
 
 /// Default Bayesian prior line count preventing tiny-repo score swings.
 pub const DEFAULT_PRIOR_LINES: f64 = 2_000.0;
@@ -70,43 +69,56 @@ impl HealthConfig {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] when a numeric override is invalid.
+    /// Returns [`KibanError`] when an override is invalid or out of range.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
         let Some(val) = plan.overrides.get("health") else {
             return Ok(Self::default());
         };
         if !val.is_object() {
-            return Err(KibanError::Plan(
-                "`health` override must be a table".to_owned(),
+            return Err(KibanError::invalid_option(
+                "health",
+                "override",
+                "must be a table",
             ));
         }
         let cfg: Self = serde_json::from_value(val.clone())
-            .map_err(|err| KibanError::Plan(format!("invalid `health` override: {err}")))?;
+            .map_err(|err| KibanError::parse("health override", err))?;
         cfg.validate()?;
         Ok(cfg)
     }
 
     fn validate(&self) -> Result<(), KibanError> {
-        if !self.prior_lines.is_finite() || self.prior_lines < 0.0 {
-            return Err(KibanError::Plan(
-                "health.prior_lines must be a number >= 0.0".to_owned(),
-            ));
-        }
-        if !self.prior_rate.is_finite() || self.prior_rate < 0.0 {
-            return Err(KibanError::Plan(
-                "health.prior_rate must be a number >= 0.0".to_owned(),
-            ));
-        }
-        if !self.half_life_density.is_finite() || self.half_life_density <= 0.0 {
-            return Err(KibanError::Plan(
-                "health.half_life_density must be > 0.0".to_owned(),
-            ));
+        for (field, actual, valid, constraint) in [
+            (
+                "health.prior_lines",
+                self.prior_lines,
+                self.prior_lines.is_finite() && self.prior_lines >= 0.0,
+                "must be a number >= 0.0",
+            ),
+            (
+                "health.prior_rate",
+                self.prior_rate,
+                self.prior_rate.is_finite() && self.prior_rate >= 0.0,
+                "must be a number >= 0.0",
+            ),
+            (
+                "health.half_life_density",
+                self.half_life_density,
+                self.half_life_density.is_finite() && self.half_life_density > 0.0,
+                "must be > 0.0",
+            ),
+        ] {
+            if !valid {
+                return Err(KibanError::out_of_range(field, actual, constraint));
+            }
         }
         for (name, weight) in &self.pillar_weights {
             if !weight.is_finite() || *weight < 0.0 {
-                return Err(KibanError::Plan(format!(
-                    "health.pillar_weights.{name} must be a number >= 0.0"
-                )));
+                return Err(KibanError::invalid_option(
+                    "health.pillar_weights",
+                    name.as_str(),
+                    "must be a number >= 0.0",
+                ));
             }
         }
         Ok(())

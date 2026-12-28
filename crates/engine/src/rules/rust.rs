@@ -8,41 +8,44 @@ mod serde_buffering;
 mod test_loops;
 
 use globset::GlobSet;
-use kiban_core::diagnostic::{Diagnostic, TextEdit};
-use kiban_core::error::KibanError;
-use kiban_core::pack::RUST_PACKS;
-use kiban_core::plan::{Plan, Severity};
-use kiban_syntax::rust_scope::{
-    has_test_attribute, is_in_rust_test_code, is_inside_dedent_macro, is_insta_inline_snapshot,
+use kiban_core::{
+    diagnostic::{Diagnostic, TextEdit},
+    error::KibanError,
+    pack::RUST_PACKS,
+    plan::{Plan, Severity},
 };
-use kiban_syntax::rust_string::RustString;
-use kiban_syntax::{Node, node_line_count, node_span};
+use kiban_syntax::{
+    Node, node_line_count, node_span,
+    rust_scope::{
+        has_test_attribute, is_in_rust_test_code, is_inside_dedent_macro, is_insta_inline_snapshot,
+    },
+    rust_string::RustString,
+};
 use serde::Deserialize;
 
 pub(super) use self::cargo_comments::CargoCommentRules;
 pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
-use self::control_flow::{check_if_else_enum_chain, check_match_arm_if_else};
-use self::declarative_tests::{
-    ContainsChainConfig, ImperativeTestFsConfig, check_no_contains_chain_assert,
-    check_no_imperative_test_fs, compile_contains_chain_assert, compile_imperative_test_fs,
-};
-use self::includes::{
-    check_concat_manifest_dir, check_include_parent_path, check_include_placement,
-};
-use self::parity::{
-    check_no_chained_unwrap, check_no_discarded_test_error, check_no_literal_line_join_binary,
-    check_no_literal_line_join_call, check_no_raw_manifest_dir_in_it,
-    check_no_raw_manifest_dir_in_tests, check_no_stuttering_call, check_no_tuple_clone_fanout,
-    compile_fixture_support_rule,
-};
-use self::regex_quality::check_regex_quality;
-use self::serde_buffering::check_serde_buffered_input;
-use self::test_loops::{
-    check_no_test_case_loop_for, check_no_test_case_loop_let, check_no_test_case_loop_macro,
+use self::{
+    control_flow::{check_if_else_enum_chain, check_match_arm_if_else},
+    declarative_tests::{
+        ContainsChainConfig, ImperativeTestFsConfig, check_no_contains_chain_assert,
+        check_no_imperative_test_fs, compile_contains_chain_assert, compile_imperative_test_fs,
+    },
+    includes::{check_concat_manifest_dir, check_include_parent_path, check_include_placement},
+    parity::{
+        check_no_chained_unwrap, check_no_discarded_test_error, check_no_literal_line_join_binary,
+        check_no_literal_line_join_call, check_no_raw_manifest_dir_in_it,
+        check_no_raw_manifest_dir_in_tests, check_no_stuttering_call, check_no_tuple_clone_fanout,
+        compile_fixture_support_rule,
+    },
+    regex_quality::check_regex_quality,
+    serde_buffering::check_serde_buffered_input,
+    test_loops::{
+        check_no_test_case_loop_for, check_no_test_case_loop_let, check_no_test_case_loop_macro,
+    },
 };
 use super::{RuleSwitch, pack_enabled, rule_enabled, switch_for};
-use crate::checks::parse_rule_config;
-use crate::files::compile_glob_set;
+use crate::{checks::parse_rule_config, files::compile_glob_set};
 
 const PLACEHOLDER_SUFFIXES: &[&str] = &[
     "Kind", "Type", "Info", "Data", "Item", "Value", "Thing", "Helper", "Util", "Manager", "Misc",
@@ -461,18 +464,12 @@ impl RustRules {
 }
 
 fn check_placeholder_name(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    if is_in_rust_test_code(path, node, source) {
-        return;
-    }
-    let Some(name_node) = node.child_by_field_name("name") else {
-        return;
-    };
-    let Ok(name) = name_node.utf8_text(source) else {
-        return;
-    };
-    if PLACEHOLDER_SUFFIXES
-        .iter()
-        .any(|suffix| name.len() > suffix.len() && name.ends_with(suffix))
+    if !is_in_rust_test_code(path, node, source)
+        && let Some(name_node) = node.child_by_field_name("name")
+        && let Ok(name) = name_node.utf8_text(source)
+        && PLACEHOLDER_SUFFIXES
+            .iter()
+            .any(|suffix| name.len() > suffix.len() && name.ends_with(suffix))
     {
         out.push(Diagnostic {
             rule_id: "rust/placeholder-name".to_owned(),
@@ -513,28 +510,24 @@ fn check_inline_test_module(
 }
 
 fn check_concat_macro(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    let Some(mac) = node.child_by_field_name("macro") else {
-        return;
-    };
-    let Ok(name) = mac.utf8_text(source) else {
-        return;
-    };
-    if name.rsplit("::").next() != Some("concat") {
-        return;
-    }
-    if let Ok(full_text) = node.utf8_text(source)
-        && (full_text.contains("OUT_DIR") || full_text.contains("CARGO_MANIFEST_DIR"))
-    {
-        return;
-    }
-    out.push(Diagnostic {
-        rule_id: "rust/concat-macro".to_owned(),
-        path: path.to_owned(),
-        span: node_span(node),
-        severity: Severity::Error,
-        message: "concat! joins strings inline instead of using indoc! or formatdoc!".to_owned(),
-        note: Some("Replace concat! with indoc!, formatdoc!, or a fixture file.".to_owned()),
-        fix: None,
-        related: Vec::new(),
+    let is_concat = node
+        .child_by_field_name("macro")
+        .and_then(|mac| mac.utf8_text(source).ok())
+        .is_some_and(|name| name.rsplit("::").next() == Some("concat"));
+    let allowed_env = node.utf8_text(source).is_ok_and(|full_text| {
+        full_text.contains("OUT_DIR") || full_text.contains("CARGO_MANIFEST_DIR")
     });
+    if is_concat && !allowed_env {
+        out.push(Diagnostic {
+            rule_id: "rust/concat-macro".to_owned(),
+            path: path.to_owned(),
+            span: node_span(node),
+            severity: Severity::Error,
+            message: "concat! joins strings inline instead of using indoc! or formatdoc!"
+                .to_owned(),
+            note: Some("Replace concat! with indoc!, formatdoc!, or a fixture file.".to_owned()),
+            fix: None,
+            related: Vec::new(),
+        });
+    }
 }

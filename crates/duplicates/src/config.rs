@@ -1,7 +1,6 @@
 //! Settings and defaults for the three-tier `duplicates` clone engine.
 
-use kiban_core::error::KibanError;
-use kiban_core::plan::Severity;
+use kiban_core::{error::KibanError, plan::Severity};
 use serde_json::Value as JsonValue;
 
 /// Rule ID emitted for duplicate code clones.
@@ -301,7 +300,7 @@ impl DuplicateConfig {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] when any limit is below its floor or
+    /// Returns [`KibanError`] when any limit is below its floor or
     /// `error_* < warn_*`.
     pub fn from_options(opts: DuplicateOptions) -> Result<Self, KibanError> {
         let mut cfg = Self::default();
@@ -358,13 +357,15 @@ impl DuplicateConfig {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] on unknown keys, wrong types, or invalid
-    /// numeric ranges.
+    /// Returns [`KibanError`] on unknown keys, wrong types, or invalid numeric
+    /// ranges.
     pub fn from_json_override(val: &JsonValue) -> Result<Self, KibanError> {
         let Some(obj) = val.as_object() else {
-            return Err(KibanError::Plan(format!(
-                "{DUPLICATES_RULE}: config override must be a table"
-            )));
+            return Err(KibanError::invalid_option(
+                DUPLICATES_RULE,
+                "config",
+                "must be a table",
+            ));
         };
 
         let mut opts = DuplicateOptions::default();
@@ -394,9 +395,11 @@ impl DuplicateConfig {
                 "tier3_enabled" => cfg.tier3_enabled = read_bool(key, item)?,
                 "tier3_severity" => {
                     let raw = item.as_str().ok_or_else(|| {
-                        KibanError::Plan(format!(
-                            r#"{DUPLICATES_RULE}: "tier3_severity" must be a string"#
-                        ))
+                        KibanError::invalid_option(
+                            DUPLICATES_RULE,
+                            "tier3_severity",
+                            "must be a string",
+                        )
                     })?;
                     cfg.tier3_severity = Some(Severity::parse(raw)?);
                 }
@@ -410,9 +413,7 @@ impl DuplicateConfig {
                     apply_canonical_override(&mut cfg.canonical_weights, item)?;
                 }
                 unknown => {
-                    return Err(KibanError::Plan(format!(
-                        "{DUPLICATES_RULE}: unknown field {unknown:?}"
-                    )));
+                    return Err(KibanError::unknown_option(DUPLICATES_RULE, unknown));
                 }
             }
         }
@@ -434,9 +435,11 @@ impl DuplicateConfig {
 
 fn apply_spaces_override(spaces: &mut SpaceConfig, val: &JsonValue) -> Result<(), KibanError> {
     let Some(obj) = val.as_object() else {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: `spaces` must be a table"
-        )));
+        return Err(KibanError::invalid_option(
+            DUPLICATES_RULE,
+            "spaces",
+            "must be a table",
+        ));
     };
     for (k, v) in obj {
         match k.as_str() {
@@ -446,9 +449,7 @@ fn apply_spaces_override(spaces: &mut SpaceConfig, val: &JsonValue) -> Result<()
             "type_names" | "type" => spaces.type_names = read_bool(k, v)?,
             "self_name" | "self" => spaces.self_name = read_bool(k, v)?,
             other => {
-                return Err(KibanError::Plan(format!(
-                    "{DUPLICATES_RULE}: unknown `spaces` key {other:?}"
-                )));
+                return Err(KibanError::unknown_option("duplicates.spaces", other));
             }
         }
     }
@@ -457,9 +458,11 @@ fn apply_spaces_override(spaces: &mut SpaceConfig, val: &JsonValue) -> Result<()
 
 fn apply_noise_override(guards: &mut NoiseGuards, val: &JsonValue) -> Result<(), KibanError> {
     let Some(obj) = val.as_object() else {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: `noise_guards` must be a table"
-        )));
+        return Err(KibanError::invalid_option(
+            DUPLICATES_RULE,
+            "noise_guards",
+            "must be a table",
+        ));
     };
     for (k, v) in obj {
         match k.as_str() {
@@ -470,9 +473,7 @@ fn apply_noise_override(guards: &mut NoiseGuards, val: &JsonValue) -> Result<(),
             "skip_constructors" => guards.skip_constructors = read_bool(k, v)?,
             "skip_docstrings" => guards.skip_docstrings = read_bool(k, v)?,
             other => {
-                return Err(KibanError::Plan(format!(
-                    "{DUPLICATES_RULE}: unknown `noise_guards` key {other:?}"
-                )));
+                return Err(KibanError::unknown_option("duplicates.noise_guards", other));
             }
         }
     }
@@ -484,9 +485,11 @@ fn apply_canonical_override(
     val: &JsonValue,
 ) -> Result<(), KibanError> {
     let Some(obj) = val.as_object() else {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: `canonical_weights` must be a table"
-        )));
+        return Err(KibanError::invalid_option(
+            DUPLICATES_RULE,
+            "canonical_weights",
+            "must be a table",
+        ));
     };
     for (k, v) in obj {
         match k.as_str() {
@@ -495,9 +498,10 @@ fn apply_canonical_override(
             "fan_in" => weights.fan_in = read_nonneg_f64(k, v)?,
             "shared_paths" => weights.shared_paths = read_string_vec(k, v)?,
             other => {
-                return Err(KibanError::Plan(format!(
-                    "{DUPLICATES_RULE}: unknown `canonical_weights` key {other:?}"
-                )));
+                return Err(KibanError::unknown_option(
+                    "duplicates.canonical_weights",
+                    other,
+                ));
             }
         }
     }
@@ -508,101 +512,94 @@ fn read_usize(key: &str, val: &JsonValue) -> Result<usize, KibanError> {
     val.as_u64()
         .and_then(|n| usize::try_from(n).ok())
         .ok_or_else(|| {
-            KibanError::Plan(format!(
-                "{DUPLICATES_RULE}: {key:?} must be a non-negative integer"
-            ))
+            KibanError::invalid_option(DUPLICATES_RULE, key, "must be a non-negative integer")
         })
 }
 
 fn read_bool(key: &str, val: &JsonValue) -> Result<bool, KibanError> {
     val.as_bool()
-        .ok_or_else(|| KibanError::Plan(format!("{DUPLICATES_RULE}: {key:?} must be a boolean")))
+        .ok_or_else(|| KibanError::invalid_option(DUPLICATES_RULE, key, "must be a boolean"))
 }
 
 fn read_unit_f64(key: &str, val: &JsonValue) -> Result<f64, KibanError> {
-    let parsed = val
-        .as_f64()
-        .filter(|n| n.is_finite() && (0.0..=1.0).contains(n));
-    parsed.ok_or_else(|| {
-        KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {key:?} must be a number in 0.0..=1.0"
-        ))
-    })
+    val.as_f64()
+        .filter(|n| n.is_finite() && (0.0..=1.0).contains(n))
+        .ok_or_else(|| {
+            KibanError::invalid_option(DUPLICATES_RULE, key, "must be a number in 0.0..=1.0")
+        })
 }
 
 fn read_nonneg_f64(key: &str, val: &JsonValue) -> Result<f64, KibanError> {
-    let parsed = val.as_f64().filter(|n| n.is_finite() && *n >= 0.0);
-    parsed.ok_or_else(|| {
-        KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {key:?} must be a non-negative number"
-        ))
-    })
+    val.as_f64()
+        .filter(|n| n.is_finite() && *n >= 0.0)
+        .ok_or_else(|| {
+            KibanError::invalid_option(DUPLICATES_RULE, key, "must be a non-negative number")
+        })
 }
 
 fn read_string_vec(key: &str, val: &JsonValue) -> Result<Vec<String>, KibanError> {
-    let Some(arr) = val.as_array() else {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {key:?} must be a list of strings"
-        )));
-    };
-    let mut out = Vec::with_capacity(arr.len());
-    for entry in arr {
-        let Some(text) = entry.as_str() else {
-            return Err(KibanError::Plan(format!(
-                "{DUPLICATES_RULE}: {key:?} entries must be strings"
-            )));
-        };
-        out.push(text.to_owned());
-    }
-    Ok(out)
+    let arr = val.as_array().ok_or_else(|| {
+        KibanError::invalid_option(DUPLICATES_RULE, key, "must be a list of strings")
+    })?;
+    arr.iter()
+        .map(|entry| {
+            entry.as_str().map(str::to_owned).ok_or_else(|| {
+                KibanError::invalid_option(DUPLICATES_RULE, key, "entries must be strings")
+            })
+        })
+        .collect()
 }
 
 fn read_pair_vec(key: &str, val: &JsonValue) -> Result<Vec<(String, String)>, KibanError> {
-    let Some(arr) = val.as_array() else {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {key:?} must be a list of two-string pairs"
-        )));
-    };
-    let mut out = Vec::with_capacity(arr.len());
-    for entry in arr {
-        let Some(pair) = entry.as_array() else {
-            return Err(KibanError::Plan(format!(
-                "{DUPLICATES_RULE}: {key:?} entries must be two-string pairs"
-            )));
-        };
-        let (Some(a), Some(b)) = (
-            pair.first().and_then(JsonValue::as_str),
-            pair.get(1).and_then(JsonValue::as_str),
-        ) else {
-            return Err(KibanError::Plan(format!(
-                "{DUPLICATES_RULE}: {key:?} entries must be two-string pairs"
-            )));
-        };
-        out.push((a.to_owned(), b.to_owned()));
-    }
-    Ok(out)
+    let arr = val.as_array().ok_or_else(|| {
+        KibanError::invalid_option(DUPLICATES_RULE, key, "must be a list of two-string pairs")
+    })?;
+    arr.iter()
+        .map(|entry| {
+            entry
+                .as_array()
+                .and_then(|pair| {
+                    Some((
+                        pair.first().and_then(JsonValue::as_str)?.to_owned(),
+                        pair.get(1).and_then(JsonValue::as_str)?.to_owned(),
+                    ))
+                })
+                .ok_or_else(|| {
+                    KibanError::invalid_option(
+                        DUPLICATES_RULE,
+                        key,
+                        "entries must be two-string pairs",
+                    )
+                })
+        })
+        .collect()
 }
 
 fn read_band(key: &str, val: &JsonValue) -> Result<(f64, f64), KibanError> {
-    let Some(arr) = val.as_array() else {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {key:?} must be a [low, high] pair"
-        )));
-    };
-    let (Some(low), Some(high)) = (
-        arr.first().and_then(JsonValue::as_f64),
-        arr.get(1).and_then(JsonValue::as_f64),
-    ) else {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {key:?} must be a [low, high] pair"
-        )));
-    };
-    if !low.is_finite() || !high.is_finite() || low < 0.0 || high > 1.0 || low > high {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {key:?} must satisfy 0.0 <= low <= high <= 1.0"
-        )));
+    let (low, high) = val
+        .as_array()
+        .and_then(|arr| {
+            Some((
+                arr.first().and_then(JsonValue::as_f64)?,
+                arr.get(1).and_then(JsonValue::as_f64)?,
+            ))
+        })
+        .ok_or_else(|| {
+            KibanError::invalid_option(DUPLICATES_RULE, key, "must be a [low, high] pair")
+        })?;
+    if low.is_finite()
+        && high.is_finite()
+        && (0.0..=1.0).contains(&low)
+        && (low..=1.0).contains(&high)
+    {
+        Ok((low, high))
+    } else {
+        Err(KibanError::invalid_option(
+            DUPLICATES_RULE,
+            key,
+            "must satisfy 0.0 <= low <= high <= 1.0",
+        ))
     }
-    Ok((low, high))
 }
 
 fn resolve_pair(
@@ -614,27 +611,28 @@ fn resolve_pair(
     default_error: usize,
     min_value: usize,
 ) -> Result<(usize, usize), KibanError> {
-    if let Some(w) = warn_opt
-        && w < min_value
-    {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {warn_key} ({w}) must be at least {min_value}"
-        )));
-    }
-    if let Some(e) = error_opt
-        && e < min_value
-    {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {error_key} ({e}) must be at least {min_value}"
-        )));
-    }
+    let check_floor = |key: &str, opt: Option<usize>| {
+        opt.filter(|&val| val < min_value).map_or(Ok(()), |val| {
+            Err(KibanError::out_of_range(
+                format!("{DUPLICATES_RULE}.{key}"),
+                val,
+                format!("must be at least {min_value}"),
+            ))
+        })
+    };
+    check_floor(warn_key, warn_opt)?;
+    check_floor(error_key, error_opt)?;
+
     let error =
         error_opt.unwrap_or_else(|| warn_opt.map_or(default_error, |w| default_error.max(w)));
     let warn = warn_opt.unwrap_or_else(|| default_warn.min(error));
     if error < warn {
-        return Err(KibanError::Plan(format!(
-            "{DUPLICATES_RULE}: {error_key} ({error}) must be at least {warn_key} ({warn})"
-        )));
+        Err(KibanError::out_of_range(
+            format!("{DUPLICATES_RULE}.{error_key}"),
+            error,
+            format!("must be at least {warn_key} ({warn})"),
+        ))
+    } else {
+        Ok((warn, error))
     }
-    Ok((warn, error))
 }

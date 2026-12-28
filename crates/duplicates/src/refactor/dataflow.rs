@@ -123,43 +123,18 @@ const fn compute_case(bits: VarFlowBits) -> VarBindingPlan {
         return VarBindingPlan::Reject;
     }
 
-    // Variable declared inside the region.
-    if declared {
-        if flow_out || read_out {
-            return if always || write_in {
-                VarBindingPlan::ReturnOutput
-            } else {
-                VarBindingPlan::Reject
-            };
-        }
-        return VarBindingPlan::LocalOnly;
+    match (declared, write_in) {
+        (true, _) if (flow_out || read_out) && (always || write_in) => VarBindingPlan::ReturnOutput,
+        (true, _) if flow_out || read_out => VarBindingPlan::Reject,
+        (false, true) => match (flow_out, flow_in, always) {
+            (true, true, _) | (true, false, false) => VarBindingPlan::PassByMutRef,
+            (true, false, true) => VarBindingPlan::ReturnOutput,
+            (false, true, _) => VarBindingPlan::PassShared,
+            (false, false, _) => VarBindingPlan::LocalOnly,
+        },
+        (false, false) if flow_in || read_in => VarBindingPlan::PassShared,
+        (true, _) | (false, false) => VarBindingPlan::LocalOnly,
     }
-
-    // External variable not touched inside at all.
-    if !read_in && !write_in && !flow_in && !flow_out {
-        return VarBindingPlan::LocalOnly;
-    }
-
-    // External variable read and/or written inside the region.
-    if write_in {
-        if flow_out {
-            if flow_in || !always {
-                return VarBindingPlan::PassByMutRef;
-            }
-            return VarBindingPlan::ReturnOutput;
-        }
-        if flow_in {
-            return VarBindingPlan::PassShared;
-        }
-        return VarBindingPlan::LocalOnly;
-    }
-
-    // Read-only external variable.
-    if flow_in || read_in {
-        return VarBindingPlan::PassShared;
-    }
-
-    VarBindingPlan::LocalOnly
 }
 
 /// Looks up the binding plan for `bits` in the 8-bit 69-case table.
@@ -172,18 +147,20 @@ const fn compute_case(bits: VarFlowBits) -> VarBindingPlan {
 pub const fn classify_var_dataflow(bits: VarFlowBits, mode: RecoveryMode) -> VarBindingPlan {
     let plan = DATAFLOW_TABLE[bits.0 as usize];
     if matches!(plan, VarBindingPlan::Reject) && matches!(mode, RecoveryMode::BestEffort) {
-        // Recover mid-edit broken trees safely when intent is unambiguous.
-        if bits.has(VarFlowBits::DECLARED) && !bits.has(VarFlowBits::READ_OUTSIDE) {
-            return VarBindingPlan::LocalOnly;
+        match (
+            bits.has(VarFlowBits::DECLARED),
+            bits.has(VarFlowBits::READ_INSIDE),
+            bits.has(VarFlowBits::WRITTEN_INSIDE),
+            bits.has(VarFlowBits::READ_OUTSIDE),
+        ) {
+            (true, _, _, false) => VarBindingPlan::LocalOnly,
+            (_, _, true, true) => VarBindingPlan::PassByMutRef,
+            (_, true, false, _) => VarBindingPlan::PassShared,
+            _ => VarBindingPlan::Reject,
         }
-        if bits.has(VarFlowBits::WRITTEN_INSIDE) && bits.has(VarFlowBits::READ_OUTSIDE) {
-            return VarBindingPlan::PassByMutRef;
-        }
-        if bits.has(VarFlowBits::READ_INSIDE) && !bits.has(VarFlowBits::WRITTEN_INSIDE) {
-            return VarBindingPlan::PassShared;
-        }
+    } else {
+        plan
     }
-    plan
 }
 
 /// Removes output variables that every path after the extracted block

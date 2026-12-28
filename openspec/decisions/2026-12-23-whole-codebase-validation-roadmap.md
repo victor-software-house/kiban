@@ -80,16 +80,16 @@ These slices are specced up front and queued after S0-S9:
 - One file tracks slice order, follow-ups, and non-goals.
 
 [cargo-toml]: ../../Cargo.toml
-[s0]: ../changes/binary-size-slimming-and-dogfood-cleanup/proposal.md
-[s1]: ../changes/kiban-index-zero-alloc-and-ignore-contract/proposal.md
-[s2]: ../changes/spst-three-tier-clones-baselines-and-lsp/proposal.md
-[s3]: ../changes/kiban-map-preflight-and-collisions/proposal.md
-[s4]: ../changes/kiban-stm-and-edit-plan/proposal.md
-[s5]: ../changes/kiban-arch-boundaries-dsm-and-containment/proposal.md
-[s6]: ../changes/anti-unification-mcp-and-rule-authoring/proposal.md
-[s7]: ../changes/intent-drift-outliers-and-reachability/proposal.md
-[s8]: ../changes/kiban-lsp-client-semantic-bridge/proposal.md
-[s9]: ../changes/template-parity-cutover-and-error-promotion/proposal.md
+[s0]: ../changes/archive/2026-12-28-binary-size-slimming-and-dogfood-cleanup/proposal.md
+[s1]: ../changes/archive/2026-12-28-kiban-index-zero-alloc-and-ignore-contract/proposal.md
+[s2]: ../changes/archive/2026-12-28-spst-three-tier-clones-baselines-and-lsp/proposal.md
+[s3]: ../changes/archive/2026-12-28-kiban-map-preflight-and-collisions/proposal.md
+[s4]: ../changes/archive/2026-12-28-kiban-stm-and-edit-plan/proposal.md
+[s5]: ../changes/archive/2026-12-28-kiban-arch-boundaries-dsm-and-containment/proposal.md
+[s6]: ../changes/archive/2026-12-28-anti-unification-mcp-and-rule-authoring/proposal.md
+[s7]: ../changes/archive/2026-12-28-intent-drift-outliers-and-reachability/proposal.md
+[s8]: ../changes/archive/2026-12-28-kiban-lsp-client-semantic-bridge/proposal.md
+[s9]: ../changes/archive/2026-12-28-template-parity-cutover-and-error-promotion/proposal.md
 [f1]: ../changes/nested-kibanignore-walking/proposal.md
 [f2]: ../changes/cross-file-extract-to-file/proposal.md
 [f3]: ../changes/style-preserving-organize-imports/proposal.md

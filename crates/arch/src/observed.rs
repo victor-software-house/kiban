@@ -5,12 +5,16 @@ mod tests;
 
 use std::collections::BTreeSet;
 
-use kiban_core::diagnostic::{Diagnostic, RelatedLocation};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, RelatedLocation},
+    plan::Severity,
+};
 
-use crate::config::{DiffGuardConfig, ObservedConfig};
-use crate::graph::{ModuleGraph, ModuleRole};
-use crate::line_span;
+use crate::{
+    config::{DiffGuardConfig, ObservedConfig},
+    graph::{ModuleGraph, ModuleRole},
+    line_span,
+};
 
 /// Computes first-ever `(source_dir, target_dir)` and `(source_owner,
 /// target_owner)` crossings present in `current` that did not exist in

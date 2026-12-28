@@ -8,8 +8,7 @@
 //! ## Quick start
 //!
 //! ```
-//! use kiban_syntax::Parser;
-//! use kiban_syntax::lang::Language;
+//! use kiban_syntax::{Parser, lang::Language};
 //!
 //! let mut parser = Parser::new();
 //! if let Some(grammar) = Language::Rust.try_grammar() {

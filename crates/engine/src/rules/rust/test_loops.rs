@@ -2,8 +2,10 @@
 
 use globset::GlobSet;
 use kiban_core::diagnostic::Diagnostic;
-use kiban_syntax::Node;
-use kiban_syntax::rust_scope::{has_test_fn_attribute, is_in_rust_test_code};
+use kiban_syntax::{
+    Node,
+    rust_scope::{has_test_fn_attribute, is_in_rust_test_code},
+};
 
 use crate::rules::push_error_diag;
 
@@ -30,36 +32,33 @@ pub(super) fn check_no_test_case_loop_for(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if excluded.is_match(path) {
-        return;
-    }
-    let Some(val) = node.child_by_field_name("value") else {
-        return;
-    };
-    let Some(body) = node.child_by_field_name("body") else {
+    let Some((val, body, enclosing_fn)) = (!excluded.is_match(path))
+        .then(|| {
+            Some((
+                node.child_by_field_name("value")?,
+                node.child_by_field_name("body")?,
+                enclosing_function(node)?,
+            ))
+        })
+        .flatten()
+    else {
         return;
     };
 
-    if let Some(enclosing_fn) = enclosing_function(node) {
-        if has_test_fn_attribute(enclosing_fn, source) {
-            if is_case_iterable(val, node, source) {
-                if subtree_has_assert_or_err(body, source) {
-                    emit_loop_diag(path, node, out);
-                    return;
-                }
-                if let Some(agg) = find_pushed_ident(body, source)
-                    && enclosing_block_has_snapshot_join(node, &agg, source)
-                {
-                    emit_loop_diag(path, node, out);
-                }
-            }
-        } else if is_in_rust_test_code(path, node, source)
-            && let Some(param_name) = tuple_slice_case_param(enclosing_fn, source)
-            && iter_root_ident(val, source) == Some(param_name.as_str())
-            && subtree_has_assert_macro(body, source)
+    if has_test_fn_attribute(enclosing_fn, source) {
+        if is_case_iterable(val, node, source)
+            && (subtree_has_assert_or_err(body, source)
+                || find_pushed_ident(body, source)
+                    .is_some_and(|agg| enclosing_block_has_snapshot_join(node, &agg, source)))
         {
             emit_loop_diag(path, node, out);
         }
+    } else if is_in_rust_test_code(path, node, source)
+        && let Some(param_name) = tuple_slice_case_param(enclosing_fn, source)
+        && iter_root_ident(val, source) == Some(param_name.as_str())
+        && subtree_has_assert_macro(body, source)
+    {
+        emit_loop_diag(path, node, out);
     }
 }
 
@@ -70,27 +69,19 @@ pub(super) fn check_no_test_case_loop_let(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if excluded.is_match(path) || !in_test_fn(node, source) {
-        return;
-    }
-    let Some(pat) = node.child_by_field_name("pattern") else {
-        return;
-    };
-    if pat.kind() != "identifier" {
-        return;
-    }
-    let Ok(agg_name) = pat.utf8_text(source) else {
-        return;
-    };
-    let Some(value) = node.child_by_field_name("value") else {
-        return;
-    };
-    if !subtree_has_map_over_case_list(value, node, source) {
-        return;
-    }
-    if enclosing_block_has_snapshot_join(node, agg_name, source)
-        || enclosing_block_has_assert_ident(node, agg_name, source)
-    {
+    let matched = !excluded.is_match(path)
+        && in_test_fn(node, source)
+        && node
+            .child_by_field_name("pattern")
+            .filter(|pat| pat.kind() == "identifier")
+            .and_then(|pat| pat.utf8_text(source).ok())
+            .zip(node.child_by_field_name("value"))
+            .is_some_and(|(agg_name, value)| {
+                subtree_has_map_over_case_list(value, node, source)
+                    && (enclosing_block_has_snapshot_join(node, agg_name, source)
+                        || enclosing_block_has_assert_ident(node, agg_name, source))
+            });
+    if matched {
         emit_loop_diag(path, node, out);
     }
 }
@@ -106,22 +97,19 @@ pub(super) fn check_no_test_case_loop_macro(
         return;
     }
     let mut cursor = node.walk();
-    let Some(tt) = node
+    let matched = node
         .children(&mut cursor)
         .find(|c| c.kind() == "token_tree")
-    else {
-        return;
-    };
-    let Ok(text) = tt.utf8_text(source) else {
-        return;
-    };
-    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    if compact.contains(r#".join("\n")"#)
-        && (compact.contains("].iter()")
-            || compact.contains("].into_iter()")
-            || compact.contains("vec!["))
-        && (compact.contains(".map(") || compact.contains(".flat_map("))
-    {
+        .and_then(|tt| tt.utf8_text(source).ok())
+        .is_some_and(|text| {
+            let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+            compact.contains(r#".join("\n")"#)
+                && (compact.contains("].iter()")
+                    || compact.contains("].into_iter()")
+                    || compact.contains("vec!["))
+                && (compact.contains(".map(") || compact.contains(".flat_map("))
+        });
+    if matched {
         emit_loop_diag(path, node, out);
     }
 }
@@ -170,34 +158,27 @@ fn is_case_iterable(expr: Node<'_>, scope_node: Node<'_>, source: &[u8]) -> bool
     if is_case_list_literal(expr, source) {
         return true;
     }
-    if expr.kind() == "identifier"
-        && expr
+    match expr.kind() {
+        "identifier" => expr
             .utf8_text(source)
-            .is_ok_and(|name| has_enclosing_case_list_binding(scope_node, name, source))
-    {
-        return true;
+            .is_ok_and(|name| has_enclosing_case_list_binding(scope_node, name, source)),
+        "reference_expression" => expr
+            .child_by_field_name("value")
+            .filter(|inner| inner.kind() == "identifier")
+            .and_then(|inner| inner.utf8_text(source).ok())
+            .is_some_and(|name| has_enclosing_case_list_binding(scope_node, name, source)),
+        "call_expression" => expr
+            .child_by_field_name("function")
+            .filter(|func| func.kind() == "field_expression")
+            .filter(|func| {
+                func.child_by_field_name("field")
+                    .and_then(|f| f.utf8_text(source).ok())
+                    .is_some_and(|method| ITERATOR_ADAPTERS.contains(&method))
+            })
+            .and_then(|func| func.child_by_field_name("value"))
+            .is_some_and(|recv| is_case_iterable(recv, scope_node, source)),
+        _ => false,
     }
-    if expr.kind() == "reference_expression"
-        && let Some(inner) = expr.child_by_field_name("value")
-        && inner.kind() == "identifier"
-        && inner
-            .utf8_text(source)
-            .is_ok_and(|name| has_enclosing_case_list_binding(scope_node, name, source))
-    {
-        return true;
-    }
-    if expr.kind() == "call_expression"
-        && let Some(func) = expr.child_by_field_name("function")
-        && func.kind() == "field_expression"
-        && let Some(method) = func
-            .child_by_field_name("field")
-            .and_then(|f| f.utf8_text(source).ok())
-        && ITERATOR_ADAPTERS.contains(&method)
-        && let Some(recv) = func.child_by_field_name("value")
-    {
-        return is_case_iterable(recv, scope_node, source);
-    }
-    false
 }
 
 fn has_enclosing_case_list_binding(node: Node<'_>, name: &str, source: &[u8]) -> bool {

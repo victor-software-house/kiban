@@ -1,6 +1,8 @@
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::pack::SHELL_PACKS;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::{
+    diagnostic::Diagnostic,
+    pack::SHELL_PACKS,
+    plan::{Plan, Severity},
+};
 use kiban_syntax::{Node, node_span};
 
 use super::{RuleSwitch, pack_enabled, switch_for};
@@ -97,18 +99,16 @@ impl ShellRules {
 }
 
 fn check_adhoc_codesign(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    let Some(name_node) = node.child_by_field_name("name") else {
+    let Some(name_node) = node
+        .child_by_field_name("name")
+        .filter(|n| n.kind() == "command_name")
+        .filter(|n| {
+            n.utf8_text(source)
+                .is_ok_and(|cmd| cmd == "codesign" || cmd.ends_with("/codesign"))
+        })
+    else {
         return;
     };
-    if name_node.kind() != "command_name" {
-        return;
-    }
-    let Ok(cmd) = name_node.utf8_text(source) else {
-        return;
-    };
-    if cmd != "codesign" && !cmd.ends_with("/codesign") {
-        return;
-    }
 
     let mut cursor = node.walk();
     let args: Vec<&str> = node
@@ -156,16 +156,16 @@ fn is_sign_flag(arg: &str) -> bool {
 }
 
 fn is_inline_adhoc_sign_arg(arg: &str) -> bool {
-    if let Some(rest) = arg.strip_prefix("--sign=") {
-        return is_dash_identity(rest);
-    }
-    let Some(rest) = arg.strip_prefix('-') else {
-        return false;
-    };
-    if let Some((before, after)) = rest.split_once('s') {
-        return before.bytes().all(|b| b.is_ascii_alphabetic()) && is_dash_identity(after);
-    }
-    false
+    arg.strip_prefix("--sign=").map_or_else(
+        || {
+            arg.strip_prefix('-')
+                .and_then(|rest| rest.split_once('s'))
+                .is_some_and(|(before, after)| {
+                    before.bytes().all(|b| b.is_ascii_alphabetic()) && is_dash_identity(after)
+                })
+        },
+        is_dash_identity,
+    )
 }
 
 fn check_inline_mise_env(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
@@ -217,16 +217,13 @@ fn check_usage_expansion(path: &str, node: Node<'_>, source: &[u8], out: &mut Ve
 }
 
 fn check_usage_command(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    if is_inside_function_definition(node) {
-        return;
-    }
-    let Some(name_node) = node.child_by_field_name("name") else {
-        return;
-    };
-    if name_node.kind() != "command_name" {
-        return;
-    }
-    if matches!(name_node.utf8_text(source).ok(), Some("shift" | "getopts")) {
+    if !is_inside_function_definition(node)
+        && node
+            .child_by_field_name("name")
+            .filter(|n| n.kind() == "command_name")
+            .and_then(|n| n.utf8_text(source).ok())
+            .is_some_and(|cmd| matches!(cmd, "shift" | "getopts"))
+    {
         push_usage_diag(path, node, out);
     }
 }
@@ -293,13 +290,11 @@ fn check_code_heredoc(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<D
 }
 
 fn check_embedded_language(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    let Some(name_node) = node.child_by_field_name("name") else {
-        return;
-    };
-    if name_node.kind() != "command_name" {
-        return;
-    }
-    let Ok(cmd) = name_node.utf8_text(source) else {
+    let Some((name_node, cmd)) = node
+        .child_by_field_name("name")
+        .filter(|n| n.kind() == "command_name")
+        .and_then(|n| Some((n, n.utf8_text(source).ok()?)))
+    else {
         return;
     };
 

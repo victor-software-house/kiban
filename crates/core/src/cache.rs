@@ -1,17 +1,21 @@
 //! File cache keyed by path, hash, and config digest.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::env;
-use std::fmt::Debug;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    fmt::Debug,
+    path::{Path, PathBuf},
+};
 
 use blake3::Hash;
 use serde::{Deserialize, Serialize};
 
-use crate::VERSION;
-use crate::diagnostic::{Diagnostic, Span};
-use crate::error::KibanError;
-use crate::private_io::{self, ParentDirPolicy};
+use crate::{
+    VERSION,
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    private_io::{self, ParentDirPolicy},
+};
 
 const CACHE_SCHEMA_VERSION: u32 = 4;
 const MAX_CACHE_BYTES: u64 = 64 * 1024 * 1024;
@@ -252,7 +256,7 @@ impl EvalCache {
     ///
     /// # Errors
     ///
-    /// Fails with [`KibanError::Eval`] if serialization fails.
+    /// Fails with [`KibanError::Serialization`] if serialization fails.
     pub fn encode_bytes(&self) -> Result<Vec<u8>, KibanError> {
         let disk = CacheDisk {
             version: CACHE_SCHEMA_VERSION,
@@ -260,8 +264,7 @@ impl EvalCache {
             config_digest: self.config_digest.clone(),
             entries: self.entries.clone(),
         };
-        serde_json::to_vec(&disk)
-            .map_err(|err| KibanError::Eval(format!("failed to encode cache: {err}")))
+        serde_json::to_vec(&disk).map_err(|err| KibanError::serialization("cache", err))
     }
 
     /// Encodes this cache snapshot authenticated with a BLAKE3 keyed MAC.

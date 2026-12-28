@@ -3,19 +3,25 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use kiban_core::diagnostic::{Diagnostic, RelatedLocation};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, RelatedLocation},
+    plan::Severity,
+};
 use serde::{Deserialize, Serialize};
 use toml::Value as TomlValue;
 
-use crate::config::{ArchConfig, CargoFeatureConfig};
-use crate::graph::ModuleGraph;
-use crate::line_span;
+use crate::{
+    config::{ArchConfig, CargoFeatureConfig},
+    graph::ModuleGraph,
+    line_span,
+};
 
 /// One strongly connected cycle component and its nominated breaker edge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

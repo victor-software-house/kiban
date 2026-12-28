@@ -4,22 +4,23 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt;
-use std::io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
-use std::path::Path;
-use std::process::{self, Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::{
+    fmt,
+    io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write},
+    net::{Shutdown, SocketAddr, TcpStream},
+    path::Path,
+    process::{self, Child, Command, Stdio},
+    sync::mpsc::{self, Receiver, RecvTimeoutError},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
 
 use kiban_core::error::KibanError;
 use serde_json::{Value, json};
 
-use crate::config::ServerSpec;
-use crate::encoding::OffsetEncoding;
+use crate::{config::ServerSpec, encoding::OffsetEncoding};
 
 /// Maximum accepted single JSON-RPC frame size (16 MiB).
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
@@ -77,19 +78,19 @@ impl LspConnection {
 
         let (reader, writer, close_socket): StreamBundle =
             if let Some(unix_path) = socket_uri.strip_prefix("unix://") {
-                connect_unix(unix_path)?
+                connect_unix(spec.id.as_str(), unix_path)?
             } else if let Some(host_port) = socket_uri.strip_prefix("tcp://") {
                 let policy = if spec.allow_remote_tcp {
                     TcpHostPolicy::AllowRemote
                 } else {
                     TcpHostPolicy::LoopbackOnly
                 };
-                connect_tcp(host_port, policy, startup_timeout)?
+                connect_tcp(spec.id.as_str(), host_port, policy, startup_timeout)?
             } else {
-                return Err(KibanError::Eval(format!(
-                    "unsupported socket endpoint {socket_uri:?} for server `{}`",
-                    spec.id
-                )));
+                return Err(KibanError::lsp(
+                    spec.id.as_str(),
+                    format!("unsupported socket endpoint {socket_uri:?}"),
+                ));
             };
 
         let mut conn = Self::from_streams(
@@ -126,12 +127,14 @@ impl LspConnection {
         }
 
         let mut child = cmd.spawn().map_err(|err| KibanError::io(binary, err))?;
-        let stdin = child.stdin.take().ok_or_else(|| {
-            KibanError::Eval(format!("failed to capture stdin for `{}`", spec.id))
-        })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            KibanError::Eval(format!("failed to capture stdout for `{}`", spec.id))
-        })?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| KibanError::lsp(spec.id.as_str(), "failed to capture stdin"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| KibanError::lsp(spec.id.as_str(), "failed to capture stdout"))?;
 
         let startup_timeout = Duration::from_millis(spec.startup_timeout_ms);
         let request_timeout = Duration::from_millis(spec.request_timeout_ms);
@@ -263,8 +266,9 @@ impl LspConnection {
             "method": method,
             "params": params,
         });
-        write_framed_json(&mut self.writer, &payload)
-            .map_err(|err| KibanError::Eval(format!("{} notify failed: {err}", self.server_id)))
+        write_framed_json(&mut self.writer, &payload).map_err(|err| {
+            KibanError::lsp(self.server_id.as_str(), format!("notify failed: {err}"))
+        })
     }
 
     /// Sends a JSON-RPC 2.0 request using the configured per-request timeout.
@@ -296,21 +300,23 @@ impl LspConnection {
             "params": params,
         });
         write_framed_json(&mut self.writer, &payload).map_err(|err| {
-            KibanError::Eval(format!(
-                "{} write failed for `{method}`: {err}",
-                self.server_id
-            ))
+            KibanError::lsp(
+                self.server_id.as_str(),
+                format!("write failed for `{method}`: {err}"),
+            )
         })?;
 
         let deadline = Instant::now() + timeout;
         loop {
             let now = Instant::now();
             if now >= deadline {
-                return Err(KibanError::Eval(format!(
-                    "{} timed out after {} ms waiting for `{method}`",
-                    self.server_id,
-                    timeout.as_millis()
-                )));
+                return Err(KibanError::lsp(
+                    self.server_id.as_str(),
+                    format!(
+                        "timed out after {} ms waiting for `{method}`",
+                        timeout.as_millis()
+                    ),
+                ));
             }
             let remaining = deadline.saturating_duration_since(now);
             match self.rx.recv_timeout(remaining) {
@@ -323,33 +329,35 @@ impl LspConnection {
                                 .get("message")
                                 .and_then(Value::as_str)
                                 .unwrap_or("server returned JSON-RPC error");
-                            return Err(KibanError::Eval(format!(
-                                "{} `{method}` error: {err_msg}",
-                                self.server_id
-                            )));
+                            return Err(KibanError::lsp(
+                                self.server_id.as_str(),
+                                format!("`{method}` error: {err_msg}"),
+                            ));
                         }
                         return Ok(msg.get("result").cloned().unwrap_or(Value::Null));
                     }
                     // Ignore server notifications or unrelated messages.
                 }
                 Ok(Err(err)) => {
-                    return Err(KibanError::Eval(format!(
-                        "{} read error during `{method}`: {err}",
-                        self.server_id
-                    )));
+                    return Err(KibanError::lsp(
+                        self.server_id.as_str(),
+                        format!("read error during `{method}`: {err}"),
+                    ));
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    return Err(KibanError::Eval(format!(
-                        "{} timed out after {} ms waiting for `{method}`",
-                        self.server_id,
-                        timeout.as_millis()
-                    )));
+                    return Err(KibanError::lsp(
+                        self.server_id.as_str(),
+                        format!(
+                            "timed out after {} ms waiting for `{method}`",
+                            timeout.as_millis()
+                        ),
+                    ));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err(KibanError::Eval(format!(
-                        "{} closed connection during `{method}`",
-                        self.server_id
-                    )));
+                    return Err(KibanError::lsp(
+                        self.server_id.as_str(),
+                        format!("closed connection during `{method}`"),
+                    ));
                 }
             }
         }
@@ -379,15 +387,25 @@ impl Drop for LspConnection {
 }
 
 #[cfg(unix)]
-fn connect_unix(path: &str) -> Result<StreamBundle, KibanError> {
-    let stream = UnixStream::connect(path)
-        .map_err(|err| KibanError::Eval(format!("unix socket connect `{path}` failed: {err}")))?;
-    let reader = stream
-        .try_clone()
-        .map_err(|err| KibanError::Eval(format!("unix socket clone `{path}` failed: {err}")))?;
-    let closer = stream
-        .try_clone()
-        .map_err(|err| KibanError::Eval(format!("unix socket clone `{path}` failed: {err}")))?;
+fn connect_unix(server_id: &str, path: &str) -> Result<StreamBundle, KibanError> {
+    let stream = UnixStream::connect(path).map_err(|err| {
+        KibanError::lsp(
+            server_id,
+            format!("unix socket connect `{path}` failed: {err}"),
+        )
+    })?;
+    let reader = stream.try_clone().map_err(|err| {
+        KibanError::lsp(
+            server_id,
+            format!("unix socket clone `{path}` failed: {err}"),
+        )
+    })?;
+    let closer = stream.try_clone().map_err(|err| {
+        KibanError::lsp(
+            server_id,
+            format!("unix socket clone `{path}` failed: {err}"),
+        )
+    })?;
     let close = Box::new(move || {
         let _ = closer.shutdown(Shutdown::Both);
     });
@@ -395,33 +413,43 @@ fn connect_unix(path: &str) -> Result<StreamBundle, KibanError> {
 }
 
 #[cfg(not(unix))]
-fn connect_unix(path: &str) -> Result<StreamBundle, KibanError> {
-    Err(KibanError::Eval(format!(
-        "unix sockets are not supported on this platform ({path})"
-    )))
+fn connect_unix(server_id: &str, path: &str) -> Result<StreamBundle, KibanError> {
+    Err(KibanError::lsp(
+        server_id,
+        format!("unix sockets are not supported on this platform ({path})"),
+    ))
 }
 
 fn connect_tcp(
+    server_id: &str,
     host_port: &str,
     policy: TcpHostPolicy,
     timeout: Duration,
 ) -> Result<StreamBundle, KibanError> {
     let addr: SocketAddr = host_port.parse().map_err(|err| {
-        KibanError::Eval(format!("invalid tcp socket address `{host_port}`: {err}"))
+        KibanError::lsp(
+            server_id,
+            format!("invalid tcp socket address `{host_port}`: {err}"),
+        )
     })?;
     if policy == TcpHostPolicy::LoopbackOnly && !addr.ip().is_loopback() {
-        return Err(KibanError::Eval(format!(
-            "refusing non-loopback endpoint `{host_port}` without allow_remote_tcp = true"
-        )));
+        return Err(KibanError::lsp(
+            server_id,
+            format!("refusing non-loopback endpoint `{host_port}` without allow_remote_tcp = true"),
+        ));
     }
-    let stream = TcpStream::connect_timeout(&addr, timeout)
-        .map_err(|err| KibanError::Eval(format!("tcp connect `{host_port}` failed: {err}")))?;
-    let reader = stream
-        .try_clone()
-        .map_err(|err| KibanError::Eval(format!("tcp clone `{host_port}` failed: {err}")))?;
-    let closer = stream
-        .try_clone()
-        .map_err(|err| KibanError::Eval(format!("tcp clone `{host_port}` failed: {err}")))?;
+    let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|err| {
+        KibanError::lsp(
+            server_id,
+            format!("tcp connect `{host_port}` failed: {err}"),
+        )
+    })?;
+    let reader = stream.try_clone().map_err(|err| {
+        KibanError::lsp(server_id, format!("tcp clone `{host_port}` failed: {err}"))
+    })?;
+    let closer = stream.try_clone().map_err(|err| {
+        KibanError::lsp(server_id, format!("tcp clone `{host_port}` failed: {err}"))
+    })?;
     let close = Box::new(move || {
         let _ = closer.shutdown(Shutdown::Both);
     });

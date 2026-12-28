@@ -3,22 +3,26 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, sync_channel};
-use std::thread::Builder;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+    sync::mpsc::{Receiver, sync_channel},
+    thread::Builder,
+};
 
-use kiban_core::cache::DuplicateFragment;
-use kiban_core::diagnostic::Diagnostic as KibanDiagnostic;
-use kiban_core::plan::Plan;
-use kiban_engine::duplicates::DuplicateRunner;
-use kiban_engine::files::{FileScope, discover_files};
+use kiban_core::{cache::DuplicateFragment, diagnostic::Diagnostic as KibanDiagnostic, plan::Plan};
+use kiban_engine::{
+    duplicates::DuplicateRunner,
+    files::{FileScope, discover_files},
+};
 use kiban_index::{IndexConfig, UpsertDelta, WorkspaceIndex, extract_file_entry};
-use kiban_syntax::Parser;
-use kiban_syntax::generated::{GeneratedFilterConfig, classify_generated};
-use kiban_syntax::ignore::collect_suppressions_with_config;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{
+    Parser,
+    generated::{GeneratedFilterConfig, classify_generated},
+    ignore::collect_suppressions_with_config,
+    lang::Language,
+};
 
 /// Completed background warmup snapshot of workspace index and clone fragments.
 pub(super) struct WarmupSnapshot {

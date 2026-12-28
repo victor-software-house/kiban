@@ -1,6 +1,5 @@
 use kiban_index::{IndexConfig, WorkspaceIndex, extract_file_entry};
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
 use super::{
     CsrGraph, ReferenceGraph, file_module_key, personalized_pagerank, suggest_hoist_module,

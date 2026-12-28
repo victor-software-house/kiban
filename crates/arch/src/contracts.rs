@@ -4,19 +4,25 @@ mod examples;
 #[cfg(test)]
 mod tests;
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet, VecDeque},
+};
 
 use globset::{Glob, GlobMatcher};
-use kiban_core::diagnostic::{Diagnostic, RelatedLocation};
-use kiban_core::error::KibanError;
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, RelatedLocation},
+    error::KibanError,
+    plan::Severity,
+};
 use regex::Regex;
 
 pub use self::examples::validate_policy_examples;
-use crate::config::{ArchConfig, ForbiddenRule, IndependenceRule, LayerSpec, ProtectedRule};
-use crate::graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole};
-use crate::line_span;
+use crate::{
+    config::{ArchConfig, ForbiddenRule, IndependenceRule, LayerSpec, ProtectedRule},
+    graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole},
+    line_span,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EvidenceState {
@@ -603,8 +609,7 @@ pub(super) fn compile_slice_regex(rule: &IndependenceRule) -> Result<Option<Rege
     rule.slice_pattern
         .as_deref()
         .map(|pat| {
-            Regex::new(pat)
-                .map_err(|err| KibanError::Plan(format!("invalid slice_pattern {pat:?}: {err}")))
+            Regex::new(pat).map_err(|err| KibanError::invalid_pattern("slice_pattern", pat, err))
         })
         .transpose()
 }

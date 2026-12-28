@@ -1,12 +1,13 @@
 //! Phase 1 Luau builders for `ignore`, `sanity`, and legacy `exclude`
 //! rejection.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
-use kiban_core::error::KibanError;
-use kiban_core::luau_api::phase1::{self, ignore, rule, sanity};
-use kiban_core::plan::{AuditLevel, IgnoreEntry};
+use kiban_core::{
+    error::KibanError,
+    luau_api::phase1::{self, ignore, rule, sanity},
+    plan::{AuditLevel, IgnoreEntry},
+};
 use mlua::{Error as LuaError, Lua, Table, Value};
 
 use super::builders::{read_luau_string_list, read_string_or_list};
@@ -67,9 +68,10 @@ fn bind_ignore(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
                             });
                         }
                         other => {
-                            return Err(LuaError::RuntimeError(format!(
-                                "ignore entry must be a string or table, got {}",
-                                other.type_name()
+                            return Err(LuaError::external(KibanError::invalid_setting(
+                                "ignore entry",
+                                other.type_name(),
+                                "string or table",
                             )));
                         }
                     }
@@ -85,7 +87,7 @@ fn bind_ignore(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
                         .map_err(|err| LuaError::RuntimeError(err.to_string()))?;
                     builder.audit.missing_ignore_reason = Some(level);
                 }
-                builder.ignore_entries.extend(entries);
+                builder.plan.ignore.entries.extend(entries);
                 Ok(())
             })
             .map_err(|err| KibanError::luau(None, err.to_string()))?,
@@ -116,7 +118,7 @@ fn bind_sanity(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
             lua.create_function(move |_, tbl: Table| {
                 let mut builder = st.borrow_mut();
                 if let Some(val) = tbl.get::<Option<i64>>(sanity::MAX_PER_RULE_PER_FILE)? {
-                    builder.sanity.max_per_rule_per_file = usize::try_from(val)
+                    builder.plan.sanity.max_per_rule_per_file = usize::try_from(val)
                         .ok()
                         .filter(|&n| n > 0)
                         .ok_or_else(|| {
@@ -127,7 +129,7 @@ fn bind_sanity(lua: &Lua, state: &Rc<RefCell<PlanBuilder>>) -> Result<(), KibanE
                         })?;
                 }
                 if let Some(val) = tbl.get::<Option<i64>>(sanity::MAX_TOTAL_PER_FILE)? {
-                    builder.sanity.max_total_per_file = usize::try_from(val)
+                    builder.plan.sanity.max_total_per_file = usize::try_from(val)
                         .ok()
                         .filter(|&n| n > 0)
                         .ok_or_else(|| {
@@ -152,9 +154,10 @@ pub(super) fn read_rule_allow_list(tbl: &Table) -> mlua::Result<Vec<String>> {
         Value::Nil => Ok(Vec::new()),
         Value::String(raw) => Ok(vec![raw.to_str()?.to_owned()]),
         Value::Table(list) => read_luau_string_list(&list),
-        other => Err(LuaError::RuntimeError(format!(
-            "rule `allow` must be a string or list of strings, got {}",
-            other.type_name()
+        other => Err(LuaError::external(KibanError::invalid_setting(
+            "rule.allow",
+            other.type_name(),
+            "string or list of strings",
         ))),
     }
 }

@@ -1,12 +1,16 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::error::KibanError;
-use kiban_core::fs_path::parent_dir;
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    error::KibanError,
+    fs_path::parent_dir,
+    plan::Severity,
+};
 use toml::Value as TomlValue;
 
 use super::{RUST_STRUCTURE_RULE, normalize_rel_path};
@@ -299,12 +303,12 @@ fn compile_literal_globs(patterns: &[String]) -> Result<GlobSet, KibanError> {
         let glob = GlobBuilder::new(cleaned)
             .literal_separator(true)
             .build()
-            .map_err(|err| KibanError::Eval(format!("invalid workspace glob {raw:?}: {err}")))?;
+            .map_err(|err| KibanError::invalid_pattern("workspace glob", raw, err))?;
         builder.add(glob);
     }
     builder
         .build()
-        .map_err(|err| KibanError::Eval(format!("failed to compile workspace globs: {err}")))
+        .map_err(|err| KibanError::operation("compile workspace globs", err))
 }
 
 fn nearest_crate_dir<'a>(rel_path: &str, crate_dirs: &BTreeSet<&'a str>) -> Option<&'a str> {

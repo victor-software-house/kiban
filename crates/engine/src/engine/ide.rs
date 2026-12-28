@@ -1,17 +1,18 @@
 //! IDE type definition merging and user-level `tombi` schema setup.
 
-use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{
+    env,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+};
 
-use kiban_core::error::KibanError;
-use kiban_core::luau_api::render_std_luau_defs;
-use kiban_core::pack::PackSource;
-use kiban_core::plan::Plan;
-use kiban_core::private_io::write_atomic;
+use kiban_core::{
+    error::KibanError, luau_api::render_std_luau_defs, pack::PackSource, plan::Plan,
+    private_io::write_atomic,
+};
 use serde::Serialize;
-use toml::Value as TomlValue;
-use toml::map::Map as TomlMap;
+use toml::{Value as TomlValue, map::Map as TomlMap};
 
 use crate::structure::BaselineFile;
 
@@ -152,10 +153,7 @@ fn register_tombi_baseline_schema(
         let raw = fs::read_to_string(tombi_config_path)
             .map_err(|err| KibanError::io(tombi_config_path, err))?;
         let parsed: TomlValue = toml::from_str(&raw).map_err(|err| {
-            KibanError::Plan(format!(
-                "invalid TOML in {}: {err}",
-                tombi_config_path.display()
-            ))
+            KibanError::parse(format!("TOML in {}", tombi_config_path.display()), err)
         })?;
         match parsed {
             TomlValue::Table(tbl) => tbl,
@@ -165,11 +163,11 @@ fn register_tombi_baseline_schema(
             | TomlValue::Boolean(_)
             | TomlValue::Datetime(_)
             | TomlValue::Array(_)) => {
-                return Err(KibanError::Plan(format!(
-                    "expected TOML table in {}, found {}",
-                    tombi_config_path.display(),
-                    other.type_str()
-                )));
+                return Err(KibanError::invalid_setting(
+                    format!("TOML root in {}", tombi_config_path.display()),
+                    other.type_str(),
+                    "TOML table",
+                ));
             }
         }
     } else {
@@ -181,10 +179,11 @@ fn register_tombi_baseline_schema(
         .entry("schemas")
         .or_insert_with(|| TomlValue::Array(Vec::new()));
     let TomlValue::Array(list) = schemas else {
-        return Err(KibanError::Plan(format!(
-            "`schemas` in {} must be an array of tables",
-            tombi_config_path.display()
-        )));
+        return Err(KibanError::invalid_option(
+            tombi_config_path.display().to_string(),
+            "schemas",
+            "must be an array of tables",
+        ));
     };
 
     let mut replaced = false;
@@ -200,7 +199,7 @@ fn register_tombi_baseline_schema(
     }
 
     let rendered = toml::to_string_pretty(&TomlValue::Table(root_table))
-        .map_err(|err| KibanError::Eval(format!("failed to encode tombi config: {err}")))?;
+        .map_err(|err| KibanError::serialization("tombi config", err))?;
     write_atomic(tombi_config_path, rendered.as_bytes())
 }
 

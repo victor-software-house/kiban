@@ -1,10 +1,13 @@
-use std::process::ExitCode;
-use std::time::Duration;
+use std::{process::ExitCode, time::Duration};
 
 use insta::assert_snapshot;
-use kiban::core::pack::BuiltinPackSource;
-use kiban::luau::sandbox::evaluate_plan;
-use kiban::luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
+use kiban::{
+    core::pack::BuiltinPackSource,
+    luau::{
+        sandbox::evaluate_plan,
+        worker::{LuauCheckRequest, Phase2Budget, run_luau_checks},
+    },
+};
 
 use crate::common::{fixture_dir, render_diagnostics, run_kiban_bin};
 

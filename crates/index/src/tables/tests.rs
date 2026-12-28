@@ -1,11 +1,9 @@
 use std::{env, fs};
 
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
 use super::WorkspaceIndex;
-use crate::IndexConfig;
-use crate::entry::extract_file_entry;
+use crate::{IndexConfig, entry::extract_file_entry};
 
 fn index_rust(path: &str, src: &str) -> crate::FileIndexEntry {
     let mut parser = Parser::new();

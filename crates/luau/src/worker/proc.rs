@@ -1,8 +1,10 @@
-use std::io::Read;
-use std::path::Path;
-use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::{
+    io::Read,
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
 
 use kiban_core::error::KibanError;
 
@@ -33,7 +35,7 @@ pub(super) fn run_argv(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|err| KibanError::Eval(format!("failed to start {program:?}: {err}")))?;
+        .map_err(|err| KibanError::subprocess(program.as_str(), err))?;
 
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
@@ -51,10 +53,10 @@ pub(super) fn run_argv(
                     let _ = child.wait();
                     drop(stdout_reader);
                     drop(stderr_reader);
-                    return Err(KibanError::Eval(format!(
-                        "command {argv:?} timed out after {} ms",
-                        wall_timeout.as_millis()
-                    )));
+                    return Err(KibanError::subprocess(
+                        program.as_str(),
+                        format!("timed out after {} ms ({argv:?})", wall_timeout.as_millis()),
+                    ));
                 }
                 thread::sleep(POLL_INTERVAL);
             }
@@ -63,9 +65,10 @@ pub(super) fn run_argv(
                 let _ = child.wait();
                 drop(stdout_reader);
                 drop(stderr_reader);
-                return Err(KibanError::Eval(format!(
-                    "failed waiting for {argv:?}: {err}"
-                )));
+                return Err(KibanError::subprocess(
+                    program.as_str(),
+                    format!("wait failed ({argv:?}): {err}"),
+                ));
             }
         }
     };

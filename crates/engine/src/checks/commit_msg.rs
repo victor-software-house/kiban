@@ -3,8 +3,10 @@
 mod config;
 mod verbs;
 
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    plan::Severity,
+};
 
 pub use self::config::{CommentHandling, CommitMsgConfig, CommitStyle, RuleSwitch, SubjectCase};
 use self::verbs::NON_IMPERATIVE_LEADS;
@@ -35,36 +37,36 @@ pub fn validate_commit_message_with_mode(
     let lines = normalize_commit_lines(raw_message, comments);
     let mut out = Vec::new();
 
-    let Some(subject) = lines.first().map(String::as_str) else {
-        out.push(commit_diag(
-            label,
-            1,
-            "commit message must not be empty".to_owned(),
-        ));
-        return out;
+    let subject = match lines.first().map(String::as_str) {
+        None => {
+            out.push(commit_diag(
+                label,
+                1,
+                "commit message must not be empty".to_owned(),
+            ));
+            return out;
+        }
+        Some(subject) if subject.trim().is_empty() => {
+            out.push(commit_diag(
+                label,
+                1,
+                "commit subject must not be empty".to_owned(),
+            ));
+            return out;
+        }
+        Some(subject) if cfg.merge_commit == RuleSwitch::Enabled && is_merge_subject(subject) => {
+            return out;
+        }
+        Some(subject) if cfg.no_fixup == RuleSwitch::Enabled && is_fixup_subject(subject) => {
+            out.push(commit_diag(
+                label,
+                1,
+                "fixup, squash, and amend commits are not allowed".to_owned(),
+            ));
+            return out;
+        }
+        Some(subject) => subject,
     };
-
-    if subject.trim().is_empty() {
-        out.push(commit_diag(
-            label,
-            1,
-            "commit subject must not be empty".to_owned(),
-        ));
-        return out;
-    }
-
-    if cfg.merge_commit == RuleSwitch::Enabled && is_merge_subject(subject) {
-        return out;
-    }
-
-    if cfg.no_fixup == RuleSwitch::Enabled && is_fixup_subject(subject) {
-        out.push(commit_diag(
-            label,
-            1,
-            "fixup, squash, and amend commits are not allowed".to_owned(),
-        ));
-        return out;
-    }
 
     if cfg.no_wip == RuleSwitch::Enabled && is_wip_subject(subject) {
         out.push(commit_diag(
@@ -113,31 +115,36 @@ fn validate_conventional_header<'a>(
     cfg: &CommitMsgConfig,
     out: &mut Vec<Diagnostic>,
 ) -> Option<&'a str> {
-    let Some((prefix, raw_desc)) = subject.split_once(':') else {
-        out.push(commit_diag(
-            label,
-            1,
-            "subject must follow Conventional Commits: <type>[(scope)]: <description>".to_owned(),
-        ));
-        return None;
+    let (prefix, desc) = match subject.split_once(':') {
+        None => {
+            out.push(commit_diag(
+                label,
+                1,
+                "subject must follow Conventional Commits: <type>[(scope)]: <description>"
+                    .to_owned(),
+            ));
+            return None;
+        }
+        Some((prefix, raw_desc)) => match raw_desc.strip_prefix(' ') {
+            None => {
+                out.push(commit_diag(
+                    label,
+                    1,
+                    "subject must have a single space after ':'".to_owned(),
+                ));
+                return None;
+            }
+            Some(desc) if desc.is_empty() || desc.starts_with(' ') => {
+                out.push(commit_diag(
+                    label,
+                    1,
+                    "subject description must not be empty or start with extra spaces".to_owned(),
+                ));
+                return None;
+            }
+            Some(desc) => (prefix, desc),
+        },
     };
-
-    let Some(desc) = raw_desc.strip_prefix(' ') else {
-        out.push(commit_diag(
-            label,
-            1,
-            "subject must have a single space after ':'".to_owned(),
-        ));
-        return None;
-    };
-    if desc.is_empty() || desc.starts_with(' ') {
-        out.push(commit_diag(
-            label,
-            1,
-            "subject description must not be empty or start with extra spaces".to_owned(),
-        ));
-        return None;
-    }
 
     let header = prefix.strip_suffix('!').unwrap_or(prefix);
     let (commit_type, scope) = if let Some((kind, rest)) = header.split_once('(') {

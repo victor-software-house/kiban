@@ -1,8 +1,9 @@
-use std::collections::BTreeSet;
-use std::{env, fs};
+use std::{collections::BTreeSet, env, fs};
 
-use kiban_core::diagnostic::{Diagnostic, Span};
-use kiban_core::plan::{Severity, SuppressionsConfig};
+use kiban_core::{
+    diagnostic::{Diagnostic, Span},
+    plan::{Severity, SuppressionsConfig},
+};
 
 use super::{
     RatchetMode, RatchetStrictness, STALE_SUPPRESSION_RULE, SuppressionRatchetFile,

@@ -3,8 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use kiban_core::error::KibanError;
-use kiban_core::plan::DEFAULT_FIX_MIN_CONFIDENCE;
+use kiban_core::{error::KibanError, plan::DEFAULT_FIX_MIN_CONFIDENCE};
 use kiban_syntax::lang::Language;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
@@ -93,46 +92,53 @@ impl StmConfig {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] for unknown fields or invalid values.
+    /// Returns [`KibanError`] for unknown fields or invalid values.
     pub fn from_json_override(val: &JsonValue) -> Result<Self, KibanError> {
         let mut cfg = Self::default();
         let Some(obj) = val.as_object() else {
-            return Err(KibanError::Plan(
-                "stm override must be a table/object".to_owned(),
+            return Err(KibanError::invalid_option(
+                "stm",
+                "override",
+                "must be a table/object",
             ));
         };
         for (key, entry) in obj {
             match key.as_str() {
                 "single_sigil" => {
-                    cfg.single_sigil = require_non_empty_str(entry, "stm.single_sigil")?;
+                    cfg.single_sigil = require_non_empty_str(entry, "stm", "single_sigil")?;
                 }
                 "variadic_sigil" => {
-                    cfg.variadic_sigil = require_non_empty_str(entry, "stm.variadic_sigil")?;
+                    cfg.variadic_sigil = require_non_empty_str(entry, "stm", "variadic_sigil")?;
                 }
                 "max_backtrack_steps" => {
-                    cfg.max_backtrack_steps = require_pos_usize(entry, "stm.max_backtrack_steps")?;
+                    cfg.max_backtrack_steps =
+                        require_pos_usize(entry, "stm", "max_backtrack_steps")?;
                 }
                 "default_greedy" => {
-                    cfg.default_greedy = require_bool(entry, "stm.default_greedy")?;
+                    cfg.default_greedy = require_bool(entry, "stm", "default_greedy")?;
                 }
                 "auto_parenthesize" => {
-                    cfg.auto_parenthesize = require_bool(entry, "stm.auto_parenthesize")?;
+                    cfg.auto_parenthesize = require_bool(entry, "stm", "auto_parenthesize")?;
                 }
                 "luau_predicate_timeout_ms" => {
                     let ms = entry.as_u64().filter(|&v| v > 0).ok_or_else(|| {
-                        KibanError::Plan(
-                            "stm.luau_predicate_timeout_ms must be a positive integer".to_owned(),
+                        KibanError::invalid_option(
+                            "stm",
+                            "luau_predicate_timeout_ms",
+                            "must be a positive integer",
                         )
                     })?;
                     cfg.luau_predicate_timeout_ms = ms;
                 }
                 "min_confidence" => {
                     let raw = entry.as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
-                        KibanError::Plan("stm.min_confidence must be a number".to_owned())
+                        KibanError::invalid_option("stm", "min_confidence", "must be a number")
                     })?;
                     if !(0.0..=1.0).contains(&raw) {
-                        return Err(KibanError::Plan(
-                            "stm.min_confidence must lie in [0.0, 1.0]".to_owned(),
+                        return Err(KibanError::out_of_range(
+                            "stm.min_confidence",
+                            raw,
+                            "must lie in [0.0, 1.0]",
                         ));
                     }
                     let scaled = (raw * 10_000.0).round();
@@ -144,9 +150,7 @@ impl StmConfig {
                     cfg.per_lang_sigils = parse_per_lang_sigils(entry)?;
                 }
                 other => {
-                    return Err(KibanError::Plan(format!(
-                        "unknown field {other:?} in stm configuration"
-                    )));
+                    return Err(KibanError::unknown_option("stm", other));
                 }
             }
         }
@@ -156,39 +160,43 @@ impl StmConfig {
 
 fn parse_per_lang_sigils(val: &JsonValue) -> Result<Vec<SigilOverride>, KibanError> {
     let Some(obj) = val.as_object() else {
-        return Err(KibanError::Plan(
-            "stm.per_lang_sigils must be a map from language key to { single, variadic }"
-                .to_owned(),
+        return Err(KibanError::invalid_option(
+            "stm",
+            "per_lang_sigils",
+            "must be a map from language key to { single, variadic }",
         ));
     };
     let mut out = Vec::with_capacity(obj.len());
     for (lang_key, spec) in obj {
-        let lang = Language::from_key(lang_key).ok_or_else(|| {
-            KibanError::Plan(format!(
-                "unknown language {lang_key:?} in stm.per_lang_sigils"
-            ))
-        })?;
+        let lang = Language::from_key(lang_key)
+            .ok_or_else(|| KibanError::unknown_reference("language", lang_key.as_str()))?;
         let Some(sub) = spec.as_object() else {
-            return Err(KibanError::Plan(format!(
-                "stm.per_lang_sigils.{lang_key} must be a table"
-            )));
+            return Err(KibanError::invalid_option(
+                "stm.per_lang_sigils",
+                lang_key.as_str(),
+                "must be a table",
+            ));
         };
         let single = sub
             .get("single")
             .ok_or_else(|| {
-                KibanError::Plan(format!(
-                    "stm.per_lang_sigils.{lang_key} requires string `single`"
-                ))
+                KibanError::invalid_option(
+                    "stm.per_lang_sigils",
+                    lang_key.as_str(),
+                    "requires string `single`",
+                )
             })
-            .and_then(|v| require_non_empty_str(v, "single"))?;
+            .and_then(|v| require_non_empty_str(v, "stm.per_lang_sigils", "single"))?;
         let variadic = sub
             .get("variadic")
             .ok_or_else(|| {
-                KibanError::Plan(format!(
-                    "stm.per_lang_sigils.{lang_key} requires string `variadic`"
-                ))
+                KibanError::invalid_option(
+                    "stm.per_lang_sigils",
+                    lang_key.as_str(),
+                    "requires string `variadic`",
+                )
             })
-            .and_then(|v| require_non_empty_str(v, "variadic"))?;
+            .and_then(|v| require_non_empty_str(v, "stm.per_lang_sigils", "variadic"))?;
         out.push(SigilOverride {
             lang,
             single,
@@ -198,24 +206,23 @@ fn parse_per_lang_sigils(val: &JsonValue) -> Result<Vec<SigilOverride>, KibanErr
     Ok(out)
 }
 
-fn require_non_empty_str(val: &JsonValue, name: &str) -> Result<String, KibanError> {
+fn require_non_empty_str(val: &JsonValue, section: &str, key: &str) -> Result<String, KibanError> {
     let text = val
         .as_str()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| KibanError::Plan(format!("{name} must be a non-empty string")))?;
+        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a non-empty string"))?;
     Ok(text.to_owned())
 }
 
-fn require_pos_usize(val: &JsonValue, name: &str) -> Result<usize, KibanError> {
+fn require_pos_usize(val: &JsonValue, section: &str, key: &str) -> Result<usize, KibanError> {
     let raw = val
         .as_u64()
         .filter(|&v| v > 0)
-        .ok_or_else(|| KibanError::Plan(format!("{name} must be a positive integer")))?;
-    usize::try_from(raw)
-        .map_err(|err| KibanError::Plan(format!("{name} exceeds platform integer bounds: {err}")))
+        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a positive integer"))?;
+    usize::try_from(raw).map_err(|err| KibanError::out_of_range(key, raw, err.to_string()))
 }
 
-fn require_bool(val: &JsonValue, name: &str) -> Result<bool, KibanError> {
+fn require_bool(val: &JsonValue, section: &str, key: &str) -> Result<bool, KibanError> {
     val.as_bool()
-        .ok_or_else(|| KibanError::Plan(format!("{name} must be a boolean")))
+        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a boolean"))
 }

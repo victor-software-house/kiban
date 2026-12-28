@@ -1,17 +1,12 @@
 //! Cargo path, fixture suffix, and `musl` allocator checks.
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::fs_path::parent_dir;
-use kiban_core::plan::Severity;
+use kiban_core::{diagnostic::Diagnostic, error::KibanError, fs_path::parent_dir, plan::Severity};
 use serde::Deserialize;
 use toml::Value as TomlValue;
 
-use super::manifest::workspace_manifests;
-use super::structure_diag;
+use super::{manifest::workspace_manifests, structure_diag};
 use crate::files::{DiscoveredFile, compile_glob_set};
 
 const DEFAULT_PERF_MANIFEST: &str = "bench/Cargo.toml";

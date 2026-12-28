@@ -56,38 +56,37 @@ pub(super) fn check_no_impure_nixpkgs_import(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(func) = node.child_by_field_name("function") else {
+    let Some((arg, inner_arg)) = node
+        .child_by_field_name("function")
+        .filter(|func| func.kind() == "apply_expression")
+        .zip(
+            node.child_by_field_name("argument")
+                .filter(|arg| arg.kind() == "attrset_expression"),
+        )
+        .and_then(|(func, arg)| {
+            let inner_fn = func.child_by_field_name("function")?;
+            (inner_fn.kind() == "variable_expression"
+                && inner_fn.utf8_text(source).ok() == Some("import"))
+            .then(|| func.child_by_field_name("argument").map(|ia| (arg, ia)))
+            .flatten()
+        })
+    else {
         return;
     };
-    let Some(arg) = node.child_by_field_name("argument") else {
-        return;
-    };
-    if func.kind() != "apply_expression" || arg.kind() != "attrset_expression" {
-        return;
-    }
-    let Some(inner_fn) = func.child_by_field_name("function") else {
-        return;
-    };
-    let Some(inner_arg) = func.child_by_field_name("argument") else {
-        return;
-    };
-    if inner_fn.kind() != "variable_expression" || inner_fn.utf8_text(source).ok() != Some("import")
-    {
-        return;
-    }
-    let Ok(target_text) = inner_arg.utf8_text(source) else {
-        return;
-    };
-    let targets_nixpkgs = match inner_arg.kind() {
-        "variable_expression" => target_text == "nixpkgs",
-        "select_expression" => target_text == "nixpkgs" || target_text.ends_with(".nixpkgs"),
-        "spath_expression" => target_text.starts_with("<nixpkgs"),
-        _ => false,
-    };
-    if !targets_nixpkgs {
-        return;
-    }
-    if !(attrset_defines_key(arg, source, "config") && attrset_defines_key(arg, source, "overlays"))
+    let targets_nixpkgs =
+        inner_arg
+            .utf8_text(source)
+            .is_ok_and(|target_text| match inner_arg.kind() {
+                "variable_expression" => target_text == "nixpkgs",
+                "select_expression" => {
+                    target_text == "nixpkgs" || target_text.ends_with(".nixpkgs")
+                }
+                "spath_expression" => target_text.starts_with("<nixpkgs"),
+                _ => false,
+            });
+    if targets_nixpkgs
+        && !(attrset_defines_key(arg, source, "config")
+            && attrset_defines_key(arg, source, "overlays"))
     {
         push_error_diag(
             path,
@@ -130,19 +129,15 @@ pub(super) fn check_no_nested_shallow_update(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(op) = node.child_by_field_name("operator") else {
-        return;
-    };
-    if op.utf8_text(source).ok() != Some("//") {
-        return;
-    }
-    let Some(right) = node.child_by_field_name("right") else {
-        return;
-    };
-    if right.kind() != "attrset_expression" {
-        return;
-    }
-    if attrset_has_nested_attrset_binding(right) {
+    if node
+        .child_by_field_name("operator")
+        .and_then(|op| op.utf8_text(source).ok())
+        == Some("//")
+        && let Some(right) = node
+            .child_by_field_name("right")
+            .filter(|right| right.kind() == "attrset_expression")
+        && attrset_has_nested_attrset_binding(right)
+    {
         push_error_diag(
             path,
             node,
@@ -184,28 +179,19 @@ pub(super) fn check_use_import_toml_json(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(func) = node.child_by_field_name("function") else {
-        return;
-    };
-    let Some(arg) = node.child_by_field_name("argument") else {
-        return;
-    };
-    let is_from_parser = matches!(
-        func.utf8_text(source).ok(),
-        Some("builtins.fromTOML" | "builtins.fromJSON")
-    );
-    if !is_from_parser || arg.kind() != "parenthesized_expression" {
-        return;
-    }
-    let Some(inner) = arg.child_by_field_name("expression") else {
-        return;
-    };
-    if inner.kind() == "apply_expression"
-        && inner
-            .child_by_field_name("function")
-            .and_then(|f| f.utf8_text(source).ok())
-            == Some("builtins.readFile")
-    {
+    let is_from_parser = node
+        .child_by_field_name("function")
+        .and_then(|func| func.utf8_text(source).ok())
+        .is_some_and(|name| matches!(name, "builtins.fromTOML" | "builtins.fromJSON"));
+    let wraps_read_file = node
+        .child_by_field_name("argument")
+        .filter(|arg| arg.kind() == "parenthesized_expression")
+        .and_then(|arg| arg.child_by_field_name("expression"))
+        .filter(|inner| inner.kind() == "apply_expression")
+        .and_then(|inner| inner.child_by_field_name("function"))
+        .and_then(|func| func.utf8_text(source).ok())
+        == Some("builtins.readFile");
+    if is_from_parser && wraps_read_file {
         push_error_diag(
             path,
             node,

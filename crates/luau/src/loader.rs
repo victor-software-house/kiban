@@ -1,8 +1,10 @@
 //! Auto-discovery of `.config/kiban.luau`, `.config/kiban/`, `kiban.luau`, and
 //! `.kiban/` configuration files.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use kiban_core::error::KibanError;
 

@@ -2,12 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::Plan;
+use kiban_core::{diagnostic::Diagnostic, plan::Plan};
 use toml::Value;
 
-use super::super::{Selector, rule_selected};
 use super::{MisePatterns, basename, is_conf_d, is_task_toml, mise_diag};
+use crate::checks::{Selector, rule_selected};
 
 const FLAT_PREFIXES: &[&str] = &["lint-", "hooks-", "specs-", "template-"];
 

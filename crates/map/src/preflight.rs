@@ -4,16 +4,16 @@
 #[cfg(test)]
 mod tests;
 
-use std::fmt::Write as _;
-use std::slice;
-use std::time::Instant;
+use std::{fmt::Write as _, slice, time::Instant};
 
 use kiban_index::WorkspaceIndex;
 use serde::Serialize;
 
-use crate::collisions::{SymbolClashCandidate, find_clashes_for_query};
-use crate::config::{CollisionConfig, MapConfig, PreflightConfig};
-use crate::graph::{BlastRadiusReport, ReferenceGraph, file_module_key, suggest_hoist_module};
+use crate::{
+    collisions::{SymbolClashCandidate, find_clashes_for_query},
+    config::{CollisionConfig, MapConfig, PreflightConfig},
+    graph::{BlastRadiusReport, ReferenceGraph, file_module_key, suggest_hoist_module},
+};
 
 /// Whether the workspace index was served from warm cache or built cold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -270,7 +270,13 @@ pub fn render_preflight_text(report: &PreflightReport) -> String {
             let _ = writeln!(
                 out,
                 "    - {} at {}:L{} [score {:.2}, {} callers, {}]: {}",
-                hit.name, hit.path, hit.line, hit.score, hit.fan_in, hit.module, hit.signature
+                hit.symbol.name,
+                hit.path,
+                hit.symbol.line,
+                hit.score,
+                hit.fan_in,
+                hit.module,
+                hit.symbol.signature
             );
         }
     }

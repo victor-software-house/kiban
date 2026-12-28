@@ -1,7 +1,9 @@
 //! Swift string and line-join rules for `@std/swift`.
 
-use kiban_core::diagnostic::{Diagnostic, TextEdit};
-use kiban_core::plan::Severity;
+use kiban_core::{
+    diagnostic::{Diagnostic, TextEdit},
+    plan::Severity,
+};
 use kiban_syntax::{Node, node_span};
 
 use crate::rules::push_error_diag;
@@ -36,13 +38,12 @@ pub(super) fn check_no_escaped_quote(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Ok(raw) = node.utf8_text(source) else {
-        return;
-    };
-    let Some(body) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
-        return;
-    };
-    let Some(unescaped) = unescape_quote_only(body) else {
+    let Some(unescaped) = node
+        .utf8_text(source)
+        .ok()
+        .and_then(|raw| raw.strip_prefix('"')?.strip_suffix('"'))
+        .and_then(unescape_quote_only)
+    else {
         return;
     };
     let hashes = "#".repeat(max_quote_hash_run(&unescaped) + 1);
@@ -71,16 +72,14 @@ pub(super) fn check_no_escaped_newline_literal(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Ok(raw) = node.utf8_text(source) else {
-        return;
-    };
-    let Some(body) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
-        return;
-    };
-    if contains_unescaped_seq(body, b'r') {
-        return;
-    }
-    if has_non_trailing_escaped_newline(body) {
+    if node
+        .utf8_text(source)
+        .ok()
+        .and_then(|raw| raw.strip_prefix('"')?.strip_suffix('"'))
+        .is_some_and(|body| {
+            !contains_unescaped_seq(body, b'r') && has_non_trailing_escaped_newline(body)
+        })
+    {
         push_error_diag(
             path,
             node,
@@ -110,28 +109,21 @@ pub(super) fn check_no_escaped_newline_call(
         return;
     }
 
-    let Some((target, kind)) = classify_literal_append(node, source) else {
-        return;
-    };
-    let Some(prev) = prev_meaningful_sibling(node) else {
-        return;
-    };
-    let Some((prev_target, prev_kind)) = classify_literal_append(prev, source) else {
-        return;
-    };
-    if target != prev_target {
-        return;
-    }
-    let flagged = matches!(
-        (prev_kind, kind),
-        (
-            LiteralAppend::BareNewline | LiteralAppend::TrailingNewline,
-            LiteralAppend::BareNewline
-        ) | (
-            LiteralAppend::TrailingNewline,
-            LiteralAppend::Literal | LiteralAppend::TrailingNewline
-        )
-    );
+    let flagged = classify_literal_append(node, source)
+        .zip(prev_meaningful_sibling(node).and_then(|prev| classify_literal_append(prev, source)))
+        .is_some_and(|((target, kind), (prev_target, prev_kind))| {
+            target == prev_target
+                && matches!(
+                    (prev_kind, kind),
+                    (
+                        LiteralAppend::BareNewline | LiteralAppend::TrailingNewline,
+                        LiteralAppend::BareNewline
+                    ) | (
+                        LiteralAppend::TrailingNewline,
+                        LiteralAppend::Literal | LiteralAppend::TrailingNewline
+                    )
+                )
+        });
     if flagged {
         push_error_diag(
             path,
@@ -150,25 +142,19 @@ pub(super) fn check_no_literal_line_join(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(nav) = find_child_with_node_name(node, "navigation_expression") else {
-        return;
-    };
-    let Some(suffix) = nav.child_by_field_name("suffix") else {
-        return;
-    };
-    if suffix.utf8_text(source).ok() != Some(".joined") {
-        return;
-    }
-    let Some(call_suffix) = find_child_with_node_name(node, "call_suffix") else {
-        return;
-    };
-    let Ok(args_text) = call_suffix.utf8_text(source) else {
-        return;
-    };
-    if !is_newline_or_empty_joined_args(args_text) {
-        return;
-    }
-    let Some(target) = nav.child_by_field_name("target") else {
+    let Some(target) = find_child_with_node_name(node, "navigation_expression")
+        .filter(|nav| {
+            nav.child_by_field_name("suffix")
+                .and_then(|s| s.utf8_text(source).ok())
+                == Some(".joined")
+        })
+        .filter(|_| {
+            find_child_with_node_name(node, "call_suffix")
+                .and_then(|s| s.utf8_text(source).ok())
+                .is_some_and(is_newline_or_empty_joined_args)
+        })
+        .and_then(|nav| nav.child_by_field_name("target"))
+    else {
         return;
     };
 
@@ -202,51 +188,47 @@ fn classify_literal_append<'a>(
     node: Node<'_>,
     source: &'a [u8],
 ) -> Option<(&'a str, LiteralAppend)> {
-    let nav = find_child_with_node_name(node, "navigation_expression")?;
-    let suffix = nav.child_by_field_name("suffix")?;
-    if suffix.utf8_text(source).ok() != Some(".append") {
-        return None;
-    }
+    let nav = find_child_with_node_name(node, "navigation_expression").filter(|nav| {
+        nav.child_by_field_name("suffix")
+            .and_then(|s| s.utf8_text(source).ok())
+            == Some(".append")
+    })?;
     let target = nav.child_by_field_name("target")?.utf8_text(source).ok()?;
-    let call_suffix = find_child_with_node_name(node, "call_suffix")?;
-    let value_args = find_child_with_node_name(call_suffix, "value_arguments")?;
+    let value_args = find_child_with_node_name(node, "call_suffix")
+        .and_then(|cs| find_child_with_node_name(cs, "value_arguments"))?;
     let mut cursor = value_args.walk();
-    let args: Vec<Node<'_>> = value_args
+    let mut args = value_args
         .named_children(&mut cursor)
-        .filter(|n| n.kind() == "value_argument")
-        .collect();
-    if args.len() != 1 {
-        return None;
-    }
-    let arg = *args.first()?;
+        .filter(|n| n.kind() == "value_argument");
+    let first = args.next()?;
+    let arg = args.next().is_none().then_some(first)?;
     let lit = find_string_descendant(arg)?;
-    let raw = lit.utf8_text(source).ok()?;
-    if contains_unescaped_seq(raw, b'r') {
-        return None;
-    }
-    if lit.kind() == "line_string_literal" && raw == r#""\n""# {
-        return Some((target, LiteralAppend::BareNewline));
-    }
-    if lit.kind() == "line_string_literal"
+    let raw = lit
+        .utf8_text(source)
+        .ok()
+        .filter(|raw| !contains_unescaped_seq(raw, b'r'))?;
+    let kind = if lit.kind() == "line_string_literal" && raw == r#""\n""# {
+        LiteralAppend::BareNewline
+    } else if lit.kind() == "line_string_literal"
         && let Some(body) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
         && ends_with_unescaped_newline(body)
     {
-        return Some((target, LiteralAppend::TrailingNewline));
-    }
-    Some((target, LiteralAppend::Literal))
+        LiteralAppend::TrailingNewline
+    } else {
+        LiteralAppend::Literal
+    };
+    Some((target, kind))
 }
 
 fn is_repeating_newline_call(node: Node<'_>, source: &[u8]) -> bool {
     let is_string_ctor = find_child_with_node_name(node, "simple_identifier")
         .and_then(|id| id.utf8_text(source).ok())
         == Some("String");
-    if !is_string_ctor {
-        return false;
-    }
-    let Some(call_suffix) = find_child_with_node_name(node, "call_suffix") else {
-        return false;
-    };
-    let Some(value_args) = find_child_with_node_name(call_suffix, "value_arguments") else {
+    let Some(value_args) = is_string_ctor
+        .then(|| find_child_with_node_name(node, "call_suffix"))
+        .flatten()
+        .and_then(|cs| find_child_with_node_name(cs, "value_arguments"))
+    else {
         return false;
     };
     let mut has_repeating_nl = false;
@@ -277,18 +259,16 @@ fn is_repeating_newline_call(node: Node<'_>, source: &[u8]) -> bool {
 }
 
 fn is_newline_or_empty_joined_args(args: &str) -> bool {
-    let trimmed = args.trim();
-    let Some(inner) = trimmed.strip_prefix('(').and_then(|s| s.strip_suffix(')')) else {
-        return false;
-    };
-    let inner = inner.trim();
-    if inner.is_empty() {
-        return true;
-    }
-    let Some(after) = inner.strip_prefix("separator:") else {
-        return false;
-    };
-    matches!(after.trim(), r#""""# | r#""\n""#)
+    args.trim()
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .map(str::trim)
+        .is_some_and(|inner| {
+            inner.is_empty()
+                || inner
+                    .strip_prefix("separator:")
+                    .is_some_and(|after| matches!(after.trim(), r#""""# | r#""\n""#))
+        })
 }
 
 fn is_literal_string_array(array_node: Node<'_>) -> bool {

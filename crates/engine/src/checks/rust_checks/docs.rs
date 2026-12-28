@@ -1,18 +1,16 @@
 //! Rust doc checks (`rust/docs`).
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::Severity;
+use kiban_core::{diagnostic::Diagnostic, error::KibanError, plan::Severity};
 use regex::Regex;
-use toml::Value as TomlValue;
-use toml::map::Map as TomlMap;
+use toml::{Value as TomlValue, map::Map as TomlMap};
 
-use super::super::{file_diag, line_span};
 use super::{RUST_DOCS_RULE, is_fixture_manifest};
-use crate::files::DiscoveredFile;
+use crate::{
+    checks::{file_diag, line_span},
+    files::DiscoveredFile,
+};
 
 /// Checks `docs.rs` metadata, `#![cfg_attr(docsrs, feature(doc_cfg))]`, and
 /// ensures pedantic and missing-error/panic doc lints stay at default levels.
@@ -54,17 +52,15 @@ fn check_manifest_docs_rs(
     doc: &TomlValue,
     out: &mut Vec<Diagnostic>,
 ) -> Result<(), KibanError> {
-    let Some(pkg) = doc.get("package").and_then(TomlValue::as_table) else {
-        return Ok(());
-    };
-    if is_unpublished(pkg) {
-        return Ok(());
-    }
-
     let crate_dir = manifest_rel
         .rsplit_once('/')
         .map_or("", |(parent, _)| parent);
-    let Some(lib_rel) = resolve_lib_root(repo_root, crate_dir, doc) else {
+    let Some((pkg, lib_rel)) = doc
+        .get("package")
+        .and_then(TomlValue::as_table)
+        .filter(|pkg| !is_unpublished(pkg))
+        .and_then(|pkg| Some((pkg, resolve_lib_root(repo_root, crate_dir, doc)?)))
+    else {
         return Ok(());
     };
 
@@ -171,7 +167,7 @@ struct DocsLintPatterns {
 
 impl DocsLintPatterns {
     fn compile() -> Result<Self, KibanError> {
-        let map_err = |err: regex::Error| KibanError::Eval(format!("docs regex error: {err}"));
+        let map_err = |err: regex::Error| KibanError::operation("docs regex", err);
         Ok(Self {
             missing_doc_attr: Regex::new(
                 r"clippy\s*::\s*missing[-_](?:errors|panics)[-_]doc",

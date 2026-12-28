@@ -1,12 +1,13 @@
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
 use super::{
     collect_spst_tokens, enclosing_decl_name, hash_spst_tokens, is_class_member_container,
     weighted_token_len,
 };
-use crate::config::{DuplicateConfig, IdentifierMode, LiteralMode};
-use crate::profile::profile_for;
+use crate::{
+    config::{DuplicateConfig, IdentifierMode, LiteralMode},
+    profile::profile_for,
+};
 
 fn hash_snippet(lang: Language, src: &str, cfg: &DuplicateConfig) -> String {
     let mut parser = Parser::new();

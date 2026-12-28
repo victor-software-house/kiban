@@ -1,5 +1,4 @@
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::plan::Severity;
+use kiban_core::{diagnostic::Diagnostic, plan::Severity};
 use kiban_syntax::{Node, node_span};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,25 +13,19 @@ pub(super) fn check_if_else_enum_chain(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if node
+    let is_nested = node
         .parent()
-        .is_some_and(|parent| parent.kind() == "else_clause")
-    {
-        return;
-    }
-    let Some((head_kind, head_target)) = extract_enum_condition(node, source) else {
-        return;
-    };
-    let Some(else_clause) = node.child_by_field_name("alternative") else {
-        return;
-    };
-    let Some(next_if) = first_named_child(else_clause) else {
-        return;
-    };
-    if next_if.kind() != "if_expression" {
-        return;
-    }
-    let Some((next_kind, next_target)) = extract_enum_condition(next_if, source) else {
+        .is_some_and(|parent| parent.kind() == "else_clause");
+    let Some(((head_kind, head_target), (next_kind, next_target))) = (!is_nested)
+        .then(|| extract_enum_condition(node, source))
+        .flatten()
+        .zip(
+            node.child_by_field_name("alternative")
+                .and_then(first_named_child)
+                .filter(|next_if| next_if.kind() == "if_expression")
+                .and_then(|next_if| extract_enum_condition(next_if, source)),
+        )
+    else {
         return;
     };
     if head_kind == next_kind && head_target == next_target {
@@ -54,45 +47,32 @@ pub(super) fn check_if_else_enum_chain(
 }
 
 pub(super) fn check_match_arm_if_else(path: &str, node: Node<'_>, out: &mut Vec<Diagnostic>) {
-    let Some(pattern) = node.child_by_field_name("pattern") else {
+    let unguarded_single_pat = node.child_by_field_name("pattern").is_some_and(|pattern| {
+        pattern.child_by_field_name("condition").is_none()
+            && !has_descendant_node(pattern, "or_pattern")
+    });
+    let Some((value, consequence, alt_block)) = unguarded_single_pat
+        .then(|| node.child_by_field_name("value"))
+        .flatten()
+        .filter(|value| value.kind() == "block")
+        .and_then(|value| {
+            let if_expr = single_code_child(value).map(unwrap_expr_stmt)?;
+            (if_expr.kind() == "if_expression")
+                .then(|| if_expr.child_by_field_name("condition"))
+                .flatten()
+                .filter(|cond| {
+                    cond.kind() != "let_condition" && !has_descendant_node(*cond, "let_condition")
+                })?;
+            let consequence = if_expr.child_by_field_name("consequence")?;
+            let alt_block = if_expr
+                .child_by_field_name("alternative")
+                .and_then(first_named_child)
+                .filter(|alt| alt.kind() == "block")?;
+            Some((value, consequence, alt_block))
+        })
+    else {
         return;
     };
-    if pattern.child_by_field_name("condition").is_some()
-        || has_descendant_node(pattern, "or_pattern")
-    {
-        return;
-    }
-    let Some(value) = node.child_by_field_name("value") else {
-        return;
-    };
-    if value.kind() != "block" {
-        return;
-    }
-    let Some(inner) = single_code_child(value) else {
-        return;
-    };
-    let if_expr = unwrap_expr_stmt(inner);
-    if if_expr.kind() != "if_expression" {
-        return;
-    }
-    let Some(cond) = if_expr.child_by_field_name("condition") else {
-        return;
-    };
-    if cond.kind() == "let_condition" || has_descendant_node(cond, "let_condition") {
-        return;
-    }
-    let Some(consequence) = if_expr.child_by_field_name("consequence") else {
-        return;
-    };
-    let Some(else_clause) = if_expr.child_by_field_name("alternative") else {
-        return;
-    };
-    let Some(alt_block) = first_named_child(else_clause) else {
-        return;
-    };
-    if alt_block.kind() != "block" {
-        return;
-    }
     if single_code_child(consequence).is_some()
         && single_code_child(alt_block).is_some()
         && !has_descendant_node(value, "attribute_item")
@@ -171,23 +151,20 @@ fn pattern_is_enum_variant(pattern: Node<'_>, source: &[u8]) -> bool {
 }
 
 fn is_scoped_enum_variant(node: Node<'_>, source: &[u8]) -> bool {
-    if node.kind() != "scoped_identifier" {
-        return false;
-    }
-    let Some(path_node) = node.child_by_field_name("path") else {
-        return false;
-    };
-    let Some(name_node) = node.child_by_field_name("name") else {
-        return false;
-    };
-    let Ok(path_text) = path_node.utf8_text(source) else {
-        return false;
-    };
-    let Ok(variant_text) = name_node.utf8_text(source) else {
-        return false;
-    };
-    let enum_seg = path_text.trim().rsplit("::").next().unwrap_or("");
-    starts_uppercase(enum_seg) && is_variant_name(variant_text.trim())
+    (node.kind() == "scoped_identifier")
+        .then(|| {
+            node.child_by_field_name("path")
+                .and_then(|p| p.utf8_text(source).ok())
+                .zip(
+                    node.child_by_field_name("name")
+                        .and_then(|n| n.utf8_text(source).ok()),
+                )
+        })
+        .flatten()
+        .is_some_and(|(path_text, variant_text)| {
+            let enum_seg = path_text.trim().rsplit("::").next().unwrap_or("");
+            starts_uppercase(enum_seg) && is_variant_name(variant_text.trim())
+        })
 }
 
 fn text_starts_with_enum_variant(text: &str) -> bool {

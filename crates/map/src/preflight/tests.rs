@@ -1,6 +1,5 @@
 use kiban_index::{IndexConfig, WorkspaceIndex, extract_file_entry};
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
 use super::{CacheWarmth, PreflightQuery, render_preflight_text, run_preflight};
 use crate::config::{CollisionConfig, DeclaredBoundaryRule, MapConfig, PreflightConfig};
@@ -80,7 +79,7 @@ fn preflight_spots_clashes_and_observed_boundaries_under_30_ms() {
         report
             .collisions
             .iter()
-            .any(|c| c.name == "atomic_write" && c.fan_in == 1),
+            .any(|c| c.symbol.name == "atomic_write" && c.fan_in == 1),
         "preflight must find existing atomic_write with fan-in"
     );
     assert!(

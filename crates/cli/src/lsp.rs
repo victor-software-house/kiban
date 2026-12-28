@@ -8,17 +8,18 @@ mod workspace;
 
 use std::path::PathBuf;
 
-use kiban_core::error::KibanError;
-use kiban_core::private_io;
+use kiban_core::{error::KibanError, private_io};
 use lsp_server::Connection;
 
 pub use self::convert::edit_plan_to_workspace_edit_json;
-use self::convert::resolve_workspace_root;
-use self::proto::{
-    CodeActionOptions, InitializeParams, SYNC_KIND_FULL, SaveOptions, ServerCapabilities,
-    TextDocumentSyncOptions,
+use self::{
+    convert::resolve_workspace_root,
+    proto::{
+        CodeActionOptions, InitializeParams, SYNC_KIND_FULL, SaveOptions, ServerCapabilities,
+        TextDocumentSyncOptions,
+    },
+    session::LspSession,
 };
-use self::session::LspSession;
 
 /// Options for one `kiban lsp` server run.
 #[derive(Debug, Default, Clone)]
@@ -48,7 +49,7 @@ pub fn run_stdio(options: &LspOptions) -> Result<(), KibanError> {
     result?;
     io_threads
         .join()
-        .map_err(|err| KibanError::Eval(format!("LSP I/O thread failed: {err}")))
+        .map_err(|err| KibanError::operation("LSP I/O thread failed", err))
 }
 
 /// Runs the LSP server loop over any `lsp_server::Connection` (stdio or
@@ -60,12 +61,12 @@ pub fn run_stdio(options: &LspOptions) -> Result<(), KibanError> {
 pub fn serve_connection(connection: &Connection, options: &LspOptions) -> Result<(), KibanError> {
     let capabilities = server_capabilities();
     let encoded_caps = serde_json::to_value(&capabilities)
-        .map_err(|err| KibanError::Eval(format!("failed to encode LSP capabilities: {err}")))?;
+        .map_err(|err| KibanError::serialization("LSP capabilities", err))?;
     let init_value = connection
         .initialize(encoded_caps)
-        .map_err(|err| KibanError::Eval(format!("LSP initialize failed: {err}")))?;
+        .map_err(|err| KibanError::lsp("initialize", err))?;
     let init_params: InitializeParams = serde_json::from_value(init_value)
-        .map_err(|err| KibanError::Eval(format!("invalid LSP InitializeParams: {err}")))?;
+        .map_err(|err| KibanError::parse("LSP InitializeParams", err))?;
 
     let root = resolve_workspace_root(&init_params, options.root_override.as_deref())?;
     let mut session = LspSession::new(

@@ -3,8 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use kiban_core::error::KibanError;
-use kiban_core::plan::Plan;
+use kiban_core::{error::KibanError, plan::Plan};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -52,7 +51,7 @@ impl RefactorConfig {
     ///
     /// # Errors
     ///
-    /// Returns [`KibanError::Plan`] on unknown keys or out-of-range values.
+    /// Returns [`KibanError`] on unknown keys or out-of-range values.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
         let mut cfg = Self::default();
         if let Some(raw) = plan.overrides.get("refactor") {
@@ -65,20 +64,22 @@ impl RefactorConfig {
     ///
     /// # Errors
     ///
-    /// Fails with [`KibanError::Plan`] on unknown keys or bad types.
+    /// Fails with [`KibanError`] on unknown keys or bad types.
     pub fn apply_json_override(&mut self, raw: &Value) -> Result<(), KibanError> {
         let obj = raw
             .as_object()
-            .ok_or_else(|| KibanError::Plan("refactor config must be a table".to_owned()))?;
+            .ok_or_else(|| KibanError::invalid_option("refactor", "config", "must be a table"))?;
         for (key, val) in obj {
             match key.as_str() {
                 "roi_multiplier" => {
                     let mult = val.as_f64().ok_or_else(|| {
-                        KibanError::Plan("refactor.roi_multiplier must be a number".to_owned())
+                        KibanError::invalid_option("refactor", "roi_multiplier", "must be a number")
                     })?;
                     if !mult.is_finite() || mult <= 0.0 {
-                        return Err(KibanError::Plan(
-                            "refactor.roi_multiplier must be > 0".to_owned(),
+                        return Err(KibanError::out_of_range(
+                            "refactor.roi_multiplier",
+                            mult,
+                            "must be finite and > 0",
                         ));
                     }
                     self.roi_multiplier = mult;
@@ -88,18 +89,20 @@ impl RefactorConfig {
                 "min_body_leaves" => self.min_body_leaves = parse_usize(val, key)?,
                 "best_effort" => {
                     self.best_effort = val.as_bool().ok_or_else(|| {
-                        KibanError::Plan("refactor.best_effort must be a boolean".to_owned())
+                        KibanError::invalid_option("refactor", "best_effort", "must be a boolean")
                     })?;
                 }
                 "prune_dead_writes" => {
                     self.prune_dead_writes = val.as_bool().ok_or_else(|| {
-                        KibanError::Plan("refactor.prune_dead_writes must be a boolean".to_owned())
+                        KibanError::invalid_option(
+                            "refactor",
+                            "prune_dead_writes",
+                            "must be a boolean",
+                        )
                     })?;
                 }
                 other => {
-                    return Err(KibanError::Plan(format!(
-                        "unknown refactor config key {other:?}"
-                    )));
+                    return Err(KibanError::unknown_option("refactor", other));
                 }
             }
         }
@@ -109,8 +112,8 @@ impl RefactorConfig {
 
 fn parse_usize(raw: &Value, key: &str) -> Result<usize, KibanError> {
     let n = raw.as_u64().ok_or_else(|| {
-        KibanError::Plan(format!("refactor.{key} must be a non-negative integer"))
+        KibanError::invalid_option("refactor", key, "must be a non-negative integer")
     })?;
     usize::try_from(n)
-        .map_err(|err| KibanError::Plan(format!("refactor.{key} overflows usize: {err}")))
+        .map_err(|err| KibanError::out_of_range(format!("refactor.{key}"), n, err.to_string()))
 }

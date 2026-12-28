@@ -1,20 +1,27 @@
-use std::fmt::Write as _;
-use std::fs;
-use std::io::{self, Error, ErrorKind};
-use std::path::{Component, Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::{self, Error, ErrorKind},
+    path::{Component, Path, PathBuf},
+    process::{Command, ExitCode, Stdio},
+};
 
 use ctl_core::fixture::Suite as FixtureSuite;
-use kiban::core::cache::CacheMode;
-use kiban::core::diagnostic::Diagnostic;
-use kiban::core::error::KibanError;
-use kiban::core::pack::BuiltinPackSource;
-use kiban::core::plan::{Plan, Severity};
-use kiban::engine::checks::Selector;
-use kiban::engine::engine::{CheckOptions, CheckReport, run_check};
-use kiban::engine::files::FileScope;
-use kiban::luau::loader::has_config;
-use kiban::luau::sandbox::evaluate_plan;
+use kiban::{
+    core::{
+        cache::CacheMode,
+        diagnostic::Diagnostic,
+        error::KibanError,
+        pack::BuiltinPackSource,
+        plan::{Plan, Severity},
+    },
+    engine::{
+        checks::Selector,
+        engine::{CheckOptions, CheckReport, run_check},
+        files::FileScope,
+    },
+    luau::{loader::has_config, sandbox::evaluate_plan},
+};
 
 pub(crate) fn fixture_dir(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -183,8 +190,7 @@ impl Scenario {
         rel: impl AsRef<Path>,
         body: impl AsRef<[u8]>,
     ) -> io::Result<PathBuf> {
-        use std::fs::Permissions;
-        use std::os::unix::fs::PermissionsExt;
+        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 
         let target = self.confined(rel.as_ref())?;
         if let Some(parent) = target.parent() {

@@ -2,16 +2,18 @@
 //! `rust/no-contains-chain-assert`).
 
 use globset::GlobSet;
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::{Plan, Severity};
-use kiban_syntax::rust_scope::{has_test_fn_attribute, is_in_rust_test_code};
-use kiban_syntax::{Node, node_span};
+use kiban_core::{
+    diagnostic::Diagnostic,
+    error::KibanError,
+    plan::{Plan, Severity},
+};
+use kiban_syntax::{
+    Node, node_span,
+    rust_scope::{has_test_fn_attribute, is_in_rust_test_code},
+};
 use serde::Deserialize;
 
-use crate::checks::parse_rule_config;
-use crate::files::compile_glob_set;
-use crate::rules::rule_enabled;
+use crate::{checks::parse_rule_config, files::compile_glob_set, rules::rule_enabled};
 
 /// Rule ID flagging direct filesystem setup calls in Rust test functions.
 pub(super) const NO_IMPERATIVE_TEST_FS_RULE: &str = "rust/no-imperative-test-fs";
@@ -77,9 +79,11 @@ pub(super) fn compile_contains_chain_assert(
     let opts: ContainsChainOptions = parse_rule_config(plan, NO_CONTAINS_CHAIN_ASSERT_RULE)?;
     let min_asserts = opts.min_asserts.unwrap_or(DEFAULT_MIN_CONTAINS_ASSERTS);
     if min_asserts == 0 {
-        return Err(KibanError::Plan(format!(
-            "rule {NO_CONTAINS_CHAIN_ASSERT_RULE:?}: min_asserts must be at least 1"
-        )));
+        return Err(KibanError::out_of_range(
+            format!("{NO_CONTAINS_CHAIN_ASSERT_RULE}.min_asserts"),
+            min_asserts,
+            "must be at least 1",
+        ));
     }
     let excluded_globs = compile_fixture_support_globs(&opts.fixture_support_globs)?;
     Ok(Some(ContainsChainConfig {
@@ -107,32 +111,25 @@ pub(super) fn check_no_imperative_test_fs(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if config.excluded_globs.is_match(path) {
-        return;
-    }
-    let Some(callee) = call_callee_path(node, source) else {
-        return;
-    };
-    if !is_imperative_fs_callee(&callee) {
-        return;
-    }
-    if !is_in_rust_test_code(path, node, source) {
-        return;
-    }
-    out.push(Diagnostic {
-        rule_id: NO_IMPERATIVE_TEST_FS_RULE.to_owned(),
-        path: path.to_owned(),
-        span: node_span(node),
-        severity: Severity::Error,
-        message: "Imperative test filesystem setup belongs in a declarative fixture directory or builder"
-            .to_owned(),
-        note: Some(
-            "Put test trees in fixture files under tests/fixtures/ or build them inside a shared test-support fixture module."
+    if !config.excluded_globs.is_match(path)
+        && call_callee_path(node, source).is_some_and(|callee| is_imperative_fs_callee(&callee))
+        && is_in_rust_test_code(path, node, source)
+    {
+        out.push(Diagnostic {
+            rule_id: NO_IMPERATIVE_TEST_FS_RULE.to_owned(),
+            path: path.to_owned(),
+            span: node_span(node),
+            severity: Severity::Error,
+            message: "Imperative test filesystem setup belongs in a declarative fixture directory or builder"
                 .to_owned(),
-        ),
-        fix: None,
-        related: Vec::new(),
-    });
+            note: Some(
+                "Put test trees in fixture files under tests/fixtures/ or build them inside a shared test-support fixture module."
+                    .to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(),
+        });
+    }
 }
 
 pub(super) fn check_no_contains_chain_assert(
@@ -142,15 +139,13 @@ pub(super) fn check_no_contains_chain_assert(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if config.excluded_globs.is_match(path) || !has_test_fn_attribute(node, source) {
-        return;
-    }
-    let Some(body) = node.child_by_field_name("body") else {
+    let Some(body) = (!config.excluded_globs.is_match(path) && has_test_fn_attribute(node, source))
+        .then(|| node.child_by_field_name("body"))
+        .flatten()
+        .filter(|body| body.kind() == "block")
+    else {
         return;
     };
-    if body.kind() != "block" {
-        return;
-    }
 
     let mut count = 0usize;
     let mut cursor = body.walk();
@@ -224,25 +219,23 @@ fn direct_macro_invocation(stmt: Node<'_>) -> Option<Node<'_>> {
 }
 
 fn is_assert_contains_macro(mac: Node<'_>, source: &[u8]) -> bool {
-    let Some(name_node) = mac.child_by_field_name("macro") else {
-        return false;
-    };
-    let Ok(raw_name) = name_node.utf8_text(source) else {
-        return false;
-    };
-    let compact: String = raw_name.chars().filter(|ch| !ch.is_whitespace()).collect();
-    let trimmed = compact.trim_start_matches("::");
-    if !matches!(trimmed, "assert" | "std::assert" | "core::assert") {
+    let is_assert = mac
+        .child_by_field_name("macro")
+        .and_then(|name_node| name_node.utf8_text(source).ok())
+        .is_some_and(|raw_name| {
+            let compact: String = raw_name.chars().filter(|ch| !ch.is_whitespace()).collect();
+            matches!(
+                compact.trim_start_matches("::"),
+                "assert" | "std::assert" | "core::assert"
+            )
+        });
+    if !is_assert {
         return false;
     }
     let mut cursor = mac.walk();
-    let Some(token_tree) = mac
-        .children(&mut cursor)
+    mac.children(&mut cursor)
         .find(|child| child.kind() == "token_tree")
-    else {
-        return false;
-    };
-    token_tree_has_contains_call(token_tree, source)
+        .is_some_and(|token_tree| token_tree_has_contains_call(token_tree, source))
 }
 
 fn token_tree_has_contains_call(tree: Node<'_>, source: &[u8]) -> bool {

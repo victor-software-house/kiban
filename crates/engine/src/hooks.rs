@@ -2,18 +2,22 @@
 
 mod lockfile;
 
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::{Plan, Severity};
+use kiban_core::{
+    diagnostic::Diagnostic,
+    error::KibanError,
+    plan::{Plan, Severity},
+};
 
 pub use self::lockfile::{LockfileCaller, run_hook_lockfile};
-use crate::checks::commit_msg::{
-    CommentHandling, CommitMsgConfig, validate_commit_message_with_mode,
+use crate::checks::{
+    commit_msg::{CommentHandling, CommitMsgConfig, validate_commit_message_with_mode},
+    file_diag,
 };
-use crate::checks::file_diag;
 
 /// Rule ID emitted by `kiban hook head`.
 pub const HOOK_HEAD_RULE: &str = "hooks/head";
@@ -183,7 +187,7 @@ pub fn run_hook_pushed(
                     &format!("--log-opts={log_opts}"),
                 ])
                 .output()
-                .map_err(|err| KibanError::Eval(format!("failed to execute gitleaks: {err}")))?;
+                .map_err(|err| KibanError::subprocess("gitleaks", err))?;
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 let detail = stderr
@@ -273,8 +277,8 @@ pub(super) fn git_stdout(repo_root: &Path, args: &[&str]) -> Result<String, Kiba
 ///
 /// # Errors
 ///
-/// Fails with [`KibanError::Eval`] when spawning `git` fails or `git` exits
-/// with a non-zero status.
+/// Fails with [`KibanError::Subprocess`] when spawning `git` fails or `git`
+/// exits with a non-zero status.
 pub fn git_raw_stdout(repo_root: &Path, args: &[&str]) -> Result<String, KibanError> {
     let mut cmd = Command::new("git");
     cmd.current_dir(repo_root).stdin(Stdio::null()).args(args);
@@ -284,13 +288,13 @@ pub fn git_raw_stdout(repo_root: &Path, args: &[&str]) -> Result<String, KibanEr
 pub(super) fn run_git_command(cmd: &mut Command, label: &str) -> Result<String, KibanError> {
     let output = cmd
         .output()
-        .map_err(|err| KibanError::Eval(format!("failed to run git {label}: {err}")))?;
+        .map_err(|err| KibanError::subprocess(format!("git {label}"), err))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KibanError::Eval(format!(
-            "git {label} failed: {}",
-            stderr.trim()
-        )));
+        return Err(KibanError::subprocess(
+            format!("git {label}"),
+            stderr.trim(),
+        ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

@@ -1,13 +1,11 @@
-use std::fs;
 #[cfg(unix)]
 use std::fs::Permissions;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::{fs, path::Path};
 
 use clap::CommandFactory as _;
-use ctl_core::fixture::Suite;
-use ctl_core::parser;
+use ctl_core::{fixture::Suite, parser};
 
 use super::{
     Cli, GitPresence, WalkBoundaries, WalkPosition, build_app, discover_repo_root, private_io,

@@ -8,9 +8,11 @@ mod tables;
 use std::fmt::Write as _;
 
 pub use self::tables::LUAU_TABLES;
-use crate::assets::LUAU_API_EXAMPLES;
-use crate::diagnostic::OutputFormat;
-use crate::plan::{AuditLevel, Severity, TargetOs};
+use crate::{
+    assets::LUAU_API_EXAMPLES,
+    diagnostic::OutputFormat,
+    plan::{AuditLevel, Severity, TargetOs},
+};
 
 /// One field inside an exported Luau table type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

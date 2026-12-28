@@ -1,9 +1,11 @@
 //! Plane C resource tags (`table:*`, `cache:*`, `http:*`, `queue:*`, `fs:*`,
 //! `effect:*`) and rarity-weighted peer clusters.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 use kiban_core::diagnostic::Span;
 use kiban_index::FileIndexEntry;

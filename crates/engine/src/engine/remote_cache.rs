@@ -1,14 +1,18 @@
 //! Remote BLAKE3 cache backends (`file://` and HTTP via platform `curl`).
 
-use std::collections::BTreeSet;
-use std::io::{Read, Write};
-use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::{fs, process};
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::{Read, Write},
+    path::{Component, Path, PathBuf},
+    process::{self, Command, Stdio},
+};
 
-use kiban_core::cache::{CacheSource, EvalCache, RemoteCache, RemoteCacheConfig, RemoteCacheWrite};
-use kiban_core::error::KibanError;
-use kiban_core::fs_path::percent_decode;
+use kiban_core::{
+    cache::{CacheSource, EvalCache, RemoteCache, RemoteCacheConfig, RemoteCacheWrite},
+    error::KibanError,
+    fs_path::percent_decode,
+};
 use tempfile::NamedTempFile;
 
 use super::{CacheState, CacheTarget, CheckOptions};
@@ -96,19 +100,20 @@ pub(super) fn open_remote_cache(config: &RemoteCacheConfig) -> Option<Box<dyn Re
     if config.signing_key.trim().is_empty() {
         return None;
     }
-    let endpoint = config.endpoint.trim();
-    if endpoint.starts_with("file://") {
-        let root = parse_file_url(endpoint)?;
-        return Some(Box::new(FileRemoteCache { root }));
+    match config.endpoint.trim() {
+        endpoint if endpoint.starts_with("file://") => {
+            let root = parse_file_url(endpoint)?;
+            Some(Box::new(FileRemoteCache { root }))
+        }
+        endpoint if endpoint.starts_with("https://") || endpoint.starts_with("http://") => {
+            Some(Box::new(CurlRemoteCache {
+                base_url: endpoint.trim_end_matches('/').to_owned(),
+                token: config.token.clone(),
+                timeout_ms: config.timeout_ms.max(100),
+            }))
+        }
+        _ => None,
     }
-    if endpoint.starts_with("https://") || endpoint.starts_with("http://") {
-        return Some(Box::new(CurlRemoteCache {
-            base_url: endpoint.trim_end_matches('/').to_owned(),
-            token: config.token.clone(),
-            timeout_ms: config.timeout_ms.max(100),
-        }));
-    }
-    None
 }
 
 fn parse_file_url(endpoint: &str) -> Option<PathBuf> {
@@ -219,8 +224,7 @@ impl CurlRemoteCache {
         let mut file = NamedTempFile::new().ok()?;
         #[cfg(unix)]
         {
-            use std::fs::Permissions;
-            use std::os::unix::fs::PermissionsExt;
+            use std::{fs::Permissions, os::unix::fs::PermissionsExt};
             let _ = file
                 .as_file()
                 .set_permissions(Permissions::from_mode(0o600));

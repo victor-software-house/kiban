@@ -1,14 +1,17 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use indoc::indoc;
 use kiban_index::{IndexConfig, extract_file_entry};
-use kiban_syntax::Parser;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 use rstest::rstest;
 
-use super::imports::{extract_raw_imports, extract_raw_imports_from_source};
-use super::{ModuleGraph, ModuleRole, StubEdgeCache};
+use super::{
+    ModuleGraph, ModuleRole, StubEdgeCache,
+    imports::{extract_raw_imports, extract_raw_imports_from_source},
+};
 
 fn index_entry(lang: Language, path: &str, src: &str) -> kiban_index::FileIndexEntry {
     let mut parser = Parser::new();

@@ -1,12 +1,12 @@
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-use std::process::{self, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::{env, fs};
+use std::{
+    collections::BTreeSet,
+    env, fs,
+    path::{Path, PathBuf},
+    process::{self, Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
+};
 
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::plan::Severity;
+use kiban_core::{diagnostic::Diagnostic, error::KibanError, plan::Severity};
 
 use super::{
     HOOK_LOCKFILE_RULE, git_raw_stdout, git_stdout, is_all_zero_sha, known_remote_commit,
@@ -160,15 +160,12 @@ fn check_tree(
         .canonicalize()
         .map_err(|err| KibanError::io(tree_dir, err))?;
     let root_str = canonical.to_string_lossy();
-    if root_str.contains(':') {
-        return Err(KibanError::Eval(format!(
-            "{root_str} contains ':', which MISE_IGNORED_CONFIG_PATHS splits on"
-        )));
-    }
-    if root_str.contains('\\') {
-        return Err(KibanError::Eval(format!(
-            "{root_str} contains a backslash, which the ignore glob reads as an escape"
-        )));
+    if root_str.contains(':') || root_str.contains('\\') {
+        return Err(KibanError::invalid_setting(
+            "repository path",
+            root_str.as_ref(),
+            "path without ':' or backslash",
+        ));
     }
 
     let ignore_pattern = format!("{}/**/*.local.toml", escape_glob_root(&root_str));
@@ -243,9 +240,11 @@ fn run_lock_for_profile(
             || "the base mise config".to_owned(),
             |name| format!("the {name} profile"),
         );
-        return Err(KibanError::Eval(format!(
-            "lockfile_platforms is empty in {label}; list the platforms in mise.toml"
-        )));
+        return Err(KibanError::invalid_option(
+            label,
+            "lockfile_platforms",
+            "empty; list the platforms in mise.toml",
+        ));
     }
     run_isolated_mise(
         tree_dir,
@@ -284,7 +283,7 @@ fn run_isolated_mise(
     let output = cmd
         .args(args)
         .output()
-        .map_err(|err| KibanError::Eval(format!("failed to execute mise: {err}")))?;
+        .map_err(|err| KibanError::subprocess("mise", err))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -293,10 +292,10 @@ fn run_isolated_mise(
             || "base config".to_owned(),
             |name| format!("profile {name}"),
         );
-        return Err(KibanError::Eval(format!(
-            "mise {} failed in {label}: {detail}",
-            args.join(" ")
-        )));
+        return Err(KibanError::subprocess(
+            format!("mise {} ({label})", args.join(" ")),
+            detail,
+        ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

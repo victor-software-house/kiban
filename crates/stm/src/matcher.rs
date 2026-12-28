@@ -4,10 +4,12 @@
 #[cfg(test)]
 mod tests;
 
-use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
-use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use kiban_core::error::KibanError;
 use kiban_syntax::{Node, Tree};
@@ -16,8 +18,10 @@ use serde::Serialize;
 
 const LUAU_SANDBOX_MEMORY_LIMIT_BYTES: usize = 8 * 1024 * 1024;
 
-use crate::config::{StmConfig, VariadicBounds};
-use crate::template::{CompiledTemplate, PatternNode, is_list_punctuation};
+use crate::{
+    config::{StmConfig, VariadicBounds},
+    template::{CompiledTemplate, PatternNode, is_list_punctuation},
+};
 
 /// Captured span for a single or variadic metavariable.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -295,8 +299,9 @@ fn new_pure_sandbox(timeout_ms: u64) -> Result<(Lua, Rc<Cell<Instant>>), KibanEr
     let timer = Rc::clone(&start);
     lua.set_interrupt(move |_| {
         if timer.get().elapsed() > limit {
-            Err(LuaError::RuntimeError(format!(
-                "stm Luau hook CPU timeout exceeded ({timeout_ms} ms)"
+            Err(LuaError::external(KibanError::operation(
+                "stm Luau hook",
+                format!("CPU timeout exceeded ({timeout_ms} ms)"),
             )))
         } else {
             Ok(VmState::Continue)
@@ -407,26 +412,24 @@ fn match_sequence(
         return false;
     }
 
-    let Some((first_pat, rest_pats)) = patterns.split_first() else {
-        return nodes.is_empty();
-    };
-
-    if let PatternNode::VariadicSlot { name, bounds } = first_pat {
-        return match_variadic_slot(name, *bounds, rest_pats, nodes, source, max_steps, scratch);
+    match patterns.split_first() {
+        None => nodes.is_empty(),
+        Some((first_pat, rest_pats)) => {
+            if let PatternNode::VariadicSlot { name, bounds } = first_pat {
+                match_variadic_slot(name, *bounds, rest_pats, nodes, source, max_steps, scratch)
+            } else {
+                nodes.split_first().is_some_and(|(first_node, rest_nodes)| {
+                    let saved_len = scratch.bindings.len();
+                    let matched = match_node(first_pat, *first_node, source, max_steps, scratch)
+                        && match_sequence(rest_pats, rest_nodes, source, max_steps, scratch);
+                    if !matched {
+                        scratch.bindings.truncate(saved_len);
+                    }
+                    matched
+                })
+            }
+        }
     }
-
-    let Some((first_node, rest_nodes)) = nodes.split_first() else {
-        return false;
-    };
-
-    let saved_len = scratch.bindings.len();
-    if match_node(first_pat, *first_node, source, max_steps, scratch)
-        && match_sequence(rest_pats, rest_nodes, source, max_steps, scratch)
-    {
-        return true;
-    }
-    scratch.bindings.truncate(saved_len);
-    false
 }
 
 fn match_variadic_slot(

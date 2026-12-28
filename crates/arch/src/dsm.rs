@@ -3,14 +3,18 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fmt::Write as _;
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    fmt::Write as _,
+};
 
 use serde::{Deserialize, Serialize};
 
-use crate::contracts::pattern_matches;
-use crate::cycles::kosaraju_scc;
-use crate::graph::{ModuleGraph, ModuleRole};
+use crate::{
+    contracts::pattern_matches,
+    cycles::kosaraju_scc,
+    graph::{ModuleGraph, ModuleRole},
+};
 
 /// Options for matrix depth and focus filters.
 #[derive(Debug, Clone, PartialEq, Eq)]

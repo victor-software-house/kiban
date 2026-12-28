@@ -3,27 +3,28 @@
 pub(crate) mod builders;
 mod policy_builders;
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::time::{Duration, Instant};
-use std::{fs, mem};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    fs, mem,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use blake3::Hasher;
-use kiban_core::error::KibanError;
-use kiban_core::pack::{ExternalPack, PackSource, STRICT_PACKS};
-use kiban_core::plan::{
-    AuditLevel, CheckSpec, ComponentSpec, DisableConfig, IgnoreConfig, IgnoreEntry, OverlaySpec,
-    Plan, ProfileSpec, RepoSettings, RuleSpec, SanityConfig, SizeBudgetOverride,
-    SuppressionsConfig, ToolAdapterSpec,
+use kiban_core::{
+    error::KibanError,
+    pack::{ExternalPack, PackSource},
+    plan::{AuditLevel, Plan, RuleSpec},
 };
 use mlua::{Error as LuaError, Lua, RegistryKey, Value, VmState};
 
-use self::builders::bind_phase1_builders;
-use self::policy_builders::bind_policy_builders;
-use crate::loader::{ConfigSource, discover_config_sources};
-use crate::luaurc::LuauRc;
+use self::{builders::bind_phase1_builders, policy_builders::bind_policy_builders};
+use crate::{
+    loader::{ConfigSource, discover_config_sources},
+    luaurc::LuauRc,
+};
 
 #[cfg(debug_assertions)]
 const PHASE1_CPU_CAP: Duration = Duration::from_millis(100);
@@ -62,42 +63,16 @@ impl PlanBuilder {
         config_digest: String,
         elapsed_micros: u64,
     ) -> (Plan, BTreeMap<String, CheckCallbacks>) {
-        let is_strict = self.repo.strict
-            || self
-                .packs
-                .iter()
-                .any(|pack| STRICT_PACKS.contains(&pack.as_str()));
-        let default_audit = if is_strict { AuditLevel::Error } else { AuditLevel::Warn };
-        let ignore = IgnoreConfig {
-            entries: self.ignore_entries.clone(),
-            on_unused_ignore: self.audit.unused_ignore.unwrap_or(default_audit),
-            on_missing_reason: self.audit.missing_ignore_reason.unwrap_or(default_audit),
-        };
-        let disable_config = DisableConfig {
-            on_unused_disable: self.audit.unused_disable.unwrap_or(default_audit),
-            on_missing_reason: self.audit.missing_disable_reason.unwrap_or(default_audit),
-            ..self.disable_config.clone()
-        };
-        let plan = Plan {
-            sources: sources.into_iter().map(|s| s.display_path).collect(),
-            config_digest,
-            elapsed_micros,
-            repo: self.repo.clone(),
-            size_budget: self.size_budget.clone(),
-            ignore,
-            disable_config,
-            sanity: self.sanity,
-            suppressions: self.suppressions.clone(),
-            packs: self.packs.clone(),
-            disabled: self.disabled.clone(),
-            overrides: self.overrides.clone(),
-            rules: self.rules.clone(),
-            checks: self.checks.clone(),
-            tools: self.tools.clone(),
-            components: self.components.clone(),
-            profiles: self.profiles.clone(),
-            overlays: self.overlays.clone(),
-        };
+        let mut plan = mem::take(&mut self.plan);
+        let default_audit = if plan.is_strict() { AuditLevel::Error } else { AuditLevel::Warn };
+        plan.sources = sources.into_iter().map(|s| s.display_path).collect();
+        plan.config_digest = config_digest;
+        plan.elapsed_micros = elapsed_micros;
+        plan.ignore.on_unused_ignore = self.audit.unused_ignore.unwrap_or(default_audit);
+        plan.ignore.on_missing_reason = self.audit.missing_ignore_reason.unwrap_or(default_audit);
+        plan.disable_config.on_unused_disable = self.audit.unused_disable.unwrap_or(default_audit);
+        plan.disable_config.on_missing_reason =
+            self.audit.missing_disable_reason.unwrap_or(default_audit);
         let callbacks = mem::take(&mut self.check_callbacks);
         (plan, callbacks)
     }
@@ -105,22 +80,8 @@ impl PlanBuilder {
 
 #[derive(Default)]
 pub(super) struct PlanBuilder {
-    pub(super) repo: RepoSettings,
-    pub(super) size_budget: Option<SizeBudgetOverride>,
-    pub(super) ignore_entries: Vec<IgnoreEntry>,
-    pub(super) disable_config: DisableConfig,
+    pub(super) plan: Plan,
     pub(super) audit: AuditLevelOverrides,
-    pub(super) sanity: SanityConfig,
-    pub(super) suppressions: SuppressionsConfig,
-    pub(super) packs: Vec<String>,
-    pub(super) disabled: BTreeSet<String>,
-    pub(super) overrides: BTreeMap<String, serde_json::Value>,
-    pub(super) rules: Vec<RuleSpec>,
-    pub(super) checks: Vec<CheckSpec>,
-    pub(super) tools: Vec<ToolAdapterSpec>,
-    pub(super) components: Vec<ComponentSpec>,
-    pub(super) profiles: BTreeMap<String, ProfileSpec>,
-    pub(super) overlays: BTreeMap<String, OverlaySpec>,
     pub(super) seen_rule_ids: BTreeSet<String>,
     pub(super) seen_check_ids: BTreeSet<String>,
     pub(super) check_callbacks: BTreeMap<String, CheckCallbacks>,
@@ -180,9 +141,9 @@ pub fn evaluate_rule_source(source: &str, display_name: &str) -> Result<Vec<Rule
     let cpu_start = Instant::now();
     lua.set_interrupt(move |_| {
         if cpu_start.elapsed() > PHASE1_CPU_CAP {
-            Err(LuaError::RuntimeError(format!(
-                "Phase 1 CPU budget exceeded ({} ms)",
-                PHASE1_CPU_CAP.as_millis()
+            Err(LuaError::external(KibanError::operation(
+                "Phase 1 CPU budget exceeded",
+                format!("{} ms", PHASE1_CPU_CAP.as_millis()),
             )))
         } else {
             Ok(VmState::Continue)
@@ -193,7 +154,7 @@ pub fn evaluate_rule_source(source: &str, display_name: &str) -> Result<Vec<Rule
     lua.remove_interrupt();
     result.map_err(|err| KibanError::luau(Some(PathBuf::from(display_name)), err.to_string()))?;
 
-    let rules = state.borrow().rules.clone();
+    let rules = mem::take(&mut state.borrow_mut().plan.rules);
     Ok(rules)
 }
 
@@ -238,9 +199,9 @@ pub(crate) fn evaluate_sandbox(
     let cpu_start = Instant::now();
     lua.set_interrupt(move |_| {
         if cpu_start.elapsed() > PHASE1_CPU_CAP {
-            Err(LuaError::RuntimeError(format!(
-                "Phase 1 CPU budget exceeded ({} ms)",
-                PHASE1_CPU_CAP.as_millis()
+            Err(LuaError::external(KibanError::operation(
+                "Phase 1 CPU budget exceeded",
+                format!("{} ms", PHASE1_CPU_CAP.as_millis()),
             )))
         } else {
             Ok(VmState::Continue)
@@ -292,16 +253,14 @@ fn evaluate_referenced_packs(
     loop {
         let next_pack = {
             let built = state.borrow();
-            built.packs.get(index).cloned()
+            built.plan.packs.get(index).cloned()
         };
         let Some(pack) = next_pack else {
             break;
         };
         index += 1;
         if !pack_source.has_pack(&pack) {
-            return Err(KibanError::Plan(format!(
-                "unknown pack {pack:?}; built-in packs start with '@std/' or a known stack name, and external packs load from .kiban/packs, .pm/kiban, $KIBAN_PACKS_DIR, or share/kiban"
-            )));
+            return Err(KibanError::unknown_reference("pack", pack));
         }
         if let Some(ext) = pack_source.external_pack(&pack) {
             if !evaluated.insert(ext.name.clone()) {
@@ -479,9 +438,10 @@ fn bind_require(
             {
                 let mut st = req_ref.borrow_mut();
                 if !st.loading.insert(target.clone()) {
-                    return Err(LuaError::RuntimeError(format!(
-                        "circular require detected: {display_path}"
-                    )));
+                    return Err(LuaError::external(KibanError::UnsafeRequire {
+                        specifier: display_path,
+                        reason: "circular require detected".to_owned(),
+                    }));
                 }
                 st.caller_stack.push(next_frame);
             }
@@ -490,7 +450,7 @@ fn bind_require(
                 let mut st = req_ref.borrow_mut();
                 let _ = st.caller_stack.pop();
                 st.loading.remove(&target);
-                LuaError::RuntimeError(format!("{display_path}: {err}"))
+                LuaError::external(KibanError::io(display_path.as_str(), err))
             })?;
 
             let digest = blake3::hash(source.as_bytes()).to_hex().to_string();

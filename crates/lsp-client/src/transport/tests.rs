@@ -1,9 +1,11 @@
-use std::io::{BufReader, Cursor};
-use std::net::TcpListener;
 #[cfg(unix)]
 use std::os::unix::net::UnixListener;
-use std::thread;
-use std::time::Duration;
+use std::{
+    io::{BufReader, Cursor},
+    net::TcpListener,
+    thread,
+    time::Duration,
+};
 
 use ctl_core::fixture::Suite;
 use indoc::indoc;
@@ -11,13 +13,16 @@ use kiban_core::trust::TrustLevel;
 use serde_json::{Value, json};
 
 use super::{LspConnection, read_framed_json, write_framed_json};
-use crate::config::{
-    CliLspOverride, ExecutionSurface, FeatureMaskOverlay, LspBridgeConfig, ServerOverlay,
-    ServerSpec,
+use crate::{
+    LspBridge,
+    config::{
+        CliLspOverride, ExecutionSurface, FeatureMaskOverlay, LspBridgeConfig, ServerOverlay,
+        ServerSpec,
+    },
+    encoding::OffsetEncoding,
+    has_root_marker,
+    queries::CallDirection,
 };
-use crate::encoding::OffsetEncoding;
-use crate::queries::CallDirection;
-use crate::{LspBridge, has_root_marker};
 
 #[test]
 fn framing_round_trips_content_length_messages() {

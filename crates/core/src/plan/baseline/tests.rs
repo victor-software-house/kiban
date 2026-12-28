@@ -2,8 +2,10 @@ use super::{
     BaselineMatchTier, BaselineRow, ShapeTraits, StructuralBaseline, TiebreakConfig,
     weighted_dice_lcs,
 };
-use crate::diagnostic::{Diagnostic, Span};
-use crate::plan::Severity;
+use crate::{
+    diagnostic::{Diagnostic, Span},
+    plan::Severity,
+};
 
 fn diag(path: &str, line: usize, col: usize) -> Diagnostic {
     Diagnostic {

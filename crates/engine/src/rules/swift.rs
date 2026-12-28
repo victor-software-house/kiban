@@ -3,10 +3,7 @@
 mod strings;
 
 use globset::GlobSet;
-use kiban_core::diagnostic::Diagnostic;
-use kiban_core::error::KibanError;
-use kiban_core::pack::SWIFT_PACKS;
-use kiban_core::plan::Plan;
+use kiban_core::{diagnostic::Diagnostic, error::KibanError, pack::SWIFT_PACKS, plan::Plan};
 use kiban_syntax::Node;
 use serde::Deserialize;
 
@@ -15,8 +12,7 @@ use self::strings::{
     check_no_escaped_quote, check_no_literal_line_join,
 };
 use super::{RuleSwitch, pack_enabled, push_error_diag, rule_enabled, switch_for};
-use crate::checks::parse_rule_config;
-use crate::files::compile_glob_set;
+use crate::{checks::parse_rule_config, files::compile_glob_set};
 
 const DEFAULT_SWIFT_MAX_EMBEDDED_LINES: usize = 20;
 
@@ -216,22 +212,21 @@ fn check_if_else_enum_chain(path: &str, node: Node<'_>, source: &[u8], out: &mut
 }
 
 fn enum_eq_lhs<'a>(if_node: Node<'_>, source: &'a [u8]) -> Option<&'a str> {
-    let cond = if_node.child_by_field_name("condition")?;
-    if cond.kind() != "equality_expression" {
-        return None;
-    }
-    if cond.child_by_field_name("op")?.utf8_text(source).ok() != Some("==") {
-        return None;
-    }
-    let rhs = cond.child_by_field_name("rhs")?;
-    if rhs.kind() != "prefix_expression"
-        || rhs
-            .child_by_field_name("operation")
-            .and_then(|o| o.utf8_text(source).ok())
-            != Some(".")
-    {
-        return None;
-    }
+    let cond = if_node
+        .child_by_field_name("condition")
+        .filter(|c| c.kind() == "equality_expression")
+        .filter(|c| {
+            c.child_by_field_name("op")
+                .and_then(|o| o.utf8_text(source).ok())
+                == Some("==")
+        })?;
+    cond.child_by_field_name("rhs").filter(|rhs| {
+        rhs.kind() == "prefix_expression"
+            && rhs
+                .child_by_field_name("operation")
+                .and_then(|o| o.utf8_text(source).ok())
+                == Some(".")
+    })?;
     cond.child_by_field_name("lhs")?.utf8_text(source).ok()
 }
 
@@ -296,16 +291,12 @@ fn check_placeholder_name(
     allow: &[String],
     out: &mut Vec<Diagnostic>,
 ) {
-    if !is_declared_swift_name(node, source) {
-        return;
-    }
-    let Ok(name) = node.utf8_text(source) else {
-        return;
-    };
-    if PLACEHOLDER_EXEMPT.contains(&name) || allow.iter().any(|a| a == name) {
-        return;
-    }
-    if has_placeholder_word(name) {
+    if is_declared_swift_name(node, source)
+        && let Ok(name) = node.utf8_text(source)
+        && !PLACEHOLDER_EXEMPT.contains(&name)
+        && !allow.iter().any(|a| a == name)
+        && has_placeholder_word(name)
+    {
         push_error_diag(
             path,
             node,
@@ -391,34 +382,31 @@ fn has_placeholder_word(name: &str) -> bool {
 }
 
 fn check_switch_case_if_else(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    if direct_child_with_node_name(node, "switch_pattern").is_none() {
-        return;
-    }
     let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        if matches!(child.utf8_text(source).ok(), Some("where" | ",")) {
-            return;
-        }
-    }
-    let Some(stmts) = direct_child_with_node_name(node, "statements") else {
+    let has_guard_or_multi = node
+        .children(&mut cursor)
+        .any(|child| matches!(child.utf8_text(source).ok(), Some("where" | ",")));
+    let Some(only) = (direct_child_with_node_name(node, "switch_pattern").is_some()
+        && !has_guard_or_multi)
+        .then(|| direct_child_with_node_name(node, "statements"))
+        .flatten()
+        .and_then(|stmts| {
+            let mut st_cursor = stmts.walk();
+            let mut meaningful = stmts
+                .named_children(&mut st_cursor)
+                .filter(|n| !matches!(n.kind(), "comment" | "multiline_comment"));
+            let first = meaningful.next()?;
+            meaningful.next().is_none().then_some(first)
+        })
+        .filter(|only| only.kind() == "if_statement")
+    else {
         return;
     };
-    let mut st_cursor = stmts.walk();
-    let meaningful: Vec<Node<'_>> = stmts
-        .named_children(&mut st_cursor)
-        .filter(|n| !matches!(n.kind(), "comment" | "multiline_comment"))
-        .collect();
-    let [only] = meaningful.as_slice() else {
-        return;
-    };
-    if only.kind() != "if_statement" {
-        return;
-    }
     let mut if_cursor = only.walk();
     let has_else = only
         .children(&mut if_cursor)
         .any(|c| c.utf8_text(source).ok() == Some("else"));
-    let has_else_if = direct_child_with_node_name(*only, "if_statement").is_some();
+    let has_else_if = direct_child_with_node_name(only, "if_statement").is_some();
     let has_binding = only
         .child_by_field_name("condition")
         .is_some_and(|c| c.kind() == "value_binding_pattern");
