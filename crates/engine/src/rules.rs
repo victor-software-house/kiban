@@ -49,7 +49,10 @@ use self::{
         collect_tree_node_ids, evaluate_rules_bucketed,
     },
 };
-use crate::{checks::Selector, files::compile_glob_set};
+use crate::{
+    checks::{Selector, normalize_id},
+    files::compile_glob_set,
+};
 
 /// Active native rules compiled from a [`Plan`].
 #[derive(Debug)]
@@ -104,7 +107,7 @@ impl CompiledRules {
                     .iter()
                     .filter_map(|item| item.as_str().map(str::to_owned))
                     .collect();
-                (!entries.is_empty()).then(|| (rule_id.clone(), entries))
+                (!entries.is_empty()).then(|| (normalize_id(rule_id), entries))
             })
             .collect();
 

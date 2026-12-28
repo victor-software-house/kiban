@@ -1,8 +1,11 @@
 mod cargo_comments;
 mod control_flow;
 mod declarative_tests;
+mod hygiene;
 mod includes;
+mod ladders;
 mod parity;
+mod projection;
 mod regex_quality;
 mod serde_buffering;
 mod test_loops;
@@ -31,13 +34,16 @@ use self::{
         ContainsChainConfig, ImperativeTestFsConfig, check_no_contains_chain_assert,
         check_no_imperative_test_fs, compile_contains_chain_assert, compile_imperative_test_fs,
     },
+    hygiene::HygieneRules,
     includes::{check_concat_manifest_dir, check_include_parent_path, check_include_placement},
+    ladders::LadderRules,
     parity::{
         check_no_chained_unwrap, check_no_discarded_test_error, check_no_literal_line_join_binary,
         check_no_literal_line_join_call, check_no_raw_manifest_dir_in_it,
         check_no_raw_manifest_dir_in_tests, check_no_stuttering_call, check_no_tuple_clone_fanout,
         compile_fixture_support_rule,
     },
+    projection::ProjectionRules,
     regex_quality::check_regex_quality,
     serde_buffering::check_serde_buffered_input,
     test_loops::{
@@ -95,6 +101,9 @@ pub(super) struct RustRules {
     no_stuttering_call: RuleSwitch,
     no_test_case_loop: Option<GlobSet>,
     no_tuple_clone_fanout: RuleSwitch,
+    hygiene: HygieneRules,
+    ladders: LadderRules,
+    projection: ProjectionRules,
 }
 
 impl RustRules {
@@ -134,6 +143,9 @@ impl RustRules {
         let no_raw_manifest_dir_in_tests =
             compile_fixture_support_rule(plan, "rust/no-raw-manifest-dir-in-tests")?;
         let no_test_case_loop = compile_fixture_support_rule(plan, "rust/no-test-case-loop")?;
+        let hygiene = HygieneRules::from_plan(plan)?;
+        let ladders = LadderRules::from_plan(plan)?;
+        let projection = ProjectionRules::from_plan(plan)?;
 
         Ok(Self {
             no_escaped_quote: switch_for(plan, "rust/no-escaped-quote"),
@@ -164,6 +176,9 @@ impl RustRules {
             no_stuttering_call: switch_for(plan, "rust/no-stuttering-call"),
             no_test_case_loop,
             no_tuple_clone_fanout: switch_for(plan, "rust/no-tuple-clone-fanout"),
+            hygiene,
+            ladders,
+            projection,
         })
     }
 
@@ -193,6 +208,9 @@ impl RustRules {
             || matches!(self.no_stuttering_call, RuleSwitch::On)
             || self.no_test_case_loop.is_some()
             || matches!(self.no_tuple_clone_fanout, RuleSwitch::On)
+            || self.hygiene.is_active()
+            || self.ladders.is_active()
+            || self.projection.is_active()
     }
 
     pub(super) fn check_node(
@@ -202,6 +220,9 @@ impl RustRules {
         source: &[u8],
         out: &mut Vec<Diagnostic>,
     ) {
+        self.hygiene.check_node(path, node, source, out);
+        self.ladders.check_node(path, node, source, out);
+        self.projection.check_node(path, node, source, out);
         match node.kind() {
             "string_literal" | "raw_string_literal" => {
                 self.check_string_literal(path, node, source, out);
@@ -354,6 +375,9 @@ impl RustRules {
             no_stuttering_call: RuleSwitch::Off,
             no_test_case_loop: None,
             no_tuple_clone_fanout: RuleSwitch::Off,
+            hygiene: HygieneRules::disabled(),
+            ladders: LadderRules::disabled(),
+            projection: ProjectionRules::disabled(),
         }
     }
 

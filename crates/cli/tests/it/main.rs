@@ -21,6 +21,7 @@ mod mise_and_specs;
 mod parity_coverage;
 mod plan;
 mod refactor_mcp_and_authoring;
+mod rust_hygiene_parity;
 mod rust_structure;
 mod schema_ssot;
 mod size_budget;
