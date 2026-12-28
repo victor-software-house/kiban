@@ -39,6 +39,14 @@ pub(crate) fn repo_root() -> Option<PathBuf> {
     manifest_dir.parent()?.parent().map(Path::to_path_buf)
 }
 
+pub(crate) const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+
+pub(crate) fn kiban_cmd() -> Command {
+    let mut cmd = Command::new(KIBAN_BIN);
+    cmd.env_remove("GITHUB_ACTIONS").stdin(Stdio::null());
+    cmd
+}
+
 pub(crate) fn run_kiban_bin(args: &[&str]) -> (ExitCode, String, String) {
     run_kiban_exec(None, args, &[])
 }
@@ -63,19 +71,14 @@ fn run_kiban_exec(
     args: &[&str],
     envs: &[(&str, &str)],
 ) -> (ExitCode, String, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_kiban"));
+    let mut cmd = kiban_cmd();
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
     for (key, val) in envs {
         cmd.env(key, val);
     }
-    let output = cmd
-        .args(args)
-        .env_remove("GITHUB_ACTIONS")
-        .stdin(Stdio::null())
-        .output()
-        .expect("spawn kiban binary");
+    let output = cmd.args(args).output().expect("spawn kiban binary");
     let raw_code = output.status.code().unwrap_or(1);
     let code = ExitCode::from(u8::try_from(raw_code).unwrap_or(1));
     (

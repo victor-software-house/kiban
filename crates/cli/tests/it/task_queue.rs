@@ -1,7 +1,7 @@
 use std::{
     io::{self, Error, Write as _},
     path::Path,
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
 };
 
 use indoc::indoc;
@@ -10,7 +10,7 @@ use rstest::rstest;
 use serde_json::{Value, json};
 
 use crate::common::{
-    Suite,
+    Suite, kiban_cmd,
     lsp::{LspTestClient, file_uri},
     repo_filtered_settings, run_kiban_bin, run_kiban_bin_with_env,
 };
@@ -18,10 +18,9 @@ use crate::common::{
 fn run_mcp_kiban_check(repo_root: &Path, xdg_state: &Path) -> io::Result<Vec<Value>> {
     let dir_str = repo_root.display().to_string();
     let state_str = xdg_state.display().to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_kiban"))
+    let mut child = kiban_cmd()
         .args(["mcp", "--dir", &dir_str, "--tools", "*"])
         .env("XDG_STATE_HOME", &state_str)
-        .env_remove("GITHUB_ACTIONS")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

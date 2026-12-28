@@ -2,7 +2,7 @@
 
 #[cfg(unix)]
 use std::io;
-use std::{path::Path, process::Command};
+use std::path::Path;
 
 use indoc::indoc;
 use kiban::{
@@ -26,7 +26,7 @@ use serde_json::json;
 
 #[cfg(unix)]
 use crate::common::Scenario;
-use crate::common::Suite;
+use crate::common::{Suite, kiban_cmd};
 
 #[rstest]
 #[case::rust(Language::Rust, "rust", "rs", "a.rs")]
@@ -612,7 +612,7 @@ fn rust_subprocess_checks_handle_pass_fail_and_missing_configs(
     let path_env = format!("{}:/usr/bin:/bin", bin_dir.display());
     let dir_str = sc.path().display().to_string();
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_kiban"));
+    let mut cmd = kiban_cmd();
     cmd.env("PATH", &path_env)
         .env_remove("VERCTL_CONFIG")
         .args(["check", "--dir", &dir_str, "--no-cache", "--format", "json"])

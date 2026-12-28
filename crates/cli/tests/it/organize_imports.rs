@@ -4,7 +4,7 @@
 use std::{
     fs,
     io::{self, Error as IoError},
-    process::{Command, ExitCode},
+    process::ExitCode,
 };
 
 use indoc::indoc;
@@ -12,9 +12,7 @@ use insta::assert_snapshot;
 use rstest::{Context, rstest};
 use serde_json::{Value, json};
 
-use crate::common::{Suite, case_settings, lsp::LspTestClient, run_kiban_bin};
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+use crate::common::{Suite, case_settings, kiban_cmd, lsp::LspTestClient, run_kiban_bin};
 
 fn apply_lsp_text_edits(source: &str, edits: &[Value]) -> io::Result<String> {
     let mut line_starts = vec![0usize];
@@ -252,7 +250,7 @@ fn cli_flag_overrides_env_and_luau_import_sort_order() {
 
     // Env overrides Luau (`KIBAN_IMPORT_SORT=lex_sensitive`), while explicit
     // CLI flag (`--import-sort natural`) wins over both env and Luau.
-    let env_only = Command::new(KIBAN_BIN)
+    let env_only = kiban_cmd()
         .env("KIBAN_IMPORT_SORT", "lex_sensitive")
         .args(["fix", "--dir", &root_str, "--dry-run", "--json"])
         .output()
@@ -271,7 +269,7 @@ fn cli_flag_overrides_env_and_luau_import_sort_order() {
         "lex_sensitive orders mod10 before mod2"
     );
 
-    let flag_wins = Command::new(KIBAN_BIN)
+    let flag_wins = kiban_cmd()
         .env("KIBAN_IMPORT_SORT", "lex_sensitive")
         .args([
             "fix",

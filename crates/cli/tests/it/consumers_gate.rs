@@ -6,9 +6,7 @@ use std::{
 
 use indoc::indoc;
 
-use crate::common::{Suite, repo_root};
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
+use crate::common::{KIBAN_BIN, Suite, repo_root};
 
 fn run_consumers_gate(
     root: &Path,

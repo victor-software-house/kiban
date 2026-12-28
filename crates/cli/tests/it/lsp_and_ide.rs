@@ -8,11 +8,9 @@ use indoc::indoc;
 use serde_json::{Value, json};
 
 use crate::common::{
-    Scenario, Suite,
+    Scenario, Suite, kiban_cmd,
     lsp::{LspTestClient, file_uri},
 };
-
-const KIBAN_BIN: &str = env!("CARGO_BIN_EXE_kiban");
 
 struct EnvSandbox {
     cache: PathBuf,
@@ -93,7 +91,7 @@ impl EnvSandbox {
 }
 
 fn run_kiban(sandbox: &EnvSandbox, args: &[&str]) -> io::Result<Output> {
-    let mut cmd = Command::new(KIBAN_BIN);
+    let mut cmd = kiban_cmd();
     cmd.args(args);
     sandbox.apply(&mut cmd);
     cmd.output()

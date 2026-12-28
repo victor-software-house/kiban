@@ -13,6 +13,7 @@ use kiban_core::{
     plan::{Plan, Severity},
 };
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use crate::files::DiscoveredFile;
 
@@ -246,7 +247,7 @@ pub fn evaluate_native_checks(
 
 /// Looks up a rule override under either `ns/name` or `ns:name`.
 #[must_use]
-pub fn lookup_override<'a>(plan: &'a Plan, rule_id: &str) -> Option<&'a serde_json::Value> {
+pub fn lookup_override<'a>(plan: &'a Plan, rule_id: &str) -> Option<&'a Value> {
     if let Some(val) = plan.overrides.get(rule_id) {
         return Some(val);
     }

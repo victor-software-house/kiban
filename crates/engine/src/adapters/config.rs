@@ -200,11 +200,9 @@ fn merge_json(target: &mut Value, patch: &Value) {
     match (target, patch) {
         (Value::Object(dst), Value::Object(src)) => {
             for (key, val) in src {
-                if let Some(existing) = dst.get_mut(key) {
-                    merge_json(existing, val);
-                } else {
-                    dst.insert(key.clone(), val.clone());
-                }
+                dst.entry(key.clone())
+                    .and_modify(|existing| merge_json(existing, val))
+                    .or_insert_with(|| val.clone());
             }
         }
         (dst, src) => *dst = src.clone(),

@@ -41,8 +41,8 @@ pub fn command(repo_root: &Path) -> Command {
 ///
 /// # Errors
 ///
-/// Returns [`KibanError::Subprocess`] when spawning fails or `git` exits
-/// non-zero.
+/// Returns [`KibanError::Subprocess`] when spawning fails, `git` exits
+/// non-zero, or stdout contains invalid UTF-8 bytes.
 pub fn run_command(cmd: &mut Command, label: &str) -> Result<String, KibanError> {
     let output = cmd
         .output()
@@ -57,7 +57,8 @@ pub fn run_command(cmd: &mut Command, label: &str) -> Result<String, KibanError>
         };
         return Err(KibanError::subprocess(format!("git {label}"), reason));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    String::from_utf8(output.stdout)
+        .map_err(|err| KibanError::subprocess(format!("git {label}"), err))
 }
 
 /// Runs `git` in `repo_root` with `args` and returns raw UTF-8 stdout.

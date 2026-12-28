@@ -22,7 +22,9 @@ use kiban::{
 };
 use rstest::rstest;
 
-use crate::common::{Suite, check_dir_with_selectors, render_diagnostics, run_kiban_bin};
+use crate::common::{
+    Suite, check_dir_with_selectors, kiban_cmd, render_diagnostics, run_kiban_bin,
+};
 
 fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
     let out = Command::new("git")
@@ -85,7 +87,7 @@ fn write_stub_mise(bin_dir: &Path) -> io::Result<()> {
 }
 
 fn run_lockfile_pre_push(repo_dir: &Path, test_path: &str, stdin_line: &str) -> io::Result<Output> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_kiban"))
+    let mut child = kiban_cmd()
         .args(["hook", "lockfile", "--pre-push", "--dir"])
         .arg(repo_dir)
         .env("PATH", test_path)

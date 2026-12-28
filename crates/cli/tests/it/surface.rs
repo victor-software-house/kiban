@@ -4,10 +4,12 @@
 use ctl_core::fixture::{SurfaceRunner, surface_snapshot_tests};
 use kiban::cli::build_app;
 
+use crate::common::KIBAN_BIN;
+
 surface_snapshot_tests! {
     app: build_app(),
     runner: SurfaceRunner::builder()
-        .binary(env!("CARGO_BIN_EXE_kiban"))
+        .binary(KIBAN_BIN)
         .redact_version(env!("CARGO_PKG_VERSION"))
         .build(),
 }
