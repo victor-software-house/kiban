@@ -1,5 +1,5 @@
 ---
-"kiban": minor
+"kiban": patch
 ---
 
 Add offline `index.scip`, lookup table, and compiler JSON log reading.

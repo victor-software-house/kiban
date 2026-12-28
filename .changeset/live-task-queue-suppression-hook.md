@@ -1,5 +1,5 @@
 ---
-"kiban": minor
+"kiban": patch
 ---
 
 Check suppression `task` links in root ignores, nested `.kibanignore` files, and inline `kiban-disable` lines.

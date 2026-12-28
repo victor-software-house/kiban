@@ -1,5 +1,5 @@
 ---
-"kiban": minor
+"kiban": patch
 ---
 
 Add `kiban refactor extract-file` and lazy `kiban lsp` move actions.

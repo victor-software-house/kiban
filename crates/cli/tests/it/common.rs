@@ -44,6 +44,7 @@ pub(crate) fn repo_root() -> Option<PathBuf> {
 pub(crate) fn run_kiban_bin(args: &[&str]) -> (ExitCode, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_kiban"))
         .args(args)
+        .env_remove("GITHUB_ACTIONS")
         .stdin(Stdio::null())
         .output()
         .expect("spawn kiban binary");
@@ -64,6 +65,7 @@ pub(crate) fn run_kiban_bin_in(cwd: &Path, args: &[&str]) -> (ExitCode, String, 
     let output = Command::new(env!("CARGO_BIN_EXE_kiban"))
         .current_dir(cwd)
         .args(args)
+        .env_remove("GITHUB_ACTIONS")
         .stdin(Stdio::null())
         .output()
         .expect("spawn kiban binary");
