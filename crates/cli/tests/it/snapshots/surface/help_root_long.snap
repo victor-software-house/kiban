@@ -41,39 +41,22 @@ Commands
 └────────────┴─────────────────────────────────────────────────────────────────┘
 
 Output
-┌────┬────────────┬──────────────────────────────────────────┬─────────────────┐
-│ -f ┆ --format   ┆ [json|terminal|markdown|github|ai|sarif] ┆ Output          │
-│    ┆            ┆                                          ┆ representation  │
-│    ┆            ┆                                          ┆ [env:           │
-│    ┆            ┆                                          ┆ KIBAN_FORMAT]   │
-│ -c ┆ --color    ┆ [auto|always|never]                      ┆ Pretty-output   │
-│    ┆            ┆                                          ┆ colour policy.  │
-│    ┆            ┆                                          ┆ JSON never      │
-│    ┆            ┆                                          ┆ contains ANSI   │
-│    ┆            ┆                                          ┆ [default: auto] │
-│    ┆            ┆                                          ┆ [env:           │
-│    ┆            ┆                                          ┆ KIBAN_COLOR]    │
-│    ┆ --no-color ┆                                          ┆ Force           │
-│    ┆            ┆                                          ┆ colourless      │
-│    ┆            ┆                                          ┆ pretty output.  │
-│    ┆            ┆                                          ┆ Wins over       │
-│    ┆            ┆                                          ┆ `--color`       │
-│ -q ┆ --quiet    ┆                                          ┆ Suppress        │
-│    ┆            ┆                                          ┆ successful      │
-│    ┆            ┆                                          ┆ pretty output   │
-│    ┆            ┆                                          ┆ [env:           │
-│    ┆            ┆                                          ┆ KIBAN_QUIET]    │
-│    ┆ --stream   ┆                                          ┆ Write each      │
-│    ┆            ┆                                          ┆ record when the │
-│    ┆            ┆                                          ┆ command         │
-│    ┆            ┆                                          ┆ produces it     │
-│    ┆            ┆                                          ┆ [env:           │
-│    ┆            ┆                                          ┆ KIBAN_STREAM]   │
-│    ┆ --json     ┆                                          ┆ Shorthand for   │
-│    ┆            ┆                                          ┆ `--format json` │
-│    ┆            ┆                                          ┆ [env:           │
-│    ┆            ┆                                          ┆ KIBAN_JSON]     │
-└────┴────────────┴──────────────────────────────────────────┴─────────────────┘
+┌────┬────────────┬─────────────────────┬────────────────────────────────────┐
+│ -f ┆ --format   ┆ [json|terminal|     ┆ Output representation [env:        │
+│    ┆            ┆ markdown|github|ai| ┆ KIBAN_FORMAT]                      │
+│    ┆            ┆ sarif]              ┆                                    │
+│ -c ┆ --color    ┆ [auto|always|never] ┆ Pretty-output colour policy. JSON  │
+│    ┆            ┆                     ┆ never contains ANSI [default:      │
+│    ┆            ┆                     ┆ auto] [env: KIBAN_COLOR]           │
+│    ┆ --no-color ┆                     ┆ Force colourless pretty output.    │
+│    ┆            ┆                     ┆ Wins over `--color`                │
+│ -q ┆ --quiet    ┆                     ┆ Suppress successful pretty output  │
+│    ┆            ┆                     ┆ [env: KIBAN_QUIET]                 │
+│    ┆ --stream   ┆                     ┆ Write each record when the command │
+│    ┆            ┆                     ┆ produces it [env: KIBAN_STREAM]    │
+│    ┆ --json     ┆                     ┆ Shorthand for `--format json`      │
+│    ┆            ┆                     ┆ [env: KIBAN_JSON]                  │
+└────┴────────────┴─────────────────────┴────────────────────────────────────┘
 
 Input
 ┌──┬────────────────┬────────┬────────────────────────────────────────────────┐
@@ -95,55 +78,53 @@ Help
 └────┴────────┴──┴──────────────────────────────────────┘
 
 Examples
-┌───────────────────────────────────────┬──────────────────────────────────────┐
-│ Task                                  ┆ Command                              │
-╞═══════════════════════════════════════╪══════════════════════════════════════╡
-│ Inspect active configuration and      ┆ kiban plan --profile pre-push        │
-│ required tools                        ┆ --tools --json                       │
-│ Evaluate active rules and Luau checks ┆ kiban check --format json            │
-│ as JSON                               ┆                                      │
-│ Run check with root ignore rules      ┆ kiban check --no-nested-ignore       │
-│ only, skipping nested ignore files    ┆                                      │
-│ Ingest offline SCIP and compiler JSON ┆ kiban check --scip index.scip        │
-│ logs with SARIF output                ┆ --compiler-json                      │
-│                                       ┆ cargo:target/check.json --format     │
-│                                       ┆ sarif                                │
-│ Validate suppression task links       ┆ kiban check --task-queue             │
-│ against a local task manifest         ┆ --task-source tasks.yaml             │
-│ Seed or prune count-ratchet           ┆ kiban check --suppress-all && kiban  │
-│ suppressions                          ┆ check --prune-suppressions           │
-│ Gate new findings against a git ref   ┆ kiban check --baseline-from-ref      │
-│                                       ┆ origin/main                          │
-│ Run bounded git co-change and         ┆ kiban check --changed --co-change    │
-│ migration guards in strict CI         ┆ --migration-guard --require-evidence │
-│ Render a token-capped workspace map   ┆ kiban map --tokens 1024 --json       │
-│ with utility hotspots                 ┆                                      │
-│ Run a pre-write clash, clone,         ┆ kiban preflight --target             │
-│ boundary, and blast-radius gate       ┆ crates/engine/src/new.rs --name      │
-│                                       ┆ atomic_write_file --json             │
-│ Search or preview syntax template     ┆ kiban rewrite --lang rust --pattern  │
-│ rewrites with safe auto-parens        ┆ 'double($X)' --replace '$X * 2'      │
-│                                       ┆ --dry-run                            │
-│ Preview anti-unification helper       ┆ kiban refactor --dry-run             │
-│ extractions or template refactors     ┆                                      │
-│ Move top-level items into a new or    ┆ kiban refactor extract-file --source │
-│ existing file with import splitting   ┆ src/lib.rs --symbol parse_header     │
-│                                       ┆ --target src/header.rs               │
-│ Dump a concrete syntax tree or test a ┆ kiban ast src/lib.rs --lang rust &&  │
-│ Luau rule in the sandbox              ┆ kiban test-rule                      │
-│                                       ┆ .kiban/checks/rule.luau --inline     │
-│                                       ┆ 'db.query(x)'                        │
-│ Print Luau API type definitions with  ┆ kiban luau-api --examples            │
-│ runnable examples                     ┆                                      │
-│ Preview style-preserving import       ┆ kiban fix --organize-imports         │
-│ organization diffs                    ┆ --dry-run                            │
-│ Apply safe autofixes across changed   ┆ kiban fix --changed                  │
-│ files                                 ┆                                      │
-│ Regenerate merged Luau type           ┆ kiban ide setup --json               │
-│ declarations and JSON Schema          ┆                                      │
-│ Check a stripped release binary       ┆ kiban check-size                     │
-│ against size caps                     ┆ target/release/kiban --json          │
-└───────────────────────────────────────┴──────────────────────────────────────┘
+┌────────────────────────────────────┬─────────────────────────────────────────┐
+│ Task                               ┆ Command                                 │
+╞════════════════════════════════════╪═════════════════════════════════════════╡
+│ Inspect active configuration and   ┆ kiban plan --profile pre-push --tools   │
+│ required tools                     ┆ --json                                  │
+│ Evaluate active rules and Luau     ┆ kiban check --format json               │
+│ checks as JSON                     ┆                                         │
+│ Run check with root ignore rules   ┆ kiban check --no-nested-ignore          │
+│ only, skipping nested ignore files ┆                                         │
+│ Ingest offline SCIP and compiler   ┆ kiban check --scip index.scip           │
+│ JSON logs with SARIF output        ┆ --compiler-json cargo:target/check.json │
+│                                    ┆ --format sarif                          │
+│ Validate suppression task links    ┆ kiban check --task-queue --task-source  │
+│ against a local task manifest      ┆ tasks.yaml                              │
+│ Seed or prune count-ratchet        ┆ kiban check --suppress-all && kiban     │
+│ suppressions                       ┆ check --prune-suppressions              │
+│ Gate new findings against a git    ┆ kiban check --baseline-from-ref         │
+│ ref                                ┆ origin/main                             │
+│ Run bounded git co-change and      ┆ kiban check --changed --co-change       │
+│ migration guards in strict CI      ┆ --migration-guard --require-evidence    │
+│ Render a token-capped workspace    ┆ kiban map --tokens 1024 --json          │
+│ map with utility hotspots          ┆                                         │
+│ Run a pre-write clash, clone,      ┆ kiban preflight --target                │
+│ boundary, and blast-radius gate    ┆ crates/engine/src/new.rs --name         │
+│                                    ┆ atomic_write_file --json                │
+│ Search or preview syntax template  ┆ kiban rewrite --lang rust --pattern     │
+│ rewrites with safe auto-parens     ┆ 'double($X)' --replace '$X * 2'         │
+│                                    ┆ --dry-run                               │
+│ Preview anti-unification helper    ┆ kiban refactor --dry-run                │
+│ extractions or template refactors  ┆                                         │
+│ Move top-level items into a new or ┆ kiban refactor extract-file --source    │
+│ existing file with import          ┆ src/lib.rs --symbol parse_header        │
+│ splitting                          ┆ --target src/header.rs                  │
+│ Dump a concrete syntax tree or     ┆ kiban ast src/lib.rs --lang rust &&     │
+│ test a Luau rule in the sandbox    ┆ kiban test-rule .kiban/checks/rule.luau │
+│                                    ┆ --inline 'db.query(x)'                  │
+│ Print Luau API type definitions    ┆ kiban luau-api --examples               │
+│ with runnable examples             ┆                                         │
+│ Preview style-preserving import    ┆ kiban fix --organize-imports --dry-run  │
+│ organization diffs                 ┆                                         │
+│ Apply safe autofixes across        ┆ kiban fix --changed                     │
+│ changed files                      ┆                                         │
+│ Regenerate merged Luau type        ┆ kiban ide setup --json                  │
+│ declarations and JSON Schema       ┆                                         │
+│ Check a stripped release binary    ┆ kiban check-size target/release/kiban   │
+│ against size caps                  ┆ --json                                  │
+└────────────────────────────────────┴─────────────────────────────────────────┘
 
 Agent
 Are you an AI agent? SKIP if a kiban skill is already in your context.
