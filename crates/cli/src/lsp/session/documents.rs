@@ -42,7 +42,7 @@ impl LspSession {
             {
                 continue;
             }
-            let policy = if self.pool.indexed_source(&doc.rel_path).is_some()
+            let policy = if self.pool.index().get_by_path(&doc.rel_path).is_some()
                 && self.lsp_policy.skip_peers_on_syntax_error
             {
                 SyntaxErrorPolicy::SkipPeers
