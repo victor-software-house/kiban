@@ -1,0 +1,319 @@
+{
+	"name": "kiban-vscode",
+	"displayName": "Kiban",
+	"description": "Visual duplicate inspection, architecture boundaries, intent drift, and refactoring backed by kiban lsp.",
+	"version": "0.1.0-rc.10",
+	"publisher": "victor-software-house",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/victor-software-house/kiban.git",
+		"directory": "editors/vscode"
+	},
+	"bugs": {
+		"url": "https://github.com/victor-software-house/kiban/issues"
+	},
+	"homepage": "https://github.com/victor-software-house/kiban",
+	"engines": {
+		"vscode": "^1.96.0"
+	},
+	"categories": [
+		"Linters",
+		"Programming Languages",
+		"Visualization"
+	],
+	"keywords": [
+		"kiban",
+		"duplicates",
+		"architecture",
+		"dsm",
+		"linter",
+		"refactoring",
+		"lsp"
+	],
+	"activationEvents": [
+		"workspaceContains:.config/kiban.luau",
+		"workspaceContains:.config/kiban/init.luau",
+		"workspaceContains:kiban.luau",
+		"workspaceContains:.kiban/init.luau",
+		"onCommand:kiban.refresh",
+		"onCommand:kiban.showQuickActions",
+		"onView:kiban.views.duplicates",
+		"onView:kiban.views.architecture",
+		"onView:kiban.views.map"
+	],
+	"main": "./dist/extension.cjs",
+	"types": "./dist/extension.d.cts",
+	"exports": {
+		".": {
+			"types": "./dist/extension.d.cts",
+			"require": "./dist/extension.cjs"
+		},
+		"./dist/extension.cjs": "./dist/extension.cjs",
+		"./package.json": "./package.json"
+	},
+	"scripts": {
+		"build": "tsdown",
+		"typecheck": "tsc --noEmit",
+		"lint:biome": "biome check .",
+		"lint:oxlint": "oxlint",
+		"lint": "bun run lint:biome && bun run lint:oxlint",
+		"format": "biome format --write .",
+		"test": "bun test",
+		"verify": "bun run lint && bun run typecheck && bun run build && bun run test"
+	},
+	"contributes": {
+		"viewsContainers": {
+			"activitybar": [
+				{
+					"id": "kiban",
+					"title": "Kiban",
+					"icon": "$(layers)"
+				}
+			]
+		},
+		"views": {
+			"kiban": [
+				{
+					"id": "kiban.views.duplicates",
+					"name": "Duplicates"
+				},
+				{
+					"id": "kiban.views.architecture",
+					"name": "Architecture & Drift"
+				},
+				{
+					"id": "kiban.views.map",
+					"name": "Workspace Hotspots"
+				}
+			]
+		},
+		"commands": [
+			{
+				"command": "kiban.refresh",
+				"title": "Refresh Workspace Views",
+				"category": "Kiban",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "kiban.showQuickActions",
+				"title": "Show Quick Actions",
+				"category": "Kiban"
+			},
+			{
+				"command": "kiban.runTrust",
+				"title": "Trust Current Workspace",
+				"category": "Kiban",
+				"icon": "$(shield)"
+			},
+			{
+				"command": "kiban.duplicates.sortByRoi",
+				"title": "Sort Duplicates by Savings (ROI)",
+				"category": "Kiban",
+				"icon": "$(sort-precedence)"
+			},
+			{
+				"command": "kiban.duplicates.sortByTier",
+				"title": "Sort Duplicates by Tier",
+				"category": "Kiban"
+			},
+			{
+				"command": "kiban.duplicates.sortByPath",
+				"title": "Sort Duplicates by Path",
+				"category": "Kiban"
+			},
+			{
+				"command": "kiban.diff.compareCluster",
+				"title": "Compare Duplicate Sites",
+				"category": "Kiban",
+				"icon": "$(diff)"
+			},
+			{
+				"command": "kiban.diff.toggleContext",
+				"title": "Toggle Fragment / Full-File Split",
+				"category": "Kiban",
+				"icon": "$(split-horizontal)"
+			},
+			{
+				"command": "kiban.diff.jumpLeft",
+				"title": "Jump to Left Real File",
+				"category": "Kiban",
+				"icon": "$(go-to-file)"
+			},
+			{
+				"command": "kiban.diff.jumpRight",
+				"title": "Jump to Right Real File",
+				"category": "Kiban",
+				"icon": "$(arrow-right)"
+			},
+			{
+				"command": "kiban.diff.cyclePeer",
+				"title": "Cycle Next Peer Clone",
+				"category": "Kiban",
+				"icon": "$(debug-step-over)"
+			},
+			{
+				"command": "kiban.diff.previewExtract",
+				"title": "Preview Extract Helper",
+				"category": "Kiban",
+				"icon": "$(lightbulb)"
+			},
+			{
+				"command": "kiban.openLocation",
+				"title": "Open Source Location",
+				"category": "Kiban",
+				"icon": "$(go-to-file)"
+			}
+		],
+		"menus": {
+			"view/title": [
+				{
+					"command": "kiban.refresh",
+					"when": "view == kiban.views.duplicates || view == kiban.views.architecture || view == kiban.views.map",
+					"group": "navigation"
+				},
+				{
+					"command": "kiban.duplicates.sortByRoi",
+					"when": "view == kiban.views.duplicates",
+					"group": "1_sort"
+				},
+				{
+					"command": "kiban.duplicates.sortByTier",
+					"when": "view == kiban.views.duplicates",
+					"group": "1_sort"
+				},
+				{
+					"command": "kiban.duplicates.sortByPath",
+					"when": "view == kiban.views.duplicates",
+					"group": "1_sort"
+				}
+			],
+			"view/item/context": [
+				{
+					"command": "kiban.diff.compareCluster",
+					"when": "view == kiban.views.duplicates && (viewItem == kiban.cluster || viewItem == kiban.site)",
+					"group": "inline@1"
+				},
+				{
+					"command": "kiban.diff.previewExtract",
+					"when": "view == kiban.views.duplicates && (viewItem == kiban.cluster || viewItem == kiban.site)",
+					"group": "inline@2"
+				},
+				{
+					"command": "kiban.openLocation",
+					"when": "view == kiban.views.duplicates && viewItem == kiban.site",
+					"group": "inline@3"
+				}
+			],
+			"editor/title": [
+				{
+					"command": "kiban.diff.toggleContext",
+					"when": "kiban.inCloneDiff",
+					"group": "navigation@1"
+				},
+				{
+					"command": "kiban.diff.cyclePeer",
+					"when": "kiban.inCloneDiff",
+					"group": "navigation@2"
+				},
+				{
+					"command": "kiban.diff.jumpLeft",
+					"when": "kiban.inCloneDiff",
+					"group": "navigation@3"
+				},
+				{
+					"command": "kiban.diff.jumpRight",
+					"when": "kiban.inCloneDiff",
+					"group": "navigation@4"
+				},
+				{
+					"command": "kiban.diff.previewExtract",
+					"when": "kiban.inCloneDiff",
+					"group": "navigation@5"
+				}
+			]
+		},
+		"configuration": {
+			"title": "Kiban",
+			"properties": {
+				"kiban.enable": {
+					"type": "boolean",
+					"default": true,
+					"description": "Enable or disable Kiban in this workspace."
+				},
+				"kiban.path": {
+					"type": "string",
+					"default": "",
+					"description": "Explicit path to the kiban executable. Leave empty to auto-discover."
+				},
+				"kiban.autoDownload": {
+					"type": "string",
+					"enum": [
+						"prompt",
+						"always",
+						"never"
+					],
+					"default": "prompt",
+					"description": "Download a SHA-256 verified kiban release binary when none is installed locally."
+				},
+				"kiban.enableWithoutConfig": {
+					"type": "boolean",
+					"default": false,
+					"description": "Activate Kiban even in folders without kiban.luau or .kiban/."
+				},
+				"kiban.codeLens.duplicates": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show inline Compare and Extract CodeLens actions above duplicate spans."
+				},
+				"kiban.diff.contextLines": {
+					"type": "integer",
+					"default": 3,
+					"minimum": 0,
+					"maximum": 50,
+					"description": "Surrounding lines shown in focused clone fragment diffs."
+				},
+				"kiban.diff.showHoleDecorations": {
+					"type": "boolean",
+					"default": true,
+					"description": "Highlight parameter holes and gapped lines in clone diffs."
+				},
+				"kiban.lsp.externalBridge": {
+					"type": "string",
+					"enum": [
+						"auto",
+						"off"
+					],
+					"default": "auto",
+					"description": "Allow kiban lsp to attach to external language servers."
+				},
+				"kiban.trace.server": {
+					"type": "string",
+					"enum": [
+						"off",
+						"messages",
+						"verbose"
+					],
+					"default": "off",
+					"description": "Trace JSON-RPC traffic between VS Code and kiban lsp."
+				}
+			}
+		}
+	},
+	"dependencies": {
+		"vscode-languageclient": "12.0.0",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.12",
+		"@limegrass/eslint-plugin-import-alias": "1.6.1",
+		"@types/bun": "1.5.0",
+		"@types/node": "26.6.12",
+		"@types/vscode": "1.96.0",
+		"eslint-plugin-zod": "5.6.4",
+		"oxlint": "1.100.0",
+		"oxlint-tsgolint": "7.1.2000",
+		"tsdown": "0.23.13",
+		"typescript": "7.1.2"
+	}
+}

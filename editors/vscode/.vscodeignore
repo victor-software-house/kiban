@@ -1,0 +1,12 @@
+.vscode/**
+src/**
+test/**
+node_modules/**
+biome.jsonc
+.oxlintrc.json
+tsconfig.json
+tsconfig.build.json
+tsdown.config.ts
+bun.lock
+*.map
+*.tsbuildinfo
