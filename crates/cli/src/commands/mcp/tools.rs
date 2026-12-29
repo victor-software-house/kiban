@@ -1,17 +1,11 @@
-//! Schema definitions and symbolic dispatch for the ten `kiban mcp` tools.
+//! Tool handlers for `kiban mcp`.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    path::Path,
-    result::Result as StdResult,
-};
+use std::{path::Path, result::Result as StdResult};
 
 use anyhow::{Result, anyhow};
 use kiban_arch::{
     ArchConfig, AuditDiffContext, DsmOptions, EvidencePolicy, ModuleGraph, StubEdgeCache,
-    build_dsm, detect_call_site_outliers, extract_call_site_bags_for_config, render_dsm_ascii,
-    run_architecture_audit,
+    build_dsm, render_dsm_ascii, run_architecture_audit,
 };
 use kiban_core::{
     cache::CacheMode,
@@ -28,7 +22,7 @@ use kiban_engine::{
     files::{FileScope, discover_files},
     task_queue::UNKNOWN_TASK_RULE,
 };
-use kiban_index::{FileIndexEntry, IndexConfig, IndexedSymbol, WorkspaceIndex};
+use kiban_index::{IndexConfig, IndexedSymbol, WorkspaceIndex};
 use kiban_lsp_client::ExecutionSurface;
 use kiban_luau::worker::{Phase2Budget, TaskResolverRequest, run_task_queue_resolvers};
 use kiban_map::{
@@ -40,6 +34,7 @@ use serde_json::{Value, json};
 
 use super::{
     McpConfig,
+    callers::{DriftCallSiteCache, run_tool_callers},
     refactor_tools::{
         open_mcp_lsp_bridge, run_tool_extract_file, run_tool_organize_imports, run_tool_refactor,
         run_tool_rename,
@@ -53,11 +48,16 @@ use crate::{
     },
 };
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "symbolic tool dispatcher routes explicit workspace state, cache, and config references"
+)]
 pub(super) fn dispatch_symbolic_tool(
     name: &str,
     repo_root: &Path,
     plan: &Plan,
     index: &WorkspaceIndex,
+    call_cache: &DriftCallSiteCache,
     refreshed_files: usize,
     args: &Value,
     cfg: &McpConfig,
@@ -67,7 +67,15 @@ pub(super) fn dispatch_symbolic_tool(
         "kiban_map" => run_tool_map(plan, index, refreshed_files, args),
         "kiban_preflight" => run_tool_preflight(plan, index, refreshed_files, args),
         "kiban_symbols" => run_tool_symbols(plan, index, refreshed_files, args, cfg),
-        "kiban_callers" => run_tool_callers(repo_root, plan, index, refreshed_files, args, cfg),
+        "kiban_callers" => run_tool_callers(
+            repo_root,
+            plan,
+            index,
+            call_cache,
+            refreshed_files,
+            args,
+            cfg,
+        ),
         "kiban_architecture" => {
             run_tool_architecture(repo_root, plan, index, refreshed_files, args)
         }
@@ -374,163 +382,6 @@ fn run_tool_symbols(
     Ok((text, structured))
 }
 
-#[derive(Debug, Serialize)]
-struct CallerHit {
-    path: String,
-    line: usize,
-    snippet: String,
-}
-
-fn run_tool_callers(
-    repo_root: &Path,
-    plan: &Plan,
-    index: &WorkspaceIndex,
-    refreshed_files: usize,
-    args: &Value,
-    cfg: &McpConfig,
-) -> Result<(String, Value)> {
-    let target_path = args
-        .get("path")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("`kiban_callers` requires `path`"))?;
-    let raw_symbol = args
-        .get("symbol")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("`kiban_callers` requires `symbol`"))?;
-    let max_tokens = usize_arg(args, "max_tokens")
-        .filter(|&v| v > 0)
-        .unwrap_or(cfg.default_page_tokens);
-    let cursor = usize_arg(args, "cursor").unwrap_or(0);
-
-    let (container_hint, member_name) = split_symbolic_member(raw_symbol);
-    let definition = index.get_by_path(target_path).and_then(|entry| {
-        entry
-            .symbols
-            .iter()
-            .find(|sym| {
-                sym.name == member_name
-                    && container_hint.is_none_or(|hint| sym.container.as_deref() == Some(hint))
-            })
-            .or_else(|| entry.symbols.iter().find(|sym| sym.name == member_name))
-            .map(|sym| {
-                json!({
-                    "path": entry.path,
-                    "symbol": sym.name,
-                    "container": sym.container,
-                    "line": sym.line,
-                    "is_exported": sym.is_public
-                })
-            })
-    });
-
-    let all_callers = collect_caller_hits(
-        repo_root,
-        index,
-        target_path,
-        member_name,
-        definition
-            .as_ref()
-            .and_then(|d| d.get("line").and_then(Value::as_u64)),
-    );
-
-    // Token-based paging (4 chars ~= 1 token).
-    let char_budget = max_tokens.saturating_mul(4);
-    let mut page = Vec::new();
-    let mut used_chars = 0usize;
-    let mut next_cursor: Option<usize> = None;
-    for (idx, hit) in all_callers.iter().enumerate().skip(cursor) {
-        let cost = hit.path.len() + hit.snippet.len() + 24;
-        if used_chars + cost > char_budget && !page.is_empty() {
-            next_cursor = Some(idx);
-            break;
-        }
-        used_chars += cost;
-        page.push(hit);
-    }
-
-    let drift_cfg = ArchConfig::from_plan(plan).map_or_default(|c| c.drift);
-    let outliers = if drift_cfg.enabled {
-        let relevant_entries =
-            collect_drift_neighborhood_entries(index, member_name, drift_cfg.transitive_guard_hops);
-        let bags: Vec<_> =
-            extract_call_site_bags_for_config(repo_root, &relevant_entries, &drift_cfg)
-                .into_iter()
-                .filter(|bag| bag.symbol == member_name)
-                .collect();
-        detect_call_site_outliers(&bags, &drift_cfg)
-    } else {
-        Vec::new()
-    };
-
-    let text = format!(
-        "callers for {target_path}::{raw_symbol}: {} total, {} on page, {} outlier(s){}\n",
-        all_callers.len(),
-        page.len(),
-        outliers.len(),
-        next_cursor.map_or_else(String::new, |c| format!(" (next_cursor={c})"))
-    );
-    let structured = json!({
-        "refreshed_files": refreshed_files,
-        "path": target_path,
-        "symbol": raw_symbol,
-        "resolved_member": member_name,
-        "definition": definition,
-        "total_callers": all_callers.len(),
-        "callers": page,
-        "outliers": outliers,
-        "next_cursor": next_cursor
-    });
-    Ok((text, structured))
-}
-
-fn collect_drift_neighborhood_entries(
-    index: &WorkspaceIndex,
-    member_name: &str,
-    max_hops: usize,
-) -> Vec<FileIndexEntry> {
-    let entries: Vec<&FileIndexEntry> = index.entries().collect();
-    let mut definers_by_symbol: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    let mut visited = BTreeSet::new();
-    let mut frontier = Vec::new();
-    for (idx, entry) in entries.iter().enumerate() {
-        for sym in &entry.symbols {
-            definers_by_symbol
-                .entry(sym.name.as_str())
-                .or_default()
-                .push(idx);
-        }
-        if entry.references.iter().any(|r| r == member_name) && visited.insert(idx) {
-            frontier.push(idx);
-        }
-    }
-    for _ in 0..max_hops {
-        if frontier.is_empty() {
-            break;
-        }
-        let mut next_frontier = Vec::new();
-        for idx in frontier {
-            let Some(entry) = entries.get(idx) else {
-                continue;
-            };
-            for callee in &entry.references {
-                let Some(def_indices) = definers_by_symbol.get(callee.as_str()) else {
-                    continue;
-                };
-                for &def_idx in def_indices {
-                    if visited.insert(def_idx) {
-                        next_frontier.push(def_idx);
-                    }
-                }
-            }
-        }
-        frontier = next_frontier;
-    }
-    visited
-        .into_iter()
-        .filter_map(|idx| entries.get(idx).copied().cloned())
-        .collect()
-}
-
 fn run_tool_architecture(
     repo_root: &Path,
     plan: &Plan,
@@ -603,42 +454,6 @@ fn run_tool_architecture(
     Ok((text, structured))
 }
 
-fn collect_caller_hits(
-    repo_root: &Path,
-    index: &WorkspaceIndex,
-    target_path: &str,
-    member_name: &str,
-    def_line: Option<u64>,
-) -> Vec<CallerHit> {
-    let mut hits = Vec::new();
-    for entry in index.entries() {
-        if entry
-            .references
-            .binary_search(&member_name.to_owned())
-            .is_err()
-        {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(repo_root.join(&entry.path)) else {
-            continue;
-        };
-        for (idx, line) in text.lines().enumerate() {
-            if contains_ident(line, member_name) {
-                let line_no = idx + 1;
-                if entry.path == target_path && def_line == u64::try_from(line_no).ok() {
-                    continue;
-                }
-                hits.push(CallerHit {
-                    path: entry.path.clone(),
-                    line: line_no,
-                    snippet: line.trim().to_owned(),
-                });
-            }
-        }
-    }
-    hits
-}
-
 enum McpTaskRows {
     Complete(Vec<ResolvedTaskRow>),
     ResolverBlocked,
@@ -672,12 +487,6 @@ pub(super) fn usize_arg(args: &Value, key: &str) -> Option<usize> {
         .and_then(|v| usize::try_from(v).ok())
 }
 
-fn split_symbolic_member(raw: &str) -> (Option<&str>, &str) {
-    raw.rsplit_once('.')
-        .or_else(|| raw.rsplit_once("::"))
-        .map_or((None, raw), |(container, member)| (Some(container), member))
-}
-
 pub(super) fn string_vec_arg(args: &Value, key: &str) -> Vec<String> {
     args.get(key)
         .and_then(Value::as_array)
@@ -687,11 +496,6 @@ pub(super) fn string_vec_arg(args: &Value, key: &str) -> Vec<String> {
                 .map(ToOwned::to_owned)
                 .collect()
         })
-}
-
-fn contains_ident(text: &str, ident: &str) -> bool {
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .any(|tok| tok == ident)
 }
 
 fn camel_subsequence(query_lower: &str, candidate: &str) -> bool {

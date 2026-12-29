@@ -1,6 +1,7 @@
 mod edge_cases;
 mod edge_guards;
 mod extract_modes;
+mod macro_guards;
 mod mutation_cases;
 mod oracle_and_modes;
 

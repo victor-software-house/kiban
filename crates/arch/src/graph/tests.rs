@@ -688,3 +688,59 @@ fn external_package_names_truncate_dots_only_for_python() {
         "non-Python dotted npm packages must not be truncated: {resolved:?}"
     );
 }
+
+#[test]
+fn python_init_absolute_self_import_drops_without_spurious_external_node() {
+    let sources = BTreeMap::from([
+        (
+            "pkg/__init__.py".to_owned(),
+            indoc! {"
+                VERSION = '1.0'
+                from pkg import VERSION
+                from pkg import helper
+            "}
+            .to_owned(),
+        ),
+        (
+            "pkg/helper.py".to_owned(),
+            indoc! {"
+                def run():
+                    return 1
+            "}
+            .to_owned(),
+        ),
+        ("json.py".to_owned(), "import json\n".to_owned()),
+    ]);
+    let entries: Vec<_> = sources
+        .iter()
+        .map(|(path, src)| index_entry(Language::Python, path, src))
+        .collect();
+    let mut cache = StubEdgeCache::default();
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut cache);
+    let resolved: BTreeSet<(&str, &str)> = graph
+        .edges
+        .iter()
+        .map(|edge| {
+            (
+                graph.nodes[edge.from].path.as_str(),
+                graph.nodes[edge.to].path.as_str(),
+            )
+        })
+        .collect();
+    let expected = BTreeSet::from([
+        ("pkg/__init__.py", "pkg/helper.py"),
+        ("json.py", "ext:json"),
+    ]);
+    assert!(
+        expected.is_subset(&resolved),
+        "expected={expected:?} resolved={resolved:?}"
+    );
+    let forbidden = BTreeSet::from([
+        ("pkg/__init__.py", "ext:pkg"),
+        ("pkg/__init__.py", "pkg/__init__.py"),
+    ]);
+    assert!(
+        resolved.is_disjoint(&forbidden),
+        "self-referencing __init__.py import must not create ext:pkg or self-edge: {resolved:?}"
+    );
+}

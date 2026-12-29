@@ -28,6 +28,101 @@ pub fn extract_call_site_bags(repo_root: &Path, entries: &[FileIndexEntry]) -> V
     extract_call_site_bags_for_config(repo_root, entries, &cfg)
 }
 
+/// Per-file AST-extracted call sites and enclosing function call graphs,
+/// reusable across repeated queries while content hashes stay unchanged.
+#[derive(Debug, Clone)]
+pub struct FileCallSiteExtraction {
+    bags: Vec<CallSiteBag>,
+    bag_owners: Vec<Option<usize>>,
+    fn_nodes: Vec<CallGuardNode>,
+}
+
+impl FileCallSiteExtraction {
+    /// Returns direct callees invoked by functions in this file that call at
+    /// least one symbol in `targets`.
+    #[must_use]
+    pub fn callees_of_callers(&self, targets: &BTreeSet<String>) -> BTreeSet<String> {
+        self.fn_nodes
+            .iter()
+            .filter(|node| node.callees.iter().any(|callee| targets.contains(callee)))
+            .flat_map(|node| node.callees.iter().cloned())
+            .collect()
+    }
+
+    /// Returns direct callees invoked by functions in this file whose symbol
+    /// name appears in `fn_names`.
+    #[must_use]
+    pub fn callees_of_functions(&self, fn_names: &BTreeSet<String>) -> BTreeSet<String> {
+        self.fn_nodes
+            .iter()
+            .filter(|node| fn_names.contains(&node.symbol))
+            .flat_map(|node| node.callees.iter().cloned())
+            .collect()
+    }
+}
+
+/// Extracts per-file call-site context bags and function call graphs for one
+/// indexed file, skipping test files when `config.include_tests` is `false`.
+#[must_use]
+pub fn extract_file_call_sites(
+    repo_root: &Path,
+    entry: &FileIndexEntry,
+    config: &DriftConfig,
+) -> Option<FileCallSiteExtraction> {
+    let mut parser = Parser::new();
+    extract_file_call_sites_with_parser(&mut parser, repo_root, entry, config)
+}
+
+/// Propagates transitive guards across extracted per-file call-site batches
+/// and returns all finalized [`CallSiteBag`]s.
+#[must_use]
+pub fn finalize_extracted_call_bags(
+    files: &[&FileCallSiteExtraction],
+    config: &DriftConfig,
+) -> Vec<CallSiteBag> {
+    let mut bags = Vec::new();
+    let mut bag_owners = Vec::new();
+    let mut fn_nodes = Vec::new();
+    for file in files {
+        let base = fn_nodes.len();
+        bags.extend(file.bags.iter().cloned());
+        bag_owners.extend(file.bag_owners.iter().map(|opt| opt.map(|idx| base + idx)));
+        fn_nodes.extend(file.fn_nodes.iter().cloned());
+    }
+    finalize_call_bags(bags, bag_owners, fn_nodes, config)
+}
+
+fn extract_file_call_sites_with_parser(
+    parser: &mut Parser,
+    repo_root: &Path,
+    entry: &FileIndexEntry,
+    config: &DriftConfig,
+) -> Option<FileCallSiteExtraction> {
+    if !config.include_tests && is_test_path(&entry.path) {
+        return None;
+    }
+    let source = fs::read_to_string(repo_root.join(&entry.path)).ok()?;
+    let grammar = entry.lang.try_grammar()?;
+    parser.set_language(&grammar).ok()?;
+    let tree = parser.parse(&source, None)?;
+    let mut bags = Vec::new();
+    let mut bag_owners = Vec::new();
+    let mut fn_nodes = Vec::new();
+    collect_call_bags(
+        tree.root_node(),
+        &entry.path,
+        &source,
+        &mut bags,
+        &mut bag_owners,
+        &mut fn_nodes,
+    );
+    Some(FileCallSiteExtraction {
+        bags,
+        bag_owners,
+        fn_nodes,
+    })
+}
+
 /// Reads call-site bags for `entries`, skipping tests when `include_tests` is
 /// `false`.
 #[must_use]
@@ -37,36 +132,14 @@ pub fn extract_call_site_bags_for_config(
     config: &DriftConfig,
 ) -> Vec<CallSiteBag> {
     let mut parser = Parser::new();
-    let mut bags = Vec::new();
-    let mut bag_owners: Vec<Option<usize>> = Vec::new();
-    let mut fn_nodes: Vec<CallGuardNode> = Vec::new();
-    for entry in entries {
-        if !config.include_tests && is_test_path(&entry.path) {
-            continue;
-        }
-        let Ok(source) = fs::read_to_string(repo_root.join(&entry.path)) else {
-            continue;
-        };
-        let Some(grammar) = entry.lang.try_grammar() else {
-            continue;
-        };
-        if parser.set_language(&grammar).is_err() {
-            continue;
-        }
-        let Some(tree) = parser.parse(&source, None) else {
-            continue;
-        };
-        collect_call_bags(
-            tree.root_node(),
-            &entry.path,
-            &source,
-            &mut bags,
-            &mut bag_owners,
-            &mut fn_nodes,
-        );
-    }
-
-    finalize_call_bags(bags, bag_owners, fn_nodes, config)
+    let extracted: Vec<FileCallSiteExtraction> = entries
+        .iter()
+        .filter_map(|entry| {
+            extract_file_call_sites_with_parser(&mut parser, repo_root, entry, config)
+        })
+        .collect();
+    let refs: Vec<&FileCallSiteExtraction> = extracted.iter().collect();
+    finalize_extracted_call_bags(&refs, config)
 }
 
 /// Reads call-site bags from in-memory `(path, lang, source)` slices and shares

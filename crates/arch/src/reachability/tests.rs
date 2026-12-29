@@ -721,6 +721,15 @@ fn ts_class_heritage_detects_implements_with_inline_generics(
     "},
     false
 )]
+#[case::rust_shebang_script(
+    Language::Rust,
+    "scripts/run.rs",
+    indoc! {"
+        #!/usr/bin/env rust-script
+        fn helper() -> i32 { 1 }
+    "},
+    true
+)]
 fn python_script_entry_points_register_as_root_modules(
     #[case] lang: Language,
     #[case] rel_path: &str,

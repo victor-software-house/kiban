@@ -17,6 +17,7 @@ pub(crate) trait GuardNode {
 }
 
 /// Local guard tags and direct calls for one function.
+#[derive(Debug, Clone)]
 pub(crate) struct CallGuardNode {
     pub(crate) path: String,
     pub(crate) symbol: String,
@@ -386,12 +387,11 @@ fn classify_cleanup_action(callee: &str, out: &mut BTreeSet<String>) {
         out.insert("cleanup:metric".to_owned());
     }
     let words = split_ident_words(callee);
-    let is_log_call = words.first().is_some_and(|w| {
-        matches!(
-            w.as_str(),
-            "log" | "logf" | "logln" | "logerror" | "logwarn" | "error" | "warn" | "eprintln"
-        )
-    }) || words.last().is_some_and(|w| w == "log");
+    let is_log_call = matches!(
+        callee_lower.as_str(),
+        "log" | "logf" | "logln" | "logerror" | "logwarn" | "error" | "warn" | "eprintln"
+    ) || words.first().is_some_and(|w| w == "log")
+        || words.last().is_some_and(|w| w == "log");
     if is_log_call {
         out.insert("cleanup:log".to_owned());
     }

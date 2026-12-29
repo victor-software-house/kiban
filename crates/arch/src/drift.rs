@@ -18,8 +18,9 @@ pub use self::{
         extract_resource_footprints, extract_resource_footprints_from_sources,
     },
     outliers::{
-        CallSiteBag, OutlierFinding, compute_idf_weights, detect_call_site_outliers,
-        extract_call_site_bags, extract_call_site_bags_for_config,
+        CallSiteBag, FileCallSiteExtraction, OutlierFinding, compute_idf_weights,
+        detect_call_site_outliers, extract_call_site_bags, extract_call_site_bags_for_config,
+        extract_file_call_sites, finalize_extracted_call_bags,
     },
     symmetry::{
         RULE_ERROR_CLEANUP, RULE_IMPL_SYMMETRY, check_axis_coverage, check_cache_symmetry,
