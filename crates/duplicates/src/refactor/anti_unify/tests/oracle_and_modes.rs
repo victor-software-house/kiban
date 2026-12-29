@@ -281,12 +281,26 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
     assert_eq!(updated_a, expected_a);
 }
 
+struct TupleExtractCase {
+    lang: Language,
+    path_a: &'static str,
+    path_b: &'static str,
+    src_a: &'static str,
+    src_b: &'static str,
+    start_marker_a: &'static str,
+    end_marker_a: &'static str,
+    start_marker_b: &'static str,
+    end_marker_b: &'static str,
+    expected_a: &'static str,
+    expected_b: &'static str,
+}
+
 #[rstest]
-#[case::rust_tuple(
-    Language::Rust,
-    "src/a.rs",
-    "src/b.rs",
-    indoc! {"
+#[case::rust_tuple(TupleExtractCase {
+    lang: Language::Rust,
+    path_a: "src/a.rs",
+    path_b: "src/b.rs",
+    src_a: indoc! {"
         pub fn stats_a(items: &[i64]) -> (i64, usize) {
             let mut total: i64 = 0;
             let mut count: usize = 0;
@@ -300,7 +314,7 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
             (total, count)
         }
     "},
-    indoc! {"
+    src_b: indoc! {"
         pub fn stats_b(items: &[i64]) -> (i64, usize) {
             let mut sum: i64 = 0;
             let mut seen: usize = 0;
@@ -313,11 +327,11 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
             (sum, seen)
         }
     "},
-    "let mut total",
-    "    total += 1;",
-    "let mut sum",
-    "    (sum, seen)",
-    indoc! {"
+    start_marker_a: "let mut total",
+    end_marker_a: "    total += 1;",
+    start_marker_b: "let mut sum",
+    end_marker_b: "    (sum, seen)",
+    expected_a: indoc! {"
         pub fn stats_a(items: &[i64]) -> (i64, usize) {
             let (mut total, count) = calc_stats(items);
             total += 1;
@@ -336,20 +350,20 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
             (total, count)
         }
     "},
-    indoc! {"
+    expected_b: indoc! {"
         use crate::a::calc_stats;
 
         pub fn stats_b(items: &[i64]) -> (i64, usize) {
             let (sum, seen) = calc_stats(items);
             (sum, seen)
         }
-    "}
-)]
-#[case::ts_tuple(
-    Language::TypeScript,
-    "src/a.ts",
-    "src/b.ts",
-    indoc! {"
+    "},
+})]
+#[case::ts_tuple(TupleExtractCase {
+    lang: Language::TypeScript,
+    path_a: "src/a.ts",
+    path_b: "src/b.ts",
+    src_a: indoc! {"
         export function statsA(items: number[]) {
           let total = 0;
           let count = 0;
@@ -362,7 +376,7 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
           return total + count;
         }
     "},
-    indoc! {"
+    src_b: indoc! {"
         export function statsB(items: number[]) {
           let sum = 0;
           let seen = 0;
@@ -375,11 +389,11 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
           return sum + seen;
         }
     "},
-    "let total",
-    "  return total",
-    "let sum",
-    "  return sum",
-    indoc! {"
+    start_marker_a: "let total",
+    end_marker_a: "  return total",
+    start_marker_b: "let sum",
+    end_marker_b: "  return sum",
+    expected_a: indoc! {"
         export function statsA(items: number[]) {
           const [total, count] = calc_stats(items);
           return total + count;
@@ -397,20 +411,20 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
           return [total, count] as const;
         }
     "},
-    indoc! {r#"
+    expected_b: indoc! {r#"
         import { calc_stats } from "./a";
 
         export function statsB(items: number[]) {
           const [sum, seen] = calc_stats(items);
           return sum + seen;
         }
-    "#}
-)]
-#[case::go_multi_return(
-    Language::Go,
-    "pkg/a.go",
-    "pkg/b.go",
-    indoc! {"
+    "#},
+})]
+#[case::go_multi_return(TupleExtractCase {
+    lang: Language::Go,
+    path_a: "pkg/a.go",
+    path_b: "pkg/b.go",
+    src_a: indoc! {"
         package p
         func statsA(items []int64) (int64, int) {
             var total int64 = 0
@@ -424,7 +438,7 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
             return total, count
         }
     "},
-    indoc! {"
+    src_b: indoc! {"
         package p
         func statsB(items []int64) (int64, int) {
             var sum int64 = 0
@@ -438,11 +452,11 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
             return sum, seen
         }
     "},
-    "var total",
-    "    return total",
-    "var sum",
-    "    return sum",
-    indoc! {"
+    start_marker_a: "var total",
+    end_marker_a: "    return total",
+    start_marker_b: "var sum",
+    end_marker_b: "    return sum",
+    expected_a: indoc! {"
         package p
         func statsA(items []int64) (int64, int) {
             total, count := calc_stats(items)
@@ -461,51 +475,35 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
         \treturn total, count
         }
     "},
-    indoc! {"
+    expected_b: indoc! {"
         package p
         func statsB(items []int64) (int64, int) {
             sum, seen := calc_stats(items)
             return sum, seen
         }
-    "}
-)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "rstest table for multi-language tuple output extraction"
-)]
-fn multi_output_tuple_extraction_works_across_languages(
-    #[case] lang: Language,
-    #[case] path_a: &str,
-    #[case] path_b: &str,
-    #[case] src_a: &str,
-    #[case] src_b: &str,
-    #[case] start_marker_a: &str,
-    #[case] end_marker_a: &str,
-    #[case] start_marker_b: &str,
-    #[case] end_marker_b: &str,
-    #[case] expected_a: &str,
-    #[case] expected_b: &str,
-) {
-    let start_a = src_a.find(start_marker_a).expect("start a");
-    let end_a = src_a.rfind(end_marker_a).expect("end a");
-    let start_b = src_b.find(start_marker_b).expect("start b");
-    let end_b = src_b.rfind(end_marker_b).expect("end b");
+    "},
+})]
+fn multi_output_tuple_extraction_works_across_languages(#[case] case: TupleExtractCase) {
+    let start_a = case.src_a.find(case.start_marker_a).expect("start a");
+    let end_a = case.src_a.rfind(case.end_marker_a).expect("end a");
+    let start_b = case.src_b.find(case.start_marker_b).expect("start b");
+    let end_b = case.src_b.rfind(case.end_marker_b).expect("end b");
     let sites = vec![
         CloneSite {
-            path: path_a.to_owned(),
-            lang,
-            source: src_a.to_owned(),
+            path: case.path_a.to_owned(),
+            lang: case.lang,
+            source: case.src_a.to_owned(),
             byte_start: start_a,
             byte_end: end_a,
-            post_region_source: src_a[end_a..].to_owned(),
+            post_region_source: case.src_a[end_a..].to_owned(),
         },
         CloneSite {
-            path: path_b.to_owned(),
-            lang,
-            source: src_b.to_owned(),
+            path: case.path_b.to_owned(),
+            lang: case.lang,
+            source: case.src_b.to_owned(),
             byte_start: start_b,
             byte_end: end_b,
-            post_region_source: src_b[end_b..].to_owned(),
+            post_region_source: case.src_b[end_b..].to_owned(),
         },
     ];
 
@@ -516,19 +514,19 @@ fn multi_output_tuple_extraction_works_across_languages(
     let updated_a = plan
         .files
         .iter()
-        .find(|f| f.file_path.to_string_lossy() == path_a)
+        .find(|f| f.file_path.to_string_lossy() == case.path_a)
         .expect("file a")
-        .apply_to_str(src_a)
+        .apply_to_str(case.src_a)
         .expect("apply a");
     let updated_b = plan
         .files
         .iter()
-        .find(|f| f.file_path.to_string_lossy() == path_b)
+        .find(|f| f.file_path.to_string_lossy() == case.path_b)
         .expect("file b")
-        .apply_to_str(src_b)
+        .apply_to_str(case.src_b)
         .expect("apply b");
-    assert_eq!(updated_a, expected_a);
-    assert_eq!(updated_b, expected_b);
+    assert_eq!(updated_a, case.expected_a);
+    assert_eq!(updated_b, case.expected_b);
 }
 
 #[rstest]
