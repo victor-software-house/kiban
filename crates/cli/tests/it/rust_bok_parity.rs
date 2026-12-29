@@ -279,6 +279,22 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
     "rust/no-manual-enum-str-match",
     None
 )]
+#[case::manual_enum_str_block_arm_clean(
+    indoc! {r#"
+        impl Kind {
+            pub fn parse(s: &str) -> Result<Self, Infallible> {
+                match s {
+                    "a" => Ok(Self::A),
+                    "b" => Ok(Self::B),
+                    "c" => Ok(Self::C),
+                    other => { Ok(Self::Custom(other.to_owned())) }
+                }
+            }
+        }
+    "#},
+    "rust/no-manual-enum-str-match",
+    None
+)]
 #[case::manual_enum_str_explicit_return(
     indoc! {r#"
         impl Encoding {
@@ -380,6 +396,18 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
         static CFG: LazyLock<Cfg> = LazyLock::new(|| {
             let raw = std::fs::read_to_string("/etc/app.toml").unwrap();
             toml::from_str(&raw).unwrap()
+        });
+    "#},
+    "rust/no-static-toml-lazylock",
+    None
+)]
+#[case::static_toml_lazylock_runtime_static_ref_clean(
+    indoc! {r#"
+        static RAW: LazyLock<String> = LazyLock::new(|| {
+            std::fs::read_to_string("/etc/app.toml").unwrap()
+        });
+        static CFG: LazyLock<Cfg> = LazyLock::new(|| {
+            toml::from_str(&RAW).unwrap()
         });
     "#},
     "rust/no-static-toml-lazylock",
