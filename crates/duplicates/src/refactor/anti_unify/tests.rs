@@ -1,6 +1,6 @@
 mod extract_modes;
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 use kiban_syntax::lang::Language;
 use rstest::rstest;
 
@@ -446,4 +446,62 @@ fn rust_cross_file_import_places_use_after_inner_docs_and_attrs() {
     let attr_pos = updated.find("#![allow(dead_code)]").expect("attr");
     let use_pos = updated.find("use auth::check_non_empty;").expect("use");
     assert!(use_pos > attr_pos, "use must follow #![...]: {updated}");
+}
+
+#[test]
+fn extracted_helper_preserves_multiline_raw_string_verbatim() {
+    let raw_lit = multiline_raw_fixture();
+    let src_a = formatdoc! {r#"
+        pub fn render_a(raw: &str) {{
+            let tpl = {raw_lit};
+            log_rendered(tpl, raw, "a");
+        }}
+    "#};
+    let src_b = formatdoc! {r#"
+        pub fn render_b(raw: &str) {{
+            let msg = {raw_lit};
+            log_rendered(msg, raw, "b");
+        }}
+    "#};
+    let start_a = src_a.find("let tpl").expect("start a");
+    let end_a = src_a.rfind('}').expect("end a");
+    let start_b = src_b.find("let msg").expect("start b");
+    let end_b = src_b.rfind('}').expect("end b");
+    let sites = vec![
+        CloneSite {
+            path: "src/a.rs".to_owned(),
+            lang: Language::Rust,
+            source: src_a.clone(),
+            byte_start: start_a,
+            byte_end: end_a,
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "src/b.rs".to_owned(),
+            lang: Language::Rust,
+            source: src_b,
+            byte_start: start_b,
+            byte_end: end_b,
+            post_region_source: String::new(),
+        },
+    ];
+    let outcome = plan_extract_refactor("emit_tpl", &sites, &[], &RefactorConfig::default())
+        .expect("plan raw string refactor");
+    assert!(outcome.applicable, "{}", outcome.message);
+    let plan = outcome.edit_plan.expect("edit plan");
+    let updated_a = plan.files[0].apply_to_str(&src_a).expect("apply a");
+    assert!(
+        updated_a.contains(raw_lit),
+        "multiline raw string must remain byte-for-byte identical: {updated_a}"
+    );
+}
+
+fn multiline_raw_fixture() -> &'static str {
+    indoc! {r##"
+        r#"first  
+        col0
+            indented  
+        "#
+    "##}
+    .trim_end_matches('\n')
 }

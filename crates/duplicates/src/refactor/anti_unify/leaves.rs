@@ -23,7 +23,11 @@ pub(super) fn collect_range_leaves(
         let node = cursor.node();
         let atomic_literal = matches!(
             node.kind(),
-            "string_literal" | "raw_string_literal" | "string" | "interpreted_string_literal"
+            "string_literal"
+                | "raw_string_literal"
+                | "string"
+                | "template_string"
+                | "interpreted_string_literal"
         );
         if (node.child_count() == 0 || atomic_literal)
             && !node.is_extra()

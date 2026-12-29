@@ -45,7 +45,7 @@ pub(super) fn build_refactor_edit_plan(
         inputs.lang,
         inputs.helper_name,
         &all_params,
-        &inputs.unified.body_source,
+        &inputs.unified.body,
         inputs.exit_plan,
         &return_spec,
     );

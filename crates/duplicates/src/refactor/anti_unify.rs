@@ -30,7 +30,9 @@ use self::{
 use super::{
     config::RefactorConfig,
     dataflow::{ExitPlan, OutputPresence, synthesize_exits},
-    render::{leading_line_indent, supports_helper_synthesis, synthesize_body_source},
+    render::{
+        RenderedBody, leading_line_indent, supports_helper_synthesis, synthesize_body_source,
+    },
     scope::resolve_free_input_annotations,
 };
 
@@ -260,7 +262,7 @@ pub(super) struct AntiUnifyResult {
     pub(super) param_tuples: Vec<Vec<String>>,
     pub(super) param_annotations: Vec<String>,
     pub(super) bound_positions: BTreeSet<usize>,
-    pub(super) body_source: String,
+    pub(super) body: RenderedBody,
 }
 
 fn anti_unify_leaves(
@@ -331,12 +333,22 @@ fn anti_unify_leaves(
         }
     }
 
-    let body_source = synthesize_body_source(canonical_slice, canonical_indent, &replacements);
+    let multiline_literals: Vec<(usize, usize)> = base_leaves
+        .iter()
+        .filter(|tok| tok.text.contains('\n'))
+        .map(|tok| (tok.byte_start, tok.byte_end))
+        .collect();
+    let body = synthesize_body_source(
+        canonical_slice,
+        canonical_indent,
+        &replacements,
+        &multiline_literals,
+    );
     Ok(AntiUnifyResult {
         param_tuples,
         param_annotations,
         bound_positions,
-        body_source,
+        body,
     })
 }
 

@@ -6,7 +6,7 @@ mod imports;
 use kiban_syntax::lang::Language;
 
 pub(super) use self::{
-    body::{leading_line_indent, synthesize_body_source},
+    body::{RenderedBody, leading_line_indent, synthesize_body_source},
     imports::{cross_file_import_line, import_insert_offset, import_trailing_separator},
 };
 use super::dataflow::{ExitPlan, RustReturnShape};
@@ -89,30 +89,33 @@ pub(super) fn render_shared_fn(
     lang: Language,
     name: &str,
     params: &[(String, String)],
-    body_source: &str,
+    body: &RenderedBody,
     exit: &ExitPlan,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
     match lang {
-        Language::Rust => render_rust_shared_fn(name, params, body_source, exit, return_spec),
+        Language::Rust => render_rust_shared_fn(name, params, body, exit, return_spec),
         Language::TypeScript | Language::Tsx => {
-            render_ts_shared_fn(name, params, body_source, return_spec)
+            render_ts_shared_fn(name, params, body, return_spec)
         }
-        Language::Go => render_go_shared_fn(name, params, body_source, return_spec),
-        Language::Luau => render_luau_shared_fn(name, params, body_source, return_spec),
+        Language::Go => render_go_shared_fn(name, params, body, return_spec),
+        Language::Luau => render_luau_shared_fn(name, params, body, return_spec),
         Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
             String::new()
         }
     }
 }
 
-fn indent_body(body: &str, indent: &str) -> String {
-    body.lines()
-        .map(
-            |line| {
-                if line.is_empty() { String::new() } else { format!("{indent}{line}") }
-            },
-        )
+fn indent_body(body: &RenderedBody, indent: &str) -> String {
+    body.lines
+        .iter()
+        .map(|line| {
+            if line.raw_continuation || line.text.is_empty() {
+                line.text.clone()
+            } else {
+                format!("{indent}{}", line.text)
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -120,7 +123,7 @@ fn indent_body(body: &str, indent: &str) -> String {
 fn render_rust_shared_fn(
     name: &str,
     params: &[(String, String)],
-    body: &str,
+    body: &RenderedBody,
     exit: &ExitPlan,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
@@ -171,7 +174,7 @@ fn render_rust_shared_fn(
 fn render_ts_shared_fn(
     name: &str,
     params: &[(String, String)],
-    body: &str,
+    body: &RenderedBody,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
     let typed_params = params
@@ -213,7 +216,7 @@ fn render_ts_shared_fn(
 fn render_go_shared_fn(
     name: &str,
     params: &[(String, String)],
-    body: &str,
+    body: &RenderedBody,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
     let typed_params = params
@@ -251,7 +254,7 @@ fn render_go_shared_fn(
 fn render_luau_shared_fn(
     name: &str,
     params: &[(String, String)],
-    body: &str,
+    body: &RenderedBody,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
     let typed_params = params
