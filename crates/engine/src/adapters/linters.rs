@@ -13,6 +13,7 @@ use kiban_core::{
 use serde::Deserialize;
 
 use super::run::{StagedBuffer, line_offset_span, point_span, run_stdin};
+use crate::checks::text_edit_for_span;
 
 #[derive(Deserialize)]
 struct TyposEvent {
@@ -147,11 +148,7 @@ pub(super) fn run_typos(
             format!("; should be {}", ev.corrections.join(" or "))
         };
         let fix = match ev.corrections.as_slice() {
-            [replacement] => Some(TextEdit {
-                byte_start: span.byte_start,
-                byte_end: span.byte_end,
-                replacement: replacement.clone(),
-            }),
+            [replacement] => Some(text_edit_for_span(span, replacement.clone())),
             _ => None,
         };
         out.push(Diagnostic {
@@ -187,10 +184,9 @@ pub(super) fn run_rumdl_check(
         "--stdin".to_owned(),
     ]);
 
-    let Some(output) = run_stdin(repo_root, bin, &args, source) else {
-        return Vec::new();
-    };
-    let Ok(alerts) = serde_json::from_slice::<Vec<RumdlAlert>>(&output.stdout) else {
+    let Some(alerts) = run_stdin(repo_root, bin, &args, source)
+        .and_then(|output| serde_json::from_slice::<Vec<RumdlAlert>>(&output.stdout).ok())
+    else {
         return Vec::new();
     };
     alerts
@@ -291,10 +287,9 @@ pub(super) fn run_shellcheck(
     }
     args.push("-".to_owned());
 
-    let Some(output) = run_stdin(repo_root, bin, &args, source) else {
-        return Vec::new();
-    };
-    let Ok(comments) = serde_json::from_slice::<Vec<ShellcheckComment>>(&output.stdout) else {
+    let Some(comments) = run_stdin(repo_root, bin, &args, source)
+        .and_then(|output| serde_json::from_slice::<Vec<ShellcheckComment>>(&output.stdout).ok())
+    else {
         return Vec::new();
     };
     comments
@@ -342,10 +337,9 @@ pub(super) fn run_arbitre(
     }
     args.push("-".to_owned());
 
-    let Some(output) = run_stdin(repo_root, bin, &args, source) else {
-        return Vec::new();
-    };
-    let Ok(findings) = serde_json::from_slice::<Vec<ArbitreFinding>>(&output.stdout) else {
+    let Some(findings) = run_stdin(repo_root, bin, &args, source)
+        .and_then(|output| serde_json::from_slice::<Vec<ArbitreFinding>>(&output.stdout).ok())
+    else {
         return Vec::new();
     };
     findings

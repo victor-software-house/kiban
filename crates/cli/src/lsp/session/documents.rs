@@ -9,7 +9,7 @@ use std::{
 use kiban_core::{diagnostic::sort_diagnostics, error::KibanError};
 use lsp_server::Connection;
 
-use super::{EvalMode, LspSession, OpenDocument};
+use super::{DocumentRole, EvalMode, LspSession, OpenDocument};
 use crate::lsp::{
     convert::{rel_path_for_uri, to_lsp_diagnostic},
     proto::{DidChangeWatchedFilesParams, DidCloseTextDocumentParams, LspDiagnostic, Uri},
@@ -118,36 +118,39 @@ impl LspSession {
     ) -> Result<(), KibanError> {
         let key = params.text_document.uri.as_str().to_owned();
         if let Some(closed) = self.documents.remove(&key) {
-            if self.task_queue.is_task_source_path(&closed.rel_path) {
-                let trust = self.trust_level();
-                let _ = self.task_queue.on_source_edit(
-                    &self.repo_root,
-                    &closed.rel_path,
-                    None,
-                    &self.plan,
-                    &self.pack_source,
-                    trust,
-                );
-                publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
-                return self.refresh_open_non_task_documents(connection);
-            }
-            if self.ignore.is_nested_ignore_path(&closed.rel_path) {
-                let (folder, _) =
-                    self.ignore
-                        .on_nested_edit(&self.repo_root, &closed.rel_path, None);
-                publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
-                return self.refresh_subtree_documents(connection, &folder);
-            }
-            if self.ignore.is_ignored(&self.repo_root, &closed.rel_path) {
-                self.pool.remove_file(&closed.rel_path);
-            } else {
-                self.pool.reload_from_disk(
-                    &self.repo_root,
-                    &self.plan,
-                    self.duplicate_runner.as_ref(),
-                    &self.dynamic.registry,
-                    &closed.rel_path,
-                );
+            match self.classify_document(&closed.rel_path) {
+                DocumentRole::TaskSource => {
+                    let trust = self.trust_level();
+                    let _ = self.task_queue.on_source_edit(
+                        &self.repo_root,
+                        &closed.rel_path,
+                        None,
+                        &self.plan,
+                        &self.pack_source,
+                        trust,
+                    );
+                    publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
+                    return self.refresh_open_non_task_documents(connection);
+                }
+                DocumentRole::NestedIgnore => {
+                    let (folder, _) =
+                        self.ignore
+                            .on_nested_edit(&self.repo_root, &closed.rel_path, None);
+                    publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
+                    return self.refresh_subtree_documents(connection, &folder);
+                }
+                DocumentRole::Ignored => {
+                    self.pool.remove_file(&closed.rel_path);
+                }
+                DocumentRole::Active => {
+                    self.pool.reload_from_disk(
+                        &self.repo_root,
+                        &self.plan,
+                        self.duplicate_runner.as_ref(),
+                        self.dynamic.registry(),
+                        &closed.rel_path,
+                    );
+                }
             }
         }
         publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;

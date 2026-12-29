@@ -44,12 +44,11 @@ pub use self::{
 };
 
 /// Tunable indexing settings overriding built-in defaults.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexConfig {
-    /// Minimum hash-valley n-gram length (default `3`).
-    pub min_ngram_len: usize,
-    /// Maximum query n-gram length (default `16`).
-    pub max_query_ngram_len: usize,
+    /// Search-slab n-gram length bounds.
+    #[serde(default)]
+    pub slab: SlabConfig,
     /// Optional per-language statement container overrides.
     #[serde(default)]
     pub statement_containers: BTreeMap<LanguageId, Vec<String>>,
@@ -57,17 +56,6 @@ pub struct IndexConfig {
     /// indexing.
     #[serde(default)]
     pub ignored_nodes: BTreeMap<LanguageId, Vec<String>>,
-}
-
-impl Default for IndexConfig {
-    fn default() -> Self {
-        Self {
-            min_ngram_len: 3,
-            max_query_ngram_len: 16,
-            statement_containers: BTreeMap::new(),
-            ignored_nodes: BTreeMap::new(),
-        }
-    }
 }
 
 impl IndexConfig {
@@ -93,10 +81,7 @@ impl IndexConfig {
     /// Returns the slab n-gram bounds derived from this config.
     #[must_use]
     pub const fn slab_config(&self) -> SlabConfig {
-        SlabConfig {
-            min_ngram_len: self.min_ngram_len,
-            max_query_ngram_len: self.max_query_ngram_len,
-        }
+        self.slab
     }
 
     /// Returns whether `node_name` is a statement container for `lang`.

@@ -28,6 +28,18 @@ pub struct ByteEdit {
     pub replacement: String,
 }
 
+impl ByteEdit {
+    /// Builds a replacement edit covering `start..end` with `replacement`.
+    #[must_use]
+    pub fn replace(start: usize, end: usize, replacement: impl Into<String>) -> Self {
+        Self {
+            start,
+            end,
+            replacement: replacement.into(),
+        }
+    }
+}
+
 /// Verified, non-overlapping edits for a single file with a `BLAKE3` guard.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileEditPlan {
@@ -147,6 +159,23 @@ pub struct EditApplyOutcome {
 }
 
 impl EditPlan {
+    /// Creates an [`EditPlan`] with no attached verification evidence tag.
+    #[must_use]
+    pub fn new(
+        id: impl Into<String>,
+        summary: impl Into<String>,
+        confidence: f32,
+        files: Vec<FileEditPlan>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            summary: summary.into(),
+            confidence,
+            files,
+            evidence: None,
+        }
+    }
+
     /// Returns the combined unified diff across all planned files.
     #[must_use]
     pub fn combined_diff(&self) -> String {

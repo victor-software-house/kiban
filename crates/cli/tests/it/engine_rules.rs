@@ -39,7 +39,7 @@ fn all_ten_static_grammars_parse_cleanly(#[case] lang: Language, #[case] src: &s
     assert!(
         !tree.root_node().has_error(),
         "sample for {} must parse without syntax errors",
-        lang.as_key()
+        lang.as_str()
     );
 }
 

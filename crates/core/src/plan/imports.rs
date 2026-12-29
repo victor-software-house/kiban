@@ -34,9 +34,8 @@ pub const DEFAULT_RANK_WEIGHT_DIRECT_MODULE: f64 = 100.0;
 pub const DEFAULT_RANK_WEIGHT_PATH_LENGTH: f64 = 1.0;
 
 /// How to split leading imports into groups.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
-#[serde(rename_all = "snake_case")]
-#[bok(rename_all = "snake_case", trim, case_insensitive, copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "snake_case", trim, case_insensitive, copy, serde)]
 pub enum ImportGroupStrategy {
     /// Keep blank-line groups apart and sort inside each group.
     #[default]
@@ -67,11 +66,8 @@ impl ImportGroupStrategy {
 }
 
 /// Sort order scored under `"auto"` or picked by hand.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, EnumStr,
-)]
-#[serde(rename_all = "snake_case")]
-#[bok(rename_all = "snake_case", trim, case_insensitive, copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, EnumStr)]
+#[bok(rename_all = "snake_case", trim, case_insensitive, copy, serde)]
 pub enum ImportComparator {
     /// Case-sensitive byte order.
     #[bok(alias = "lex-sensitive")]
@@ -116,9 +112,8 @@ impl ImportComparator {
 }
 
 /// Top-level sort mode for each group.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
-#[serde(rename_all = "snake_case")]
-#[bok(rename_all = "snake_case", trim, case_insensitive, copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "snake_case", trim, case_insensitive, copy, serde)]
 pub enum ImportSortMode {
     /// Infer the file's order from pair scores.
     #[default]
@@ -377,21 +372,19 @@ impl OrganizeImportsConfig {
         let valid_conf = self.min_sort_confidence.is_finite()
             && (MIN_SORT_CONFIDENCE_FLOOR..=MAX_SORT_CONFIDENCE_CEIL)
                 .contains(&self.min_sort_confidence);
-        if !valid_conf {
-            return Err(KibanError::out_of_range(
+        match (valid_conf, self.auto_sort_tiebreak.is_empty()) {
+            (false, _) => Err(KibanError::out_of_range(
                 "imports.organize.min_sort_confidence",
                 self.min_sort_confidence,
                 "must lie within [0.5, 1.0]",
-            ));
-        }
-        if self.auto_sort_tiebreak.is_empty() {
-            return Err(KibanError::invalid_option(
+            )),
+            (true, true) => Err(KibanError::invalid_option(
                 "imports.organize",
                 "auto_sort_tiebreak",
                 "must include at least one comparator",
-            ));
+            )),
+            (true, false) => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -422,13 +415,13 @@ impl ImportsOverride {
     ///
     /// Returns [`KibanError::Parse`] on unknown keys or bad types.
     pub fn from_flat_organize_json(val: &Value) -> Result<Self, KibanError> {
-        let Some(obj) = val.as_object() else {
-            return Err(KibanError::invalid_setting(
+        let obj = val.as_object().ok_or_else(|| {
+            KibanError::invalid_setting(
                 "organize_imports",
                 val.to_string(),
                 "a table of organize-imports options",
-            ));
-        };
+            )
+        })?;
         if obj.contains_key("organize") {
             return serde_json::from_value::<Self>(val.clone())
                 .map_err(|err| KibanError::parse("imports override", err));

@@ -106,41 +106,39 @@ pub(crate) fn load_baseline(repo_root: &Path, out: &mut Vec<Diagnostic>) -> Base
     if !baseline_path.is_file() {
         return BaselineFile::default();
     }
-    let Ok(raw) = fs::read_to_string(&baseline_path) else {
-        out.push(structure_diag(
-            BASELINE_REL_PATH,
-            Severity::Error,
-            "cannot read .kiban/baseline.toml".to_owned(),
-            None,
-        ));
-        return BaselineFile::default();
-    };
-    let parsed = match parse_baseline_toml(&raw) {
-        Ok(parsed) => parsed,
-        Err(err) => {
+    let result = fs::read_to_string(&baseline_path).map_or_else(
+        |_| Err("cannot read .kiban/baseline.toml".to_owned()),
+        |raw| {
+            parse_baseline_toml(&raw).map_err(|err| format!("invalid .kiban/baseline.toml: {err}"))
+        },
+    );
+    match result {
+        Ok(parsed) => {
+            if parsed.files.is_empty()
+                && parsed.directories.is_empty()
+                && parsed.test_files.is_empty()
+                && parsed.duplicates.is_empty()
+                && parsed.diagnostics.is_empty()
+            {
+                out.push(structure_diag(
+                    BASELINE_REL_PATH,
+                    Severity::Error,
+                    "empty baseline file; remove .kiban/baseline.toml".to_owned(),
+                    Some("Delete .kiban/baseline.toml when no temporary caps remain.".to_owned()),
+                ));
+            }
+            parsed
+        }
+        Err(msg) => {
             out.push(structure_diag(
                 BASELINE_REL_PATH,
                 Severity::Error,
-                format!("invalid .kiban/baseline.toml: {err}"),
+                msg,
                 None,
             ));
-            return BaselineFile::default();
+            BaselineFile::default()
         }
-    };
-    if parsed.files.is_empty()
-        && parsed.directories.is_empty()
-        && parsed.test_files.is_empty()
-        && parsed.duplicates.is_empty()
-        && parsed.diagnostics.is_empty()
-    {
-        out.push(structure_diag(
-            BASELINE_REL_PATH,
-            Severity::Error,
-            "empty baseline file; remove .kiban/baseline.toml".to_owned(),
-            Some("Delete .kiban/baseline.toml when no temporary caps remain.".to_owned()),
-        ));
     }
-    parsed
 }
 
 fn parse_baseline_toml(raw: &str) -> Result<BaselineFile, String> {
@@ -478,37 +476,36 @@ fn evaluate_dir_entry(
                 ),
             ));
         }
-        return;
-    }
-
-    match baseline.get(dir) {
-        None => out.push(structure_diag(
-            dir,
-            Severity::Error,
-            format!(
-                "{dir}: {actual} source files exceeds limit {}",
-                config.max_dir_files
-            ),
-            Some(
-                "Group cohesive modules into subdirectories; flat directory counts signal missing boundaries."
-                    .to_owned(),
-            ),
-        )),
-        Some(&cap) if actual > cap => out.push(structure_diag(
-            dir,
-            Severity::Error,
-            format!("{dir}: {actual} source files grew past baseline {cap}"),
-            None,
-        )),
-        Some(&cap) if cap > actual => out.push(structure_diag(
-            BASELINE_REL_PATH,
-            Severity::Error,
-            format!(
-                "loose directory baseline cap for {dir} (baseline {cap}, actual {actual}); tighten to {actual}"
-            ),
-            None,
-        )),
-        Some(_) => {}
+    } else {
+        match baseline.get(dir) {
+            None => out.push(structure_diag(
+                dir,
+                Severity::Error,
+                format!(
+                    "{dir}: {actual} source files exceeds limit {}",
+                    config.max_dir_files
+                ),
+                Some(
+                    "Group cohesive modules into subdirectories; flat directory counts signal missing boundaries."
+                        .to_owned(),
+                ),
+            )),
+            Some(&cap) if actual > cap => out.push(structure_diag(
+                dir,
+                Severity::Error,
+                format!("{dir}: {actual} source files grew past baseline {cap}"),
+                None,
+            )),
+            Some(&cap) if cap > actual => out.push(structure_diag(
+                BASELINE_REL_PATH,
+                Severity::Error,
+                format!(
+                    "loose directory baseline cap for {dir} (baseline {cap}, actual {actual}); tighten to {actual}"
+                ),
+                None,
+            )),
+            Some(_) => {}
+        }
     }
 }
 
@@ -616,15 +613,11 @@ pub(super) fn classify_test_only_files<'a>(
 }
 
 fn is_crate_root_file(rel_path: &str, manifest_roots: &BTreeSet<String>) -> bool {
-    if manifest_roots.contains(rel_path) {
-        return true;
-    }
     let file_name = rel_path.rsplit_once('/').map_or(rel_path, |(_, name)| name);
-    if matches!(file_name, "lib.rs" | "main.rs") {
-        return true;
-    }
     let after_bin = rel_path
         .strip_prefix("src/bin/")
         .or_else(|| rel_path.rsplit_once("/src/bin/").map(|(_, rest)| rest));
-    after_bin.is_some_and(|rest| !rest.contains('/'))
+    manifest_roots.contains(rel_path)
+        || matches!(file_name, "lib.rs" | "main.rs")
+        || after_bin.is_some_and(|rest| !rest.contains('/'))
 }

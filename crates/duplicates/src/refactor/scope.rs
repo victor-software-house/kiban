@@ -81,6 +81,19 @@ fn resolve_shared_param_annotation(
     }
 }
 
+fn find_enclosing_fn(mut cursor: Option<Node<'_>>) -> Option<Node<'_>> {
+    while let Some(node) = cursor {
+        if matches!(
+            node.kind(),
+            "function_item" | "function_declaration" | "method_declaration"
+        ) {
+            return Some(node);
+        }
+        cursor = node.parent();
+    }
+    None
+}
+
 fn extract_enclosing_param_annotations(
     parser: &mut Parser,
     lang: Language,
@@ -92,68 +105,57 @@ fn extract_enclosing_param_annotations(
     let Some(tree) = parser.parse(source, None) else {
         return out;
     };
-    let mut cursor = tree
-        .root_node()
-        .descendant_for_byte_range(byte_start, byte_end);
-    let fn_node = loop {
-        let Some(node) = cursor else {
-            return out;
-        };
-        if matches!(
-            node.kind(),
-            "function_item" | "function_declaration" | "method_declaration"
-        ) {
-            break node;
-        }
-        cursor = node.parent();
-    };
-    let has_enclosing_generics = has_generic_context(fn_node);
-    let Some(params) = fn_node.child_by_field_name("parameters") else {
-        return out;
-    };
-    let bytes = source.as_bytes();
-    let mut walk = params.walk();
-    for child in params.children(&mut walk) {
-        match lang {
-            Language::Rust if child.kind() == "parameter" => {
-                if !has_enclosing_generics
-                    && let (Some(pat), Some(ty)) = (
-                        child.child_by_field_name("pattern"),
-                        child.child_by_field_name("type"),
-                    )
-                    && let (Ok(name), Ok(ty_text)) = (pat.utf8_text(bytes), ty.utf8_text(bytes))
-                {
-                    let ty_trimmed = ty_text.trim();
-                    if !ty_trimmed.contains('\'')
-                        && !ty_trimmed.contains("impl ")
-                        && !ty_trimmed.contains("Self")
+    if let Some((fn_node, params)) = find_enclosing_fn(
+        tree.root_node()
+            .descendant_for_byte_range(byte_start, byte_end),
+    )
+    .and_then(|node| Some((node, node.child_by_field_name("parameters")?)))
+    {
+        let has_enclosing_generics = has_generic_context(fn_node);
+        let bytes = source.as_bytes();
+        let mut walk = params.walk();
+        for child in params.children(&mut walk) {
+            match lang {
+                Language::Rust if child.kind() == "parameter" => {
+                    if !has_enclosing_generics
+                        && let (Some(pat), Some(ty)) = (
+                            child.child_by_field_name("pattern"),
+                            child.child_by_field_name("type"),
+                        )
+                        && let (Ok(name), Ok(ty_text)) = (pat.utf8_text(bytes), ty.utf8_text(bytes))
                     {
-                        let trimmed = name.trim();
-                        let clean_name = trimmed.strip_prefix("mut ").unwrap_or(trimmed);
-                        out.insert(clean_name.to_owned(), ty_trimmed.to_owned());
+                        let ty_trimmed = ty_text.trim();
+                        if !ty_trimmed.contains('\'')
+                            && !ty_trimmed.contains("impl ")
+                            && !ty_trimmed.contains("Self")
+                        {
+                            let trimmed = name.trim();
+                            let clean_name = trimmed.strip_prefix("mut ").unwrap_or(trimmed);
+                            out.insert(clean_name.to_owned(), ty_trimmed.to_owned());
+                        }
                     }
                 }
-            }
-            Language::Go if child.kind() == "parameter_declaration" => {
-                if let (Some(name_node), Some(ty_node)) = (
-                    child.child_by_field_name("name"),
-                    child.child_by_field_name("type"),
-                ) && let (Ok(name), Ok(ty_text)) =
-                    (name_node.utf8_text(bytes), ty_node.utf8_text(bytes))
-                {
-                    out.insert(name.trim().to_owned(), ty_text.trim().to_owned());
+                Language::Go if child.kind() == "parameter_declaration" => {
+                    if let (Some(name_node), Some(ty_node)) = (
+                        child.child_by_field_name("name"),
+                        child.child_by_field_name("type"),
+                    ) && let (Ok(name), Ok(ty_text)) =
+                        (name_node.utf8_text(bytes), ty_node.utf8_text(bytes))
+                    {
+                        out.insert(name.trim().to_owned(), ty_text.trim().to_owned());
+                    }
                 }
+                Language::Rust
+                | Language::Go
+                | Language::TypeScript
+                | Language::Tsx
+                | Language::Luau
+                | Language::Swift
+                | Language::Nix
+                | Language::Bash
+                | Language::Toml
+                | Language::Yaml => {}
             }
-            Language::Rust
-            | Language::Go
-            | Language::TypeScript
-            | Language::Tsx
-            | Language::Luau
-            | Language::Swift
-            | Language::Nix
-            | Language::Bash
-            | Language::Toml
-            | Language::Yaml => {}
         }
     }
     out

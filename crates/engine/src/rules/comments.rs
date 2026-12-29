@@ -110,17 +110,17 @@ impl CommentHistoryRules {
             .transpose()
             .map_err(|err| KibanError::operation("comment regex", err))?;
 
-        if plan_phase_re.is_none() && pr_ref_re.is_none() && !opts.ban_history_phrases {
-            return Ok(Self(None));
-        }
-
-        Ok(Self(Some(CommentHistoryConfig {
-            plan_phase_re,
-            pr_ref_re,
-            ban_history_phrases: opts.ban_history_phrases,
-            allow_patterns,
-            disable_prefix: effective_disable_from_plan(plan).prefix,
-        })))
+        Ok(Self(
+            (plan_phase_re.is_some() || pr_ref_re.is_some() || opts.ban_history_phrases).then(
+                || CommentHistoryConfig {
+                    plan_phase_re,
+                    pr_ref_re,
+                    ban_history_phrases: opts.ban_history_phrases,
+                    allow_patterns,
+                    disable_prefix: effective_disable_from_plan(plan).prefix,
+                },
+            ),
+        ))
     }
 
     pub(super) const fn is_active(&self) -> bool {
@@ -166,23 +166,25 @@ impl CommentHistoryRules {
 }
 
 fn find_violation(body: &str, cfg: &CommentHistoryConfig) -> Option<&'static str> {
-    if let Some(re) = &cfg.plan_phase_re
-        && re.is_match(body)
-    {
-        return Some("plan phase or rollout step label");
-    }
-    if let Some(re) = &cfg.pr_ref_re
-        && re.is_match(body)
-    {
-        return Some("pull request reference");
-    }
-    if cfg.ban_history_phrases {
-        let lower = body.to_ascii_lowercase();
-        if HISTORY_PHRASES.iter().any(|phrase| lower.contains(phrase)) {
-            return Some("past behavior or removal history");
-        }
-    }
-    None
+    cfg.plan_phase_re
+        .as_ref()
+        .is_some_and(|re| re.is_match(body))
+        .then_some("plan phase or rollout step label")
+        .or_else(|| {
+            cfg.pr_ref_re
+                .as_ref()
+                .is_some_and(|re| re.is_match(body))
+                .then_some("pull request reference")
+        })
+        .or_else(|| {
+            cfg.ban_history_phrases.then(|| {
+                let lower = body.to_ascii_lowercase();
+                HISTORY_PHRASES
+                    .iter()
+                    .any(|phrase| lower.contains(phrase))
+                    .then_some("past behavior or removal history")
+            })?
+        })
 }
 
 fn is_comment_node(kind: &str) -> bool {

@@ -143,10 +143,11 @@ pub fn analyze_reachability_with_overlay(
             continue;
         }
         orphaned_paths.insert(node.path.clone());
+        let path = node.path.clone();
         findings.push(ReachabilityFinding {
             class: ReachabilityClass::OrphanedModule,
-            path: node.path.clone(),
-            symbol: node.path.clone(),
+            symbol: path.clone(),
+            path,
             span: crate::line_span(1),
             confidence,
             explain,
@@ -220,20 +221,16 @@ fn apply_scip_confidence_lift(
     confidence: &mut i32,
     explain: &mut Vec<ConfidenceStep>,
 ) {
-    let Some(ov) = overlay else {
-        return;
-    };
-    if !ov.is_confidence_verified(path) || *confidence >= 100 {
-        return;
-    }
-    let next = (*confidence + SCIP_ARTIFACT_CONFIDENCE_LIFT).min(100);
-    let delta = next - *confidence;
-    if delta > 0 {
-        *confidence = next;
-        explain.push(ConfidenceStep {
-            label: "evidence:scip_artifact".to_owned(),
-            delta,
-        });
+    if overlay.is_some_and(|ov| ov.is_confidence_verified(path)) && *confidence < 100 {
+        let next = (*confidence + SCIP_ARTIFACT_CONFIDENCE_LIFT).min(100);
+        let delta = next - *confidence;
+        if delta > 0 {
+            *confidence = next;
+            explain.push(ConfidenceStep {
+                label: "evidence:scip_artifact".to_owned(),
+                delta,
+            });
+        }
     }
 }
 
@@ -255,16 +252,17 @@ fn finding_to_diagnostic(f: &ReachabilityFinding, config: &ReachabilityConfig) -
         .map(|step| format!("{}({:+})", step.label, step.delta))
         .collect::<Vec<_>>()
         .join(" ");
-    Diagnostic {
-        rule_id: rule_id.to_owned(),
-        path: f.path.clone(),
-        span: f.span,
-        severity: config.severity,
-        message: format!("`{}` is {label} (confidence {})", f.symbol, f.confidence),
-        note: Some(format!("confidence breakdown: {math}")),
-        fix: None,
-        related: Vec::new(),
-    }
+    Diagnostic::builder()
+        .rule_id(rule_id)
+        .path(f.path.as_str())
+        .span(f.span)
+        .severity(config.severity)
+        .message(format!(
+            "`{}` is {label} (confidence {})",
+            f.symbol, f.confidence
+        ))
+        .note(format!("confidence breakdown: {math}"))
+        .build()
 }
 
 const fn byte_span(line: usize, byte_start: usize, byte_end: usize) -> Span {

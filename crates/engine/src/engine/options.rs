@@ -42,12 +42,11 @@ pub(super) enum CacheState {
 
 /// Options controlling one `kiban check` evaluation pass.
 #[derive(Debug, Clone, Default, Builder)]
+#[bok(on(_, default))]
 pub struct CheckOptions {
     /// Files to include (`All` or `Changed`).
-    #[bok(default)]
     pub scope: FileScope,
     /// Whether to read and update the incremental BLAKE3 cache.
-    #[bok(default)]
     pub cache_mode: CacheMode,
     /// Optional cache file path overriding the default.
     pub cache_file: Option<PathBuf>,
@@ -56,7 +55,6 @@ pub struct CheckOptions {
     /// Optional rule/check selectors (for example `rust:structure`,
     /// `mise/*`). When empty, every rule and native check enabled by the
     /// plan runs.
-    #[bok(default)]
     pub selectors: Vec<Selector>,
     /// Check generated and minified files too.
     pub include_generated: bool,
@@ -67,19 +65,14 @@ pub struct CheckOptions {
     /// CLI override for unused inline mutes.
     pub on_unused_disable: Option<AuditLevel>,
     /// CLI overrides for nested ignore file walking.
-    #[bok(default)]
     pub nested_ignore: NestedIgnoreOverride,
     /// CLI overrides for task-queue suppression validation.
-    #[bok(default)]
     pub task_queue: TaskQueueOverride,
     /// Optional Phase-2 Luau resolver rows merged into the task queue index.
-    #[bok(default)]
     pub extra_task_rows: Vec<ResolvedTaskRow>,
     /// CLI overrides for dynamic Tree-sitter grammar loading.
-    #[bok(default)]
     pub grammars: GrammarsCliOverrides,
     /// Count-ratchet mode (`Check`, `SuppressAll`, or `Prune`).
-    #[bok(default)]
     pub ratchet_mode: RatchetMode,
     /// Save rule timings in microseconds.
     pub timings: bool,

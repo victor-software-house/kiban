@@ -120,23 +120,21 @@ pub fn run_hook_head(repo_root: &Path, stdin_text: &str) -> Result<Vec<Diagnosti
         sends_new = true;
     }
 
-    if !sends_new {
-        return Ok(out);
-    }
-
-    let changed = git_stdout(repo_root, &["diff", "--name-only", "HEAD"])?;
-    if !changed.is_empty() {
-        let files: Vec<&str> = changed.lines().filter(|l| !l.trim().is_empty()).collect();
-        out.push(file_diag(
-            HOOK_HEAD_RULE,
-            files.first().copied().unwrap_or(".git/HEAD"),
-            Severity::Error,
-            format!(
-                "tracked files differ from the pushed commit ({}); commit or restore them, then push again",
-                files.join(", ")
-            ),
-            None,
-        ));
+    if sends_new {
+        let changed = git_stdout(repo_root, &["diff", "--name-only", "HEAD"])?;
+        if !changed.is_empty() {
+            let files: Vec<&str> = changed.lines().filter(|l| !l.trim().is_empty()).collect();
+            out.push(file_diag(
+                HOOK_HEAD_RULE,
+                files.first().copied().unwrap_or(".git/HEAD"),
+                Severity::Error,
+                format!(
+                    "tracked files differ from the pushed commit ({}); commit or restore them, then push again",
+                    files.join(", ")
+                ),
+                None,
+            ));
+        }
     }
 
     Ok(out)

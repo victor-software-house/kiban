@@ -188,10 +188,12 @@ impl SwiftRules {
 }
 
 fn check_if_else_enum_chain(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    if node.parent().is_some_and(|p| p.kind() == "if_statement") {
-        return;
-    }
-    let Some(else_if) = direct_child_with_node_name(node, "if_statement") else {
+    let Some(else_if) = node
+        .parent()
+        .is_none_or(|p| p.kind() != "if_statement")
+        .then(|| direct_child_with_node_name(node, "if_statement"))
+        .flatten()
+    else {
         return;
     };
     let same_enum_eq = matches!(
@@ -362,19 +364,18 @@ fn has_swift_test_attr(fn_node: Node<'_>, source: &[u8]) -> bool {
 fn has_placeholder_word(name: &str) -> bool {
     let stem = name.strip_suffix('s').unwrap_or(name);
     for suffix in PLACEHOLDER_SUFFIXES {
-        if let Some(prefix) = stem.strip_suffix(suffix)
-            && (prefix.is_empty()
+        let matches_pascal = stem.strip_suffix(suffix).is_some_and(|prefix| {
+            prefix.is_empty()
                 || prefix
                     .as_bytes()
                     .last()
-                    .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
-        {
-            return true;
-        }
+                    .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        });
         let lower = suffix.to_ascii_lowercase();
-        if let Some(prefix) = stem.strip_suffix(lower.as_str())
-            && (prefix.is_empty() || prefix.ends_with('_'))
-        {
+        let matches_snake = stem
+            .strip_suffix(lower.as_str())
+            .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('_'));
+        if matches_pascal || matches_snake {
             return true;
         }
     }

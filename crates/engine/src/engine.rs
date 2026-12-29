@@ -574,41 +574,42 @@ fn evaluate_one_file(
 
     let source = fs::read(&file.path).map_err(|err| KibanError::io(&file.path, err))?;
     if classify_generated(&file.display_path, &source, ctx.generated_cfg).is_some() {
-        return Ok(None);
-    }
-    let digest = blake3::hash(&source).to_hex().to_string();
-    let outcome = if let Some(mut cached) = try_cached_outcome(ctx, file, &lang, &digest) {
-        if ctx.task_scan_mode == TaskScanMode::Enabled
-            && source_may_contain_suppression(&source, &ctx.disable_cfg.prefix)
-        {
+        Ok(None)
+    } else {
+        let digest = blake3::hash(&source).to_hex().to_string();
+        let outcome = if let Some(mut cached) = try_cached_outcome(ctx, file, &lang, &digest) {
+            if ctx.task_scan_mode == TaskScanMode::Enabled
+                && source_may_contain_suppression(&source, &ctx.disable_cfg.prefix)
+            {
+                parser
+                    .set_language(&grammar)
+                    .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
+                if let Some(tree) = parser.parse(&source, None) {
+                    let comment_syntax = ctx.dynamic_grammars.comment_syntax_for(&lang);
+                    let sup = collect_suppressions_with_syntax(
+                        &file.display_path,
+                        &tree,
+                        &source,
+                        ctx.disable_cfg,
+                        comment_syntax,
+                    );
+                    cached.inline_suppressions =
+                        collect_inline_suppression_sites(&file.display_path, &sup);
+                }
+            }
+            cached
+        } else {
             parser
                 .set_language(&grammar)
                 .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
-            if let Some(tree) = parser.parse(&source, None) {
-                let comment_syntax = ctx.dynamic_grammars.comment_syntax_for(&lang);
-                let sup = collect_suppressions_with_syntax(
-                    &file.display_path,
-                    &tree,
-                    &source,
-                    ctx.disable_cfg,
-                    comment_syntax,
-                );
-                cached.inline_suppressions =
-                    collect_inline_suppression_sites(&file.display_path, &sup);
-            }
-        }
-        cached
-    } else {
-        parser
-            .set_language(&grammar)
-            .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
-        let tree = parser
-            .parse(&source, None)
-            .ok_or_else(|| KibanError::operation("tree-sitter parse", &file.display_path))?;
-        evaluate_parsed_file(ctx, file, &lang, &tree, &source, digest)
-    };
+            let tree = parser
+                .parse(&source, None)
+                .ok_or_else(|| KibanError::operation("tree-sitter parse", &file.display_path))?;
+            evaluate_parsed_file(ctx, file, &lang, &tree, &source, digest)
+        };
 
-    Ok(Some(outcome))
+        Ok(Some(outcome))
+    }
 }
 
 fn evaluate_parsed_file(
@@ -733,24 +734,24 @@ fn detect_active_language(
                         .is_some_and(|runner| runner.accepts_dynamic_path(display_path))
             }
         };
-        return Ok(active.then_some(lang_id));
+        Ok(active.then_some(lang_id))
+    } else {
+        let bash_needed = ctx.task_scan_mode == TaskScanMode::Enabled
+            || ctx.rules.may_match_selectors(Language::Bash, ctx.selectors)
+            || ctx
+                .duplicate_runner
+                .is_some_and(|runner| runner.accepts(Language::Bash, display_path));
+        if path.extension().is_some() || !bash_needed {
+            return Ok(None);
+        }
+        let mut handle = File::open(path).map_err(|err| KibanError::io(path, err))?;
+        let mut buf = [0u8; SHEBANG_PEEK_BYTES];
+        let n = handle
+            .read(&mut buf)
+            .map_err(|err| KibanError::io(path, err))?;
+        Ok(buf
+            .get(..n)
+            .and_then(Language::from_shebang)
+            .map(LanguageId::Builtin))
     }
-
-    let bash_needed = ctx.task_scan_mode == TaskScanMode::Enabled
-        || ctx.rules.may_match_selectors(Language::Bash, ctx.selectors)
-        || ctx
-            .duplicate_runner
-            .is_some_and(|runner| runner.accepts(Language::Bash, display_path));
-    if path.extension().is_some() || !bash_needed {
-        return Ok(None);
-    }
-    let mut handle = File::open(path).map_err(|err| KibanError::io(path, err))?;
-    let mut buf = [0u8; SHEBANG_PEEK_BYTES];
-    let n = handle
-        .read(&mut buf)
-        .map_err(|err| KibanError::io(path, err))?;
-    Ok(buf
-        .get(..n)
-        .and_then(Language::from_shebang)
-        .map(LanguageId::Builtin))
 }

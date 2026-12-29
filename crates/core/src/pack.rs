@@ -303,27 +303,30 @@ fn canonical_or_abs(path: &Path) -> Option<PathBuf> {
         .or_else(|| env::current_dir().ok().map(|cwd| cwd.join(path)))
 }
 
-fn scan_pack_root(root: &Path, out: &mut BTreeMap<String, ExternalPack>) {
-    let Ok(entries) = fs::read_dir(root) else {
-        return;
+fn list_visible_subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
     };
     let mut dirs: Vec<(String, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let path = entry.path();
-            if !path.is_dir() {
-                return None;
-            }
-            let name = entry.file_name().into_string().ok()?;
-            if name.starts_with('.') {
-                return None;
-            }
-            Some((name, path))
+            path.is_dir().then_some(path).and_then(|dir_path| {
+                entry
+                    .file_name()
+                    .into_string()
+                    .ok()
+                    .filter(|name| !name.starts_with('.'))
+                    .map(|name| (name, dir_path))
+            })
         })
         .collect();
     dirs.sort_by(|left, right| left.0.cmp(&right.0));
+    dirs
+}
 
-    for (first, first_path) in dirs {
+fn scan_pack_root(root: &Path, out: &mut BTreeMap<String, ExternalPack>) {
+    for (first, first_path) in list_visible_subdirs(root) {
         let normalized = first.strip_prefix('@').unwrap_or(&first);
         if normalized.is_empty() {
             continue;
@@ -339,26 +342,7 @@ fn scan_pack_root(root: &Path, out: &mut BTreeMap<String, ExternalPack>) {
 }
 
 fn scan_namespace_dir(namespace: &str, ns_dir: &Path, out: &mut BTreeMap<String, ExternalPack>) {
-    let Ok(entries) = fs::read_dir(ns_dir) else {
-        return;
-    };
-    let mut children: Vec<(String, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            if !path.is_dir() {
-                return None;
-            }
-            let name = entry.file_name().into_string().ok()?;
-            if name.starts_with('.') {
-                return None;
-            }
-            Some((name, path))
-        })
-        .collect();
-    children.sort_by(|left, right| left.0.cmp(&right.0));
-
-    for (name, pack_dir) in children {
+    for (name, pack_dir) in list_visible_subdirs(ns_dir) {
         let entry = pack_dir.join("init.luau");
         if entry.is_file() {
             let pack_ref = format!("@{namespace}/{name}");

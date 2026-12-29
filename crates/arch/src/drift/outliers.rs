@@ -9,6 +9,7 @@ use std::{
     path::Path,
 };
 
+use bok::Builder;
 use kiban_core::{
     diagnostic::{Diagnostic, RelatedLocation, Span},
     plan::Severity,
@@ -38,7 +39,7 @@ pub struct CallSiteBag {
 }
 
 /// One rare call site that skips a common repo guard.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Builder)]
 pub struct OutlierFinding {
     /// Callee symbol name.
     pub symbol: String,
@@ -67,26 +68,33 @@ impl OutlierFinding {
         } else {
             self.missing_tags.join(", ")
         };
-        Diagnostic {
-            rule_id: RULE_OUTLIER_CALL.to_owned(),
-            path: self.path.clone(),
-            span: self.span,
-            severity,
-            message: format!(
+        Diagnostic::builder()
+            .rule_id(RULE_OUTLIER_CALL)
+            .path(self.path.as_str())
+            .span(self.span)
+            .severity(severity)
+            .message(format!(
                 "call to `{}` omits {} used by {}/{} peer callers",
                 self.symbol, missing, self.dominant_count, self.total_sites
-            ),
-            note: Some(format!(
+            ))
+            .note(format!(
                 "peer example in {}:{}",
                 self.peer_path, self.peer_span.line
-            )),
-            fix: None,
-            related: vec![RelatedLocation {
-                path: self.peer_path.clone(),
-                span: self.peer_span,
-                message: format!("dominant caller pattern for `{}`", self.symbol),
-            }],
-        }
+            ))
+            .related(vec![related_location(
+                &self.peer_path,
+                self.peer_span,
+                format!("dominant caller pattern for `{}`", self.symbol),
+            )])
+            .build()
+    }
+}
+
+fn related_location(path: &str, span: Span, message: String) -> RelatedLocation {
+    RelatedLocation {
+        path: path.to_owned(),
+        span,
+        message,
     }
 }
 
@@ -246,16 +254,18 @@ pub fn detect_call_site_outliers(
             if missing_tags.is_empty() {
                 continue;
             }
-            findings.push(OutlierFinding {
-                symbol: symbol.to_owned(),
-                path: site.path.clone(),
-                span: site.span,
-                dominant_count: dominant.len(),
-                total_sites: owned.len(),
-                missing_tags,
-                peer_path: peer.path.clone(),
-                peer_span: peer.span,
-            });
+            findings.push(
+                OutlierFinding::builder()
+                    .symbol(symbol)
+                    .path(site.path.as_str())
+                    .span(site.span)
+                    .dominant_count(dominant.len())
+                    .total_sites(owned.len())
+                    .missing_tags(missing_tags)
+                    .peer_path(peer.path.as_str())
+                    .peer_span(peer.span)
+                    .build(),
+            );
         }
     }
     findings.sort_by(|a, b| {

@@ -507,15 +507,13 @@ fn canonical_or_raw(path: &Path) -> PathBuf {
 }
 
 fn canonical_or_parent(path: &Path) -> PathBuf {
-    if let Ok(canon) = path.canonicalize() {
-        return canon;
-    }
-    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
-        && let Ok(canon_parent) = parent.canonicalize()
-    {
-        return canon_parent.join(name);
-    }
-    path.to_path_buf()
+    path.canonicalize()
+        .ok()
+        .or_else(|| {
+            let (parent, name) = (path.parent()?, path.file_name()?);
+            Some(parent.canonicalize().ok()?.join(name))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 #[cfg(test)]

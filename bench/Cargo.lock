@@ -62,18 +62,18 @@ dependencies = [
 
 [[package]]
 name = "bok"
-version = "0.0.4"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6dc29593e8acfe4a888344cc4942595810bc2c1ddbfea8716ac9aeb45e73ed6c"
+checksum = "43f6a8cebeb49239aa4ad8acea3aa0b9668b432d09d060427162f067897520fc"
 dependencies = [
  "bok-macros",
 ]
 
 [[package]]
 name = "bok-macros"
-version = "0.0.4"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "586060b52505d65b8944c844f29d35851db38a8d7414ad01e9d8b5109832da99"
+checksum = "5e79a14d63b1b8558349bef846b7017bd0ee4b56981de52e236737ec9381786c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -397,6 +397,7 @@ name = "kiban-duplicates"
 version = "0.1.0-rc.6"
 dependencies = [
  "blake3",
+ "bok",
  "kiban-core",
  "kiban-syntax",
  "serde",

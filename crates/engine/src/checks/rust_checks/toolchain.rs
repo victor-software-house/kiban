@@ -123,31 +123,28 @@ fn read_rust_toolchain_channel(repo_root: &Path) -> Result<Option<String>, Kiban
         return Ok(None);
     }
     let raw = fs::read_to_string(&path).map_err(|err| KibanError::io(&path, err))?;
-    let Ok(doc) = toml::from_str::<TomlValue>(&raw) else {
-        return Ok(None);
-    };
-    Ok(doc
-        .get("toolchain")
-        .and_then(|t| t.get("channel"))
-        .and_then(TomlValue::as_str)
-        .map(str::to_owned))
+    Ok(toml::from_str::<TomlValue>(&raw).ok().and_then(|doc| {
+        doc.get("toolchain")
+            .and_then(|t| t.get("channel"))
+            .and_then(TomlValue::as_str)
+            .map(str::to_owned)
+    }))
 }
 
 fn resolve_rust_version(
     pkg: &TomlMap<String, TomlValue>,
     workspace_ver: Option<&str>,
 ) -> Option<String> {
-    let val = pkg.get("rust-version")?;
-    if let Some(s) = val.as_str() {
-        return Some(s.to_owned());
+    match pkg.get("rust-version")? {
+        TomlValue::String(s) => Some(s.clone()),
+        TomlValue::Table(t) if t.get("workspace").and_then(TomlValue::as_bool) == Some(true) => {
+            workspace_ver.map(str::to_owned)
+        }
+        TomlValue::Table(_)
+        | TomlValue::Integer(_)
+        | TomlValue::Float(_)
+        | TomlValue::Boolean(_)
+        | TomlValue::Datetime(_)
+        | TomlValue::Array(_) => None,
     }
-    if val
-        .as_table()
-        .and_then(|t| t.get("workspace"))
-        .and_then(TomlValue::as_bool)
-        == Some(true)
-    {
-        return workspace_ver.map(str::to_owned);
-    }
-    None
 }

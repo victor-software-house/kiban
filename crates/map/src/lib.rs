@@ -14,11 +14,11 @@ pub use self::{
         split_identifier_stems,
     },
     config::{
-        CollisionConfig, DeclaredBoundaryRule, MapConfig, PreflightConfig, RankWeights,
-        TokenCounterMode,
+        CollisionConfig, CollisionConfigPatch, DeclaredBoundaryRule, MapConfig, MapConfigPatch,
+        PreflightConfig, PreflightConfigPatch, RankWeights, RankWeightsPatch, TokenCounterMode,
     },
     graph::{
-        BlastRadiusReport, CsrGraph, RankedFile, ReferenceGraph, file_module_key,
+        BlastRadiusReport, CsrGraph, FileRank, RankedFile, ReferenceGraph, file_module_key,
         personalized_pagerank, suggest_hoist_module,
     },
     preflight::{

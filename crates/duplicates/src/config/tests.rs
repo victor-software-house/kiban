@@ -204,78 +204,11 @@ fn from_json_override_parses_tier3_canonical_weights_and_clamps_minimums() {
 
 #[rstest]
 #[case::non_object("42", "duplicates", "config", "must be a table")]
-#[case::warn_tokens_type(
-    r#"{"warn_tokens": -1}"#,
-    "duplicates",
-    "warn_tokens",
-    "must be a non-negative integer"
-)]
-#[case::preserve_callees_type(
-    r#"{"preserve_callees": "yes"}"#,
-    "duplicates",
-    "preserve_callees",
-    "must be a boolean"
-)]
-#[case::spaces_non_object(r#"{"spaces": []}"#, "duplicates", "spaces", "must be a table")]
-#[case::spaces_bad_bool(
-    r#"{"spaces": {"locals": 1}}"#,
-    "duplicates",
-    "locals",
-    "must be a boolean"
-)]
-#[case::noise_non_object(
-    r#"{"noise_guards": "off"}"#,
-    "duplicates",
-    "noise_guards",
-    "must be a table"
-)]
-#[case::noise_bad_bool(
-    r#"{"noise_guards": {"skip_docstrings": 0}}"#,
-    "duplicates",
-    "skip_docstrings",
-    "must be a boolean"
-)]
-#[case::canonical_non_object(
-    r#"{"canonical_weights": 1}"#,
-    "duplicates",
-    "canonical_weights",
-    "must be a table"
-)]
 #[case::canonical_neg_weight(
     r#"{"canonical_weights": {"exported": -1.0}}"#,
     "duplicates",
     "exported",
     "must be a non-negative number"
-)]
-#[case::canonical_bad_paths(
-    r#"{"canonical_weights": {"shared_paths": "core"}}"#,
-    "duplicates",
-    "shared_paths",
-    "must be a list of strings"
-)]
-#[case::exclude_non_list(
-    r#"{"exclude": "target/**"}"#,
-    "duplicates",
-    "exclude",
-    "must be a list of strings"
-)]
-#[case::exclude_non_string_entry(
-    r#"{"exclude": ["ok", 42]}"#,
-    "duplicates",
-    "exclude",
-    "entries must be strings"
-)]
-#[case::mirrors_non_list(
-    r#"{"relational_mirrors": "<"}"#,
-    "duplicates",
-    "relational_mirrors",
-    "must be a list of two-string pairs"
-)]
-#[case::mirrors_bad_entry(
-    r#"{"relational_mirrors": [["<"]]}"#,
-    "duplicates",
-    "relational_mirrors",
-    "entries must be two-string pairs"
 )]
 #[case::min_gap_sim_high(
     r#"{"min_gap_similarity": 1.2}"#,
@@ -288,18 +221,6 @@ fn from_json_override_parses_tier3_canonical_weights_and_clamps_minimums() {
     "duplicates",
     "tier3_min_sim",
     "must be a number in 0.0..=1.0"
-)]
-#[case::tier3_severity_non_str(
-    r#"{"tier3_severity": 1}"#,
-    "duplicates",
-    "tier3_severity",
-    "must be a string"
-)]
-#[case::uncertain_band_not_pair(
-    r#"{"uncertain_band": [0.5]}"#,
-    "duplicates",
-    "uncertain_band",
-    "must be a [low, high] pair"
 )]
 #[case::uncertain_band_inverted(
     r#"{"uncertain_band": [0.9, 0.4]}"#,
@@ -341,18 +262,36 @@ fn from_json_override_rejects_invalid_options(
 }
 
 #[rstest]
+#[case::warn_tokens_type(r#"{"warn_tokens": -1}"#)]
+#[case::preserve_callees_type(r#"{"preserve_callees": "yes"}"#)]
+#[case::spaces_non_object(r#"{"spaces": []}"#)]
+#[case::spaces_bad_bool(r#"{"spaces": {"locals": 1}}"#)]
+#[case::noise_non_object(r#"{"noise_guards": "off"}"#)]
+#[case::noise_bad_bool(r#"{"noise_guards": {"skip_docstrings": 0}}"#)]
+#[case::canonical_non_object(r#"{"canonical_weights": 1}"#)]
+#[case::canonical_bad_paths(r#"{"canonical_weights": {"shared_paths": "core"}}"#)]
+#[case::exclude_non_list(r#"{"exclude": "target/**"}"#)]
+#[case::exclude_non_string_entry(r#"{"exclude": ["ok", 42]}"#)]
+#[case::mirrors_non_list(r#"{"relational_mirrors": "<"}"#)]
+#[case::mirrors_bad_entry(r#"{"relational_mirrors": [["<"]]}"#)]
+#[case::tier3_severity_non_str(r#"{"tier3_severity": 1}"#)]
+#[case::tier3_severity_unknown(r#"{"tier3_severity": "critical"}"#)]
+#[case::uncertain_band_not_pair(r#"{"uncertain_band": [0.5]}"#)]
+fn from_json_override_rejects_malformed_json_options(#[case] input: &str) {
+    let val: JsonValue = serde_json::from_str(input).expect("valid test json");
+    let err = DuplicateConfig::from_json_override(&val).expect_err("malformed json must fail");
+    let KibanError::Parse { format, detail } = err else {
+        panic!("expected Parse, got {err:?}");
+    };
+    assert_eq!(format, "duplicates override", "parse format");
+    assert!(!detail.is_empty(), "parse detail");
+}
+
+#[rstest]
 #[case::top_level(r#"{"bogus": true}"#, "duplicates", "bogus")]
-#[case::spaces(r#"{"spaces": {"bogus": true}}"#, "duplicates.spaces", "bogus")]
-#[case::noise_guards(
-    r#"{"noise_guards": {"bogus": true}}"#,
-    "duplicates.noise_guards",
-    "bogus"
-)]
-#[case::canonical_weights(
-    r#"{"canonical_weights": {"bogus": 1.0}}"#,
-    "duplicates.canonical_weights",
-    "bogus"
-)]
+#[case::spaces(r#"{"spaces": {"bogus": true}}"#, "duplicates", "bogus")]
+#[case::noise_guards(r#"{"noise_guards": {"bogus": true}}"#, "duplicates", "bogus")]
+#[case::canonical_weights(r#"{"canonical_weights": {"bogus": 1.0}}"#, "duplicates", "bogus")]
 fn from_json_override_rejects_unknown_options(
     #[case] input: &str,
     #[case] expected_section: &str,
@@ -411,21 +350,4 @@ fn from_json_override_rejects_out_of_range_pairs(
     assert_eq!(name, expected_name, "range name");
     assert_eq!(actual, expected_actual, "range actual");
     assert_eq!(constraint, expected_constraint, "range constraint");
-}
-
-#[test]
-fn from_json_override_rejects_unknown_tier3_severity() {
-    let err = DuplicateConfig::from_json_override(&json!({"tier3_severity": "critical"}))
-        .expect_err("invalid severity must fail");
-    let KibanError::InvalidSetting {
-        name,
-        given,
-        expected,
-    } = err
-    else {
-        panic!("expected InvalidSetting, got {err:?}");
-    };
-    assert_eq!(name, "severity", "setting name");
-    assert_eq!(given, "critical", "setting given");
-    assert_eq!(expected, r#""error", "warn", or "off""#, "setting expected");
 }

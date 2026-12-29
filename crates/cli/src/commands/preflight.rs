@@ -121,10 +121,11 @@ fn preview_snippet_clones_for_target(
     snippet: &str,
     max_results: usize,
 ) -> Vec<SnippetCloneMatch> {
-    let Some(lang) = Language::from_path(Path::new(target)) else {
-        return Vec::new();
-    };
-    let Ok(runner) = DuplicateRunner::from_plan_or_default(plan) else {
+    let Some((lang, runner)) = Language::from_path(Path::new(target)).and_then(|lang| {
+        DuplicateRunner::from_plan_or_default(plan)
+            .ok()
+            .map(|runner| (lang, runner))
+    }) else {
         return Vec::new();
     };
 

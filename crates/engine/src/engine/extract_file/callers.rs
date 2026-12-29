@@ -228,40 +228,41 @@ fn rewrite_rust_use_line(
         let Some(tail) = body.strip_prefix(&prefix_sep) else {
             continue;
         };
-        if let Some(inner) = tail.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
-            let mut kept = Vec::new();
-            let mut moved = Vec::new();
-            for item in inner.split(',') {
-                let clean = item.trim();
-                if clean.is_empty() {
-                    continue;
-                }
-                let orig = clean
-                    .split_once(" as ")
-                    .map_or(clean, |(lhs, _)| lhs.trim());
-                if moved_symbols.contains(orig) {
-                    moved.push(clean);
-                } else {
-                    kept.push(clean);
-                }
+        let Some(inner) = tail.strip_prefix('{').and_then(|s| s.strip_suffix('}')) else {
+            let orig = tail
+                .split_once(" as ")
+                .map_or_else(|| tail.trim(), |(lhs, _)| lhs.trim());
+            if moved_symbols.contains(orig) {
+                return Some(format!("{vis_pfx}use {target_prefix}::{};", tail.trim()));
             }
-            if moved.is_empty() {
-                return None;
+            continue;
+        };
+        let mut kept = Vec::new();
+        let mut moved = Vec::new();
+        for item in inner.split(',') {
+            let clean = item.trim();
+            if clean.is_empty() {
+                continue;
             }
-            let moved_stmt = format_use_group(&vis_pfx, target_prefix, &moved);
-            if kept.is_empty() {
-                return Some(moved_stmt);
+            let orig = clean
+                .split_once(" as ")
+                .map_or(clean, |(lhs, _)| lhs.trim());
+            if moved_symbols.contains(orig) {
+                moved.push(clean);
+            } else {
+                kept.push(clean);
             }
+        }
+        if moved.is_empty() {
+            return None;
+        }
+        let moved_stmt = format_use_group(&vis_pfx, target_prefix, &moved);
+        return Some(if kept.is_empty() {
+            moved_stmt
+        } else {
             let kept_stmt = format_use_group(&vis_pfx, src_prefix, &kept);
-            return Some([kept_stmt, moved_stmt].join("\n"));
-        }
-
-        let orig = tail
-            .split_once(" as ")
-            .map_or_else(|| tail.trim(), |(lhs, _)| lhs.trim());
-        if moved_symbols.contains(orig) {
-            return Some(format!("{vis_pfx}use {target_prefix}::{};", tail.trim()));
-        }
+            [kept_stmt, moved_stmt].join("\n")
+        });
     }
     None
 }
@@ -280,12 +281,11 @@ fn split_vis_use(trimmed: &str) -> Option<(&str, &str)> {
             .trim();
         return Some((vis, body));
     }
-    if let Some(rest) = no_semi.strip_prefix("pub ") {
-        let body = rest.trim_start().strip_prefix("use ")?.trim();
-        return Some(("pub", body));
-    }
-    let body = no_semi.strip_prefix("use ")?.trim();
-    Some(("", body))
+    let (vis, after_vis) = no_semi
+        .strip_prefix("pub ")
+        .map_or(("", no_semi), |rest| ("pub", rest.trim_start()));
+    let body = after_vis.strip_prefix("use ")?.trim();
+    Some((vis, body))
 }
 
 fn format_use_group(vis_pfx: &str, module_prefix: &str, items: &[&str]) -> String {

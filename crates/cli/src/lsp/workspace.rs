@@ -102,45 +102,52 @@ impl WorkspacePool {
         let tree = parser.parse(bytes, None)?;
         let has_syntax_error = tree.root_node().has_error();
         if has_syntax_error && skip_on_error == SyntaxErrorPolicy::SkipPeers {
-            return Some(BufferIndexOutcome {
+            Some(BufferIndexOutcome {
                 has_syntax_error: true,
                 delta: UpsertDelta {
                     content_changed: true,
                     stub_changed: false,
                     dup_changed: false,
                 },
-            });
-        }
-        let idx_cfg = IndexConfig::from_dynamic_registry(dynamic_grammars);
-        let entry = extract_file_entry(rel_path, lang.clone(), &tree, bytes, &idx_cfg);
-        let delta = self.index.upsert_entry(entry);
-        if let Some(dup_runner) = runner {
-            let syntax = dynamic_grammars.comment_syntax_for(&lang);
-            let suppressions = collect_suppressions_with_syntax(
-                rel_path,
-                &tree,
-                bytes,
-                &plan.disable_config,
-                syntax,
-            );
-            let frags = match &lang {
-                LanguageId::Builtin(builtin) => {
-                    dup_runner.extract(rel_path, *builtin, &tree, bytes, &suppressions)
-                }
-                LanguageId::Dynamic(name) => {
-                    dynamic_grammars.get(name).map_or_else(Vec::new, |loaded| {
-                        dup_runner.extract_dynamic(rel_path, loaded, &tree, bytes, &suppressions)
-                    })
-                }
-            };
-            self.fragments.insert(rel_path.to_owned(), frags);
+            })
         } else {
-            self.fragments.remove(rel_path);
+            let idx_cfg = IndexConfig::from_dynamic_registry(dynamic_grammars);
+            let entry = extract_file_entry(rel_path, lang.clone(), &tree, bytes, &idx_cfg);
+            let delta = self.index.upsert_entry(entry);
+            if let Some(dup_runner) = runner {
+                let syntax = dynamic_grammars.comment_syntax_for(&lang);
+                let suppressions = collect_suppressions_with_syntax(
+                    rel_path,
+                    &tree,
+                    bytes,
+                    &plan.disable_config,
+                    syntax,
+                );
+                let frags = match &lang {
+                    LanguageId::Builtin(builtin) => {
+                        dup_runner.extract(rel_path, *builtin, &tree, bytes, &suppressions)
+                    }
+                    LanguageId::Dynamic(name) => {
+                        dynamic_grammars.get(name).map_or_else(Vec::new, |loaded| {
+                            dup_runner.extract_dynamic(
+                                rel_path,
+                                loaded,
+                                &tree,
+                                bytes,
+                                &suppressions,
+                            )
+                        })
+                    }
+                };
+                self.fragments.insert(rel_path.to_owned(), frags);
+            } else {
+                self.fragments.remove(rel_path);
+            }
+            Some(BufferIndexOutcome {
+                has_syntax_error,
+                delta,
+            })
         }
-        Some(BufferIndexOutcome {
-            has_syntax_error,
-            delta,
-        })
     }
 
     /// Removes a path from the workspace index and clone fragment pool.

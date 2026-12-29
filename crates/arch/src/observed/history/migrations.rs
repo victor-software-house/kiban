@@ -101,19 +101,19 @@ fn evaluate_declarative_rule(
         }
         let note = (!note_parts.is_empty()).then(|| note_parts.join("; "));
 
-        diagnostics.push(Diagnostic {
-            rule_id: MIGRATION_RULE_ID.to_owned(),
-            path: site.path,
-            span: site.span,
-            severity: config.severity.to_severity(),
-            message: format!(
-                "unfinished migration: replace `{}` with `{}` ({total} remaining, allow_remaining={})",
-                rule.from, rule.to, rule.allow_remaining
-            ),
-            note,
-            fix: None,
-            related: Vec::new(),
-        });
+        diagnostics.push(
+            Diagnostic::builder()
+                .rule_id(MIGRATION_RULE_ID)
+                .path(site.path)
+                .span(site.span)
+                .severity(config.severity.to_severity())
+                .message(format!(
+                    "unfinished migration: replace `{}` with `{}` ({total} remaining, allow_remaining={})",
+                    rule.from, rule.to, rule.allow_remaining
+                ))
+                .maybe_note(note)
+                .build(),
+        );
     }
 
     diagnostics
@@ -165,18 +165,18 @@ fn evaluate_heuristic_migrations(
                     "migrate remaining `{from}` calls to `{to}` or add an explicit rule in history.migrations.rules"
                 )
             };
-            diagnostics.push(Diagnostic {
-                rule_id: MIGRATION_HEURISTIC_RULE_ID.to_owned(),
-                path: site.path,
-                span: site.span,
-                severity: config.severity.to_severity(),
-                message: format!(
-                    "possible unfinished migration: `{from}` replaced by `{to}` at {migrated_count} site(s), but `{from}` is still called here ({total} remaining)"
-                ),
-                note: Some(note),
-                fix: None,
-                related: Vec::new(),
-            });
+            diagnostics.push(
+                Diagnostic::builder()
+                    .rule_id(MIGRATION_HEURISTIC_RULE_ID)
+                    .path(site.path)
+                    .span(site.span)
+                    .severity(config.severity.to_severity())
+                    .message(format!(
+                        "possible unfinished migration: `{from}` replaced by `{to}` at {migrated_count} site(s), but `{from}` is still called here ({total} remaining)"
+                    ))
+                    .note(note)
+                    .build(),
+            );
         }
     }
 

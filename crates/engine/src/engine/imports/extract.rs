@@ -156,7 +156,7 @@ impl ImportEntry {
 }
 
 /// One blank-line import group.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImportGroup {
     /// Banner comments pinned at the top of this group.
     pub banner_comments: Vec<String>,
@@ -179,6 +179,26 @@ pub struct ImportRegion {
     pub line_ending: &'static str,
     /// Indent inside grouped blocks.
     pub indent: String,
+}
+
+impl ImportRegion {
+    const fn new(
+        lang: Language,
+        byte_start: usize,
+        byte_end: usize,
+        groups: Vec<ImportGroup>,
+        line_ending: &'static str,
+        indent: String,
+    ) -> Self {
+        Self {
+            lang,
+            byte_start,
+            byte_end,
+            groups,
+            line_ending,
+            indent,
+        }
+    }
 }
 
 /// Reads the leading import run from a Tree-sitter tree.
@@ -261,8 +281,7 @@ pub(super) fn collect_used_identifiers(
 #[derive(Default)]
 struct GroupAccumulator {
     groups: Vec<ImportGroup>,
-    current_entries: Vec<ImportEntry>,
-    current_banners: Vec<String>,
+    current_group: ImportGroup,
     pending_trivia: Vec<(usize, usize, String)>,
     region_start: Option<usize>,
     region_end: usize,
@@ -271,6 +290,12 @@ struct GroupAccumulator {
 impl GroupAccumulator {
     fn seen_any(&self) -> bool {
         self.region_start.is_some()
+    }
+
+    fn flush_current_group(&mut self) {
+        if !self.current_group.entries.is_empty() {
+            self.groups.push(mem::take(&mut self.current_group));
+        }
     }
 
     fn push_trivia(&mut self, node: Node<'_>, source: &str) {
@@ -302,20 +327,17 @@ impl GroupAccumulator {
 
         if seen_any {
             let prev_end = self
-                .current_entries
+                .current_group
+                .entries
                 .last()
                 .map_or(self.region_end, |entry| entry.span.byte_end);
             let gap_end = banners
                 .first()
                 .map_or(attach_start, |(banner_start, _)| *banner_start);
             if has_blank_line_between(source, prev_end, gap_end) || !banners.is_empty() {
-                if !self.current_entries.is_empty() {
-                    self.groups.push(ImportGroup {
-                        banner_comments: mem::take(&mut self.current_banners),
-                        entries: mem::take(&mut self.current_entries),
-                    });
-                }
-                self.current_banners
+                self.flush_current_group();
+                self.current_group
+                    .banner_comments
                     .extend(banners.into_iter().map(|(_, text)| text));
             }
         }
@@ -341,12 +363,7 @@ impl GroupAccumulator {
         line_ending: &'static str,
         default_indent: &str,
     ) -> Option<ImportRegion> {
-        if !self.current_entries.is_empty() {
-            self.groups.push(ImportGroup {
-                banner_comments: self.current_banners,
-                entries: self.current_entries,
-            });
-        }
+        self.flush_current_group();
         let start = self.region_start?;
         let line_start = find_line_start(source, start);
         let indent = source
@@ -354,14 +371,14 @@ impl GroupAccumulator {
             .filter(|prefix| prefix.chars().all(|c| c == ' ' || c == '\t'))
             .unwrap_or(default_indent)
             .to_owned();
-        Some(ImportRegion {
+        Some(ImportRegion::new(
             lang,
-            byte_start: line_start,
-            byte_end: self.region_end,
-            groups: self.groups,
+            line_start,
+            self.region_end,
+            self.groups,
             line_ending,
             indent,
-        })
+        ))
     }
 }
 
@@ -398,7 +415,8 @@ fn extract_top_level_region(
         let (trailing, trailing_end, consumed) =
             peek_trailing_comment(&children, idx, node, source);
         let span = acc.prepare_span(source, node, trailing, trailing_end);
-        acc.current_entries
+        acc.current_group
+            .entries
             .push(build_import_entry(lang, node, source, span));
         idx += if consumed { 2 } else { 1 };
     }
@@ -438,7 +456,9 @@ fn extract_go_region(
         let (trailing, trailing_end, consumed) =
             peek_trailing_comment(&children, idx, node, source);
         let span = acc.prepare_span(source, node, trailing, trailing_end);
-        acc.current_entries.push(build_go_entry(node, source, span));
+        acc.current_group
+            .entries
+            .push(build_go_entry(node, source, span));
         idx += if consumed { 2 } else { 1 };
     }
 

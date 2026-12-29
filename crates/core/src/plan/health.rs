@@ -56,20 +56,20 @@ impl HealthConfig {
     ///
     /// Returns [`KibanError`] when an override is invalid or out of range.
     pub fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
-        let Some(val) = plan.overrides.get("health") else {
-            return Ok(Self::default());
-        };
-        if !val.is_object() {
-            return Err(KibanError::invalid_option(
+        match plan.overrides.get("health") {
+            None => Ok(Self::default()),
+            Some(val) if !val.is_object() => Err(KibanError::invalid_option(
                 "health",
                 "override",
                 "must be a table",
-            ));
+            )),
+            Some(val) => {
+                let cfg: Self = serde_json::from_value(val.clone())
+                    .map_err(|err| KibanError::parse("health override", err))?;
+                cfg.validate()?;
+                Ok(cfg)
+            }
         }
-        let cfg: Self = serde_json::from_value(val.clone())
-            .map_err(|err| KibanError::parse("health override", err))?;
-        cfg.validate()?;
-        Ok(cfg)
     }
 
     fn validate(&self) -> Result<(), KibanError> {

@@ -110,22 +110,17 @@ fn build_ts_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEntry
 
 fn has_ts_import_attributes(node: Node<'_>, source: &str) -> bool {
     let mut cursor = node.walk();
-    if node
-        .children(&mut cursor)
+    node.children(&mut cursor)
         .any(|child| child.kind() == "import_attribute")
-    {
-        return true;
-    }
-    let Some(src_node) = node.child_by_field_name("source") else {
-        return false;
-    };
-    let tail = source
-        .get(src_node.end_byte()..node.end_byte())
-        .unwrap_or("")
-        .trim()
-        .trim_end_matches(';')
-        .trim();
-    !tail.is_empty()
+        || node.child_by_field_name("source").is_some_and(|src_node| {
+            let tail = source
+                .get(src_node.end_byte()..node.end_byte())
+                .unwrap_or("")
+                .trim()
+                .trim_end_matches(';')
+                .trim();
+            !tail.is_empty()
+        })
 }
 
 fn parse_ts_clause(clause: Node<'_>, source: &str, syntax: TsStatementSyntax) -> ImportBindings {
@@ -221,19 +216,19 @@ fn build_rust_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEnt
 
 fn extract_rust_visibility(node: Node<'_>, source: &str, stmt_text: &str) -> String {
     let mut cursor = node.walk();
-    if let Some(vis_node) = node
-        .children(&mut cursor)
+    node.children(&mut cursor)
         .find(|child| child.kind() == "visibility_modifier")
-    {
-        return node_text(vis_node, source).trim().to_owned();
-    }
-    let trimmed = stmt_text.trim_start();
-    if trimmed.starts_with("pub")
-        && let Some((before_use, _)) = trimmed.split_once(" use ")
-    {
-        return before_use.trim().to_owned();
-    }
-    String::new()
+        .map(|vis_node| node_text(vis_node, source).trim())
+        .or_else(|| {
+            let trimmed = stmt_text.trim_start();
+            trimmed
+                .starts_with("pub")
+                .then(|| trimmed.split_once(" use "))
+                .flatten()
+                .map(|(before_use, _)| before_use.trim())
+        })
+        .unwrap_or("")
+        .to_owned()
 }
 
 fn parse_rust_use_bindings(
@@ -246,47 +241,49 @@ fn parse_rust_use_bindings(
         || trimmed.contains('*')
         || trimmed.contains('\n')
     {
-        ImportBindings::Opaque {
+        return ImportBindings::Opaque {
             bound_names: Vec::new(),
-        }
-    } else if let Some((prefix, rest)) = trimmed.split_once("::{")
+        };
+    }
+    parse_mergeable_rust_use(trimmed, visibility).unwrap_or_else(|| ImportBindings::Opaque {
+        bound_names: vec![
+            trimmed
+                .split(" as ")
+                .last()
+                .unwrap_or(trimmed)
+                .trim()
+                .to_owned(),
+        ],
+    })
+}
+
+fn parse_mergeable_rust_use(trimmed: &str, visibility: &str) -> Option<ImportBindings> {
+    if let Some((prefix, rest)) = trimmed.split_once("::{")
         && let Some(inner) = rest.strip_suffix('}')
         && !inner.contains('{')
     {
-        let members: Vec<String> = inner
+        let members = inner
             .split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .collect();
-        ImportBindings::RustUse {
+        return Some(ImportBindings::RustUse {
             visibility: visibility.to_owned(),
             prefix: prefix.trim().to_owned(),
             members,
             mergeable: true,
-        }
-    } else if let Some((prefix, leaf)) = trimmed.rsplit_once("::")
-        && !prefix.contains('{')
-        && !leaf.contains('{')
-    {
-        ImportBindings::RustUse {
+        });
+    }
+    trimmed
+        .rsplit_once("::")
+        .filter(|(prefix, leaf)| !prefix.contains('{') && !leaf.contains('{'))
+        .map(|(prefix, leaf)| ImportBindings::RustUse {
             visibility: visibility.to_owned(),
             prefix: prefix.trim().to_owned(),
             members: vec![leaf.trim().to_owned()],
             mergeable: true,
-        }
-    } else {
-        ImportBindings::Opaque {
-            bound_names: vec![
-                trimmed
-                    .split(" as ")
-                    .last()
-                    .unwrap_or(trimmed)
-                    .trim()
-                    .to_owned(),
-            ],
-        }
-    }
+        })
 }
 
 fn build_swift_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportEntry {
@@ -357,27 +354,26 @@ fn build_opaque_entry(node: Node<'_>, source: &str, span: ImportSpan) -> ImportE
 }
 
 fn classify_ts_origin(specifier: &str) -> ImportOrigin {
-    if specifier.starts_with("./") || specifier.starts_with("../") {
-        ImportOrigin::Relative
-    } else if specifier.starts_with("node:")
-        || matches!(
-            specifier,
-            "fs" | "path"
-                | "os"
-                | "url"
-                | "crypto"
-                | "http"
-                | "https"
-                | "stream"
-                | "util"
-                | "events"
-        )
-    {
-        ImportOrigin::Stdlib
-    } else if specifier.starts_with("~/") || specifier.starts_with("@/") {
-        ImportOrigin::Workspace
-    } else {
-        ImportOrigin::External
+    match specifier {
+        s if s.starts_with("./") || s.starts_with("../") => ImportOrigin::Relative,
+        s if s.starts_with("node:")
+            || matches!(
+                s,
+                "fs" | "path"
+                    | "os"
+                    | "url"
+                    | "crypto"
+                    | "http"
+                    | "https"
+                    | "stream"
+                    | "util"
+                    | "events"
+            ) =>
+        {
+            ImportOrigin::Stdlib
+        }
+        s if s.starts_with("~/") || s.starts_with("@/") => ImportOrigin::Workspace,
+        _ => ImportOrigin::External,
     }
 }
 

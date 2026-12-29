@@ -45,9 +45,9 @@ fn language_detection_covers_all_variants(
     #[case] alias: &str,
     #[case] filename: &str,
 ) {
-    assert_eq!(lang.as_key(), canonical);
-    assert_eq!(Language::from_key(canonical), Some(lang));
-    assert_eq!(Language::from_key(alias), Some(lang));
+    assert_eq!(lang.as_str(), canonical);
+    assert_eq!(Language::parse_str(canonical), Some(lang));
+    assert_eq!(Language::parse_str(alias), Some(lang));
     assert_eq!(Language::from_path(Path::new(filename)), Some(lang));
     assert_eq!(Language::detect(Path::new(filename), b""), Some(lang));
     assert!(lang.grammar().abi_version() > 0);
@@ -81,7 +81,7 @@ fn language_detection_covers_all_variants(
 fn language_shebang_and_unknown_inputs(#[case] src: &[u8], #[case] expected: Option<Language>) {
     assert_eq!(Language::from_shebang(src), expected);
     assert_eq!(Language::detect(Path::new("script"), src), expected);
-    assert_eq!(Language::from_key("unknown-lang"), None);
+    assert_eq!(Language::parse_str("unknown-lang"), None);
     assert_eq!(Language::from_path(Path::new("README.md")), None);
 }
 
@@ -111,47 +111,48 @@ fn adapter_registry_and_config_materialization_cover_every_adapter() {
     assert_eq!(AdapterId::parse("unknown/rule"), None);
 
     let mut plan = Plan::default();
-    plan.overrides.insert(
-        "hakkiri".to_owned(),
-        json!({
-            "fail_level": "warning",
-            "rules": ["ProseStyle.GradeLevel"],
-            "nested": { "flag": true, "limit": 8 },
-            "empty_list": [],
-            "empty_obj": {},
-            "note": "hello: world"
-        }),
-    );
-    plan.overrides.insert(
-        "arbitre".to_owned(),
-        json!({ "self-hosted-runner": { "labels": ["ubuntu-26.04"] } }),
-    );
-    plan.overrides.insert(
-        "shellcheck".to_owned(),
-        json!({
-            "enable": ["all"],
-            "external-sources": true,
-            "severity": "warning",
-            "max": 5,
-            "ignored": null
-        }),
-    );
-    plan.overrides.insert(
-        "shfmt".to_owned(),
-        json!({
-            "indent": 4,
-            "binary_next_line": true,
-            "case_indent": true,
-            "space_redirects": true,
-            "simplify": true,
-            "language_dialect": "bash"
-        }),
-    );
+    plan.overrides.extend([
+        (
+            "hakkiri".to_owned(),
+            json!({
+                "fail_level": "warning",
+                "rules": ["ProseStyle.GradeLevel"],
+                "nested": { "flag": true, "limit": 8 },
+                "empty_list": [],
+                "empty_obj": {},
+                "note": "hello: world"
+            }),
+        ),
+        (
+            "arbitre".to_owned(),
+            json!({ "self-hosted-runner": { "labels": ["ubuntu-26.04"] } }),
+        ),
+        (
+            "shellcheck".to_owned(),
+            json!({
+                "enable": ["all"],
+                "external-sources": true,
+                "severity": "warning",
+                "max": 5,
+                "ignored": null
+            }),
+        ),
+        (
+            "shfmt".to_owned(),
+            json!({
+                "indent": 4,
+                "binary_next_line": true,
+                "case_indent": true,
+                "space_redirects": true,
+                "simplify": true,
+                "language_dialect": "bash"
+            }),
+        ),
+    ]);
 
     let empty_globs: &[&str] = &[];
     for &adapter in AdapterId::ALL {
         assert_eq!(AdapterId::parse(adapter.as_str()), Some(adapter));
-        assert_eq!(adapter.default_bin(), adapter.as_str());
         assert_ne!(adapter.default_globs(), empty_globs);
         let first = materialize_adapter_config(adapter, &plan, Some(&cache_dir))
             .expect("materialize first")

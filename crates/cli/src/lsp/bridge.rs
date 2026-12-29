@@ -35,7 +35,7 @@ impl SessionLspBridge {
         source: &str,
     ) -> Vec<Diagnostic> {
         let lang_key = Language::from_path(Path::new(rel_path))
-            .map(|lang| lang.as_key().to_owned())
+            .map(|lang| lang.as_str().to_owned())
             .or_else(|| {
                 plan.resolve_grammars_config(&GrammarsCliOverrides::default())
                     .ok()
@@ -61,9 +61,8 @@ impl SessionLspBridge {
                 (trust_level, bridge)
             });
         }
-        let Some((_, bridge)) = self.active.as_mut() else {
-            return Vec::new();
-        };
-        bridge.pull_diagnostics(&lang_key, rel_path, source)
+        self.active.as_mut().map_or_else(Vec::new, |(_, bridge)| {
+            bridge.pull_diagnostics(&lang_key, rel_path, source)
+        })
     }
 }

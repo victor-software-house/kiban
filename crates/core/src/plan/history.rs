@@ -333,22 +333,25 @@ impl HistoryConfig {
             }
         }
 
-        if !cc.min_confidence.is_finite() || cc.min_confidence <= 0.0 || cc.min_confidence > 1.0 {
-            return Err(KibanError::out_of_range(
-                "history.co_change.min_confidence",
-                cc.min_confidence,
-                "must be in (0.0, 1.0]",
-            ));
-        }
-
-        if let Some(half_life) = cc.decay_half_life_commits
-            && half_life == 0
-        {
-            return Err(KibanError::out_of_range(
-                "history.co_change.decay_half_life_commits",
-                half_life,
-                "must be an integer >= 1",
-            ));
+        match (
+            !cc.min_confidence.is_finite() || cc.min_confidence <= 0.0 || cc.min_confidence > 1.0,
+            cc.decay_half_life_commits,
+        ) {
+            (true, _) => {
+                return Err(KibanError::out_of_range(
+                    "history.co_change.min_confidence",
+                    cc.min_confidence,
+                    "must be in (0.0, 1.0]",
+                ));
+            }
+            (false, Some(0)) => {
+                return Err(KibanError::out_of_range(
+                    "history.co_change.decay_half_life_commits",
+                    0,
+                    "must be an integer >= 1",
+                ));
+            }
+            (false, _) => {}
         }
 
         for pair in &cc.allow_pairs {

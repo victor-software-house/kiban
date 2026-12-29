@@ -1,0 +1,45 @@
+# Default values for `kiban-duplicates` clone detection.
+# Override any field in `.kiban/init.luau` or with CLI flags.
+
+[spaces]
+locals = true
+member = true
+label = true
+type_names = true
+self_name = true
+
+[noise_guards]
+zero_weight_delimiters = true
+skip_class_member_windows = true
+skip_swift_stored_props = true
+skip_swift_interfaces = true
+skip_constructors = false
+skip_docstrings = true
+
+[canonical_weights]
+exported = 3.0
+shared_module = 2.0
+fan_in = 1.5
+shared_paths = ["core", "shared", "common", "lib"]
+
+[duplicates]
+warn_tokens = 24
+error_tokens = 55
+warn_lines = 5
+error_lines = 10
+warn_occurrences = 2
+error_occurrences = 3
+exclude = []
+preserve_callees = true
+commutative_ops = ["+", "*", "==", "!=", "&", "|", "^", "&&", "||"]
+relational_mirrors = [["<", ">"], ["<=", ">="]]
+max_gap_stmts = 2
+max_gap_lines = 6
+min_gap_similarity = 0.70
+tier3_enabled = true
+tier3_min_sim = 0.75
+uncertain_band = [0.65, 0.85]
+rnr_min = 0.30
+boilerplate_z_max = 2.5
+max_bucket_size = 256
+max_unit_tokens = 4096

@@ -6,6 +6,7 @@ mod tests;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ops::Range,
     path::PathBuf,
 };
 
@@ -45,6 +46,14 @@ pub struct CloneSite {
     pub byte_end: usize,
     /// Trailing source in the outer block for dead-write checks.
     pub post_region_source: String,
+}
+
+impl CloneSite {
+    /// Returns the half-open byte range of this clone site in `source`.
+    #[must_use]
+    pub const fn byte_range(&self) -> Range<usize> {
+        self.byte_start..self.byte_end
+    }
 }
 
 /// Target module choice for placing the shared helper.
@@ -557,7 +566,7 @@ fn build_refactor_edit_plan(
         let call_expr = render_call_site(lang, helper_name, &call_args, exit_plan);
         let suffix = if site
             .source
-            .get(site.byte_start..site.byte_end)
+            .get(site.byte_range())
             .is_some_and(|s| s.ends_with('\n'))
         {
             "\n"
@@ -581,11 +590,11 @@ fn build_refactor_edit_plan(
                 Err(reason) => return Ok(Err(reason)),
             }
         }
-        entry.1.push(ByteEdit {
-            start: site.byte_start,
-            end: site.byte_end,
-            replacement: format!("{call_expr}{suffix}"),
-        });
+        entry.1.push(ByteEdit::replace(
+            site.byte_start,
+            site.byte_end,
+            format!("{call_expr}{suffix}"),
+        ));
     }
 
     if let Some((target_src, target_edits)) = edits_by_file.get_mut(target_module) {

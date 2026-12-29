@@ -8,7 +8,7 @@ pub mod specs;
 use std::{collections::BTreeSet, num::NonZeroUsize, path::Path};
 
 use kiban_core::{
-    diagnostic::{Diagnostic, Span},
+    diagnostic::{Diagnostic, Span, TextEdit},
     error::KibanError,
     plan::{Plan, Severity},
 };
@@ -112,13 +112,8 @@ pub fn normalize_id(id: &str) -> String {
 /// `selectors`.
 #[must_use]
 pub fn rule_selected(plan: &Plan, selectors: &[Selector], rule_id: &str) -> bool {
-    if is_disabled(plan, rule_id) {
-        return false;
-    }
-    if selectors.is_empty() {
-        return true;
-    }
-    selectors.iter().any(|sel| sel.matches_id(rule_id))
+    !is_disabled(plan, rule_id)
+        && (selectors.is_empty() || selectors.iter().any(|sel| sel.matches_id(rule_id)))
 }
 
 /// Returns true when `rule_id` (or its colon alias) is listed in
@@ -287,6 +282,19 @@ pub(crate) struct ThresholdPair {
     pub(crate) fail: Option<NonZeroUsize>,
 }
 
+/// Builds a [`TextEdit`] replacing the exact byte range covered by `span`.
+pub(crate) const fn text_edit_for_span(span: Span, replacement: String) -> TextEdit {
+    replace_bytes(span.byte_start, span.byte_end, replacement)
+}
+
+const fn replace_bytes(byte_start: usize, byte_end: usize, replacement: String) -> TextEdit {
+    TextEdit {
+        byte_start,
+        byte_end,
+        replacement,
+    }
+}
+
 /// Inputs for resolving an optional warn/fail threshold pair against defaults.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ThresholdSpec<'a> {
@@ -300,6 +308,35 @@ pub(crate) struct ThresholdSpec<'a> {
     pub(crate) upper_bound: Option<usize>,
 }
 
+impl<'a> ThresholdSpec<'a> {
+    pub(crate) const fn new(
+        rule: &'a str,
+        warn_key: &'a str,
+        fail_key: &'a str,
+        warn: Option<usize>,
+        fail: Option<usize>,
+        default_warn: usize,
+        default_fail: usize,
+    ) -> Self {
+        Self {
+            rule,
+            warn_key,
+            fail_key,
+            warn,
+            fail,
+            default_warn,
+            default_fail,
+            upper_bound: None,
+        }
+    }
+
+    #[cfg(feature = "rust")]
+    pub(crate) const fn with_upper_bound(mut self, bound: usize) -> Self {
+        self.upper_bound = Some(bound);
+        self
+    }
+}
+
 impl ThresholdPair {
     /// Resolves optional `warn` and `fail` thresholds against defaults.
     ///
@@ -308,23 +345,16 @@ impl ThresholdPair {
     /// tightening only the failure limit stays valid.
     pub(crate) fn resolve(spec: ThresholdSpec<'_>) -> Result<Self, KibanError> {
         if let Some(bound) = spec.upper_bound {
-            if let Some(warn) = spec.warn
-                && warn > bound
-            {
-                return Err(KibanError::out_of_range(
-                    format!("{}.{}", spec.rule, spec.warn_key),
-                    warn,
-                    format!("must be at most {bound}"),
-                ));
-            }
-            if let Some(fail) = spec.fail
-                && fail > bound
-            {
-                return Err(KibanError::out_of_range(
-                    format!("{}.{}", spec.rule, spec.fail_key),
-                    fail,
-                    format!("must be at most {bound}"),
-                ));
+            for (key, value) in [(spec.warn_key, spec.warn), (spec.fail_key, spec.fail)] {
+                if let Some(val) = value
+                    && val > bound
+                {
+                    return Err(KibanError::out_of_range(
+                        format!("{}.{key}", spec.rule),
+                        val,
+                        format!("must be at most {bound}"),
+                    ));
+                }
             }
         }
 

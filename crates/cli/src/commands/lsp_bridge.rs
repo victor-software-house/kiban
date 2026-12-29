@@ -51,10 +51,11 @@ pub(crate) fn enrich_refactor_outcome(
     bridge: &mut LspBridge,
     outcome: &mut RefactorCliOutcome,
 ) {
-    if bridge.mode() == SurfaceMode::Off {
-        return;
-    }
-    let Some(edit_plan) = outcome.edit_plan.as_mut() else {
+    let Some(edit_plan) = outcome
+        .edit_plan
+        .as_mut()
+        .filter(|_| bridge.mode() != SurfaceMode::Off)
+    else {
         return;
     };
 
@@ -79,7 +80,7 @@ pub(crate) fn enrich_refactor_outcome(
                 continue;
             }
             if let Some(concrete) =
-                query_candidate_signature(bridge, lang.as_key(), &rel, &source, edit.start)
+                query_candidate_signature(bridge, lang.as_str(), &rel, &source, edit.start)
             {
                 edit.replacement = edit
                     .replacement
@@ -146,13 +147,13 @@ pub(crate) fn enrich_arch_report(
         };
 
         let refs = bridge.references(
-            lang.as_key(),
+            lang.as_str(),
             &finding.path,
             &source,
             finding.span.byte_start,
         );
         let callers = bridge.call_hierarchy(
-            lang.as_key(),
+            lang.as_str(),
             &finding.path,
             &source,
             finding.span.byte_start,
@@ -291,7 +292,7 @@ pub(crate) fn enrich_check_report(
 
     for rel in candidate_paths {
         let lang_key = Language::from_path(Path::new(&rel))
-            .map(Language::as_key)
+            .map(Language::as_str)
             .or_else(|| {
                 effective_grammars
                     .as_ref()

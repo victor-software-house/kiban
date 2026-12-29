@@ -56,17 +56,14 @@ pub fn classify_triage(similarity: f64, band: (f64, f64)) -> TriageVerdict {
     }
 }
 
-/// Finds Tier-2 gap chains from statement hashes, skipping Tier-1 hits.
-#[must_use]
-pub(crate) fn detect_tier2_gapped<'a>(
+fn collect_tier2_units<'a>(
     files: &[(&'a str, &'a [DuplicateFragment])],
     config: &DuplicateConfig,
     covered_by_file: &BTreeMap<&'a str, Vec<(usize, usize)>>,
-) -> Vec<DetectedGroup<'a>> {
+) -> Vec<(&'a str, &'a DuplicateFragment)> {
     if config.max_gap_stmts == 0 {
         return Vec::new();
     }
-
     let mut units: Vec<(&'a str, &'a DuplicateFragment)> = Vec::new();
     for &(path, frags) in files {
         for frag in frags {
@@ -85,7 +82,17 @@ pub(crate) fn detect_tier2_gapped<'a>(
             units.push((path, frag));
         }
     }
+    units
+}
 
+/// Finds Tier-2 gap chains from statement hashes, skipping Tier-1 hits.
+#[must_use]
+pub(crate) fn detect_tier2_gapped<'a>(
+    files: &[(&'a str, &'a [DuplicateFragment])],
+    config: &DuplicateConfig,
+    covered_by_file: &BTreeMap<&'a str, Vec<(usize, usize)>>,
+) -> Vec<DetectedGroup<'a>> {
+    let units = collect_tier2_units(files, config, covered_by_file);
     if units.len() < 2 {
         return Vec::new();
     }
@@ -214,27 +221,19 @@ fn gapped_chain_similarity(
         }
     }
     total_gaps += (a.len().saturating_sub(i)) + (b.len().saturating_sub(j));
-    if total_gaps > max_gap {
-        return None;
-    }
-
-    let denom = a.len().max(b.len());
-    let sim = ratio_f64(matched, denom);
-    (sim >= config.min_gap_similarity && total_gaps > 0).then_some(sim)
+    (total_gaps > 0 && total_gaps <= max_gap)
+        .then(|| ratio_f64(matched, a.len().max(b.len())))
+        .filter(|&sim| sim >= config.min_gap_similarity)
 }
 
-/// Finds Tier-3 near-miss clones using prefix filters and a maximum spanning
-/// tree (MST) pass.
-#[must_use]
-pub(crate) fn detect_tier3_near_miss<'a>(
+fn collect_tier3_units<'a>(
     files: &[(&'a str, &'a [DuplicateFragment])],
     config: &DuplicateConfig,
     covered_by_file: &BTreeMap<&'a str, Vec<(usize, usize)>>,
-) -> Vec<DetectedGroup<'a>> {
+) -> Vec<(&'a str, &'a DuplicateFragment)> {
     if !config.tier3_enabled {
         return Vec::new();
     }
-
     let mut units: Vec<(&'a str, &'a DuplicateFragment)> = Vec::new();
     for &(path, frags) in files {
         for frag in frags {
@@ -256,7 +255,18 @@ pub(crate) fn detect_tier3_near_miss<'a>(
             units.push((path, frag));
         }
     }
+    units
+}
 
+/// Finds Tier-3 near-miss clones using prefix filters and a maximum spanning
+/// tree (MST) pass.
+#[must_use]
+pub(crate) fn detect_tier3_near_miss<'a>(
+    files: &[(&'a str, &'a [DuplicateFragment])],
+    config: &DuplicateConfig,
+    covered_by_file: &BTreeMap<&'a str, Vec<(usize, usize)>>,
+) -> Vec<DetectedGroup<'a>> {
+    let units = collect_tier3_units(files, config, covered_by_file);
     if units.len() < 2 {
         return Vec::new();
     }

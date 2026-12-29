@@ -7,8 +7,10 @@ use std::{
     process,
 };
 
+use bok::Defaults;
 use kiban_core::{cache::xdg_cache_dir, error::KibanError, plan::Plan};
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::{AdapterId, has_explicit_override};
 use crate::checks::lookup_override;
@@ -32,35 +34,31 @@ pub fn materialize_adapter_config(
     plan: &Plan,
     cache_dir: Option<&Path>,
 ) -> Result<Option<PathBuf>, KibanError> {
-    let Some((ext, rendered)) = render_adapter_config(adapter, plan)? else {
+    let Some(((ext, rendered), dir)) = render_adapter_config(adapter, plan)?.and_then(|rendered| {
+        cache_dir
+            .map(Path::to_path_buf)
+            .or_else(default_cfg_cache_dir)
+            .map(|dir| (rendered, dir))
+    }) else {
         return Ok(None);
-    };
-    let dir = match cache_dir {
-        Some(path) => path.to_path_buf(),
-        None => match default_cfg_cache_dir() {
-            Some(path) => path,
-            None => return Ok(None),
-        },
     };
     fs::create_dir_all(&dir).map_err(|err| KibanError::io(&dir, err))?;
 
     let digest = blake3::hash(rendered.as_bytes()).to_hex();
     let short_hash = digest.as_str().get(..16).unwrap_or(digest.as_str());
     let target = dir.join(format!("{}-{short_hash}.{ext}", adapter.as_str()));
-    if target.is_file() {
-        return Ok(Some(target));
+    if !target.is_file() {
+        let tmp = dir.join(format!(
+            ".{}-{short_hash}.{ext}.tmp.{}",
+            adapter.as_str(),
+            process::id()
+        ));
+        fs::write(&tmp, rendered.as_bytes()).map_err(|err| KibanError::io(&tmp, err))?;
+        fs::rename(&tmp, &target).map_err(|err| {
+            let _ = fs::remove_file(&tmp);
+            KibanError::io(&target, err)
+        })?;
     }
-
-    let tmp = dir.join(format!(
-        ".{}-{short_hash}.{ext}.tmp.{}",
-        adapter.as_str(),
-        process::id()
-    ));
-    fs::write(&tmp, rendered.as_bytes()).map_err(|err| KibanError::io(&tmp, err))?;
-    fs::rename(&tmp, &target).map_err(|err| {
-        let _ = fs::remove_file(&tmp);
-        KibanError::io(&target, err)
-    })?;
     Ok(Some(target))
 }
 
@@ -81,46 +79,39 @@ pub(super) fn typos_excludes(plan: &Plan) -> Vec<String> {
         })
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct ShfmtConfig {
+    indent: Option<u64>,
+    binary_next_line: Option<bool>,
+    case_indent: Option<bool>,
+    space_redirects: Option<bool>,
+    simplify: Option<bool>,
+    language_dialect: Option<String>,
+}
+
 /// Extracts `shfmt` CLI formatting flags from `configure "shfmt" { ... }`.
 #[must_use]
 pub(super) fn shfmt_args(plan: &Plan) -> Vec<String> {
-    let merged = merged_config(AdapterId::Shfmt, plan);
+    let cfg: ShfmtConfig =
+        serde_json::from_value(merged_config(AdapterId::Shfmt, plan)).unwrap_or_default();
     let mut args = Vec::new();
-    if let Some(indent) = merged.get("indent").and_then(Value::as_u64) {
-        args.push("-i".to_owned());
-        args.push(indent.to_string());
+    if let Some(indent) = cfg.indent {
+        args.extend(["-i".to_owned(), indent.to_string()]);
     }
-    if merged
-        .get("binary_next_line")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        args.push("-bn".to_owned());
-    }
-    if merged
-        .get("case_indent")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        args.push("-ci".to_owned());
-    }
-    if merged
-        .get("space_redirects")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        args.push("-sr".to_owned());
-    }
-    if merged
-        .get("simplify")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        args.push("-s".to_owned());
-    }
-    if let Some(dialect) = merged.get("language_dialect").and_then(Value::as_str) {
-        args.push("-ln".to_owned());
-        args.push(dialect.to_owned());
+    let flags = [
+        (cfg.binary_next_line, "-bn"),
+        (cfg.case_indent, "-ci"),
+        (cfg.space_redirects, "-sr"),
+        (cfg.simplify, "-s"),
+    ];
+    args.extend(
+        flags
+            .into_iter()
+            .filter(|&(enabled, _)| enabled == Some(true))
+            .map(|(_, flag)| flag.to_owned()),
+    );
+    if let Some(dialect) = cfg.language_dialect {
+        args.extend(["-ln".to_owned(), dialect]);
     }
     args
 }
@@ -167,32 +158,68 @@ fn merged_config(adapter: AdapterId, plan: &Plan) -> Value {
     base
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Defaults)]
+#[bok(file = "src/assets/adapter_defaults.toml", section = "typos.files")]
+struct TyposFilesDefaults {
+    #[serde(rename = "extend-exclude")]
+    #[bok(key = "extend-exclude")]
+    extend_exclude: &'static [&'static str],
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Defaults)]
+#[bok(file = "src/assets/adapter_defaults.toml", section = "typos")]
+struct TyposDefaults {
+    #[bok(nested)]
+    files: TyposFilesDefaults,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Defaults)]
+#[bok(file = "src/assets/adapter_defaults.toml", section = "rumdl.global")]
+struct RumdlGlobalDefaults {
+    exclude: &'static [&'static str],
+    disable: &'static [&'static str],
+    #[serde(rename = "extend-enable")]
+    #[bok(key = "extend-enable")]
+    extend_enable: &'static [&'static str],
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Defaults)]
+#[bok(file = "src/assets/adapter_defaults.toml", section = "rumdl")]
+struct RumdlDefaults {
+    #[bok(nested)]
+    global: RumdlGlobalDefaults,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Defaults)]
+#[bok(file = "src/assets/adapter_defaults.toml", section = "shfmt")]
+struct ShfmtDefaults {
+    indent: u64,
+    case_indent: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Defaults)]
+#[bok(file = "src/assets/adapter_defaults.toml", section = "stylua")]
+struct StyluaDefaults {
+    column_width: u16,
+    #[serde(rename = "indent_type")]
+    #[bok(key = "indent_type")]
+    indent_style: &'static str,
+    indent_width: u8,
+}
+
+fn serialize_defaults<T: Serialize>(value: T) -> Value {
+    serde_json::to_value(value).unwrap_or_else(|_| Value::Object(Map::new()))
+}
+
 fn default_pack_config(adapter: AdapterId) -> Value {
     match adapter {
-        AdapterId::Typos => json!({
-            "files": {
-                "extend-exclude": ["*.lock", "target/**"]
-            }
-        }),
-        AdapterId::Rumdl => json!({
-            "global": {
-                "exclude": ["target/**", "CHANGELOG.md"],
-                "disable": ["MD013"],
-                "extend-enable": ["MD051", "MD052", "MD057"]
-            }
-        }),
+        AdapterId::Typos => serialize_defaults(TyposDefaults::default()),
+        AdapterId::Rumdl => serialize_defaults(RumdlDefaults::default()),
         AdapterId::Hakkiri | AdapterId::Arbitre | AdapterId::Shellcheck | AdapterId::Nixfmt => {
-            json!({})
+            Value::Object(Map::new())
         }
-        AdapterId::Shfmt => json!({
-            "indent": 2,
-            "case_indent": true
-        }),
-        AdapterId::Stylua => json!({
-            "column_width": 100,
-            "indent_type": "Spaces",
-            "indent_width": 2
-        }),
+        AdapterId::Shfmt => serialize_defaults(ShfmtDefaults::default()),
+        AdapterId::Stylua => serialize_defaults(StyluaDefaults::default()),
     }
 }
 

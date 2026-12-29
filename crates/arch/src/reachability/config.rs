@@ -112,13 +112,14 @@ impl ReachabilityConfig {
         let overlay: ReachabilityOverlay = serde_json::from_value(val.clone())
             .map_err(|err| KibanError::parse("reachability override", err))?;
         let cfg = self.with_overlay(overlay);
-        if !(0..=100).contains(&cfg.min_confidence) {
-            return Err(KibanError::out_of_range(
+        if (0..=100).contains(&cfg.min_confidence) {
+            Ok(cfg)
+        } else {
+            Err(KibanError::out_of_range(
                 "reachability.min_confidence",
                 cfg.min_confidence,
                 "must be an integer in 0..=100",
-            ));
+            ))
         }
-        Ok(cfg)
     }
 }

@@ -44,6 +44,24 @@ struct ParsedImportStmt {
     shape: ImportStmtShape,
 }
 
+impl ParsedImportStmt {
+    const fn delete_edit(&self) -> ByteEdit {
+        byte_edit(self.start_byte, self.end_byte, String::new())
+    }
+
+    const fn replace_edit(&self, replacement: String) -> ByteEdit {
+        byte_edit(self.start_byte, self.end_byte, replacement)
+    }
+}
+
+const fn byte_edit(start: usize, end: usize, replacement: String) -> ByteEdit {
+    ByteEdit {
+        start,
+        end,
+        replacement,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RustUseMode {
     Explicit,
@@ -286,15 +304,8 @@ fn handle_rust_use(
 
     if moved_only.is_empty() {
         plan.summary.retained.push(stmt.raw_line.clone());
-        return;
-    }
-
-    if remaining.is_empty() {
-        plan.source_edits.push(ByteEdit {
-            start: stmt.start_byte,
-            end: stmt.end_byte,
-            replacement: String::new(),
-        });
+    } else if remaining.is_empty() {
+        plan.source_edits.push(stmt.delete_edit());
         plan.summary.deletes.push(stmt.raw_line.clone());
     } else {
         let prefix = if visibility.is_empty() { String::new() } else { format!("{visibility} ") };
@@ -303,11 +314,8 @@ fn handle_rust_use(
             .map(|(p, _)| format!("{prefix}use {p};"))
             .collect::<Vec<_>>()
             .join("\n");
-        plan.source_edits.push(ByteEdit {
-            start: stmt.start_byte,
-            end: stmt.end_byte,
-            replacement: format!("{rebuilt}\n"),
-        });
+        plan.source_edits
+            .push(stmt.replace_edit(format!("{rebuilt}\n")));
         for (p, _) in &moved_only {
             plan.summary.deletes.push(format!("use {p};"));
         }
@@ -437,22 +445,15 @@ fn handle_ts_named(
     }
 
     if let Some(rebuilt) = format_ts_import(mode, def_split.remaining, &remaining, specifier) {
-        plan.source_edits.push(ByteEdit {
-            start: stmt.start_byte,
-            end: stmt.end_byte,
-            replacement: format!("{rebuilt}\n"),
-        });
+        plan.source_edits
+            .push(stmt.replace_edit(format!("{rebuilt}\n")));
         if let Some(deleted) = format_ts_import(mode, def_split.moved_only, &moved_only, specifier)
         {
             plan.summary.deletes.push(deleted);
         }
         plan.summary.retained.push(rebuilt);
     } else {
-        plan.source_edits.push(ByteEdit {
-            start: stmt.start_byte,
-            end: stmt.end_byte,
-            replacement: String::new(),
-        });
+        plan.source_edits.push(stmt.delete_edit());
         plan.summary.deletes.push(stmt.raw_line.clone());
     }
 }
@@ -495,11 +496,7 @@ fn handle_ts_single(
                 plan.target_imports.push(target_line.clone());
                 plan.summary.adds.push(target_line);
             }
-            plan.source_edits.push(ByteEdit {
-                start: stmt.start_byte,
-                end: stmt.end_byte,
-                replacement: String::new(),
-            });
+            plan.source_edits.push(stmt.delete_edit());
             plan.summary.deletes.push(stmt.raw_line.clone());
         }
         UsageBucket::Shared => {
@@ -562,11 +559,7 @@ fn handle_go_import(
     }
 
     if remaining.is_empty() {
-        plan.source_edits.push(ByteEdit {
-            start: stmt.start_byte,
-            end: stmt.end_byte,
-            replacement: String::new(),
-        });
+        plan.source_edits.push(stmt.delete_edit());
         for spec in &moved_only {
             plan.summary
                 .deletes
@@ -579,11 +572,8 @@ fn handle_go_import(
                 .map(|s| s.raw_spec.clone())
                 .collect::<Vec<_>>(),
         );
-        plan.source_edits.push(ByteEdit {
-            start: stmt.start_byte,
-            end: stmt.end_byte,
-            replacement: format!("{rebuilt}\n"),
-        });
+        plan.source_edits
+            .push(stmt.replace_edit(format!("{rebuilt}\n")));
         for spec in &moved_only {
             plan.summary
                 .deletes

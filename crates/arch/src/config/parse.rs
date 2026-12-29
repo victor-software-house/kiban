@@ -78,25 +78,23 @@ pub(super) fn parse_str_list(raw: &Value, key: &str) -> Result<Vec<String>, Kiba
 }
 
 fn parse_edge_pair(raw: &Value, key: &str) -> Result<(String, String), KibanError> {
-    if let Some(text) = raw.as_str()
-        && let Some((lhs, rhs)) = text.split_once("->")
-    {
-        return Ok((lhs.trim().to_owned(), rhs.trim().to_owned()));
+    match raw {
+        Value::String(text) => text
+            .split_once("->")
+            .map(|(lhs, rhs)| (lhs.trim().to_owned(), rhs.trim().to_owned())),
+        Value::Array(arr) => match arr.as_slice() {
+            [Value::String(a), Value::String(b)] => Some((a.clone(), b.clone())),
+            _ => None,
+        },
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => None,
     }
-    if let Some(arr) = raw.as_array()
-        && arr.len() == 2
-        && let (Some(a), Some(b)) = (
-            arr.first().and_then(Value::as_str),
-            arr.get(1).and_then(Value::as_str),
+    .ok_or_else(|| {
+        KibanError::invalid_option(
+            "architecture",
+            key,
+            r#"entry must be "src -> dst" or { src, dst }"#,
         )
-    {
-        return Ok((a.to_owned(), b.to_owned()));
-    }
-    Err(KibanError::invalid_option(
-        "architecture",
-        key,
-        r#"entry must be "src -> dst" or { src, dst }"#,
-    ))
+    })
 }
 
 fn parse_edge_pairs(raw: &Value, key: &str) -> Result<Vec<(String, String)>, KibanError> {

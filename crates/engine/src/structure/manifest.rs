@@ -134,10 +134,9 @@ fn check_crate_manifest(
     crate_tests: &[&str],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(parsed) = read_manifest(&repo_root.join(manifest_rel)) else {
-        return;
-    };
-    let Some(package) = &parsed.package else {
+    let Some((package, tests)) = read_manifest(&repo_root.join(manifest_rel))
+        .and_then(|parsed| parsed.package.map(|pkg| (pkg, parsed.test)))
+    else {
         return;
     };
 
@@ -149,8 +148,7 @@ fn check_crate_manifest(
         ));
     }
 
-    let libtest_targets: Vec<&TestTargetSection> = parsed
-        .test
+    let libtest_targets: Vec<&TestTargetSection> = tests
         .iter()
         .filter(|entry| entry.harness != Some(false))
         .collect();
@@ -314,13 +312,11 @@ fn compile_literal_globs(patterns: &[String]) -> Result<GlobSet, KibanError> {
 fn nearest_crate_dir<'a>(rel_path: &str, crate_dirs: &BTreeSet<&'a str>) -> Option<&'a str> {
     let mut current = parent_dir(rel_path);
     loop {
-        if let Some(&matched) = crate_dirs.get(current) {
-            return Some(matched);
+        match crate_dirs.get(current) {
+            Some(&matched) => return Some(matched),
+            None if current.is_empty() => return None,
+            None => current = parent_dir(current),
         }
-        if current.is_empty() {
-            return None;
-        }
-        current = parent_dir(current);
     }
 }
 

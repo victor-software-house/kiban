@@ -184,28 +184,27 @@ fn is_overwritten_before_read(var: &str, post_source: &str) -> bool {
         }
         // Stop on branch openers: assignments inside `if`/`match`/`for` are not
         // guaranteed to execute on every path.
-        if line.starts_with("if ")
+        let is_branch_opener = line.starts_with("if ")
             || line.starts_with("match ")
             || line.starts_with("for ")
             || line.starts_with("while ")
-            || line.starts_with("else")
-        {
-            return false;
-        }
-        if let Some((lhs, rhs)) = split_plain_assignment(line) {
-            let lhs_clean = lhs
-                .trim()
-                .trim_start_matches("let ")
-                .trim_start_matches("mut ")
-                .trim();
-            if lhs_clean == var {
-                // If the right side reads `var` (for example `x = x + 1`), it
-                // was read first.
-                return !contains_ident(rhs, var);
-            }
-        }
-        if contains_ident(line, var) {
-            return false;
+            || line.starts_with("else");
+        let assigned_rhs = (!is_branch_opener)
+            .then(|| split_plain_assignment(line))
+            .flatten()
+            .and_then(|(lhs, rhs)| {
+                let lhs_clean = lhs
+                    .trim()
+                    .trim_start_matches("let ")
+                    .trim_start_matches("mut ")
+                    .trim();
+                (lhs_clean == var).then_some(rhs)
+            });
+        match (is_branch_opener, assigned_rhs) {
+            (true, _) => return false,
+            (false, Some(rhs)) => return !contains_ident(rhs, var),
+            (false, None) if contains_ident(line, var) => return false,
+            (false, None) => {}
         }
     }
     false
@@ -316,31 +315,31 @@ pub fn synthesize_exits(
     }
 
     let jump_targets: Vec<String> = jumps.into_iter().collect();
-    let rust_return = (lang == Language::Rust).then(|| {
-        if has_try_op && !has_output_value && !has_return_val {
-            RustReturnShape::TryOperator
-        } else if has_try_op || region_source.contains("Err(") {
-            RustReturnShape::Result
-        } else if has_return_val && has_output_value {
-            RustReturnShape::OptionOutput
-        } else if jump_targets.len() > 1 {
-            RustReturnShape::OptionControlFlow
-        } else if has_bare_return || !jump_targets.is_empty() {
-            RustReturnShape::Bool
-        } else {
-            RustReturnShape::Plain
-        }
-    });
+    let has_err_ctor = region_source.contains("Err(");
+    let rust_return = (lang == Language::Rust).then_some(
+        match (has_try_op, has_output_value, has_return_val, has_err_ctor) {
+            (true, false, false, _) => RustReturnShape::TryOperator,
+            (true, _, _, _) | (_, _, _, true) => RustReturnShape::Result,
+            (false, true, true, false) => RustReturnShape::OptionOutput,
+            (false, _, _, false) if jump_targets.len() > 1 => RustReturnShape::OptionControlFlow,
+            (false, _, _, false) if has_bare_return || !jump_targets.is_empty() => {
+                RustReturnShape::Bool
+            }
+            (false, _, _, false) => RustReturnShape::Plain,
+        },
+    );
 
-    let discriminator = if jump_targets.len() >= 2 {
-        "ctrl_switch".to_owned()
-    } else if jump_targets.len() == 1 && !has_return_val {
-        "bool".to_owned()
-    } else if has_output_value || has_return_val || has_try_op {
-        "value".to_owned()
-    } else {
-        "void".to_owned()
-    };
+    let discriminator = match (
+        jump_targets.len(),
+        has_return_val,
+        has_output_value || has_try_op,
+    ) {
+        (2.., _, _) => "ctrl_switch",
+        (1, false, _) => "bool",
+        (_, true, _) | (_, _, true) => "value",
+        _ => "void",
+    }
+    .to_owned();
 
     ExitPlan {
         discriminator,

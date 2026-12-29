@@ -7,11 +7,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tree_sitter::Language as TsLanguage;
 
 /// Source language backed by a compiled-in Tree-sitter C grammar.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, EnumStr,
-)]
-#[serde(rename_all = "lowercase")]
-#[bok(rename_all = "lowercase", case_insensitive, copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumStr)]
+#[bok(rename_all = "lowercase", case_insensitive, copy, serde)]
 pub enum Language {
     /// Rust (`*.rs`).
     #[bok(alias = "rs")]
@@ -54,12 +51,6 @@ impl Language {
         Self::TypeScript,
         Self::Tsx,
     ];
-
-    /// Looks up a language from a rule's `lang = "..."` key.
-    #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::parse_str(key)
-    }
 
     /// Detects a language from a file extension or leading shebang line.
     #[must_use]
@@ -216,12 +207,6 @@ impl Language {
         }
     }
 
-    /// Returns the short canonical key for diagnostics and rule routing.
-    #[must_use]
-    pub const fn as_key(self) -> &'static str {
-        self.as_str()
-    }
-
     /// Returns the default Tree-sitter statement-container node names for this
     /// language across all built-in grammars.
     #[must_use]
@@ -292,7 +277,7 @@ impl LanguageId {
     /// normalized lowercase [`Self::Dynamic`] identifier otherwise.
     #[must_use]
     pub fn from_key_or_dynamic(key: &str) -> Self {
-        Language::from_key(key).map_or_else(
+        Language::parse_str(key).map_or_else(
             || Self::Dynamic(key.trim().to_ascii_lowercase()),
             Self::Builtin,
         )
@@ -311,7 +296,7 @@ impl LanguageId {
     #[must_use]
     pub fn as_key(&self) -> &str {
         match self {
-            Self::Builtin(lang) => lang.as_key(),
+            Self::Builtin(lang) => lang.as_str(),
             Self::Dynamic(name) => name.as_str(),
         }
     }

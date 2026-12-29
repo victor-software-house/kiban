@@ -39,21 +39,20 @@ pub(super) fn check_serde_buffered_input(
         }
     }
 
-    let Some(body) = node.child_by_field_name("body") else {
-        return;
-    };
-    let scope = if node.kind() == "enum_item" { BodyScope::Enum } else { BodyScope::Struct };
-    let mut stack = vec![body];
-    while let Some(cur) = stack.pop() {
-        if cur.kind() == "attribute_item"
-            && let Ok(text) = cur.utf8_text(source)
-            && serde_attr_has_body_buffering(text, scope)
-        {
-            push_serde_diag(path, cur, out);
-        }
-        let mut cursor = cur.walk();
-        for child in cur.children(&mut cursor) {
-            stack.push(child);
+    if let Some(body) = node.child_by_field_name("body") {
+        let scope = if node.kind() == "enum_item" { BodyScope::Enum } else { BodyScope::Struct };
+        let mut stack = vec![body];
+        while let Some(cur) = stack.pop() {
+            if cur.kind() == "attribute_item"
+                && let Ok(text) = cur.utf8_text(source)
+                && serde_attr_has_body_buffering(text, scope)
+            {
+                push_serde_diag(path, cur, out);
+            }
+            let mut cursor = cur.walk();
+            for child in cur.children(&mut cursor) {
+                stack.push(child);
+            }
         }
     }
 }
@@ -103,13 +102,10 @@ fn serde_attr_has_enum_buffering(attr_text: &str) -> bool {
 }
 
 fn serde_attr_has_body_buffering(attr_text: &str, scope: BodyScope) -> bool {
-    let Some(inner) = strip_attr_call(attr_text, "serde") else {
-        return false;
-    };
-    if has_unquoted_token(inner, "flatten", TokenMatch::Word) {
-        return true;
-    }
-    scope == BodyScope::Enum && has_unquoted_token(inner, "untagged", TokenMatch::Word)
+    strip_attr_call(attr_text, "serde").is_some_and(|inner| {
+        has_unquoted_token(inner, "flatten", TokenMatch::Word)
+            || (scope == BodyScope::Enum && has_unquoted_token(inner, "untagged", TokenMatch::Word))
+    })
 }
 
 fn strip_attr_call<'a>(attr_text: &'a str, name: &str) -> Option<&'a str> {
@@ -140,12 +136,11 @@ fn has_unquoted_token(text: &str, target: &str, mode: TokenMatch) -> bool {
 
     for (idx, &byte) in text.as_bytes().iter().enumerate() {
         if in_quotes {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_quotes = false;
+            match (escaped, byte) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => in_quotes = false,
+                (false, _) => {}
             }
             continue;
         }

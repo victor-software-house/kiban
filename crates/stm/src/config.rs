@@ -3,18 +3,23 @@
 #[cfg(test)]
 mod tests;
 
-use kiban_core::{error::KibanError, plan::DEFAULT_FIX_MIN_CONFIDENCE};
+use std::collections::BTreeMap;
+
+use bok::{Defaults, Partial, With};
+use kiban_core::{error::KibanError, plan::decode_json_override};
 use kiban_syntax::{
-    dynamic::DynamicGrammarRegistry,
+    dynamic::{DynamicGrammarRegistry, LoadedDynamicGrammar},
     lang::{Language, LanguageId},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 /// Per-language sigil override for single and list slots.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, With)]
+#[serde(deny_unknown_fields)]
 pub struct SigilOverride {
     /// Target language key (built-in or dynamic).
+    #[serde(skip_deserializing, default = "placeholder_language")]
     pub lang: LanguageId,
     /// Prefix for single slots (for example `"@"` in Bash).
     pub single: String,
@@ -22,36 +27,42 @@ pub struct SigilOverride {
     pub variadic: String,
 }
 
+fn placeholder_language() -> LanguageId {
+    LanguageId::Dynamic(String::new())
+}
+
 /// Bounds controlling one variadic list slot (`$$$ARGS`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Defaults, With)]
+#[bok(defaults(file = "src/assets/defaults.toml", section = "variadic_bounds"))]
 pub struct VariadicBounds {
     /// Minimum matched sibling nodes (default `0`).
     pub min_occurs: usize,
     /// Optional maximum matched sibling nodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[bok(defaults(skip))]
     pub max_occurs: Option<usize>,
     /// True when longer runs are tried before shorter runs.
     pub greedy: bool,
 }
 
-impl Default for VariadicBounds {
-    fn default() -> Self {
-        Self {
-            min_occurs: 0,
-            max_occurs: None,
-            greedy: true,
-        }
-    }
-}
-
 /// Settings for `kiban-stm` template compilation, matching, and rewriting.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Defaults, Partial, With)]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "stm"),
+    partial(
+        name = "StmConfigPatch",
+        derive(Debug, Clone, PartialEq, Deserialize),
+        except(per_lang_sigils),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 pub struct StmConfig {
     /// Default prefix for single metavariables (default `"$"`).
     pub single_sigil: String,
     /// Default prefix for variadic metavariables (default `"$$$"`).
     pub variadic_sigil: String,
     /// Optional per-language sigil overrides.
+    #[bok(defaults(skip))]
     pub per_lang_sigils: Vec<SigilOverride>,
     /// Maximum backtracking steps per variadic match attempt (default `256`).
     pub max_backtrack_steps: usize,
@@ -64,21 +75,6 @@ pub struct StmConfig {
     pub luau_predicate_timeout_ms: u64,
     /// Minimum confidence required before writes apply (default `0.85`).
     pub min_confidence: f32,
-}
-
-impl Default for StmConfig {
-    fn default() -> Self {
-        Self {
-            single_sigil: "$".to_owned(),
-            variadic_sigil: "$$$".to_owned(),
-            per_lang_sigils: Vec::new(),
-            max_backtrack_steps: 256,
-            default_greedy: true,
-            auto_parenthesize: true,
-            luau_predicate_timeout_ms: 10,
-            min_confidence: DEFAULT_FIX_MIN_CONFIDENCE,
-        }
-    }
 }
 
 impl StmConfig {
@@ -117,7 +113,6 @@ impl StmConfig {
         val: &JsonValue,
         registry: &DynamicGrammarRegistry,
     ) -> Result<Self, KibanError> {
-        let mut cfg = Self::default();
         let Some(obj) = val.as_object() else {
             return Err(KibanError::invalid_option(
                 "stm",
@@ -125,136 +120,93 @@ impl StmConfig {
                 "must be a table/object",
             ));
         };
-        for (key, entry) in obj {
-            match key.as_str() {
-                "single_sigil" => {
-                    cfg.single_sigil = require_non_empty_str(entry, "stm", "single_sigil")?;
-                }
-                "variadic_sigil" => {
-                    cfg.variadic_sigil = require_non_empty_str(entry, "stm", "variadic_sigil")?;
-                }
-                "max_backtrack_steps" => {
-                    cfg.max_backtrack_steps =
-                        require_pos_usize(entry, "stm", "max_backtrack_steps")?;
-                }
-                "default_greedy" => {
-                    cfg.default_greedy = require_bool(entry, "stm", "default_greedy")?;
-                }
-                "auto_parenthesize" => {
-                    cfg.auto_parenthesize = require_bool(entry, "stm", "auto_parenthesize")?;
-                }
-                "luau_predicate_timeout_ms" => {
-                    let ms = entry.as_u64().filter(|&v| v > 0).ok_or_else(|| {
-                        KibanError::invalid_option(
-                            "stm",
-                            "luau_predicate_timeout_ms",
-                            "must be a positive integer",
-                        )
-                    })?;
-                    cfg.luau_predicate_timeout_ms = ms;
-                }
-                "min_confidence" => {
-                    let raw = entry.as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
-                        KibanError::invalid_option("stm", "min_confidence", "must be a number")
-                    })?;
-                    if !(0.0..=1.0).contains(&raw) {
-                        return Err(KibanError::out_of_range(
-                            "stm.min_confidence",
-                            raw,
-                            "must lie in [0.0, 1.0]",
-                        ));
-                    }
-                    let scaled = (raw * 10_000.0).round();
-                    let bps = u16::try_from(format!("{scaled:.0}").parse::<u64>().unwrap_or(8500))
-                        .unwrap_or(8500);
-                    cfg.min_confidence = f32::from(bps) / 10_000.0;
-                }
-                "per_lang_sigils" => {
-                    cfg.per_lang_sigils = parse_per_lang_sigils(entry, registry)?;
-                }
-                other => {
-                    return Err(KibanError::unknown_option("stm", other));
-                }
-            }
+        let mut top = obj.clone();
+        let raw_sigils = top.remove("per_lang_sigils");
+        let patch: StmConfigPatch = decode_json_override("stm", &JsonValue::Object(top))?;
+        let mut cfg = Self::default().with_partial(patch);
+        if let Some(sigils_val) = raw_sigils {
+            cfg.per_lang_sigils = decode_per_lang_sigils(&sigils_val, registry)?;
         }
+        cfg.validate()?;
         Ok(cfg)
+    }
+
+    fn validate(&self) -> Result<(), KibanError> {
+        match self {
+            cfg if cfg.single_sigil.is_empty() => Err(KibanError::invalid_option(
+                "stm",
+                "single_sigil",
+                "must be a non-empty string",
+            )),
+            cfg if cfg.variadic_sigil.is_empty() => Err(KibanError::invalid_option(
+                "stm",
+                "variadic_sigil",
+                "must be a non-empty string",
+            )),
+            cfg if cfg.max_backtrack_steps == 0 => Err(KibanError::invalid_option(
+                "stm",
+                "max_backtrack_steps",
+                "must be a positive integer",
+            )),
+            cfg if cfg.luau_predicate_timeout_ms == 0 => Err(KibanError::invalid_option(
+                "stm",
+                "luau_predicate_timeout_ms",
+                "must be a positive integer",
+            )),
+            cfg if !cfg.min_confidence.is_finite()
+                || !(0.0..=1.0).contains(&cfg.min_confidence) =>
+            {
+                Err(KibanError::out_of_range(
+                    "stm.min_confidence",
+                    cfg.min_confidence,
+                    "must lie in [0.0, 1.0]",
+                ))
+            }
+            _ => Ok(()),
+        }
     }
 }
 
-fn parse_per_lang_sigils(
+fn decode_per_lang_sigils(
     val: &JsonValue,
     registry: &DynamicGrammarRegistry,
 ) -> Result<Vec<SigilOverride>, KibanError> {
-    let Some(obj) = val.as_object() else {
+    if !val.is_object() {
         return Err(KibanError::invalid_option(
             "stm",
             "per_lang_sigils",
             "must be a map from language key to { single, variadic }",
         ));
-    };
-    let mut out = Vec::with_capacity(obj.len());
-    for (lang_key, spec) in obj {
-        let lang = if let Some(builtin) = Language::from_key(lang_key) {
-            LanguageId::Builtin(builtin)
-        } else if let Some(loaded) = registry.get(lang_key) {
-            loaded.language_id()
-        } else {
-            return Err(KibanError::unknown_reference("language", lang_key.as_str()));
-        };
-        let Some(sub) = spec.as_object() else {
-            return Err(KibanError::invalid_option(
-                "stm.per_lang_sigils",
-                lang_key.as_str(),
-                "must be a table",
-            ));
-        };
-        let single = sub
-            .get("single")
-            .ok_or_else(|| {
-                KibanError::invalid_option(
-                    "stm.per_lang_sigils",
-                    lang_key.as_str(),
-                    "requires string `single`",
-                )
+    }
+    let raw_map: BTreeMap<String, SigilOverride> =
+        decode_json_override("stm.per_lang_sigils", val)?;
+    let mut out = Vec::with_capacity(raw_map.len());
+    for (lang_key, entry) in raw_map {
+        let lang = Language::parse_str(&lang_key)
+            .map(LanguageId::Builtin)
+            .or_else(|| {
+                registry
+                    .get(&lang_key)
+                    .map(LoadedDynamicGrammar::language_id)
             })
-            .and_then(|v| require_non_empty_str(v, "stm.per_lang_sigils", "single"))?;
-        let variadic = sub
-            .get("variadic")
-            .ok_or_else(|| {
-                KibanError::invalid_option(
+            .ok_or_else(|| KibanError::unknown_reference("language", lang_key.as_str()))?;
+        match (entry.single.is_empty(), entry.variadic.is_empty()) {
+            (true, _) => {
+                return Err(KibanError::invalid_option(
                     "stm.per_lang_sigils",
-                    lang_key.as_str(),
-                    "requires string `variadic`",
-                )
-            })
-            .and_then(|v| require_non_empty_str(v, "stm.per_lang_sigils", "variadic"))?;
-        out.push(SigilOverride {
-            lang,
-            single,
-            variadic,
-        });
+                    "single",
+                    "must be a non-empty string",
+                ));
+            }
+            (_, true) => {
+                return Err(KibanError::invalid_option(
+                    "stm.per_lang_sigils",
+                    "variadic",
+                    "must be a non-empty string",
+                ));
+            }
+            (false, false) => out.push(entry.with_lang(lang)),
+        }
     }
     Ok(out)
-}
-
-fn require_non_empty_str(val: &JsonValue, section: &str, key: &str) -> Result<String, KibanError> {
-    let text = val
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a non-empty string"))?;
-    Ok(text.to_owned())
-}
-
-fn require_pos_usize(val: &JsonValue, section: &str, key: &str) -> Result<usize, KibanError> {
-    let raw = val
-        .as_u64()
-        .filter(|&v| v > 0)
-        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a positive integer"))?;
-    usize::try_from(raw)
-        .map_err(|err| KibanError::out_of_range(format!("{section}.{key}"), raw, err.to_string()))
-}
-
-fn require_bool(val: &JsonValue, section: &str, key: &str) -> Result<bool, KibanError> {
-    val.as_bool()
-        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a boolean"))
 }

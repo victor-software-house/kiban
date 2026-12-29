@@ -14,7 +14,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
-bok = { workspace = true, features = ["defaults-toml", "enum-str", "with"] }
+bok = { workspace = true, features = ["alloc", "defaults-toml", "enum-str", "with"] }
 kiban-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true

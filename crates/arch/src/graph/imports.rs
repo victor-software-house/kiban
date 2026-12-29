@@ -100,15 +100,12 @@ fn extract_rust_imports(source: &str, out: &mut Vec<RawImport>) {
 }
 
 fn strip_rust_vis(line: &str) -> &str {
-    if let Some(rest) = line.strip_prefix("pub ") {
-        return rest.trim_start();
-    }
-    if let Some(rest) = line.strip_prefix("pub(")
-        && let Some((_, after)) = rest.split_once(')')
-    {
-        return after.trim_start();
-    }
-    line
+    line.strip_prefix("pub ")
+        .or_else(|| {
+            line.strip_prefix("pub(")
+                .and_then(|rest| rest.split_once(')').map(|(_, after)| after))
+        })
+        .map_or(line, str::trim_start)
 }
 
 fn extract_ts_imports(source: &str, out: &mut Vec<RawImport>) {

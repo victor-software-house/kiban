@@ -64,13 +64,13 @@ impl SuppressionRatchetFile {
         let doc: TomlValue = toml::from_str(&raw).map_err(|err| {
             KibanError::parse(format!("suppressions file {}", path.display()), err)
         })?;
-        let Some(root) = doc.as_table() else {
-            return Err(KibanError::invalid_setting(
+        let root = doc.as_table().ok_or_else(|| {
+            KibanError::invalid_setting(
                 format!("suppressions file {}", path.display()),
                 doc.type_str(),
                 "TOML table",
-            ));
-        };
+            )
+        })?;
         let mut version = 1u32;
         let mut counts: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
         for (key, val) in root {

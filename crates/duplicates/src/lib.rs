@@ -22,13 +22,13 @@ use kiban_syntax::{Tree, dynamic::LoadedDynamicGrammar, lang::Language};
 
 pub use self::{
     config::{
-        CanonicalWeights, DEFAULT_BOILERPLATE_Z_MAX, DEFAULT_ERROR_LINES,
+        CanonicalWeights, CanonicalWeightsPatch, DEFAULT_BOILERPLATE_Z_MAX, DEFAULT_ERROR_LINES,
         DEFAULT_ERROR_OCCURRENCES, DEFAULT_ERROR_TOKENS, DEFAULT_MAX_BUCKET_SIZE,
         DEFAULT_MAX_GAP_LINES, DEFAULT_MAX_GAP_STMTS, DEFAULT_MAX_UNIT_TOKENS,
         DEFAULT_MIN_GAP_SIMILARITY, DEFAULT_RNR_MIN, DEFAULT_TIER3_MIN_SIM, DEFAULT_UNCERTAIN_HIGH,
         DEFAULT_UNCERTAIN_LOW, DEFAULT_WARN_LINES, DEFAULT_WARN_OCCURRENCES, DEFAULT_WARN_TOKENS,
-        DUPLICATES_RULE, DuplicateConfig, DuplicateOptions, IdentifierMode, LiteralMode,
-        NoiseGuards, SpaceConfig, TestScope,
+        DUPLICATES_RULE, DuplicateConfig, DuplicateConfigPatch, DuplicateOptions, IdentifierMode,
+        LiteralMode, NoiseGuards, NoiseGuardsPatch, SpaceConfig, SpaceConfigPatch, TestScope,
     },
     extract::{extract_fragments, extract_fragments_for_dynamic},
     index::{

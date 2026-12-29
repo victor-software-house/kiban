@@ -348,10 +348,10 @@ impl SymbolicMcpServer {
         let canonical = candidate
             .canonicalize()
             .map_err(|err| format!("invalid dir {raw:?}: {err}"))?;
-        if !canonical.starts_with(&base) {
-            return Err(format!("dir {raw:?} is outside server root"));
-        }
-        Ok(canonical)
+        canonical
+            .starts_with(&base)
+            .then_some(canonical)
+            .ok_or_else(|| format!("dir {raw:?} is outside server root"))
     }
 
     fn refresh_workspace(&self, repo_root: &Path) -> Result<(Plan, WorkspaceIndex, usize)> {
@@ -506,13 +506,10 @@ fn json_rpc_error(id: &Value, code: i64, message: &str) -> Value {
 }
 
 fn wildcard_match(pattern: &str, text: &str) -> bool {
-    if pattern == "*" {
-        return true;
-    }
-    if let Some(prefix) = pattern.strip_suffix('*') {
-        return text.starts_with(prefix);
-    }
-    pattern == text
+    pattern == "*"
+        || pattern
+            .strip_suffix('*')
+            .map_or_else(|| pattern == text, |prefix| text.starts_with(prefix))
 }
 
 const fn is_code_language(lang: Language) -> bool {

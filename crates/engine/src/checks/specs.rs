@@ -199,11 +199,13 @@ pub fn evaluate_specs_buffer(
         return Ok(Vec::new());
     }
     let budgets = SpecsBudgets::from_plan(plan)?;
-    if budgets.limit_for_path(rel_path).is_none() {
-        return Ok(Vec::new());
-    }
-    let patterns = BudgetPatterns::compile()?;
-    Ok(check_one_budget_file(rel_path, source, budgets, &patterns))
+    budgets.limit_for_path(rel_path).map_or_else(
+        || Ok(Vec::new()),
+        |_| {
+            let patterns = BudgetPatterns::compile()?;
+            Ok(check_one_budget_file(rel_path, source, budgets, &patterns))
+        },
+    )
 }
 
 /// Evaluates one `OpenSpec` change file against explicit `budgets`.

@@ -15,6 +15,7 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
 blake3.workspace = true
+bok = { workspace = true, features = ["alloc", "defaults-toml", "partial", "with"] }
 kiban-core.workspace = true
 kiban-syntax.workspace = true
 serde.workspace = true

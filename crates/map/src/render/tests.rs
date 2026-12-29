@@ -112,13 +112,15 @@ fn file_context_and_module_api_filter_unrelated_and_private_symbols() {
         },
     );
     assert!(
-        ctx.files.iter().any(|f| f.path == "crates/core/src/fs.rs"),
+        ctx.files
+            .iter()
+            .any(|f| f.rank.path == "crates/core/src/fs.rs"),
         "file context includes referenced file"
     );
     assert!(
         !ctx.files
             .iter()
-            .any(|f| f.path == "crates/unused/src/other.rs"),
+            .any(|f| f.rank.path == "crates/unused/src/other.rs"),
         "file context excludes unused file"
     );
 

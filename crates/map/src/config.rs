@@ -3,15 +3,19 @@
 #[cfg(test)]
 mod tests;
 
-use bok::{Defaults, EnumStr, With};
-use kiban_core::error::KibanError;
-use serde::Serialize;
+use std::fmt;
+
+use bok::{Defaults, EnumStr, Partial, With};
+use kiban_core::{error::KibanError, plan::decode_json_override};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{Error as DeError, SeqAccess, Visitor},
+};
 use serde_json::Value as JsonValue;
 
 /// Token counter mode for `--tokens` caps.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, EnumStr)]
-#[serde(rename_all = "snake_case")]
-#[bok(rename_all = "snake_case", copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "snake_case", copy, serde)]
 pub enum TokenCounterMode {
     /// Approximate token count as `ceil(chars / 4)`.
     #[default]
@@ -36,8 +40,15 @@ impl TokenCounterMode {
 }
 
 /// Edge and node weights for `PageRank`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Defaults, With)]
-#[bok(defaults(file = "src/assets/defaults.toml", section = "weights"))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Defaults, Partial, With)]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "weights"),
+    partial(
+        name = "RankWeightsPatch",
+        derive(Debug, Clone, Copy, PartialEq, Deserialize),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 pub struct RankWeights {
     /// Boost for names passed to `--focus` or query args.
     pub mentioned: f64,
@@ -53,9 +64,38 @@ pub struct RankWeights {
     pub explicit_edge: f64,
 }
 
+impl RankWeights {
+    fn validate(&self) -> Result<(), KibanError> {
+        for (key, value) in [
+            ("mentioned", self.mentioned),
+            ("compound", self.compound),
+            ("private", self.private),
+            ("overdefined", self.overdefined),
+            ("focus", self.focus),
+            ("explicit_edge", self.explicit_edge),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(KibanError::out_of_range(
+                    format!("map.weights.{key}"),
+                    value,
+                    "must be non-negative",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Settings for `PageRank` and skeleton maps.
-#[derive(Debug, Clone, PartialEq, Serialize, Defaults, With)]
-#[bok(defaults(file = "src/assets/defaults.toml", section = "map"))]
+#[derive(Debug, Clone, PartialEq, Serialize, Defaults, Partial, With)]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "map"),
+    partial(
+        name = "MapConfigPatch",
+        derive(Debug, Clone, PartialEq, Deserialize),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 pub struct MapConfig {
     /// Damping factor in `(0.0, 1.0)` (default `0.85`).
     pub damping: f64,
@@ -69,7 +109,7 @@ pub struct MapConfig {
     #[bok(defaults(skip))]
     pub token_mode: TokenCounterMode,
     /// Ranking edge and personalization multipliers.
-    #[bok(defaults(skip), with(nested))]
+    #[bok(defaults(skip), with(nested), partial(nested = RankWeightsPatch))]
     pub weights: RankWeights,
     /// Minimum identifier byte length for compound boosts (default `8`).
     pub compound_min_len: usize,
@@ -88,118 +128,81 @@ impl MapConfig {
     ///
     /// Returns [`KibanError`] for unknown fields or out-of-range values.
     pub fn from_json_override(val: &JsonValue) -> Result<Self, KibanError> {
-        let mut cfg = Self::default();
-        let Some(obj) = val.as_object() else {
+        if !val.is_object() {
             return Err(KibanError::invalid_option(
                 "map",
                 "config",
                 "must be a table/object",
             ));
-        };
-        for (key, entry) in obj {
-            match key.as_str() {
-                "damping" => {
-                    let v = require_f64(entry, "map", "damping")?;
-                    if !(0.0 < v && v < 1.0) {
-                        return Err(KibanError::out_of_range(
-                            "map.damping",
-                            v,
-                            "must lie strictly between 0.0 and 1.0",
-                        ));
-                    }
-                    cfg.damping = v;
-                }
-                "epsilon" => {
-                    let v = require_f64(entry, "map", "epsilon")?;
-                    if v <= 0.0 {
-                        return Err(KibanError::out_of_range(
-                            "map.epsilon",
-                            v,
-                            "must be positive",
-                        ));
-                    }
-                    cfg.epsilon = v;
-                }
-                "max_iters" => cfg.max_iters = require_pos_usize(entry, "map", "max_iters")?,
-                "default_tokens" => {
-                    cfg.default_tokens = require_pos_usize(entry, "map", "default_tokens")?;
-                }
-                "token_mode" => {
-                    let raw = entry.as_str().ok_or_else(|| {
-                        KibanError::invalid_option("map", "token_mode", "must be a string")
-                    })?;
-                    cfg.token_mode = TokenCounterMode::parse(raw)?;
-                }
-                "compound_min_len" => {
-                    cfg.compound_min_len = require_pos_usize(entry, "map", "compound_min_len")?;
-                }
-                "overdefined_max_definers" => {
-                    cfg.overdefined_max_definers =
-                        require_pos_usize(entry, "map", "overdefined_max_definers")?;
-                }
-                "hotspots_limit" => {
-                    cfg.hotspots_limit = require_usize(entry, "map", "hotspots_limit")?;
-                }
-                "hotspots_min_callers" => {
-                    cfg.hotspots_min_callers =
-                        require_pos_usize(entry, "map", "hotspots_min_callers")?;
-                }
-                "weights" => parse_weights_override(entry, &mut cfg.weights)?,
-                other => {
-                    return Err(KibanError::unknown_option("map", other));
-                }
-            }
         }
+        let patch: MapConfigPatch = decode_json_override("map", val)?;
+        let cfg = Self::default().with_partial(patch);
+        cfg.validate()?;
         Ok(cfg)
     }
-}
 
-fn parse_weights_override(val: &JsonValue, weights: &mut RankWeights) -> Result<(), KibanError> {
-    let Some(obj) = val.as_object() else {
-        return Err(KibanError::invalid_option(
-            "map",
-            "weights",
-            "must be a table/object",
-        ));
-    };
-    for (key, entry) in obj {
-        let num = require_f64(entry, "map.weights", key)?;
-        if num < 0.0 {
-            return Err(KibanError::out_of_range(
-                format!("map.weights.{key}"),
-                num,
-                "must be non-negative",
-            ));
-        }
-        match key.as_str() {
-            "mentioned" => weights.mentioned = num,
-            "compound" => weights.compound = num,
-            "private" => weights.private = num,
-            "overdefined" => weights.overdefined = num,
-            "focus" => weights.focus = num,
-            "explicit_edge" => weights.explicit_edge = num,
-            other => {
-                return Err(KibanError::unknown_option("map.weights", other));
+    fn validate(&self) -> Result<(), KibanError> {
+        match self {
+            cfg if !(0.0 < cfg.damping && cfg.damping < 1.0) => Err(KibanError::out_of_range(
+                "map.damping",
+                cfg.damping,
+                "must lie strictly between 0.0 and 1.0",
+            )),
+            cfg if !cfg.epsilon.is_finite() || cfg.epsilon <= 0.0 => Err(KibanError::out_of_range(
+                "map.epsilon",
+                cfg.epsilon,
+                "must be positive",
+            )),
+            _ => {
+                check_positive_usizes(
+                    "map",
+                    &[
+                        ("max_iters", self.max_iters),
+                        ("default_tokens", self.default_tokens),
+                        ("compound_min_len", self.compound_min_len),
+                        ("overdefined_max_definers", self.overdefined_max_definers),
+                        ("hotspots_min_callers", self.hotspots_min_callers),
+                    ],
+                )?;
+                self.weights.validate()
             }
         }
     }
-    Ok(())
 }
 
 /// Settings for cross-case symbol clash checks.
-#[derive(Debug, Clone, PartialEq, Serialize, Defaults, With)]
-#[bok(defaults(file = "src/assets/defaults.toml", section = "collisions"))]
+#[derive(Debug, Clone, PartialEq, Serialize, Defaults, Partial, With)]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "collisions"),
+    partial(
+        name = "CollisionConfigPatch",
+        derive(Debug, Clone, PartialEq, Deserialize),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 pub struct CollisionConfig {
     /// Minimum blended similarity score in `[0.0, 1.0]` (default `0.72`).
     pub min_score: f64,
     /// Tunable prefixes or suffixes stripped during stem normalization.
+    #[bok(partial(attr(serde(
+        default,
+        deserialize_with = "deserialize_optional_string_or_vec"
+    ))))]
     pub strip_affixes: Vec<String>,
     /// Common verbs and generic names suppressed unless paired with
     /// domain stems.
+    #[bok(partial(attr(serde(
+        default,
+        deserialize_with = "deserialize_optional_string_or_vec"
+    ))))]
     pub stopwords: Vec<String>,
     /// Include test files in clash detection (default `false`).
     pub include_tests: bool,
     /// Explicitly allowed symbol names never flagged as clashes.
+    #[bok(partial(attr(serde(
+        default,
+        deserialize_with = "deserialize_optional_string_or_vec"
+    ))))]
     pub allow: Vec<String>,
     /// Maximum Ukkonen fuzzy edit bound for candidate narrowing (default `2`).
     pub max_edits: usize,
@@ -214,65 +217,69 @@ impl CollisionConfig {
     ///
     /// Returns [`KibanError`] for unknown fields or invalid types.
     pub fn from_json_override(val: &JsonValue) -> Result<Self, KibanError> {
-        let mut cfg = Self::default();
-        let Some(obj) = val.as_object() else {
+        if !val.is_object() {
             return Err(KibanError::invalid_option(
                 "collisions",
                 "config",
                 "must be a table/object",
             ));
-        };
-        for (key, entry) in obj {
-            match key.as_str() {
-                "min_score" => {
-                    let v = require_f64(entry, "collisions", "min_score")?;
-                    if !(0.0..=1.0).contains(&v) {
-                        return Err(KibanError::out_of_range(
-                            "collisions.min_score",
-                            v,
-                            "must be in [0.0, 1.0]",
-                        ));
-                    }
-                    cfg.min_score = v;
-                }
-                "strip_affixes" => {
-                    cfg.strip_affixes = require_string_list(entry, "collisions", "strip_affixes")?;
-                }
-                "stopwords" => {
-                    cfg.stopwords = require_string_list(entry, "collisions", "stopwords")?;
-                }
-                "include_tests" => {
-                    cfg.include_tests = require_bool(entry, "collisions", "include_tests")?;
-                }
-                "allow" => cfg.allow = require_string_list(entry, "collisions", "allow")?,
-                "max_edits" => cfg.max_edits = require_usize(entry, "collisions", "max_edits")?,
-                "min_stems" => {
-                    cfg.min_stems = require_pos_usize(entry, "collisions", "min_stems")?;
-                }
-                other => {
-                    return Err(KibanError::unknown_option("collisions", other));
-                }
-            }
         }
+        let patch: CollisionConfigPatch = decode_json_override("collisions", val)?;
+        let cfg = Self::default().with_partial(patch);
+        cfg.validate()?;
         Ok(cfg)
+    }
+
+    fn validate(&self) -> Result<(), KibanError> {
+        match self {
+            cfg if !cfg.min_score.is_finite() || !(0.0..=1.0).contains(&cfg.min_score) => {
+                Err(KibanError::out_of_range(
+                    "collisions.min_score",
+                    cfg.min_score,
+                    "must be in [0.0, 1.0]",
+                ))
+            }
+            cfg if cfg.min_stems == 0 => Err(KibanError::out_of_range(
+                "collisions.min_stems",
+                cfg.min_stems,
+                "must be a positive integer",
+            )),
+            _ => Ok(()),
+        }
     }
 }
 
 /// One module boundary rule checked on preflight.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeclaredBoundaryRule {
     /// Module or path prefix originating the dependency.
     pub from: String,
     /// Disallowed target module or path prefixes.
+    #[serde(deserialize_with = "deserialize_string_or_vec")]
     pub deny: Vec<String>,
     /// Optional rationale shown in preflight warnings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
 
+/// Nested `blast_radius = { max_depth = N }` alias payload.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct BlastRadiusPatch {
+    max_depth: Option<usize>,
+}
+
 /// Settings for `kiban preflight`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Defaults, With)]
-#[bok(defaults(file = "src/assets/defaults.toml", section = "preflight"))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Defaults, Partial, With)]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "preflight"),
+    partial(
+        name = "PreflightConfigPatch",
+        derive(Debug, Clone, PartialEq, Eq, Deserialize),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 pub struct PreflightConfig {
     /// Maximum clash or clone results returned per section (default `10`).
     pub max_results: usize,
@@ -293,7 +300,6 @@ impl PreflightConfig {
     ///
     /// Returns [`KibanError`] for unknown fields or invalid types.
     pub fn from_json_override(val: &JsonValue) -> Result<Self, KibanError> {
-        let mut cfg = Self::default();
         let Some(obj) = val.as_object() else {
             return Err(KibanError::invalid_option(
                 "preflight",
@@ -301,146 +307,91 @@ impl PreflightConfig {
                 "must be a table/object",
             ));
         };
-        for (key, entry) in obj {
-            match key.as_str() {
-                "max_results" => {
-                    cfg.max_results = require_pos_usize(entry, "preflight", "max_results")?;
-                }
-                "observed_boundaries" => {
-                    cfg.observed_boundaries =
-                        require_bool(entry, "preflight", "observed_boundaries")?;
-                }
-                "blast_radius_max_depth" => {
-                    cfg.blast_radius_max_depth =
-                        require_pos_usize(entry, "preflight", "blast_radius_max_depth")?;
-                }
-                "blast_radius" => {
-                    let Some(sub) = entry.as_object() else {
-                        return Err(KibanError::invalid_option(
-                            "preflight",
-                            "blast_radius",
-                            "must be a table/object",
-                        ));
-                    };
-                    for (sub_key, sub_val) in sub {
-                        if sub_key == "max_depth" {
-                            cfg.blast_radius_max_depth =
-                                require_pos_usize(sub_val, "preflight.blast_radius", "max_depth")?;
-                        } else {
-                            return Err(KibanError::unknown_option(
-                                "preflight.blast_radius",
-                                sub_key,
-                            ));
-                        }
-                    }
-                }
-                "declared_boundaries" => {
-                    cfg.declared_boundaries = parse_declared_boundaries(entry)?;
-                }
-                other => {
-                    return Err(KibanError::unknown_option("preflight", other));
-                }
+        let mut top = obj.clone();
+        let blast_radius = top.remove("blast_radius");
+        let patch: PreflightConfigPatch =
+            decode_json_override("preflight", &JsonValue::Object(top))?;
+        let mut cfg = Self::default().with_partial(patch);
+        if let Some(br_val) = blast_radius {
+            if !br_val.is_object() {
+                return Err(KibanError::invalid_option(
+                    "preflight",
+                    "blast_radius",
+                    "must be a table/object",
+                ));
+            }
+            let br_patch: BlastRadiusPatch =
+                decode_json_override("preflight.blast_radius", &br_val)?;
+            if let Some(depth) = br_patch.max_depth {
+                cfg.blast_radius_max_depth = depth;
             }
         }
+        cfg.validate()?;
         Ok(cfg)
     }
-}
 
-fn parse_declared_boundaries(val: &JsonValue) -> Result<Vec<DeclaredBoundaryRule>, KibanError> {
-    let Some(arr) = val.as_array() else {
-        return Err(KibanError::invalid_option(
+    fn validate(&self) -> Result<(), KibanError> {
+        check_positive_usizes(
             "preflight",
-            "declared_boundaries",
-            "must be a list",
-        ));
-    };
-    let mut rules = Vec::with_capacity(arr.len());
-    for item in arr {
-        let Some(obj) = item.as_object() else {
-            return Err(KibanError::invalid_option(
-                "preflight",
-                "declared_boundaries",
-                "each entry must be a table",
+            &[
+                ("max_results", self.max_results),
+                ("blast_radius_max_depth", self.blast_radius_max_depth),
+            ],
+        )
+    }
+}
+
+fn check_positive_usizes(section: &str, fields: &[(&str, usize)]) -> Result<(), KibanError> {
+    for &(key, value) in fields {
+        if value == 0 {
+            return Err(KibanError::out_of_range(
+                format!("{section}.{key}"),
+                value,
+                "must be a positive integer",
             ));
-        };
-        let from = obj
-            .get("from")
-            .and_then(JsonValue::as_str)
-            .ok_or_else(|| {
-                KibanError::invalid_option(
-                    "preflight.declared_boundaries",
-                    "from",
-                    "requires string `from`",
-                )
-            })?
-            .to_owned();
-        let deny = obj
-            .get("deny")
-            .ok_or_else(|| {
-                KibanError::invalid_option(
-                    "preflight.declared_boundaries",
-                    "deny",
-                    "requires `deny` list",
-                )
-            })
-            .and_then(|v| require_string_list(v, "preflight.declared_boundaries", "deny"))?;
-        let reason = obj
-            .get("reason")
-            .and_then(JsonValue::as_str)
-            .map(str::to_owned);
-        rules.push(DeclaredBoundaryRule { from, deny, reason });
+        }
     }
-    Ok(rules)
+    Ok(())
 }
 
-fn require_f64(val: &JsonValue, section: &str, key: &str) -> Result<f64, KibanError> {
-    val.as_f64()
-        .filter(|v| v.is_finite())
-        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a finite number"))
-}
+fn deserialize_string_or_vec<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    struct StringOrVecVisitor;
 
-fn require_usize(val: &JsonValue, section: &str, key: &str) -> Result<usize, KibanError> {
-    let raw = val.as_u64().ok_or_else(|| {
-        KibanError::invalid_option(section, key, "must be a non-negative integer")
-    })?;
-    usize::try_from(raw)
-        .map_err(|err| KibanError::out_of_range(format!("{section}.{key}"), raw, err.to_string()))
-}
+    impl<'de> Visitor<'de> for StringOrVecVisitor {
+        type Value = Vec<String>;
 
-fn require_pos_usize(val: &JsonValue, section: &str, key: &str) -> Result<usize, KibanError> {
-    let parsed = require_usize(val, section, key)?;
-    if parsed == 0 {
-        Err(KibanError::out_of_range(
-            format!("{section}.{key}"),
-            parsed,
-            "must be a positive integer",
-        ))
-    } else {
-        Ok(parsed)
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a string or list of strings")
+        }
+
+        fn visit_str<E: DeError>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(vec![v.to_owned()])
+        }
+
+        fn visit_string<E: DeError>(self, v: String) -> Result<Self::Value, E> {
+            Ok(vec![v])
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(item) = seq.next_element::<String>()? {
+                out.push(item);
+            }
+            Ok(out)
+        }
     }
+
+    deserializer.deserialize_any(StringOrVecVisitor)
 }
 
-fn require_bool(val: &JsonValue, section: &str, key: &str) -> Result<bool, KibanError> {
-    val.as_bool()
-        .ok_or_else(|| KibanError::invalid_option(section, key, "must be a boolean"))
-}
+fn deserialize_optional_string_or_vec<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(transparent)]
+    struct Wrapper(#[serde(deserialize_with = "deserialize_string_or_vec")] Vec<String>);
 
-fn require_string_list(
-    val: &JsonValue,
-    section: &str,
-    key: &str,
-) -> Result<Vec<String>, KibanError> {
-    if let Some(single) = val.as_str() {
-        return Ok(vec![single.to_owned()]);
-    }
-    let arr = val.as_array().ok_or_else(|| {
-        KibanError::invalid_option(section, key, "must be a string or list of strings")
-    })?;
-    arr.iter()
-        .map(|item| {
-            item.as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| KibanError::invalid_option(section, key, "entries must be strings"))
-        })
-        .collect()
+    Option::<Wrapper>::deserialize(deserializer).map(|opt| opt.map(|wrapper| wrapper.0))
 }

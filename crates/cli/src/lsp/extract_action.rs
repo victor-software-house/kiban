@@ -263,13 +263,13 @@ fn resolve_extract_edit(
 
     let mut scoped_sources = collect_scoped_extract_sources(input, symbols, &cfg);
     let extra_kept_uses = BTreeSet::new();
-    let req = ExtractFileRequest {
-        source_path: input.rel_path,
-        target_path: input.target_path,
-        symbols,
-        workspace_sources: &scoped_sources,
-        extra_kept_uses: &extra_kept_uses,
-    };
+    let req = ExtractFileRequest::builder()
+        .source_path(input.rel_path)
+        .target_path(input.target_path)
+        .symbols(symbols)
+        .workspace_sources(&scoped_sources)
+        .extra_kept_uses(&extra_kept_uses)
+        .build();
     let result = plan_extract_to_file(&req, &cfg).ok()?;
     let edit_plan = result.applicable.then_some(result.edit_plan).flatten()?;
     let blocked_by_caps = input.file_create_support == ClientFileCreateSupport::Unsupported
@@ -333,17 +333,16 @@ fn is_blocked_by_boundaries(
     let Some(arch_cfg) = (cfg.enforce_boundaries == BoundaryEnforcement::Error)
         .then(|| ArchConfig::from_plan(input.plan).ok())
         .flatten()
+        .filter(|arch_cfg| {
+            !arch_cfg.layers.is_empty()
+                || !arch_cfg.forbidden.is_empty()
+                || !arch_cfg.independence.is_empty()
+                || !arch_cfg.protected.is_empty()
+                || input.plan.overrides.contains_key("architecture")
+        })
     else {
         return false;
     };
-    let has_explicit_rules = !arch_cfg.layers.is_empty()
-        || !arch_cfg.forbidden.is_empty()
-        || !arch_cfg.independence.is_empty()
-        || !arch_cfg.protected.is_empty()
-        || input.plan.overrides.contains_key("architecture");
-    if !has_explicit_rules {
-        return false;
-    }
 
     load_direct_import_neighbors(input, scoped_sources);
     simulate_extract_boundaries(scoped_sources, edit_plan, &arch_cfg)
@@ -399,11 +398,10 @@ fn load_if_missing(
     if sources.contains_key(rel_path) {
         return true;
     }
-    if let Ok(text) = fs::read_to_string(repo_root.join(rel_path)) {
+    fs::read_to_string(repo_root.join(rel_path)).is_ok_and(|text| {
         sources.insert(rel_path.to_owned(), text);
-        return true;
-    }
-    false
+        true
+    })
 }
 
 fn same_lang_family(source: Option<Language>, candidate: &LanguageId) -> bool {
@@ -441,10 +439,10 @@ fn rust_parent_mod_candidates(target_path: &str) -> Vec<String> {
     if segments.last().is_some_and(|last| *last == "mod") {
         let _ = segments.pop();
     }
-    if segments.is_empty() || matches!(segments.as_slice(), ["lib" | "main"]) {
-        return Vec::new();
-    }
-    let Some(parent_segs) = segments.get(..segments.len().saturating_sub(1)) else {
+    let Some((_, parent_segs)) = segments
+        .split_last()
+        .filter(|_| !matches!(segments.as_slice(), ["lib" | "main"]))
+    else {
         return Vec::new();
     };
     if parent_segs.is_empty() {

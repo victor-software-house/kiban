@@ -215,24 +215,28 @@ fn collect_toml_tasks<'a>(path: &str, doc: &'a Value) -> Vec<(String, &'a Value)
     out
 }
 
+fn extract_run_strings(val: &Value) -> Vec<&str> {
+    match val {
+        Value::String(s) => vec![s.as_str()],
+        Value::Array(arr) => arr.iter().filter_map(Value::as_str).collect(),
+        Value::Integer(_)
+        | Value::Float(_)
+        | Value::Boolean(_)
+        | Value::Datetime(_)
+        | Value::Table(_) => Vec::new(),
+    }
+}
+
 fn extract_task_runs(decl: &Value) -> Vec<&str> {
-    if let Some(s) = decl.as_str() {
-        return vec![s];
+    match decl {
+        Value::Table(tbl) => tbl.get("run").map_or_else(Vec::new, extract_run_strings),
+        Value::String(_)
+        | Value::Array(_)
+        | Value::Integer(_)
+        | Value::Float(_)
+        | Value::Boolean(_)
+        | Value::Datetime(_) => extract_run_strings(decl),
     }
-    if let Some(arr) = decl.as_array() {
-        return arr.iter().filter_map(Value::as_str).collect();
-    }
-    if let Some(tbl) = decl.as_table()
-        && let Some(run) = tbl.get("run")
-    {
-        if let Some(s) = run.as_str() {
-            return vec![s];
-        }
-        if let Some(arr) = run.as_array() {
-            return arr.iter().filter_map(Value::as_str).collect();
-        }
-    }
-    Vec::new()
 }
 
 fn env_conf_d_has_tools(doc: &Value) -> bool {

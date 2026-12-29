@@ -15,7 +15,7 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
 blake3 = { workspace = true }
-bok = { workspace = true, features = ["defaults-toml"] }
+bok = { workspace = true, features = ["alloc", "builder", "defaults-toml"] }
 globset = { workspace = true }
 kiban-core = { workspace = true }
 kiban-duplicates = { workspace = true }

@@ -66,7 +66,16 @@ version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dc29593e8acfe4a888344cc4942595810bc2c1ddbfea8716ac9aeb45e73ed6c"
 dependencies = [
- "bok-macros",
+ "bok-macros 0.0.4",
+]
+
+[[package]]
+name = "bok"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43f6a8cebeb49239aa4ad8acea3aa0b9668b432d09d060427162f067897520fc"
+dependencies = [
+ "bok-macros 0.0.5",
 ]
 
 [[package]]
@@ -74,6 +83,19 @@ name = "bok-macros"
 version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "586060b52505d65b8944c844f29d35851db38a8d7414ad01e9d8b5109832da99"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+ "thiserror",
+ "toml_edit",
+]
+
+[[package]]
+name = "bok-macros"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e79a14d63b1b8558349bef846b7017bd0ee4b56981de52e236737ec9381786c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -225,7 +247,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9f5a264f42c6befebf986701d612971c5087d3d27cbd5e08673e8b2ef33d0e5"
 dependencies = [
  "anyhow",
- "bok",
+ "bok 0.0.4",
  "clap",
  "clap_complete",
  "ctl-agents",
@@ -249,7 +271,7 @@ version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dab8ba92b31dc29b9b39baf7e04d336edfeb4baa1f75aacea152df68ba3d4084"
 dependencies = [
- "bok",
+ "bok 0.0.4",
  "ctl-agents",
  "tempfile",
 ]
@@ -260,7 +282,7 @@ version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b5b0eacf7a17cc43009c7fd3215e15f15350650a6f077998b1d933c69ee2f40c"
 dependencies = [
- "bok",
+ "bok 0.0.4",
  "document-features",
  "rustix",
  "serde",
@@ -272,7 +294,7 @@ version = "0.9.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59cbefe19950e127519966079a8ba48cf41bce600f6ff9bea385bf6ac6e39c19"
 dependencies = [
- "bok",
+ "bok 0.0.4",
  "ctl-text",
 ]
 
@@ -531,7 +553,7 @@ name = "kiban-arch"
 version = "0.1.0-rc.6"
 dependencies = [
  "blake3",
- "bok",
+ "bok 0.0.5",
  "globset",
  "indoc",
  "insta",
@@ -551,7 +573,7 @@ name = "kiban-core"
 version = "0.1.0-rc.6"
 dependencies = [
  "blake3",
- "bok",
+ "bok 0.0.5",
  "insta",
  "rstest",
  "saphyr",
@@ -566,6 +588,7 @@ name = "kiban-duplicates"
 version = "0.1.0-rc.6"
 dependencies = [
  "blake3",
+ "bok 0.0.5",
  "indoc",
  "insta",
  "kiban-core",
@@ -580,7 +603,7 @@ name = "kiban-engine"
 version = "0.1.0-rc.6"
 dependencies = [
  "blake3",
- "bok",
+ "bok 0.0.5",
  "globset",
  "ignore",
  "indoc",
@@ -617,7 +640,7 @@ dependencies = [
 name = "kiban-lsp-client"
 version = "0.1.0-rc.6"
 dependencies = [
- "bok",
+ "bok 0.0.5",
  "ctl-core",
  "indoc",
  "kiban-core",
@@ -646,7 +669,7 @@ dependencies = [
 name = "kiban-map"
 version = "0.1.0-rc.6"
 dependencies = [
- "bok",
+ "bok 0.0.5",
  "indoc",
  "kiban-core",
  "kiban-index",
@@ -660,6 +683,7 @@ dependencies = [
 name = "kiban-stm"
 version = "0.1.0-rc.6"
 dependencies = [
+ "bok 0.0.5",
  "indoc",
  "kiban-core",
  "kiban-index",
@@ -674,7 +698,7 @@ dependencies = [
 name = "kiban-syntax"
 version = "0.1.0-rc.6"
 dependencies = [
- "bok",
+ "bok 0.0.5",
  "indoc",
  "kiban-core",
  "rstest",

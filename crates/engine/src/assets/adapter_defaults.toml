@@ -1,0 +1,16 @@
+[typos.files]
+extend-exclude = ["*.lock", "target/**"]
+
+[rumdl.global]
+exclude = ["target/**", "CHANGELOG.md"]
+disable = ["MD013"]
+extend-enable = ["MD051", "MD052", "MD057"]
+
+[shfmt]
+indent = 2
+case_indent = true
+
+[stylua]
+column_width = 100
+indent_type = "Spaces"
+indent_width = 2

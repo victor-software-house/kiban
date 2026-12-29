@@ -70,12 +70,10 @@ impl CompiledTemplate {
     /// before walking its syntax tree.
     #[must_use]
     pub fn may_match_entry(&self, entry: &FileIndexEntry, index_cfg: &IndexConfig) -> bool {
-        if entry.lang != self.lang {
-            return false;
-        }
-        if let Some(kind_id) = self.root_kind_id
-            && !entry.node_ids.contains(kind_id)
-        {
+        let kind_ok = self
+            .root_kind_id
+            .is_none_or(|kind_id| entry.node_ids.contains(kind_id));
+        if entry.lang != self.lang || !kind_ok {
             return false;
         }
         let slab_cfg = index_cfg.slab_config();
@@ -298,49 +296,48 @@ fn build_pattern_node(
 
     // Recognize placeholder identifiers even when wrapped in a single-child
     // expr.
-    if let Some(slot) = parse_placeholder_slot(raw, config, variadic_overrides) {
-        return slot;
-    }
+    parse_placeholder_slot(raw, config, variadic_overrides).unwrap_or_else(|| {
+        if node.child_count() == 0 {
+            let node_name = node.kind().to_owned();
+            if is_indexable_literal(&node_name, raw) {
+                required_literals.push(raw.to_owned());
+            }
+            PatternNode::Literal {
+                node_name,
+                text: raw.to_owned(),
+            }
+        } else {
+            let mut children = Vec::new();
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                if child.is_extra() {
+                    continue;
+                }
+                let child_raw = source
+                    .get(child.start_byte()..child.end_byte())
+                    .and_then(|b| str::from_utf8(b).ok())
+                    .unwrap_or("");
+                // Skip trivial punctuation delimiters inside lists so variadic
+                // slots match across comma-separated arguments and statements
+                // seamlessly.
+                if !child.is_named() && is_list_punctuation(child_raw) {
+                    continue;
+                }
+                children.push(build_pattern_node(
+                    child,
+                    source,
+                    config,
+                    variadic_overrides,
+                    required_literals,
+                ));
+            }
 
-    if node.child_count() == 0 {
-        let node_name = node.kind().to_owned();
-        if is_indexable_literal(&node_name, raw) {
-            required_literals.push(raw.to_owned());
+            PatternNode::Branch {
+                node_name: node.kind().to_owned(),
+                children,
+            }
         }
-        return PatternNode::Literal {
-            node_name,
-            text: raw.to_owned(),
-        };
-    }
-
-    let mut children = Vec::new();
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        if child.is_extra() {
-            continue;
-        }
-        let child_raw = source
-            .get(child.start_byte()..child.end_byte())
-            .and_then(|b| str::from_utf8(b).ok())
-            .unwrap_or("");
-        // Skip trivial punctuation delimiters inside lists so variadic slots
-        // match across comma-separated arguments and statements seamlessly.
-        if !child.is_named() && is_list_punctuation(child_raw) {
-            continue;
-        }
-        children.push(build_pattern_node(
-            child,
-            source,
-            config,
-            variadic_overrides,
-            required_literals,
-        ));
-    }
-
-    PatternNode::Branch {
-        node_name: node.kind().to_owned(),
-        children,
-    }
+    })
 }
 
 fn parse_placeholder_slot(
@@ -445,10 +442,10 @@ fn rewrite_sigils_to_placeholders(
 }
 
 fn scan_slot_name(bytes: &[u8], start: usize) -> usize {
-    let Some(&first) = bytes.get(start) else {
-        return 0;
-    };
-    if !(first.is_ascii_uppercase() || first == b'_') {
+    if !bytes
+        .get(start)
+        .is_some_and(|b| b.is_ascii_uppercase() || *b == b'_')
+    {
         return 0;
     }
     let mut len = 1usize;

@@ -66,22 +66,17 @@ pub fn build_unused_param_fixes(
         decl_path.to_owned(),
         (
             decl_source.to_owned(),
-            vec![ByteEdit {
-                start: full_param_byte_range.0,
-                end: full_param_byte_range.1,
-                replacement: String::new(),
-            }],
+            vec![delete_bytes(
+                full_param_byte_range.0,
+                full_param_byte_range.1,
+            )],
         ),
     );
     for site in caller_sites {
         let entry = edits_by_file
             .entry(site.path.clone())
             .or_insert_with(|| (site.source.clone(), Vec::new()));
-        entry.1.push(ByteEdit {
-            start: site.byte_start,
-            end: site.byte_end,
-            replacement: String::new(),
-        });
+        entry.1.push(delete_bytes(site.byte_start, site.byte_end));
     }
 
     let mut file_plans = Vec::with_capacity(edits_by_file.len());
@@ -103,4 +98,12 @@ pub fn build_unused_param_fixes(
         underscore_prefix,
         remove_across_callers,
     })
+}
+
+const fn delete_bytes(start: usize, end: usize) -> ByteEdit {
+    ByteEdit {
+        start,
+        end,
+        replacement: String::new(),
+    }
 }

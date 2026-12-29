@@ -27,6 +27,18 @@ pub struct ExportCandidate {
     pub is_barrel: bool,
 }
 
+impl ExportCandidate {
+    fn direct(path: &str, name: &str) -> Self {
+        Self {
+            module_path: path.to_owned(),
+            exported_name: name.to_owned(),
+            canonical_declaring_path: path.to_owned(),
+            canonical_name: name.to_owned(),
+            is_barrel: false,
+        }
+    }
+}
+
 /// Direct exports and re-export aliases that point to one source symbol.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CanonicalSymbolGroup {
@@ -90,13 +102,7 @@ impl CanonicalExportIndex {
             let bucket = resolved.entry(entry.path.clone()).or_default();
             for sym in &entry.symbols {
                 if sym.is_public {
-                    bucket.insert(ExportCandidate {
-                        module_path: entry.path.clone(),
-                        exported_name: sym.name.clone(),
-                        canonical_declaring_path: entry.path.clone(),
-                        canonical_name: sym.name.clone(),
-                        is_barrel: false,
-                    });
+                    bucket.insert(ExportCandidate::direct(&entry.path, &sym.name));
                 }
             }
             if let Some(builtin) = entry.lang.as_builtin()

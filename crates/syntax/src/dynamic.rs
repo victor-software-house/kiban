@@ -150,27 +150,27 @@ impl DynamicGrammarRegistry {
         config: &GrammarsConfig,
         policy: DynamicLoadPolicy,
     ) -> DynamicLoadReport {
-        if config.disable_dynamic || config.dynamic.is_empty() {
-            return DynamicLoadReport::default();
-        }
-
-        if policy == DynamicLoadPolicy::RequireTrust {
-            let names: Vec<&str> = config.dynamic.keys().map(String::as_str).collect();
-            let diag = Diagnostic::builder()
-                .rule_id(DYNAMIC_GRAMMAR_UNTRUSTED_RULE)
-                .path(CONFIG_DIAG_PATH)
-                .span(CONFIG_DIAG_SPAN)
-                .severity(Severity::Warn)
-                .message(format!(
-                    "dynamic Tree-sitter grammar loading skipped for [{}] because this workspace is untrusted",
-                    names.join(", ")
-                ))
-                .note("Run `kiban trust` in this repository to allow loading configured native grammar libraries inside `kiban lsp`.")
-                .build();
-            return DynamicLoadReport {
-                registry: Self::empty(),
-                diagnostics: vec![diag],
-            };
+        match (config.disable_dynamic || config.dynamic.is_empty(), policy) {
+            (true, _) => return DynamicLoadReport::default(),
+            (false, DynamicLoadPolicy::RequireTrust) => {
+                let names: Vec<&str> = config.dynamic.keys().map(String::as_str).collect();
+                let diag = Diagnostic::builder()
+                    .rule_id(DYNAMIC_GRAMMAR_UNTRUSTED_RULE)
+                    .path(CONFIG_DIAG_PATH)
+                    .span(CONFIG_DIAG_SPAN)
+                    .severity(Severity::Warn)
+                    .message(format!(
+                        "dynamic Tree-sitter grammar loading skipped for [{}] because this workspace is untrusted",
+                        names.join(", ")
+                    ))
+                    .note("Run `kiban trust` in this repository to allow loading configured native grammar libraries inside `kiban lsp`.")
+                    .build();
+                return DynamicLoadReport {
+                    registry: Self::empty(),
+                    diagnostics: vec![diag],
+                };
+            }
+            (false, DynamicLoadPolicy::Allow) => {}
         }
 
         let platform_key = current_platform_key();
@@ -234,13 +234,13 @@ impl DynamicGrammarRegistry {
     /// optional leading shebang bytes.
     #[must_use]
     pub fn detect_language(&self, path: &Path, source: &[u8]) -> Option<LanguageId> {
-        if let Some(builtin) = Language::from_path(path) {
-            return Some(LanguageId::Builtin(builtin));
-        }
-        if let Some(dynamic) = self.detect_path(path) {
-            return Some(dynamic.language_id());
-        }
-        Language::from_shebang(source).map(LanguageId::Builtin)
+        Language::from_path(path)
+            .map(LanguageId::Builtin)
+            .or_else(|| {
+                self.detect_path(path)
+                    .map(LoadedDynamicGrammar::language_id)
+            })
+            .or_else(|| Language::from_shebang(source).map(LanguageId::Builtin))
     }
 
     /// Resolves a Tree-sitter [`TsLanguage`] for either a built-in or dynamic
@@ -257,7 +257,7 @@ impl DynamicGrammarRegistry {
     /// both built-in and dynamically loaded grammars.
     #[must_use]
     pub fn resolve_key(&self, key: &str) -> Option<(LanguageId, TsLanguage)> {
-        if let Some(builtin) = Language::from_key(key) {
+        if let Some(builtin) = Language::parse_str(key) {
             let grammar = builtin.try_grammar()?;
             return Some((LanguageId::Builtin(builtin), grammar));
         }
@@ -285,21 +285,27 @@ fn load_one_grammar(
     spec: &DynamicGrammarSpec,
     platform_key: &str,
 ) -> Result<LoadedDynamicGrammar, Option<Box<Diagnostic>>> {
-    let Some(raw_lib) = spec.library.resolve_for_platform(platform_key) else {
-        return Err(missing_diagnostic(
-            config.on_missing,
-            lang_id,
-            &format!("no library entry configured for platform `{platform_key}`"),
-        ));
-    };
+    let raw_lib = spec
+        .library
+        .resolve_for_platform(platform_key)
+        .ok_or_else(|| {
+            missing_diagnostic(
+                config.on_missing,
+                lang_id,
+                &format!("no library entry configured for platform `{platform_key}`"),
+            )
+        })?;
 
-    let Some(resolved_path) = resolve_library_path(repo_root, &config.search_paths, raw_lib) else {
-        return Err(missing_diagnostic(
-            config.on_missing,
-            lang_id,
-            &format!("library `{raw_lib}` not found in explicit path or configured search_paths"),
-        ));
-    };
+    let resolved_path =
+        resolve_library_path(repo_root, &config.search_paths, raw_lib).ok_or_else(|| {
+            missing_diagnostic(
+                config.on_missing,
+                lang_id,
+                &format!(
+                    "library `{raw_lib}` not found in explicit path or configured search_paths"
+                ),
+            )
+        })?;
 
     let staged = match spec.sha256.as_deref() {
         Some(expected_hash) => Some(stage_verified_library(
@@ -314,7 +320,7 @@ fn load_one_grammar(
         .map_or(resolved_path.as_path(), |entry| entry.file.as_path());
 
     let symbol = spec.effective_symbol(lang_id);
-    let validated = load_ts_language(load_path, &symbol)
+    let (language, abi_version) = load_ts_language(load_path, &symbol)
         .map_err(|err| map_load_error(config.on_abi_mismatch, lang_id, &err))?;
     if let Some(entry) = staged {
         entry.finish_after_load();
@@ -325,8 +331,8 @@ fn load_one_grammar(
         library_path: resolved_path,
         symbol,
         spec: spec.clone(),
-        abi_version: validated.abi_version,
-        language: validated.language,
+        abi_version,
+        language,
     })
 }
 
@@ -340,24 +346,21 @@ fn resolve_library_path(
 ) -> Option<PathBuf> {
     let candidate = Path::new(raw_lib);
     if candidate.is_absolute() {
-        return candidate.is_file().then(|| candidate.to_path_buf());
-    }
-    if raw_lib.contains('/') || raw_lib.contains('\\') {
+        candidate.is_file().then(|| candidate.to_path_buf())
+    } else if raw_lib.contains('/') || raw_lib.contains('\\') {
         let joined = repo_root.join(candidate);
-        return joined.is_file().then_some(joined);
+        joined.is_file().then_some(joined)
+    } else {
+        search_paths.iter().find_map(|dir| {
+            let base = Path::new(dir);
+            let full = if base.is_absolute() {
+                base.join(raw_lib)
+            } else {
+                repo_root.join(base).join(raw_lib)
+            };
+            full.is_file().then_some(full)
+        })
     }
-    for dir in search_paths {
-        let base = Path::new(dir);
-        let full = if base.is_absolute() {
-            base.join(raw_lib)
-        } else {
-            repo_root.join(base).join(raw_lib)
-        };
-        if full.is_file() {
-            return Some(full);
-        }
-    }
-    None
 }
 
 static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);

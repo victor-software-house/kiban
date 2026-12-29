@@ -7,7 +7,7 @@ pub mod rewrite;
 pub mod template;
 
 pub use self::{
-    config::{SigilOverride, StmConfig, VariadicBounds},
+    config::{SigilOverride, StmConfig, StmConfigPatch, VariadicBounds},
     matcher::{
         CaptureSpan, MatchResult, MatchSearchReport, eval_luau_predicate, eval_luau_transform,
         find_matches, find_matches_with_hooks,

@@ -117,22 +117,23 @@ impl SccReachability {
             return false;
         };
         if start_comp == goal_comp {
-            return from != target && self.comp_sizes.get(start_comp).copied().unwrap_or(0) >= 2;
-        }
-        let mut visited = BTreeSet::new();
-        let mut queue = VecDeque::from([start_comp]);
-        visited.insert(start_comp);
-        while let Some(cur) = queue.pop_front() {
-            for &next in self.cond_adj.get(cur).map_or(&[][..], Vec::as_slice) {
-                if next == goal_comp {
-                    return true;
-                }
-                if visited.insert(next) {
-                    queue.push_back(next);
+            from != target && self.comp_sizes.get(start_comp).copied().unwrap_or(0) >= 2
+        } else {
+            let mut visited = BTreeSet::new();
+            let mut queue = VecDeque::from([start_comp]);
+            visited.insert(start_comp);
+            while let Some(cur) = queue.pop_front() {
+                for &next in self.cond_adj.get(cur).map_or(&[][..], Vec::as_slice) {
+                    if next == goal_comp {
+                        return true;
+                    }
+                    if visited.insert(next) {
+                        queue.push_back(next);
+                    }
                 }
             }
+            false
         }
-        false
     }
 
     /// Returns `true` if adding `importing -> candidate` makes a cycle.

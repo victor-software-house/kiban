@@ -52,22 +52,22 @@ pub(super) fn run_fix_cmd(args: FixArgs) -> Result<CliOutput> {
         for msg in &errors {
             let _ = writeln!(io::stderr().lock(), "kiban fix: {msg}");
         }
-        return Ok(CliOutput::EditPlan(Box::new(edit_plan)));
+        Ok(CliOutput::EditPlan(Box::new(edit_plan)))
+    } else {
+        let report = format_repo_files(&repo_root, &plan, &discovered, TrustLevel::Trusted, None)?;
+        if report.files_skipped > 0 {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "kiban fix: skipped {} file(s) outside repository root",
+                report.files_skipped
+            );
+        }
+        for msg in &report.errors {
+            let _ = writeln!(io::stderr().lock(), "kiban fix: {msg}");
+        }
+        Ok(CliOutput::Fix(FixOutcome::new(
+            report.files_modified,
+            report.errors,
+        )))
     }
-
-    let report = format_repo_files(&repo_root, &plan, &discovered, TrustLevel::Trusted, None)?;
-    if report.files_skipped > 0 {
-        let _ = writeln!(
-            io::stderr().lock(),
-            "kiban fix: skipped {} file(s) outside repository root",
-            report.files_skipped
-        );
-    }
-    for msg in &report.errors {
-        let _ = writeln!(io::stderr().lock(), "kiban fix: {msg}");
-    }
-    Ok(CliOutput::Fix(FixOutcome {
-        files_modified: report.files_modified,
-        errors: report.errors,
-    }))
 }

@@ -87,37 +87,36 @@ impl CargoCommentRules {
         }
 
         let opts: CargoCommentOptions = parse_rule_config(plan, RUST_CARGO_COMMENTS_RULE)?;
-        let block = ThresholdPair::resolve(ThresholdSpec {
-            rule: RUST_CARGO_COMMENTS_RULE,
-            warn_key: "warn_block_lines",
-            fail_key: "max_block_lines",
-            warn: opts.warn_block_lines,
-            fail: opts.max_block_lines,
-            default_warn: DEFAULT_WARN_BLOCK_LINES,
-            default_fail: DEFAULT_MAX_BLOCK_LINES,
-            upper_bound: None,
-        })?;
-        let percent = ThresholdPair::resolve(ThresholdSpec {
-            rule: RUST_CARGO_COMMENTS_RULE,
-            warn_key: "warn_comment_percent",
-            fail_key: "max_comment_percent",
-            warn: opts.warn_comment_percent,
-            fail: opts.max_comment_percent,
-            default_warn: DEFAULT_WARN_COMMENT_PERCENT,
-            default_fail: DEFAULT_MAX_COMMENT_PERCENT,
-            upper_bound: Some(100),
-        })?;
+        let block = ThresholdPair::resolve(ThresholdSpec::new(
+            RUST_CARGO_COMMENTS_RULE,
+            "warn_block_lines",
+            "max_block_lines",
+            opts.warn_block_lines,
+            opts.max_block_lines,
+            DEFAULT_WARN_BLOCK_LINES,
+            DEFAULT_MAX_BLOCK_LINES,
+        ))?;
+        let percent = ThresholdPair::resolve(
+            ThresholdSpec::new(
+                RUST_CARGO_COMMENTS_RULE,
+                "warn_comment_percent",
+                "max_comment_percent",
+                opts.warn_comment_percent,
+                opts.max_comment_percent,
+                DEFAULT_WARN_COMMENT_PERCENT,
+                DEFAULT_MAX_COMMENT_PERCENT,
+            )
+            .with_upper_bound(100),
+        )?;
 
-        if !block.is_enabled() && !percent.is_enabled() {
-            return Ok(Self(None));
-        }
-
-        Ok(Self(Some(CargoCommentConfig {
-            block,
-            percent,
-            min_lines: opts.min_lines,
-            disable_prefix: effective_disable_from_plan(plan).prefix,
-        })))
+        Ok(Self((block.is_enabled() || percent.is_enabled()).then(
+            || CargoCommentConfig {
+                block,
+                percent,
+                min_lines: opts.min_lines,
+                disable_prefix: effective_disable_from_plan(plan).prefix,
+            },
+        )))
     }
 
     pub(in crate::rules) const fn is_active(&self) -> bool {
@@ -131,12 +130,13 @@ impl CargoCommentRules {
         source: &[u8],
         out: &mut Vec<Diagnostic>,
     ) {
-        let Some(cfg) = &self.0 else {
+        let Some(cfg) = self
+            .0
+            .as_ref()
+            .filter(|_| path == "Cargo.toml" || path.ends_with("/Cargo.toml"))
+        else {
             return;
         };
-        if !(path == "Cargo.toml" || path.ends_with("/Cargo.toml")) {
-            return;
-        }
         let scanned = scan_comment_lines(tree, source, &cfg.disable_prefix);
         check_blocks(cfg.block, path, &scanned.comment_lines, out);
         check_percent(cfg, path, source, &scanned, out);
@@ -203,18 +203,20 @@ fn check_percent(
     scanned: &ScannedManifest,
     out: &mut Vec<Diagnostic>,
 ) {
-    if !cfg.percent.is_enabled() {
+    let Some(non_blank) = cfg
+        .percent
+        .is_enabled()
+        .then(|| {
+            let text = String::from_utf8_lossy(source);
+            text.lines()
+                .enumerate()
+                .filter(|(row, line)| !line.trim().is_empty() && !scanned.doc_rows.contains(row))
+                .count()
+        })
+        .filter(|&count| count >= cfg.min_lines)
+    else {
         return;
-    }
-    let text = String::from_utf8_lossy(source);
-    let non_blank = text
-        .lines()
-        .enumerate()
-        .filter(|(row, line)| !line.trim().is_empty() && !scanned.doc_rows.contains(row))
-        .count();
-    if non_blank < cfg.min_lines {
-        return;
-    }
+    };
     let comment_count = scanned.comment_lines.len();
     let percent = (comment_count * 100) / non_blank;
     let first_span = scanned.comment_lines.first().map_or(

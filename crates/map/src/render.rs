@@ -12,7 +12,7 @@ use serde::Serialize;
 use crate::{
     collisions::{SymbolClash, find_all_clashes},
     config::{CollisionConfig, MapConfig, TokenCounterMode},
-    graph::{RankedFile, ReferenceGraph, file_module_key, is_test_path},
+    graph::{FileRank, RankedFile, ReferenceGraph, file_module_key, is_test_path},
 };
 
 /// Selected `kiban map` view mode.
@@ -63,10 +63,9 @@ pub struct SkeletonSymbol {
 /// One file block inside a [`MapReport`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FileSkeleton {
-    /// Repository-relative POSIX path.
-    pub path: String,
-    /// Personalized `PageRank` score.
-    pub score: f64,
+    /// File path and Personalized `PageRank` score.
+    #[serde(flatten)]
+    pub rank: FileRank,
     /// Rendered symbol signatures.
     pub symbols: Vec<SkeletonSymbol>,
 }
@@ -256,7 +255,7 @@ fn render_sections(
 
     for file in files {
         out.push('\n');
-        let _ = writeln!(out, "{}", file.path);
+        let _ = writeln!(out, "{}", file.rank.path);
         for sym in &file.symbols {
             let sig = if sym.symbol.signature.is_empty() {
                 sym.symbol.name.as_str()
@@ -315,21 +314,7 @@ fn build_skeleton_candidates(
     graph: &ReferenceGraph<'_>,
     ranked: &[RankedFile],
 ) -> Vec<FileSkeleton> {
-    let mut out = Vec::new();
-    for rf in ranked {
-        let Some(entry) = index.get_by_path(&rf.path) else {
-            continue;
-        };
-        let symbols = collect_file_symbols(entry, graph, VisibilityFilter::All, None);
-        if !symbols.is_empty() {
-            out.push(FileSkeleton {
-                path: rf.path.clone(),
-                score: rf.score,
-                symbols,
-            });
-        }
-    }
-    out
+    collect_ranked_skeletons(index, graph, ranked, VisibilityFilter::All, None, |_| true)
 }
 
 fn build_file_context_candidates(
@@ -341,29 +326,14 @@ fn build_file_context_candidates(
     let Some(target) = find_entry_by_path_or_suffix(index, target_path) else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    for rf in ranked {
-        if rf.path == target.path {
-            continue;
-        }
-        let Some(entry) = index.get_by_path(&rf.path) else {
-            continue;
-        };
-        let symbols = collect_file_symbols(
-            entry,
-            graph,
-            VisibilityFilter::All,
-            Some(&target.references),
-        );
-        if !symbols.is_empty() {
-            out.push(FileSkeleton {
-                path: rf.path.clone(),
-                score: rf.score,
-                symbols,
-            });
-        }
-    }
-    out
+    collect_ranked_skeletons(
+        index,
+        graph,
+        ranked,
+        VisibilityFilter::All,
+        Some(&target.references),
+        |path| path != target.path,
+    )
 }
 
 fn build_module_api_candidates(
@@ -373,22 +343,37 @@ fn build_module_api_candidates(
     module: &str,
 ) -> Vec<FileSkeleton> {
     let norm = module.trim_matches('/');
+    let prefix = format!("{norm}/");
+    collect_ranked_skeletons(
+        index,
+        graph,
+        ranked,
+        VisibilityFilter::PublicOnly,
+        None,
+        |path| path == norm || path.starts_with(&prefix) || file_module_key(path) == norm,
+    )
+}
+
+fn collect_ranked_skeletons(
+    index: &WorkspaceIndex,
+    graph: &ReferenceGraph<'_>,
+    ranked: &[RankedFile],
+    visibility: VisibilityFilter,
+    referenced_filter: Option<&[String]>,
+    include_path: impl Fn(&str) -> bool,
+) -> Vec<FileSkeleton> {
     let mut out = Vec::new();
     for rf in ranked {
-        let matches_module = rf.path == norm
-            || rf.path.starts_with(&format!("{norm}/"))
-            || file_module_key(&rf.path) == norm;
-        if !matches_module {
+        if !include_path(&rf.rank.path) {
             continue;
         }
-        let Some(entry) = index.get_by_path(&rf.path) else {
+        let Some(entry) = index.get_by_path(&rf.rank.path) else {
             continue;
         };
-        let symbols = collect_file_symbols(entry, graph, VisibilityFilter::PublicOnly, None);
+        let symbols = collect_file_symbols(entry, graph, visibility, referenced_filter);
         if !symbols.is_empty() {
             out.push(FileSkeleton {
-                path: rf.path.clone(),
-                score: rf.score,
+                rank: rf.rank.clone(),
                 symbols,
             });
         }
@@ -490,8 +475,7 @@ fn rebuild_prefix(candidates: &[FileSkeleton], limit: usize) -> Vec<FileSkeleton
         let take = file.symbols.len().min(remaining);
         if take > 0 {
             out.push(FileSkeleton {
-                path: file.path.clone(),
-                score: file.score,
+                rank: file.rank.clone(),
                 symbols: file.symbols.get(..take).unwrap_or(&[]).to_vec(),
             });
             remaining -= take;

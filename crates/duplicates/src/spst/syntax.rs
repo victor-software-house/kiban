@@ -159,12 +159,12 @@ pub(super) fn extract_binary_parts(node: Node<'_>) -> Option<(Node<'_>, Node<'_>
         node.child_by_field_name("operator"),
         node.child_by_field_name("right"),
     ) {
-        return Some((l, op, r));
+        Some((l, op, r))
+    } else if node.child_count() == 3 {
+        Some((node.child(0)?, node.child(1)?, node.child(2)?))
+    } else {
+        None
     }
-    if node.child_count() == 3 {
-        return Some((node.child(0)?, node.child(1)?, node.child(2)?));
-    }
-    None
 }
 
 pub(super) fn is_binary_expr_syntax(kind: &str) -> bool {
@@ -197,22 +197,19 @@ pub(super) fn is_label_syntax(kind: &str) -> bool {
 }
 
 pub(super) fn is_member_syntax(node: Node<'_>, kind: &str) -> bool {
-    if matches!(kind, "field_identifier" | "property_identifier") {
-        return true;
-    }
-    if let Some(parent) = node.parent()
-        && matches!(
-            parent.kind(),
-            "field_expression" | "member_expression" | "selector_expression" | "navigation_suffix"
-        )
-        && parent
-            .child_by_field_name("field")
-            .or_else(|| parent.child_by_field_name("property"))
-            .is_some_and(|field| field.id() == node.id())
-    {
-        return true;
-    }
-    false
+    matches!(kind, "field_identifier" | "property_identifier")
+        || node.parent().is_some_and(|parent| {
+            matches!(
+                parent.kind(),
+                "field_expression"
+                    | "member_expression"
+                    | "selector_expression"
+                    | "navigation_suffix"
+            ) && parent
+                .child_by_field_name("field")
+                .or_else(|| parent.child_by_field_name("property"))
+                .is_some_and(|field| field.id() == node.id())
+        })
 }
 
 fn is_indirect_call_target(parent: Node<'_>) -> bool {
@@ -264,17 +261,14 @@ pub(super) fn is_swift_zero_weight(kind: &str) -> bool {
 }
 
 pub(super) fn is_swift_bodyless_property(node: Node<'_>) -> bool {
-    if !matches!(
-        node.kind(),
-        "property_declaration" | "protocol_property_declaration"
-    ) {
-        return false;
-    }
-    if node.kind() == "property_declaration"
-        && !node
+    let valid_prop = match node.kind() {
+        "protocol_property_declaration" => true,
+        "property_declaration" => node
             .parent()
-            .is_some_and(|parent| matches!(parent.kind(), "class_body" | "protocol_body"))
-    {
+            .is_some_and(|parent| matches!(parent.kind(), "class_body" | "protocol_body")),
+        _ => false,
+    };
+    if !valid_prop {
         return false;
     }
     let mut cursor = node.walk();
@@ -294,18 +288,18 @@ pub(super) fn is_swift_bodyless_property(node: Node<'_>) -> bool {
 }
 
 pub(super) fn is_constructor_node(node: Node<'_>, source: &[u8]) -> bool {
-    if node.kind() == "init_declaration" {
-        return true;
+    match node.kind() {
+        "init_declaration" => true,
+        "method_definition" | "function_item" | "function_declaration" => {
+            node.child_by_field_name("name").is_some_and(|name| {
+                matches!(
+                    node_bytes(name, source),
+                    b"constructor" | b"__init__" | b"new"
+                )
+            })
+        }
+        _ => false,
     }
-    if matches!(
-        node.kind(),
-        "method_definition" | "function_item" | "function_declaration"
-    ) && let Some(name) = node.child_by_field_name("name")
-    {
-        let raw = node_bytes(name, source);
-        return matches!(raw, b"constructor" | b"__init__" | b"new");
-    }
-    false
 }
 
 pub(super) fn is_docstring_node(node: Node<'_>, source: &[u8]) -> bool {

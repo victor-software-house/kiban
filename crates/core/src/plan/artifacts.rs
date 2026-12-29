@@ -18,9 +18,8 @@ use crate::{
 pub const DEFAULT_MAX_ARTIFACT_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Supported compiler JSON diagnostic input formats.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
-#[serde(rename_all = "lowercase")]
-#[bok(rename_all = "lowercase", copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy, serialize)]
 pub enum CompilerJsonFormat {
     /// Rust `cargo check --message-format=json` line-delimited JSON.
     Cargo,

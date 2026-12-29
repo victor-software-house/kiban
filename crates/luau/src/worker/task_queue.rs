@@ -67,22 +67,22 @@ pub fn run_task_queue_resolvers(
     )?;
     verify_no_plan_drift(request.plan, &evaluated.plan)?;
     if evaluated.task_resolvers.is_empty() {
-        return Ok(Vec::new());
-    }
+        Ok(Vec::new())
+    } else {
+        let cpu_start = Instant::now();
+        let shared_budget = SharedResolverBudget {
+            cpu_start,
+            wall_deadline: cpu_start + request.budget.wall_timeout,
+            host_wait_nanos: Arc::new(AtomicU64::new(0)),
+        };
 
-    let cpu_start = Instant::now();
-    let shared_budget = SharedResolverBudget {
-        cpu_start,
-        wall_deadline: cpu_start + request.budget.wall_timeout,
-        host_wait_nanos: Arc::new(AtomicU64::new(0)),
-    };
-
-    let mut rows = Vec::new();
-    for key in &evaluated.task_resolvers {
-        let emitted = invoke_resolver(&evaluated, key, request, &shared_budget)?;
-        rows.extend(emitted);
+        let mut rows = Vec::new();
+        for key in &evaluated.task_resolvers {
+            let emitted = invoke_resolver(&evaluated, key, request, &shared_budget)?;
+            rows.extend(emitted);
+        }
+        Ok(rows)
     }
-    Ok(rows)
 }
 
 fn invoke_resolver(

@@ -364,14 +364,15 @@ pub(crate) fn run_arch_for_check(
         CheckDiffTarget::GitRef(r) => Some(r),
     };
     let has_diff_ref = diff_ref.is_some();
-    if !wants_arch_check(plan, selectors) {
+    let Some(md_paths) = wants_arch_check(plan, selectors)
+        .then(|| discover_markdown_files(repo_root, plan))
+        .transpose()?
+        .filter(|paths| {
+            has_explicit_arch_cfg || has_history_cfg || has_diff_ref || !paths.is_empty()
+        })
+    else {
         return Ok(());
-    }
-
-    let md_paths = discover_markdown_files(repo_root, plan)?;
-    if !has_explicit_arch_cfg && !has_history_cfg && !has_diff_ref && md_paths.is_empty() {
-        return Ok(());
-    }
+    };
 
     let mut arch_cfg = ArchConfig::from_plan(plan)?;
     arch_cfg.history.apply_cli_overrides(opts.history)?;

@@ -209,19 +209,18 @@ struct CacheDisk {
 
 /// Per-repository incremental cache keyed by `(path, blake3, config_digest)`.
 #[derive(Debug, Clone)]
-pub struct EvalCache {
-    config_digest: String,
-    entries: BTreeMap<String, CachedFile>,
-}
+pub struct EvalCache(CacheDisk);
 
 impl EvalCache {
     /// Creates an empty cache bound to `config_digest`.
     #[must_use]
     pub fn new(config_digest: impl Into<String>) -> Self {
-        Self {
+        Self(CacheDisk {
+            version: CACHE_SCHEMA_VERSION,
+            kiban_version: VERSION.to_owned(),
             config_digest: config_digest.into(),
             entries: BTreeMap::new(),
-        }
+        })
     }
 
     /// Loads a cache file when schema, crate version, and config digest match.
@@ -240,16 +239,10 @@ impl EvalCache {
     #[must_use]
     pub fn decode_bytes(bytes: &[u8], config_digest: &str) -> Option<Self> {
         let disk = serde_json::from_slice::<CacheDisk>(bytes).ok()?;
-        if disk.version != CACHE_SCHEMA_VERSION
-            || disk.kiban_version != VERSION
-            || disk.config_digest != config_digest
-        {
-            return None;
-        }
-        Some(Self {
-            config_digest: disk.config_digest,
-            entries: disk.entries,
-        })
+        (disk.version == CACHE_SCHEMA_VERSION
+            && disk.kiban_version == VERSION
+            && disk.config_digest == config_digest)
+            .then_some(Self(disk))
     }
 
     /// Encodes this cache snapshot as compact JSON bytes.
@@ -258,13 +251,7 @@ impl EvalCache {
     ///
     /// Fails with [`KibanError::Serialization`] if serialization fails.
     pub fn encode_bytes(&self) -> Result<Vec<u8>, KibanError> {
-        let disk = CacheDisk {
-            version: CACHE_SCHEMA_VERSION,
-            kiban_version: VERSION.to_owned(),
-            config_digest: self.config_digest.clone(),
-            entries: self.entries.clone(),
-        };
-        serde_json::to_vec(&disk).map_err(|err| KibanError::serialization("cache", err))
+        serde_json::to_vec(&self.0).map_err(|err| KibanError::serialization("cache", err))
     }
 
     /// Encodes this cache snapshot authenticated with a BLAKE3 keyed MAC.
@@ -316,7 +303,7 @@ impl EvalCache {
     /// Returns true when the cache contains no file entries.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.0.entries.is_empty()
     }
 
     /// Returns the content-addressed remote snapshot key for this cache.
@@ -324,7 +311,7 @@ impl EvalCache {
     pub fn remote_key(&self) -> String {
         format!(
             "v{CACHE_SCHEMA_VERSION}/{VERSION}/{}.json",
-            self.config_digest
+            self.0.config_digest
         )
     }
 
@@ -341,7 +328,7 @@ impl EvalCache {
         path: &str,
         blake3: &str,
     ) -> Option<(&[Diagnostic], Option<&FileStructureSummary>)> {
-        let entry = self.entries.get(path)?;
+        let entry = self.0.entries.get(path)?;
         (entry.blake3 == blake3).then_some((entry.diagnostics.as_slice(), entry.structure.as_ref()))
     }
 
@@ -349,7 +336,7 @@ impl EvalCache {
     /// `blake3` matches.
     #[must_use]
     pub fn lookup_full(&self, path: &str, blake3: &str) -> Option<CachedFileView<'_>> {
-        let entry = self.entries.get(path)?;
+        let entry = self.0.entries.get(path)?;
         (entry.blake3 == blake3).then_some(CachedFileView {
             diagnostics: entry.diagnostics.as_slice(),
             structure: entry.structure.as_ref(),
@@ -383,7 +370,7 @@ impl EvalCache {
         structure: Option<FileStructureSummary>,
         duplicates: Option<Vec<DuplicateFragment>>,
     ) {
-        self.entries.insert(
+        self.0.entries.insert(
             path,
             CachedFile {
                 blake3,
@@ -397,9 +384,9 @@ impl EvalCache {
     /// Retains only entries present in `live_paths`, returning how many stale
     /// entries were dropped.
     pub fn retain_paths(&mut self, live_paths: &BTreeSet<String>) -> usize {
-        let before = self.entries.len();
-        self.entries.retain(|path, _| live_paths.contains(path));
-        before.saturating_sub(self.entries.len())
+        let before = self.0.entries.len();
+        self.0.entries.retain(|path, _| live_paths.contains(path));
+        before.saturating_sub(self.0.entries.len())
     }
 
     /// Writes the cache atomically to `cache_file` with `0700`/`0600`

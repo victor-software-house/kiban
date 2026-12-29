@@ -70,7 +70,6 @@ jobs:
         sgconfig.yml
         .lefthook/**
         .miserc.toml
-        .oxfmtrc.json
         .rumdl.toml
         .typos.toml
         .config/hakkiri.yaml
@@ -89,13 +88,11 @@ jobs:
         mise.coverage.toml
         mise.dev.toml
         mise.toml
-        oxlint.config.ts
         rust-toolchain.toml
         rustfmt.toml
         stylex.plugin.ts
         tombi.toml
         tsconfig.json
-        tsdown.config.ts
     secrets:
       RELEASE_MIRROR_URL: ${{ secrets.RELEASE_MIRROR_URL }}
       RELEASE_MIRROR_CI_KEY: ${{ secrets.RELEASE_MIRROR_CI_KEY }}

@@ -7,6 +7,7 @@ use std::{
 };
 
 use blake3::Hasher;
+use bok::Builder;
 use globset::{Glob, GlobMatcher};
 use kiban_core::{
     diagnostic::{Diagnostic, RelatedLocation},
@@ -82,7 +83,7 @@ pub struct CoChangeMap {
 }
 
 /// Result of evaluating co-change partner checks and shallow-history coverage.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Builder)]
 pub struct CoChangeOutcome {
     /// Missing-partner and shallow-history diagnostics.
     pub diagnostics: Vec<Diagnostic>,
@@ -195,22 +196,23 @@ pub fn load_or_mine_cochange_map(
     };
 
     let cache_path = cache_path_for(repo_root, &head_sha, &config_hash);
-    if let Some(cached) = load_cached_map(&cache_path, &head_sha, &config_hash, depth) {
-        return (cached, CoChangeSource::CacheHit);
-    }
-
-    let (map, mine_ok) = mine_git_history(
-        repo_root,
-        &head_sha,
-        &config_hash,
-        depth,
-        config,
-        repo_ignore_patterns,
-    );
-    if mine_ok == MineOutcome::Complete {
-        save_cached_map(&cache_path, &map);
-    }
-    (map, CoChangeSource::Mined)
+    load_cached_map(&cache_path, &head_sha, &config_hash, depth).map_or_else(
+        || {
+            let (map, mine_ok) = mine_git_history(
+                repo_root,
+                &head_sha,
+                &config_hash,
+                depth,
+                config,
+                repo_ignore_patterns,
+            );
+            if mine_ok == MineOutcome::Complete {
+                save_cached_map(&cache_path, &map);
+            }
+            (map, CoChangeSource::Mined)
+        },
+        |cached| (cached, CoChangeSource::CacheHit),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,13 +274,12 @@ pub fn evaluate_cochange(
         ));
     }
 
-    CoChangeOutcome {
-        diagnostics,
-        evidence_status,
-        source,
-        observed_commits: map.total_commits_seen,
-        is_shallow: map.is_shallow,
-    }
+    let builder = CoChangeOutcome::builder()
+        .diagnostics(diagnostics)
+        .evidence_status(evidence_status)
+        .source(source)
+        .observed_commits(map.total_commits_seen);
+    if map.is_shallow { builder.is_shallow().build() } else { builder.build() }
 }
 
 /// Parses a `git log --no-merges --name-only --format=COMMIT:%H` stream into a

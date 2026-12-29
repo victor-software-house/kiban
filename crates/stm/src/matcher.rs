@@ -7,6 +7,7 @@ mod tests;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
+    ops::Range,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -52,6 +53,14 @@ pub struct MatchResult {
     pub column: usize,
     /// Bound metavariables keyed by slot name.
     pub captures: BTreeMap<String, CaptureSpan>,
+}
+
+impl MatchResult {
+    /// Returns the half-open byte range of this match in source.
+    #[must_use]
+    pub const fn byte_range(&self) -> Range<usize> {
+        self.byte_start..self.byte_end
+    }
 }
 
 /// Summary returned by [`find_matches_with_hooks`].
@@ -482,28 +491,24 @@ fn match_variadic_slot(
         false
     };
 
+    let mut step_take = |take: usize| -> Option<bool> {
+        if scratch.steps > max_steps {
+            scratch.budget_exceeded = true;
+            Some(false)
+        } else {
+            try_take(take, scratch).then_some(true)
+        }
+    };
     if bounds.greedy {
-        for take in (min_take..=max_take).rev() {
-            if scratch.steps > max_steps {
-                scratch.budget_exceeded = true;
-                return false;
-            }
-            if try_take(take, scratch) {
-                return true;
-            }
-        }
+        (min_take..=max_take)
+            .rev()
+            .find_map(&mut step_take)
+            .unwrap_or(false)
     } else {
-        for take in min_take..=max_take {
-            if scratch.steps > max_steps {
-                scratch.budget_exceeded = true;
-                return false;
-            }
-            if try_take(take, scratch) {
-                return true;
-            }
-        }
+        (min_take..=max_take)
+            .find_map(&mut step_take)
+            .unwrap_or(false)
     }
-    false
 }
 
 fn bind_or_verify_single(

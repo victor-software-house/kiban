@@ -331,10 +331,11 @@ fn extract_symbol(
     let name_node = node
         .child_by_field_name("name")
         .or_else(|| first_identifier_child(node))?;
-    let name = name_node.utf8_text(source).ok()?.trim().to_owned();
-    if name.is_empty() {
-        return None;
-    }
+    let name = name_node
+        .utf8_text(source)
+        .ok()
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())?;
 
     Some(build_symbol(
         node,
@@ -450,16 +451,14 @@ fn normalize_signature_bytes(raw: &[u8]) -> Vec<u8> {
 
 fn detect_visibility(node: Node<'_>, sig_bytes: &[u8], name: &str) -> bool {
     let sig = str::from_utf8(sig_bytes).unwrap_or("");
-    if sig.starts_with("pub ") || sig.starts_with("pub(") || sig.contains("export ") {
-        return true;
-    }
-    if let Some(parent) = node.parent()
-        && parent.kind() == "export_statement"
-    {
-        return true;
-    }
-    matches!(node.kind(), "function_declaration" | "method_declaration")
-        && name.bytes().next().is_some_and(|b| b.is_ascii_uppercase())
+    sig.starts_with("pub ")
+        || sig.starts_with("pub(")
+        || sig.contains("export ")
+        || node
+            .parent()
+            .is_some_and(|parent| parent.kind() == "export_statement")
+        || (matches!(node.kind(), "function_declaration" | "method_declaration")
+            && name.bytes().next().is_some_and(|b| b.is_ascii_uppercase()))
 }
 
 fn enclosing_container(node: Node<'_>, source: &[u8]) -> Option<String> {

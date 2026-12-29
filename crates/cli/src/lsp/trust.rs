@@ -102,8 +102,7 @@ pub(super) fn load_workspace_plan(
 
 /// Loaded dynamic grammars and trust level for one LSP session.
 pub(super) struct LspDynamicGrammars {
-    pub(super) registry: DynamicGrammarRegistry,
-    diagnostics: Vec<KibanDiagnostic>,
+    report: DynamicLoadReport,
     loaded_trust: TrustLevel,
 }
 
@@ -127,10 +126,13 @@ impl LspDynamicGrammars {
             },
         );
         Self {
-            registry: report.registry,
-            diagnostics: report.diagnostics,
+            report,
             loaded_trust: trust,
         }
+    }
+
+    pub(super) const fn registry(&self) -> &DynamicGrammarRegistry {
+        &self.report.registry
     }
 
     pub(super) const fn trust_matches(&self, trust: TrustLevel) -> bool {
@@ -149,17 +151,16 @@ impl LspDynamicGrammars {
         cli: &GrammarsCliOverrides,
         rel_path: &str,
     ) -> Vec<KibanDiagnostic> {
-        if self.diagnostics.is_empty() {
+        let relevant = !self.report.diagnostics.is_empty()
+            && (is_kiban_config_path(rel_path)
+                || plan
+                    .resolve_grammars_config(cli)
+                    .is_ok_and(|cfg| cfg.find_by_path(Path::new(rel_path)).is_some()));
+        if !relevant {
             return Vec::new();
         }
-        let matches_config = is_kiban_config_path(rel_path);
-        let matches_dynamic = plan
-            .resolve_grammars_config(cli)
-            .is_ok_and(|cfg| cfg.find_by_path(Path::new(rel_path)).is_some());
-        if !matches_config && !matches_dynamic {
-            return Vec::new();
-        }
-        self.diagnostics
+        self.report
+            .diagnostics
             .iter()
             .cloned()
             .map(|mut diag| {

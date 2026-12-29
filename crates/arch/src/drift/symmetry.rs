@@ -10,7 +10,10 @@ use std::{
     path::Path,
 };
 
-use kiban_core::diagnostic::{Diagnostic, RelatedLocation, Span};
+use kiban_core::{
+    diagnostic::{Diagnostic, RelatedLocation, Span},
+    plan::Severity,
+};
 use kiban_index::FileIndexEntry;
 use kiban_syntax::{Node, Parser, lang::Language, path::is_test_path};
 
@@ -27,6 +30,34 @@ pub const RULE_SIBLING_DRIFT: &str = "arch/drift/sibling-omission";
 pub const RULE_PAIRED_WRITES: &str = "arch/drift/paired-writes";
 /// Rule ID for table writes omitting a paired `prefix:*` cache purge.
 pub const RULE_CACHE_SYMMETRY: &str = "arch/drift/cache-symmetry";
+
+fn symmetry_diagnostic(
+    rule_id: &str,
+    path: &str,
+    span: Span,
+    severity: Severity,
+    message: String,
+    note: String,
+    related: RelatedLocation,
+) -> Diagnostic {
+    Diagnostic::builder()
+        .rule_id(rule_id)
+        .path(path)
+        .span(span)
+        .severity(severity)
+        .message(message)
+        .note(note)
+        .related(vec![related])
+        .build()
+}
+
+fn related_location(path: &str, span: Span, message: String) -> RelatedLocation {
+    RelatedLocation {
+        path: path.to_owned(),
+        span,
+        message,
+    }
+}
 
 /// Checks `(k - 1) / k` guard-axis omissions across peer handlers sharing a
 /// resource cluster.
@@ -68,31 +99,30 @@ pub fn check_axis_coverage(
                 let Some(missing_fp) = footprints.get(idx) else {
                     continue;
                 };
-                diags.push(Diagnostic {
-                    rule_id: RULE_AXIS_COVERAGE.to_owned(),
-                    path: missing_fp.path.clone(),
-                    span: missing_fp.span,
-                    severity: config.severity,
-                    message: format!(
+                diags.push(symmetry_diagnostic(
+                    RULE_AXIS_COVERAGE,
+                    &missing_fp.path,
+                    missing_fp.span,
+                    config.severity,
+                    format!(
                         "`{}` touches `{}` but skips `{axis}` guard used by {}/{k} peers",
                         missing_fp.symbol,
                         cluster.tag,
                         present.len()
                     ),
-                    note: Some(format!(
+                    format!(
                         "axis coverage ratio {}/{k}; peer `{}` in {}:{}",
                         present.len(),
                         peer.symbol,
                         peer.path,
                         peer.span.line
-                    )),
-                    fix: None,
-                    related: vec![RelatedLocation {
-                        path: peer.path.clone(),
-                        span: peer.span,
-                        message: format!("peer handler applying `{axis}`"),
-                    }],
-                });
+                    ),
+                    related_location(
+                        &peer.path,
+                        peer.span,
+                        format!("peer handler applying `{axis}`"),
+                    ),
+                ));
             }
         }
     }
@@ -197,26 +227,18 @@ fn evaluate_sibling_sites(
                 if present_set.contains(&idx) {
                     continue;
                 }
-                diags.push(Diagnostic {
-                    rule_id: RULE_SIBLING_DRIFT.to_owned(),
-                    path: site.path.clone(),
-                    span: site.span,
-                    severity: config.severity,
-                    message: format!(
+                diags.push(symmetry_diagnostic(
+                    RULE_SIBLING_DRIFT,
+                    &site.path,
+                    site.span,
+                    config.severity,
+                    format!(
                         "`{type_name}` literal omits `{field}` set by {}/{n} sibling literals",
                         present.len()
                     ),
-                    note: Some(format!(
-                        "sibling literal in {}:{}",
-                        peer.path, peer.span.line
-                    )),
-                    fix: None,
-                    related: vec![RelatedLocation {
-                        path: peer.path.clone(),
-                        span: peer.span,
-                        message: format!("sibling setting `{field}`"),
-                    }],
-                });
+                    format!("sibling literal in {}:{}", peer.path, peer.span.line),
+                    related_location(&peer.path, peer.span, format!("sibling setting `{field}`")),
+                ));
             }
         }
     }
@@ -276,28 +298,27 @@ pub fn check_paired_writes(
                 let Some(fp) = footprints.get(idx) else {
                     continue;
                 };
-                diags.push(Diagnostic {
-                    rule_id: RULE_PAIRED_WRITES.to_owned(),
-                    path: fp.path.clone(),
-                    span: fp.span,
-                    severity: config.severity,
-                    message: format!(
+                diags.push(symmetry_diagnostic(
+                    RULE_PAIRED_WRITES,
+                    &fp.path,
+                    fp.span,
+                    config.severity,
+                    format!(
                         "`{}` writes `{t_a}` without paired write to `{t_b}` ({}/{} peer writers)",
                         fp.symbol,
                         both.len(),
                         writers_a.len()
                     ),
-                    note: Some(format!(
+                    format!(
                         "peer writer `{}` in {}:{}",
                         peer.symbol, peer.path, peer.span.line
-                    )),
-                    fix: None,
-                    related: vec![RelatedLocation {
-                        path: peer.path.clone(),
-                        span: peer.span,
-                        message: format!("peer updating both `{t_a}` and `{t_b}`"),
-                    }],
-                });
+                    ),
+                    related_location(
+                        &peer.path,
+                        peer.span,
+                        format!("peer updating both `{t_a}` and `{t_b}`"),
+                    ),
+                ));
             }
         }
     }
@@ -365,28 +386,27 @@ pub fn check_cache_symmetry(
                 let Some(fp) = footprints.get(idx) else {
                     continue;
                 };
-                diags.push(Diagnostic {
-                    rule_id: RULE_CACHE_SYMMETRY.to_owned(),
-                    path: fp.path.clone(),
-                    span: fp.span,
-                    severity: config.severity,
-                    message: format!(
+                diags.push(symmetry_diagnostic(
+                    RULE_CACHE_SYMMETRY,
+                    &fp.path,
+                    fp.span,
+                    config.severity,
+                    format!(
                         "`{}` writes `{table}` without purging `{prefix}*` like {}/{} peer writers",
                         fp.symbol,
                         purgers.len(),
                         writers.len()
                     ),
-                    note: Some(format!(
+                    format!(
                         "peer writer `{}` purges `{prefix}*` in {}:{}",
                         peer.symbol, peer.path, peer.span.line
-                    )),
-                    fix: None,
-                    related: vec![RelatedLocation {
-                        path: peer.path.clone(),
-                        span: peer.span,
-                        message: format!("peer writer purging `{prefix}*`"),
-                    }],
-                });
+                    ),
+                    related_location(
+                        &peer.path,
+                        peer.span,
+                        format!("peer writer purging `{prefix}*`"),
+                    ),
+                ));
             }
         }
     }

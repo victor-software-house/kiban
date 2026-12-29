@@ -35,15 +35,27 @@ pub(super) struct CompiledNestedFrame {
     pub(super) has_negation: bool,
 }
 
+impl CompiledNestedFrame {
+    fn new(
+        file_path: String,
+        rules: Vec<CompiledNestedRule>,
+        parse_diagnostics: Vec<Diagnostic>,
+    ) -> Self {
+        let has_negation = rules.iter().any(|compiled| compiled.rule.negated);
+        Self {
+            file_path,
+            rules,
+            parse_diagnostics,
+            has_negation,
+        }
+    }
+}
+
 pub(super) fn compile_nested_frame(
     parsed: ParsedNestedIgnoreFile,
 ) -> Result<CompiledNestedFrame, KibanError> {
     let mut compiled_rules = Vec::with_capacity(parsed.rules.len());
-    let mut has_negation = false;
     for rule in parsed.rules {
-        if rule.negated {
-            has_negation = true;
-        }
         let (file_matcher, dir_matcher) = compile_nested_rule_matchers(&rule)?;
         compiled_rules.push(CompiledNestedRule {
             rule,
@@ -52,50 +64,39 @@ pub(super) fn compile_nested_frame(
             hits: AtomicUsize::new(0),
         });
     }
-    Ok(CompiledNestedFrame {
-        file_path: parsed.file_path,
-        rules: compiled_rules,
-        parse_diagnostics: parsed.diagnostics,
-        has_negation,
-    })
+    Ok(CompiledNestedFrame::new(
+        parsed.file_path,
+        compiled_rules,
+        parsed.diagnostics,
+    ))
 }
 
 fn compile_nested_rule_matchers(rule: &NestedIgnoreRule) -> Result<(GlobSet, GlobSet), KibanError> {
     let pat = rule.pattern.as_str();
-    let mut file_patterns = Vec::new();
-    let mut dir_patterns = Vec::new();
-
-    if rule.anchored {
-        if rule.dir_only {
-            file_patterns.push(format!("{pat}/**"));
-        } else if pat.ends_with("/**") {
-            file_patterns.push(pat.to_owned());
-        } else {
-            file_patterns.push(pat.to_owned());
-            file_patterns.push(format!("{pat}/**"));
-        }
-        let dir_base = pat.strip_suffix("/**").unwrap_or(pat);
-        dir_patterns.push(dir_base.to_owned());
-        dir_patterns.push(format!("{dir_base}/**"));
+    let dir_base = pat.strip_suffix("/**").unwrap_or(pat);
+    let file_patterns = match (rule.anchored, rule.dir_only, pat.ends_with("/**")) {
+        (true, true, _) => vec![format!("{pat}/**")],
+        (true, false, true) => vec![pat.to_owned()],
+        (true, false, false) => vec![pat.to_owned(), format!("{pat}/**")],
+        (false, true, _) => vec![format!("{pat}/**"), format!("**/{pat}/**")],
+        (false, false, true) => vec![pat.to_owned(), format!("**/{pat}")],
+        (false, false, false) => vec![
+            pat.to_owned(),
+            format!("**/{pat}"),
+            format!("{pat}/**"),
+            format!("**/{pat}/**"),
+        ],
+    };
+    let dir_patterns = if rule.anchored {
+        vec![dir_base.to_owned(), format!("{dir_base}/**")]
     } else {
-        if rule.dir_only {
-            file_patterns.push(format!("{pat}/**"));
-            file_patterns.push(format!("**/{pat}/**"));
-        } else if pat.ends_with("/**") {
-            file_patterns.push(pat.to_owned());
-            file_patterns.push(format!("**/{pat}"));
-        } else {
-            file_patterns.push(pat.to_owned());
-            file_patterns.push(format!("**/{pat}"));
-            file_patterns.push(format!("{pat}/**"));
-            file_patterns.push(format!("**/{pat}/**"));
-        }
-        let dir_base = pat.strip_suffix("/**").unwrap_or(pat);
-        dir_patterns.push(dir_base.to_owned());
-        dir_patterns.push(format!("**/{dir_base}"));
-        dir_patterns.push(format!("{dir_base}/**"));
-        dir_patterns.push(format!("**/{dir_base}/**"));
-    }
+        vec![
+            dir_base.to_owned(),
+            format!("**/{dir_base}"),
+            format!("{dir_base}/**"),
+            format!("**/{dir_base}/**"),
+        ]
+    };
 
     let file_set = build_literal_glob_set(&file_patterns, &rule.raw_pattern)?;
     let dir_set = build_literal_glob_set(&dir_patterns, &rule.raw_pattern)?;

@@ -132,7 +132,7 @@ impl LspSession {
         let mut cached_trust = CachedTrust::load(trust_path.as_deref());
         let trust = cached_trust.level_for(options.trust_file.as_deref(), &repo_root);
         let dynamic = LspDynamicGrammars::load(&repo_root, &plan, &options.grammars, trust);
-        let rules = CompiledRules::from_plan_with_grammars(&plan, &dynamic.registry)?;
+        let rules = CompiledRules::from_plan_with_grammars(&plan, dynamic.registry())?;
         let duplicate_runner = DuplicateRunner::from_plan(&plan, &[])?;
         let lsp_policy = resolve_lsp_policy(
             &plan,
@@ -142,7 +142,7 @@ impl LspSession {
         let warmup_rx = Some(spawn_warmup(
             repo_root.clone(),
             plan.clone(),
-            dynamic.registry.clone(),
+            dynamic.registry().clone(),
         ));
         Ok(Self {
             repo_root,
@@ -187,11 +187,13 @@ impl LspSession {
                 },
                 None => connection.receiver.recv().ok(),
             };
-            let Some(msg) = recv_result else {
-                return Ok(());
-            };
-            if self.handle_message(connection, msg)? {
-                return Ok(());
+            match recv_result {
+                None => return Ok(()),
+                Some(msg) => {
+                    if self.handle_message(connection, msg)? {
+                        return Ok(());
+                    }
+                }
             }
         }
     }
@@ -270,7 +272,7 @@ impl LspSession {
         let trust = self.trust_level();
         let dynamic =
             LspDynamicGrammars::load(&self.repo_root, &plan, &self.options.grammars, trust);
-        if let Ok(rules) = CompiledRules::from_plan_with_grammars(&plan, &dynamic.registry) {
+        if let Ok(rules) = CompiledRules::from_plan_with_grammars(&plan, dynamic.registry()) {
             self.duplicate_runner = DuplicateRunner::from_plan(&plan, &[]).ok().flatten();
             self.lsp_policy = resolve_lsp_policy(
                 &plan,
@@ -294,7 +296,7 @@ impl LspSession {
                 let _ = self.pool.update_buffer(
                     &self.plan,
                     self.duplicate_runner.as_ref(),
-                    &self.dynamic.registry,
+                    self.dynamic.registry(),
                     &doc.rel_path,
                     &doc.text,
                     SyntaxErrorPolicy::IncludePeers,
@@ -303,7 +305,7 @@ impl LspSession {
             self.warmup_rx = Some(spawn_warmup(
                 self.repo_root.clone(),
                 plan,
-                self.dynamic.registry.clone(),
+                self.dynamic.registry().clone(),
             ));
         }
     }
@@ -315,7 +317,7 @@ impl LspSession {
         }
         let dynamic =
             LspDynamicGrammars::load(&self.repo_root, &self.plan, &self.options.grammars, trust);
-        if let Ok(rules) = CompiledRules::from_plan_with_grammars(&self.plan, &dynamic.registry) {
+        if let Ok(rules) = CompiledRules::from_plan_with_grammars(&self.plan, dynamic.registry()) {
             self.rules = rules;
         }
         self.dynamic = dynamic;
@@ -439,14 +441,11 @@ impl LspSession {
     }
 
     fn classify_document(&mut self, rel_path: &str) -> DocumentRole {
-        if self.task_queue.is_task_source_path(rel_path) {
-            DocumentRole::TaskSource
-        } else if self.ignore.is_nested_ignore_path(rel_path) {
-            DocumentRole::NestedIgnore
-        } else if self.ignore.is_ignored(&self.repo_root, rel_path) {
-            DocumentRole::Ignored
-        } else {
-            DocumentRole::Active
+        match rel_path {
+            path if self.task_queue.is_task_source_path(path) => DocumentRole::TaskSource,
+            path if self.ignore.is_nested_ignore_path(path) => DocumentRole::NestedIgnore,
+            path if self.ignore.is_ignored(&self.repo_root, path) => DocumentRole::Ignored,
+            _ => DocumentRole::Active,
         }
     }
 
@@ -510,7 +509,7 @@ impl LspSession {
             &self.repo_root,
             &self.plan,
             &self.rules,
-            &self.dynamic.registry,
+            self.dynamic.registry(),
             &rel_path,
             &text,
             &[],
@@ -539,7 +538,7 @@ impl LspSession {
         let idx_outcome = self.pool.update_buffer(
             &self.plan,
             self.duplicate_runner.as_ref(),
-            &self.dynamic.registry,
+            self.dynamic.registry(),
             &rel_path,
             &text,
             skip_policy,
@@ -731,22 +730,24 @@ impl LspSession {
     fn run_trusted_luau_callbacks(&self, rel_path: &str) -> Vec<KibanDiagnostic> {
         let host_os = current_host_os();
         let check_ids = active_callback_ids(&self.plan, host_os);
-        if check_ids.is_empty() {
-            return Vec::new();
-        }
-        let repo_files = vec![rel_path.to_owned()];
-        let Ok(all) = run_luau_checks(&LuauCheckRequest {
-            repo_root: &self.repo_root,
-            plan: &self.plan,
-            pack_source: &self.pack_source,
-            check_ids: &check_ids,
-            repo_files: &repo_files,
-            budget: Phase2Budget::default(),
-        }) else {
-            return Vec::new();
-        };
-        all.into_iter()
-            .filter(|diag| diag.path == rel_path)
-            .collect()
+        (!check_ids.is_empty())
+            .then(|| {
+                let repo_files = vec![rel_path.to_owned()];
+                run_luau_checks(&LuauCheckRequest {
+                    repo_root: &self.repo_root,
+                    plan: &self.plan,
+                    pack_source: &self.pack_source,
+                    check_ids: &check_ids,
+                    repo_files: &repo_files,
+                    budget: Phase2Budget::default(),
+                })
+                .ok()
+            })
+            .flatten()
+            .map_or_else(Vec::new, |all| {
+                all.into_iter()
+                    .filter(|diag| diag.path == rel_path)
+                    .collect()
+            })
     }
 }

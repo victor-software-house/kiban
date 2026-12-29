@@ -237,9 +237,9 @@ impl LspTestClient {
         self.notify("exit", &Value::Null)?;
         drop(self.stdin);
         let status = self.child.wait()?;
-        if !status.success() {
-            return Err(Error::other(format!("kiban lsp exited with {status}")));
-        }
-        Ok(())
+        status
+            .success()
+            .then_some(())
+            .ok_or_else(|| Error::other(format!("kiban lsp exited with {status}")))
     }
 }
