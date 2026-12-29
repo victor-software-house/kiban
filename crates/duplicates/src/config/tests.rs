@@ -102,7 +102,9 @@ fn from_json_override_parses_core_spaces_and_noise_sections() {
             "skip_swift_stored_props": false,
             "skip_swift_interfaces": false,
             "skip_constructors": true,
-            "skip_docstrings": false
+            "skip_docstrings": false,
+            "collapse_multiline_literals": false,
+            "skip_lookup_switch_windows": false
         }
     }))
     .expect("valid core duplicates json override");
@@ -132,6 +134,23 @@ fn from_json_override_parses_core_spaces_and_noise_sections() {
     assert!(
         !cfg.noise_guards.skip_docstrings,
         "noise_guards.skip_docstrings"
+    );
+    assert!(
+        !cfg.noise_guards.collapse_multiline_literals,
+        "noise_guards.collapse_multiline_literals"
+    );
+    assert!(
+        !cfg.noise_guards.skip_lookup_switch_windows,
+        "noise_guards.skip_lookup_switch_windows"
+    );
+    let defaults = DuplicateConfig::default();
+    assert!(
+        defaults.noise_guards.collapse_multiline_literals,
+        "collapse_multiline_literals defaults to true"
+    );
+    assert!(
+        defaults.noise_guards.skip_lookup_switch_windows,
+        "skip_lookup_switch_windows defaults to true"
     );
 }
 

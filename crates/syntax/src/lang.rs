@@ -30,10 +30,12 @@ pub enum Language {
     /// Go (`*.go`).
     #[bok(alias = "golang")]
     Go,
-    /// TypeScript (`*.ts`, `*.mts`, `*.cts`).
-    #[bok(alias = "ts")]
+    /// TypeScript and JavaScript (`*.ts`, `*.mts`, `*.cts`, `*.js`, `*.mjs`,
+    /// `*.cjs`).
+    #[bok(alias = "ts", alias = "js", alias = "javascript")]
     TypeScript,
-    /// TypeScript XML syntax (`*.tsx`).
+    /// TypeScript and JavaScript XML syntax (`*.tsx`, `*.jsx`).
+    #[bok(alias = "jsx")]
     Tsx,
 }
 
@@ -71,8 +73,8 @@ impl Language {
             "luau" => Some(Self::Luau),
             "swift" => Some(Self::Swift),
             "go" => Some(Self::Go),
-            "ts" | "mts" | "cts" => Some(Self::TypeScript),
-            "tsx" => Some(Self::Tsx),
+            "ts" | "mts" | "cts" | "js" | "mjs" | "cjs" => Some(Self::TypeScript),
+            "tsx" | "jsx" => Some(Self::Tsx),
             _ => None,
         }
     }

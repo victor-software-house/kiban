@@ -1,0 +1,203 @@
+use std::collections::BTreeSet;
+
+use indoc::indoc;
+use kiban_syntax::{
+    Parser,
+    lang::{Language, LanguageId},
+};
+use rstest::rstest;
+
+use super::{FunctionFootprint, collect_source_footprints};
+use crate::drift::DriftConfig;
+
+fn footprints_for(lang: Language, path: &str, src: &str) -> Vec<FunctionFootprint> {
+    let mut parser = Parser::new();
+    let mut out = Vec::new();
+    collect_source_footprints(
+        &mut parser,
+        path,
+        &LanguageId::Builtin(lang),
+        src,
+        &DriftConfig::default(),
+        &mut out,
+    );
+    out
+}
+
+#[rstest]
+#[case::hasher_byte_newline(
+    Language::Rust,
+    "src/hash.rs",
+    indoc! {r#"
+        fn hash_line(hasher: &mut Hasher) {
+            hasher.update(b"\n");
+        }
+    "#}
+)]
+#[case::self_hasher_byte_literal(
+    Language::Rust,
+    "src/hash.rs",
+    indoc! {r#"
+        fn hash_name(&mut self) {
+            self.hasher.update(b"orders");
+        }
+    "#}
+)]
+#[case::sha256_raw_byte_literal(
+    Language::Rust,
+    "src/hash.rs",
+    indoc! {r##"
+        fn digest(sha256: &mut Sha256) {
+            sha256.update(br#"orders"#);
+        }
+    "##}
+)]
+#[case::map_insert_short_key(
+    Language::Rust,
+    "src/cache.rs",
+    indoc! {r#"
+        fn put(map: &mut Map, v: i32) {
+            map.insert("k", v);
+        }
+    "#}
+)]
+#[case::map_insert_table_like_key(
+    Language::Rust,
+    "src/cache.rs",
+    indoc! {r#"
+        fn put(map: &mut Map, v: i32) {
+            map.insert("orders", v);
+        }
+    "#}
+)]
+#[case::ts_usermap_delete(
+    Language::TypeScript,
+    "src/store.ts",
+    indoc! {"
+        function dropKey(userMap: Map<string, number>) {
+          userMap.delete('orders');
+        }
+    "}
+)]
+#[case::unknown_receiver_byte_newline(
+    Language::Rust,
+    "src/raw.rs",
+    indoc! {r#"
+        fn feed(sink: &mut Sink) {
+            sink.update(b"\n");
+        }
+    "#}
+)]
+#[case::unknown_receiver_escaped_newline(
+    Language::Rust,
+    "src/raw.rs",
+    indoc! {r#"
+        fn feed(sink: &mut Sink) {
+            sink.update("\n");
+        }
+    "#}
+)]
+#[case::unknown_receiver_single_char_key(
+    Language::Rust,
+    "src/raw.rs",
+    indoc! {r#"
+        fn put(sink: &mut Sink, v: i32) {
+            sink.insert("k", v);
+        }
+    "#}
+)]
+fn non_db_receivers_and_byte_strings_emit_no_table_resources(
+    #[case] lang: Language,
+    #[case] path: &str,
+    #[case] src: &str,
+) {
+    let fps = footprints_for(lang, path, src);
+    let table_tags: Vec<&str> = fps
+        .iter()
+        .flat_map(|fp| fp.resources.iter().map(String::as_str))
+        .filter(|tag| tag.starts_with("table:"))
+        .collect();
+    let written: Vec<&str> = fps
+        .iter()
+        .flat_map(|fp| fp.written_tables.iter().map(String::as_str))
+        .collect();
+    assert!(
+        table_tags.is_empty(),
+        "unexpected table tags: {table_tags:?}"
+    );
+    assert!(written.is_empty(), "unexpected written tables: {written:?}");
+}
+
+#[rstest]
+#[case::rust_db_update(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn save_order(db: &Db, row: &Row) {
+            db.update("orders", row);
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_db_query_sql_update(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE orders SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_db_insert_schema_qualified(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn create_order(db: &Db, row: &Row) {
+            db.insert("public.orders", row);
+        }
+    "#},
+    &["table:public.orders"],
+    &["table:public.orders"]
+)]
+#[case::rust_db_select_is_read_only(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn load_orders(db: &Db) {
+            db.query("SELECT * FROM orders");
+        }
+    "#},
+    &["table:orders"],
+    &[]
+)]
+#[case::ts_db_update(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function saveOrder(db: Db, row: Row) {
+          db.update('orders', row);
+        }
+    "},
+    &["table:orders"],
+    &["table:orders"]
+)]
+fn db_calls_emit_table_resources_and_written_tables(
+    #[case] lang: Language,
+    #[case] path: &str,
+    #[case] src: &str,
+    #[case] expected_resources: &[&str],
+    #[case] expected_writes: &[&str],
+) {
+    let fps = footprints_for(lang, path, src);
+    assert_eq!(fps.len(), 1, "expected one function footprint: {fps:?}");
+    let fp = fps.first().expect("footprint present");
+    let got_resources: BTreeSet<&str> = fp.resources.iter().map(String::as_str).collect();
+    let got_writes: BTreeSet<&str> = fp.written_tables.iter().map(String::as_str).collect();
+    let want_resources: BTreeSet<&str> = expected_resources.iter().copied().collect();
+    let want_writes: BTreeSet<&str> = expected_writes.iter().copied().collect();
+    assert_eq!(got_resources, want_resources, "resources={got_resources:?}");
+    assert_eq!(got_writes, want_writes, "written_tables={got_writes:?}");
+}

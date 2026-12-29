@@ -36,6 +36,7 @@ fn simple_spec(library: String, ext: &str, sha256: Option<String>) -> DynamicGra
         comment_prefixes: Vec::new(),
         delimiters: Vec::new(),
         ignored_nodes: Vec::new(),
+        skipped_nodes: Vec::new(),
     }
 }
 
@@ -77,6 +78,7 @@ fn dynamic_registry_loads_valid_library_with_sha256_and_parses_inline_disables()
                 comment_prefixes: vec!["--".to_owned()],
                 delimiters: vec![",".to_owned(), ";".to_owned()],
                 ignored_nodes: vec!["comment".to_owned()],
+                skipped_nodes: Vec::new(),
             },
         )]))
         .with_on_missing(AuditLevel::Error)

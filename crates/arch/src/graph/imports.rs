@@ -2,12 +2,10 @@
 
 use std::collections::BTreeSet;
 #[cfg(test)]
-use std::fs;
-#[cfg(test)]
-use std::path::Path;
+use std::{fs, path::Path};
 
 use kiban_index::FileIndexEntry;
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Node, Parser, Tree, lang::Language};
 
 use super::RawImport;
 
@@ -38,7 +36,7 @@ pub(super) fn extract_raw_imports_from_source(
     if let Some(builtin) = entry.lang.as_builtin() {
         match builtin {
             Language::Rust => extract_rust_imports(source, &mut out),
-            Language::TypeScript | Language::Tsx => extract_ts_imports(source, &mut out),
+            Language::TypeScript | Language::Tsx => extract_ts_imports(source, builtin, &mut out),
             Language::Go => extract_go_imports(source, &mut out),
             Language::Swift => extract_swift_imports(source, &mut out),
             Language::Nix => extract_nix_imports(source, &mut out),
@@ -108,73 +106,118 @@ fn strip_rust_vis(line: &str) -> &str {
         .map_or(line, str::trim_start)
 }
 
-fn extract_ts_imports(source: &str, out: &mut Vec<RawImport>) {
-    for (idx, raw_line) in source.lines().enumerate() {
-        let line = raw_line.trim();
-        let line_no = idx + 1;
-        if line.starts_with("//") {
-            continue;
-        }
-        let is_barrel = line.starts_with("export *");
-        if (line.starts_with("import ") || line.starts_with("export "))
-            && let Some(spec) = extract_quoted_after(line, " from ")
-        {
-            out.push(RawImport {
-                specifier: spec,
-                line: line_no,
-                is_barrel_reexport: is_barrel,
-                is_dynamic: false,
-            });
-            continue;
-        }
-        if line.starts_with("import ")
-            && let Some(spec) = first_quoted(line)
-        {
-            out.push(RawImport {
-                specifier: spec,
-                line: line_no,
-                is_barrel_reexport: false,
-                is_dynamic: false,
-            });
-            continue;
-        }
-        if let Some(pos) = line.find("require(") {
-            let tail = line.get(pos + "require(".len()..).unwrap_or("");
-            if let Some(spec) = leading_quoted(tail) {
-                out.push(RawImport {
-                    specifier: spec,
-                    line: line_no,
-                    is_barrel_reexport: false,
-                    is_dynamic: false,
-                });
-            } else {
-                out.push(RawImport {
-                    specifier: "<dynamic-require>".to_owned(),
-                    line: line_no,
-                    is_barrel_reexport: false,
-                    is_dynamic: true,
-                });
+fn extract_ts_imports(source: &str, lang: Language, out: &mut Vec<RawImport>) {
+    let Some(tree) = parse_ts_tree(source, lang) else {
+        return;
+    };
+    let bytes = source.as_bytes();
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        match node.kind() {
+            "import_statement" | "import_require_clause" => {
+                if let Some(specifier) = node
+                    .child_by_field_name("source")
+                    .and_then(|src| unquote_ts_string(src, bytes))
+                {
+                    out.push(RawImport {
+                        specifier,
+                        line: node.start_position().row + 1,
+                        is_barrel_reexport: false,
+                        is_dynamic: false,
+                    });
+                }
             }
+            "export_statement" => {
+                if let Some(src) = node.child_by_field_name("source")
+                    && let Some(specifier) = unquote_ts_string(src, bytes)
+                {
+                    out.push(RawImport {
+                        specifier,
+                        line: node.start_position().row + 1,
+                        is_barrel_reexport: is_ts_barrel_export(node, src.start_byte()),
+                        is_dynamic: false,
+                    });
+                }
+            }
+            "call_expression" => {
+                if let Some(raw) = extract_ts_call_import(node, bytes) {
+                    out.push(raw);
+                }
+            }
+            _ => {}
         }
-        if let Some(pos) = line.find("import(") {
-            let tail = line.get(pos + "import(".len()..).unwrap_or("");
-            if let Some(spec) = leading_quoted(tail) {
-                out.push(RawImport {
-                    specifier: spec,
-                    line: line_no,
-                    is_barrel_reexport: false,
-                    is_dynamic: false,
-                });
-            } else {
-                out.push(RawImport {
-                    specifier: "<dynamic-import>".to_owned(),
-                    line: line_no,
-                    is_barrel_reexport: false,
-                    is_dynamic: true,
-                });
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return;
             }
         }
     }
+}
+
+fn parse_ts_tree(source: &str, lang: Language) -> Option<Tree> {
+    let mut parser = Parser::new();
+    let grammar = lang.try_grammar()?;
+    parser.set_language(&grammar).ok()?;
+    parser.parse(source, None)
+}
+
+fn is_ts_barrel_export(node: Node<'_>, source_start: usize) -> bool {
+    let mut cursor = node.walk();
+    node.children(&mut cursor).any(|child| {
+        child.start_byte() < source_start && matches!(child.kind(), "*" | "namespace_export")
+    })
+}
+
+fn extract_ts_call_import(node: Node<'_>, bytes: &[u8]) -> Option<RawImport> {
+    let callee = node.child_by_field_name("function")?;
+    let dynamic_label = match (callee.kind(), slice_node_text(callee, bytes)) {
+        ("identifier", Some("require")) => "<dynamic-require>",
+        ("import", Some("import")) => "<dynamic-import>",
+        _ => return None,
+    };
+    let line = node.start_position().row + 1;
+    let first_arg = node
+        .child_by_field_name("arguments")
+        .filter(|args| args.kind() == "arguments")
+        .and_then(|args| args.named_child(0));
+    match first_arg {
+        Some(arg) if arg.kind() == "string" => {
+            unquote_ts_string(arg, bytes).map(|specifier| RawImport {
+                specifier,
+                line,
+                is_barrel_reexport: false,
+                is_dynamic: false,
+            })
+        }
+        _ => Some(RawImport {
+            specifier: dynamic_label.to_owned(),
+            line,
+            is_barrel_reexport: false,
+            is_dynamic: true,
+        }),
+    }
+}
+
+fn unquote_ts_string(node: Node<'_>, bytes: &[u8]) -> Option<String> {
+    let raw = slice_node_text(node, bytes)?.trim();
+    let unquoted = raw
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .or_else(|| {
+            raw.strip_prefix('\'')
+                .and_then(|rest| rest.strip_suffix('\''))
+        })?;
+    (!unquoted.is_empty()).then(|| unquoted.to_owned())
+}
+
+fn slice_node_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
+    bytes
+        .get(node.start_byte()..node.end_byte())
+        .and_then(|slice| str::from_utf8(slice).ok())
 }
 
 fn extract_go_imports(source: &str, out: &mut Vec<RawImport>) {
@@ -301,12 +344,6 @@ fn extract_luau_imports(source: &str, out: &mut Vec<RawImport>) {
             }
         }
     }
-}
-
-fn extract_quoted_after(line: &str, marker: &str) -> Option<String> {
-    let pos = line.find(marker)?;
-    let tail = line.get(pos + marker.len()..)?;
-    first_quoted(tail)
 }
 
 fn first_quoted(text: &str) -> Option<String> {

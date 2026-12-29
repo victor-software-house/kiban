@@ -221,6 +221,13 @@ pub(crate) fn effective_generated_from_plan(plan: &Plan) -> GeneratedFilterConfi
             {
                 cfg.minified.min_max_line_len = n;
             }
+            if let Some(n) = mini
+                .get("min_avg_line_len")
+                .and_then(Value::as_u64)
+                .and_then(|v| usize::try_from(v).ok())
+            {
+                cfg.minified.min_avg_line_len = n;
+            }
             if let Some(ratio) = mini.get("max_whitespace_ratio").and_then(Value::as_f64) {
                 cfg.minified.max_whitespace_ratio = ratio;
             }

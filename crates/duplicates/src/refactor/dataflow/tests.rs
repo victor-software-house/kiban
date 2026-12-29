@@ -136,6 +136,90 @@ fn exit_synthesis_selects_six_way_rust_return_shape(
     assert_eq!(plan.rust_return, expected, "exit plan: {plan:?}");
 }
 
+#[rstest]
+#[case::loop_local_continue(
+    Language::Rust,
+    indoc! {"
+        let mut subtotal = 0;
+        for &(price, qty) in items {
+            if qty <= 0 {
+                continue;
+            }
+            subtotal += price * qty;
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
+#[case::loop_local_labeled_break(
+    Language::Rust,
+    indoc! {"
+        'inner: for &val in items {
+            if val == 0 {
+                break 'inner;
+            }
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
+#[case::outer_labeled_break_preserved(
+    Language::Rust,
+    indoc! {"
+        for &val in items {
+            if val == 0 {
+                break 'outer;
+            }
+        }
+    "},
+    OutputPresence::None,
+    "bool",
+    Some(RustReturnShape::Bool),
+    vec!["break".to_owned()]
+)]
+#[case::nested_closure_return_and_try_ignored(
+    Language::Rust,
+    indoc! {"
+        let mapped: Vec<Result<i64, i64>> = items
+            .iter()
+            .map(|&val| {
+                if val <= 0 {
+                    return Ok(0);
+                }
+                let parsed = parse(val)?;
+                Ok(parsed)
+            })
+            .collect();
+    "},
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
+fn exit_synthesis_ignores_loop_local_jumps_and_nested_fn_exits(
+    #[case] lang: Language,
+    #[case] body: &str,
+    #[case] output_presence: OutputPresence,
+    #[case] expected_discriminator: &str,
+    #[case] expected_rust_return: Option<RustReturnShape>,
+    #[case] expected_jumps: Vec<String>,
+) {
+    let plan = synthesize_exits(lang, body, output_presence);
+    assert_eq!(plan.jump_targets, expected_jumps, "jump targets: {plan:?}");
+    assert_eq!(
+        plan.discriminator, expected_discriminator,
+        "discriminator: {plan:?}"
+    );
+    assert_eq!(
+        plan.rust_return, expected_rust_return,
+        "rust_return: {plan:?}"
+    );
+}
+
 #[test]
 fn dataflow_classifies_all_256_masks_without_panicking() {
     for raw in 0u8..=u8::MAX {

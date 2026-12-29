@@ -372,6 +372,8 @@ pub mod phase1 {
         /// Comment or trivia node kinds ignored in clones and scanned for
         /// inline disables.
         pub const IGNORE_NODE_KINDS: &str = "ignore_node_kinds";
+        /// Subtree node kinds skipped entirely during clone extraction.
+        pub const SKIP_NODE_KINDS: &str = "skip_node_kinds";
     }
 }
 

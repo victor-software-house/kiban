@@ -1,6 +1,11 @@
 use indoc::indoc;
+use rstest::rstest;
 
-use super::{GeneratedFilterConfig, GeneratedReason, classify_generated};
+use super::{
+    DEFAULT_MINIFIED_MAX_WS_RATIO, DEFAULT_MINIFIED_MIN_AVG_LINE_LEN,
+    DEFAULT_MINIFIED_MIN_LINE_LEN, GeneratedFilterConfig, GeneratedReason, MinifiedConfig,
+    classify_generated,
+};
 
 #[test]
 fn skips_generated_headers_lockfiles_and_minified_files_unless_disabled() {
@@ -104,5 +109,139 @@ fn leading_header_block_only_and_html_comments_without_doc_or_attr_false_positiv
         classify_generated("scripts/gen.sh", shebang_sh.as_bytes(), &cfg),
         Some(GeneratedReason::HeaderMarker("Code generated".to_owned())),
         "shebang on line 1 must not hide generated header marker"
+    );
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MinifiedVerdict {
+    Handwritten,
+    Minified,
+}
+
+#[test]
+fn minified_defaults_match_exported_constants() {
+    let cfg = MinifiedConfig::default();
+    assert_eq!(
+        cfg.min_max_line_len, DEFAULT_MINIFIED_MIN_LINE_LEN,
+        "default min_max_line_len must match constant"
+    );
+    assert_eq!(
+        cfg.min_avg_line_len, DEFAULT_MINIFIED_MIN_AVG_LINE_LEN,
+        "default min_avg_line_len must match constant"
+    );
+    assert_eq!(
+        cfg.max_whitespace_ratio.to_bits(),
+        DEFAULT_MINIFIED_MAX_WS_RATIO.to_bits(),
+        "default max_whitespace_ratio must match constant"
+    );
+}
+
+#[rstest]
+#[case::handwritten_go_with_long_url_comment(
+    "internal/handler.go",
+    indoc! {"
+        package handler
+
+        // See specification at https://example.com/docs/v2/architecture/services/ingestion/pipeline/validation/endpoints/specification/overview-and-retries-guide
+        func HandleRequest(ctx Context, req Request) (Response, error) {
+            if err := validate(req); err != nil {
+                return Response{}, err
+            }
+            return execute(ctx, req)
+        }
+    "},
+    "",
+    0,
+    MinifiedVerdict::Handwritten
+)]
+#[case::handwritten_ts_with_long_type_line(
+    "src/transform.ts",
+    indoc! {r#"
+        export type PipelineResult<TInput, TOutput, TContext, TMeta> = Promise<ReadonlyArray<{ readonly input: TInput; readonly output: TOutput; readonly context: TContext; readonly meta: TMeta; readonly ok: boolean }>>;
+
+        export function applyTransform(input: string): string {
+          const trimmed = input.trim();
+          if (trimmed.length === 0) {
+            return "";
+          }
+          return trimmed;
+        }
+    "#},
+    "",
+    0,
+    MinifiedVerdict::Handwritten
+)]
+#[case::handwritten_rust_with_long_comment(
+    "src/frame.rs",
+    indoc! {"
+        // Reference: https://example.com/specs/protocol/v1/transport/framing/checksums/handshake/retry-backoff-policy-and-timeout-guarantees-specification-doc
+        pub fn validate_frame(header: &[u8], payload: &[u8]) -> bool {
+            if header.is_empty() || payload.is_empty() {
+                return false;
+            }
+            header.len() + payload.len() <= 4096
+        }
+    "},
+    "",
+    0,
+    MinifiedVerdict::Handwritten
+)]
+#[case::handwritten_low_ws_but_short_avg_line(
+    "src/compact.rs",
+    indoc! {r#"
+        const URL:&str="https://example.com/specs/protocol/v1/transport/framing/checksums/handshake/retry-backoff-policy-and-timeout-guarantees-specification/section/2/extended-reference-identifier-and-wire-format-table";
+        fn a(x:u32)->u32{x+1}
+        fn b(x:u32)->u32{x+2}
+        fn c(x:u32)->u32{x+3}
+        fn d(x:u32)->u32{x+4}
+        fn e(x:u32)->u32{x+5}
+    "#},
+    "",
+    0,
+    MinifiedVerdict::Handwritten
+)]
+#[case::single_line_dense_minified(
+    "dist/bundle.js",
+    "",
+    "function a(b,c){return b+c;}",
+    8,
+    MinifiedVerdict::Minified
+)]
+#[case::license_header_plus_long_minified_bundle_line(
+    "dist/vendor.js",
+    indoc! {"
+        /*
+         * Copyright 2026 Acme Corporation
+         * Licensed under the MIT License.
+         * Permission is hereby granted, free of charge,
+         * to any person obtaining a copy of this software.
+         * All rights reserved under license terms.
+         * Redistribution permitted with notice intact.
+         * See LICENSE file for full disclaimer text.
+         * Warranty disclaimed to full extent permitted.
+         */
+    "},
+    "function f(a,b){return a+b;}var x=f(1,2);",
+    30,
+    MinifiedVerdict::Minified
+)]
+fn classifies_minified_and_handwritten_sources(
+    #[case] path: &str,
+    #[case] prefix: &str,
+    #[case] tail_unit: &str,
+    #[case] tail_repeats: usize,
+    #[case] verdict: MinifiedVerdict,
+) {
+    let cfg = GeneratedFilterConfig::default();
+    let mut body = String::from(prefix);
+    body.push_str(&tail_unit.repeat(tail_repeats));
+    let expected = match verdict {
+        MinifiedVerdict::Handwritten => None,
+        MinifiedVerdict::Minified => Some(GeneratedReason::Minified),
+    };
+    assert_eq!(
+        classify_generated(path, body.as_bytes(), &cfg),
+        expected,
+        "minified classification mismatch for {path}"
     );
 }

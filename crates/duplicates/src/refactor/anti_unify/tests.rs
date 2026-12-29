@@ -1,3 +1,5 @@
+mod extract_modes;
+
 use indoc::indoc;
 use kiban_syntax::lang::Language;
 use rstest::rstest;

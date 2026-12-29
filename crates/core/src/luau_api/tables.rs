@@ -641,6 +641,10 @@ pub const LUAU_TABLES: &[LuauTable] = &[
                 name: grammars::IGNORE_NODE_KINDS,
                 annotation: "{ string }?",
             },
+            LuauField {
+                name: grammars::SKIP_NODE_KINDS,
+                annotation: "{ string }?",
+            },
         ],
     },
     LuauTable {

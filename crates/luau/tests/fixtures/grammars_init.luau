@@ -16,6 +16,7 @@ grammars {
       comment_prefixes = { "--" },
       delimiter_kinds = { ",", ";" },
       ignore_node_kinds = { "comment" },
+      skip_node_kinds = { "import_statement" },
     },
   },
 }

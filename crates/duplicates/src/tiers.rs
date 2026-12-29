@@ -2,18 +2,18 @@
 //!
 //! Groups clone pairs into sets and drops noisy blocks first.
 
+mod cluster;
+mod gapped;
 #[cfg(test)]
 mod tests;
 
 use std::{cmp::Ordering, collections::BTreeMap};
 
-use blake3::Hasher;
 use kiban_core::cache::DuplicateFragment;
 
-use crate::{
-    config::{CanonicalWeights, DuplicateConfig},
-    index::drop_overlapping,
-};
+use self::cluster::{cluster_mst_edges, mix_lang_hash, overlaps_any, ratio_f64, spans_overlap};
+pub(crate) use self::{cluster::rank_canonical_copy, gapped::detect_tier2_gapped};
+use crate::config::DuplicateConfig;
 
 /// One site inside a clone group.
 #[derive(Debug, Clone, Copy)]
@@ -54,176 +54,6 @@ pub fn classify_triage(similarity: f64, band: (f64, f64)) -> TriageVerdict {
     } else {
         TriageVerdict::Uncertain
     }
-}
-
-fn collect_tier2_units<'a>(
-    files: &[(&'a str, &'a [DuplicateFragment])],
-    config: &DuplicateConfig,
-    covered_by_file: &BTreeMap<&'a str, Vec<(usize, usize)>>,
-) -> Vec<(&'a str, &'a DuplicateFragment)> {
-    if config.max_gap_stmts == 0 {
-        return Vec::new();
-    }
-    let mut units: Vec<(&'a str, &'a DuplicateFragment)> = Vec::new();
-    for &(path, frags) in files {
-        for frag in frags {
-            if frag.stmt_hashes.len() < 3
-                || frag.tokens < config.warn_tokens
-                || frag.lines < config.warn_lines
-            {
-                continue;
-            }
-            if covered_by_file
-                .get(path)
-                .is_some_and(|spans| overlaps_any(frag.span.byte_start, frag.span.byte_end, spans))
-            {
-                continue;
-            }
-            units.push((path, frag));
-        }
-    }
-    units
-}
-
-/// Finds Tier-2 gap chains from statement hashes, skipping Tier-1 hits.
-#[must_use]
-pub(crate) fn detect_tier2_gapped<'a>(
-    files: &[(&'a str, &'a [DuplicateFragment])],
-    config: &DuplicateConfig,
-    covered_by_file: &BTreeMap<&'a str, Vec<(usize, usize)>>,
-) -> Vec<DetectedGroup<'a>> {
-    let units = collect_tier2_units(files, config, covered_by_file);
-    if units.len() < 2 {
-        return Vec::new();
-    }
-
-    // Build sorted inverted postings `(lang_hash, unit_idx)` with dedup.
-    let mut postings: Vec<(u64, usize)> = Vec::new();
-    for (idx, (_, frag)) in units.iter().enumerate() {
-        for &h in &frag.stmt_hashes {
-            postings.push((mix_lang_hash(&frag.language, h), idx));
-        }
-    }
-    postings.sort_unstable();
-    postings.dedup();
-
-    // Collect candidate pairs sharing >= 2 distinct statement hashes.
-    let mut pair_hits: Vec<(usize, usize)> = Vec::new();
-    let mut pos = 0usize;
-    while pos < postings.len() {
-        let Some(&(key, _)) = postings.get(pos) else {
-            break;
-        };
-        let mut end = pos + 1;
-        while postings.get(end).is_some_and(|&(k, _)| k == key) {
-            end += 1;
-        }
-        let bucket = postings.get(pos..end).unwrap_or(&[]);
-        if bucket.len() >= 2 && bucket.len() <= config.max_bucket_size {
-            for (a_pos, &(_, i)) in bucket.iter().enumerate() {
-                for &(_, j) in bucket.get(a_pos + 1..).unwrap_or(&[]) {
-                    pair_hits.push((i, j));
-                }
-            }
-        }
-        pos = end;
-    }
-    pair_hits.sort_unstable();
-
-    let mut edges: Vec<(usize, usize, f64)> = Vec::new();
-    let mut p_idx = 0usize;
-    while p_idx < pair_hits.len() {
-        let Some(&(i, j)) = pair_hits.get(p_idx) else {
-            break;
-        };
-        let mut p_end = p_idx + 1;
-        while pair_hits.get(p_end) == Some(&(i, j)) {
-            p_end += 1;
-        }
-        if p_end - p_idx >= 2
-            && let (Some((path_i, frag_i)), Some((path_j, frag_j))) = (units.get(i), units.get(j))
-            && frag_i.language == frag_j.language
-            && (*path_i != *path_j
-                || !spans_overlap(
-                    frag_i.span.byte_start,
-                    frag_i.span.byte_end,
-                    frag_j.span.byte_start,
-                    frag_j.span.byte_end,
-                ))
-            && let Some(sim) = gapped_chain_similarity(
-                &frag_i.stmt_hashes,
-                &frag_j.stmt_hashes,
-                frag_i.lines,
-                frag_j.lines,
-                config,
-            )
-        {
-            edges.push((i, j, sim));
-        }
-        p_idx = p_end;
-    }
-
-    cluster_mst_edges(&units, edges, 2, config)
-}
-
-/// Checks if two statement hash lists align across bounded gaps.
-/// Returns their similarity ratio when valid.
-fn gapped_chain_similarity(
-    a: &[u64],
-    b: &[u64],
-    lines_a: usize,
-    lines_b: usize,
-    config: &DuplicateConfig,
-) -> Option<f64> {
-    let line_diff = lines_a.abs_diff(lines_b);
-    if line_diff > config.max_gap_lines {
-        return None;
-    }
-
-    let max_gap = config.max_gap_stmts;
-    let mut i = 0usize;
-    let mut j = 0usize;
-    let mut matched = 0usize;
-    let mut total_gaps = 0usize;
-
-    while i < a.len() && j < b.len() {
-        if a.get(i) == b.get(j) {
-            matched += 1;
-            i += 1;
-            j += 1;
-            continue;
-        }
-        let mut bridged = false;
-        'search: for step in 1..=max_gap {
-            if j + step < b.len() && a.get(i) == b.get(j + step) {
-                total_gaps += step;
-                j += step;
-                bridged = true;
-                break 'search;
-            }
-            if i + step < a.len() && a.get(i + step) == b.get(j) {
-                total_gaps += step;
-                i += step;
-                bridged = true;
-                break 'search;
-            }
-        }
-        if !bridged {
-            if total_gaps >= max_gap {
-                break;
-            }
-            total_gaps += 1;
-            i += 1;
-            j += 1;
-        }
-        if total_gaps > max_gap {
-            return None;
-        }
-    }
-    total_gaps += (a.len().saturating_sub(i)) + (b.len().saturating_sub(j));
-    (total_gaps > 0 && total_gaps <= max_gap)
-        .then(|| ratio_f64(matched, a.len().max(b.len())))
-        .filter(|&sim| sim >= config.min_gap_similarity)
 }
 
 fn collect_tier3_units<'a>(
@@ -393,7 +223,7 @@ fn match_tier3_candidates<'a>(
             continue;
         };
         let sim = multiset_overlap_sim(q_toks, c_toks);
-        if sim < config.tier3_min_sim {
+        if sim < threshold {
             continue;
         }
         let accepted = match classify_triage(sim, config.uncertain_band) {
@@ -489,161 +319,12 @@ fn multiset_overlap_sim(a: &[u64], b: &[u64]) -> f64 {
     ratio_f64(overlap, a.len().max(b.len()))
 }
 
-/// Groups pair edges with Union-Find in high-to-low score order.
-fn cluster_mst_edges<'a>(
-    units: &[(&'a str, &'a DuplicateFragment)],
-    mut edges: Vec<(usize, usize, f64)>,
-    tier: u8,
-    config: &DuplicateConfig,
-) -> Vec<DetectedGroup<'a>> {
-    if edges.is_empty() {
-        return Vec::new();
-    }
-    edges.sort_unstable_by(|a, b| b.2.total_cmp(&a.2));
-    let mut parent: Vec<usize> = (0..units.len()).collect();
-    let mut touched: Vec<bool> = vec![false; units.len()];
-
-    for (u, v, _) in edges {
-        let ru = uf_find(&parent, u);
-        let rv = uf_find(&parent, v);
-        if ru != rv {
-            if let Some(slot) = parent.get_mut(rv) {
-                *slot = ru;
-            }
-            if let Some(flag) = touched.get_mut(u) {
-                *flag = true;
-            }
-            if let Some(flag) = touched.get_mut(v) {
-                *flag = true;
-            }
-        }
-    }
-
-    let mut rooted: Vec<(usize, usize)> = touched
-        .iter()
-        .enumerate()
-        .filter(|&(_, &seen)| seen)
-        .map(|(node, _)| (uf_find(&parent, node), node))
-        .collect();
-    rooted.sort_unstable();
-
-    let mut groups = Vec::new();
-    let mut pos = 0usize;
-    while pos < rooted.len() {
-        let Some(&(root, _)) = rooted.get(pos) else {
-            break;
-        };
-        let mut end = pos + 1;
-        while rooted.get(end).is_some_and(|&(r, _)| r == root) {
-            end += 1;
-        }
-        let members = rooted.get(pos..end).unwrap_or(&[]);
-        pos = end;
-        if members.len() < config.warn_occurrences {
-            continue;
-        }
-        let mut occs = Vec::with_capacity(members.len());
-        for &(_, idx) in members {
-            let Some(&(path, frag)) = units.get(idx) else {
-                continue;
-            };
-            occs.push(CloneOccurrence {
-                path,
-                fragment: frag,
-            });
-        }
-        let occs = drop_overlapping(occs);
-        if occs.len() < config.warn_occurrences {
-            continue;
-        }
-        let mut lang = "";
-        let mut hasher = Hasher::new();
-        hasher.update(&[tier]);
-        for occ in &occs {
-            if lang.is_empty() {
-                lang = occ.fragment.language.as_str();
-            }
-            hasher.update(occ.fragment.digest.as_bytes());
-        }
-        let max_tokens = occs.iter().map(|o| o.fragment.tokens).max().unwrap_or(0);
-        let max_lines = occs.iter().map(|o| o.fragment.lines).max().unwrap_or(0);
-        let hex = hasher.finalize().to_hex();
-        let short = hex.as_str().get(..16).unwrap_or(hex.as_str());
-        groups.push(DetectedGroup {
-            fingerprint: format!("{lang}:t{tier}:{short}"),
-            tier,
-            tokens: max_tokens,
-            lines: max_lines,
-            occurrences: occs,
-        });
-    }
-    groups
-}
-
-/// Picks the best shared copy using export flags, shared paths, and fan-in.
-#[must_use]
-pub(crate) fn rank_canonical_copy(
-    occurrences: &[CloneOccurrence<'_>],
-    weights: &CanonicalWeights,
-    fan_in_by_symbol: &BTreeMap<String, usize>,
-) -> usize {
-    let mut best_idx = 0usize;
-    let mut best_score = f64::NEG_INFINITY;
-    for (idx, occ) in occurrences.iter().enumerate() {
-        let mut score = 0.0;
-        if occ.fragment.is_exported {
-            score += weights.exported;
-        }
-        if is_shared_module_path(occ.path, &weights.shared_paths) {
-            score += weights.shared_module;
-        }
-        if let Some(scope) = occ.fragment.scope.as_deref()
-            && let Some(&callers) = fan_in_by_symbol.get(scope)
-        {
-            let fan = f64::from(u32::try_from(callers).unwrap_or(u32::MAX));
-            score = weights.fan_in.mul_add(fan.ln_1p(), score);
-        }
-        if score > best_score {
-            best_score = score;
-            best_idx = idx;
-        }
-    }
-    best_idx
-}
-
-fn mix_lang_hash(lang: &str, h: u64) -> u64 {
-    let mut acc = 0xcbf2_9ce4_8422_2325_u64;
-    for &b in lang.as_bytes() {
-        acc ^= u64::from(b);
-        acc = acc.wrapping_mul(0x0100_0000_01b3);
-    }
-    acc ^ h.wrapping_mul(0x9e37_79b9_7f4a_7c15)
-}
-
 fn lookup_freq(doc_freq: &[(u64, usize)], key: u64) -> usize {
     doc_freq
         .binary_search_by_key(&key, |&(k, _)| k)
         .ok()
         .and_then(|idx| doc_freq.get(idx).map(|&(_, freq)| freq))
         .unwrap_or(usize::MAX)
-}
-
-fn is_shared_module_path(path: &str, shared_segments: &[String]) -> bool {
-    path.split('/').any(|seg| {
-        shared_segments
-            .iter()
-            .any(|needle| !needle.is_empty() && seg.contains(needle.as_str()))
-    })
-}
-
-fn uf_find(parent: &[usize], mut x: usize) -> usize {
-    while let Some(&p) = parent.get(x) {
-        if p == x {
-            break;
-        }
-        x = p;
-    }
-    x
 }
 
 fn ceil_mul(ratio: f64, len: usize) -> usize {
@@ -655,21 +336,4 @@ fn ceil_mul(ratio: f64, len: usize) -> usize {
         let clamped = raw.min(f64::from(u32::MAX));
         format!("{clamped:.0}").parse::<usize>().unwrap_or(len)
     }
-}
-
-fn ratio_f64(num: usize, den: usize) -> f64 {
-    if den == 0 {
-        return 0.0;
-    }
-    let a = f64::from(u32::try_from(num).unwrap_or(u32::MAX));
-    let b = f64::from(u32::try_from(den).unwrap_or(u32::MAX));
-    a / b
-}
-
-fn overlaps_any(start: usize, end: usize, spans: &[(usize, usize)]) -> bool {
-    spans.iter().any(|&(s, e)| spans_overlap(start, end, s, e))
-}
-
-const fn spans_overlap(a_start: usize, a_end: usize, b_start: usize, b_end: usize) -> bool {
-    a_start < b_end && b_start < a_end
 }

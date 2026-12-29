@@ -1,6 +1,10 @@
 //! Plane C resource tags (`table:*`, `cache:*`, `http:*`, `queue:*`, `fs:*`,
 //! `effect:*`) and rarity-weighted peer clusters.
 
+mod classify;
+#[cfg(test)]
+mod tests;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -9,9 +13,10 @@ use std::{
 
 use kiban_core::diagnostic::Span;
 use kiban_index::FileIndexEntry;
-use kiban_syntax::{Node, Parser, path::is_test_path};
+use kiban_syntax::{Node, Parser, lang::LanguageId, path::is_test_path, rust_string::RustString};
 use serde::{Deserialize, Serialize};
 
+use self::classify::{classify_axes, classify_builtin_resources, classify_custom_resources};
 use super::config::DriftConfig;
 
 /// Resource side effects and guard axes observed inside one function.
@@ -64,24 +69,34 @@ pub fn extract_resource_footprints(
         let Ok(source) = fs::read_to_string(repo_root.join(&entry.path)) else {
             continue;
         };
-        let Some(grammar) = entry.lang.try_grammar() else {
-            continue;
-        };
-        if parser.set_language(&grammar).is_err() {
-            continue;
-        }
-        let Some(tree) = parser.parse(&source, None) else {
-            continue;
-        };
-        collect_fn_footprints(
-            tree.root_node(),
+        collect_source_footprints(
+            &mut parser,
             &entry.path,
-            source.as_bytes(),
+            &entry.lang,
+            &source,
             config,
             &mut footprints,
         );
     }
     footprints
+}
+
+fn collect_source_footprints(
+    parser: &mut Parser,
+    path: &str,
+    lang: &LanguageId,
+    source: &str,
+    config: &DriftConfig,
+    out: &mut Vec<FunctionFootprint>,
+) {
+    let Some(tree) = lang
+        .try_grammar()
+        .filter(|grammar| parser.set_language(grammar).is_ok())
+        .and_then(|_| parser.parse(source, None))
+    else {
+        return;
+    };
+    collect_fn_footprints(tree.root_node(), path, source.as_bytes(), config, out);
 }
 
 /// Groups functions by shared resource tag and scores each cluster using
@@ -194,9 +209,16 @@ fn scan_fn_calls(
         {
             let callee = call_head_name(node, bytes).unwrap_or_default();
             let callee_lower = callee.to_ascii_lowercase();
+            let receiver = call_receiver_name(node, bytes);
             let arg_lit = first_string_arg(node, bytes);
             classify_axes(&callee_lower, fp);
-            classify_builtin_resources(&callee_lower, arg_lit.as_deref(), call_text, fp);
+            classify_builtin_resources(
+                &callee_lower,
+                receiver.as_deref(),
+                arg_lit.as_deref(),
+                call_text,
+                fp,
+            );
             classify_custom_resources(&callee_lower, arg_lit.as_deref(), config, fp);
         }
         if cursor.goto_first_child() {
@@ -210,155 +232,41 @@ fn scan_fn_calls(
     }
 }
 
-fn classify_axes(callee: &str, fp: &mut FunctionFootprint) {
-    if callee.contains("auth") || callee.contains("perm") || callee.contains("verify_token") {
-        fp.axes.insert("auth".to_owned());
-    }
-    if callee.contains("log") || callee.contains("trace") || callee.contains("audit") {
-        fp.axes.insert("logging".to_owned());
-    }
-    if callee.contains("metric") || callee.contains("counter") || callee.contains("observe") {
-        fp.axes.insert("metrics".to_owned());
-    }
-    if callee.contains("validate") || callee.contains("sanitize") || callee.contains("check_input")
-    {
-        fp.axes.insert("validation".to_owned());
-    }
-    if callee.contains("retry") || callee.contains("backoff") {
-        fp.axes.insert("retry".to_owned());
-    }
-    if callee.contains("timeout") || callee.contains("deadline") {
-        fp.axes.insert("timeout".to_owned());
-    }
+fn is_rust_byte_string(raw: &str) -> bool {
+    raw.starts_with(r#"b""#) || raw.starts_with(r#"br""#) || raw.starts_with("br#")
 }
 
-fn classify_builtin_resources(
-    callee: &str,
-    arg_lit: Option<&str>,
-    call_text: &str,
-    fp: &mut FunctionFootprint,
-) {
-    let key = arg_lit.map(normalize_key).filter(|s| !s.is_empty());
-
-    // Database table reads/writes (`table:*`).
-    let is_db_call = matches!(
-        callee,
-        "query" | "execute" | "insert" | "update" | "delete" | "save" | "upsert" | "table" | "from"
-    ) || callee.contains("sql")
-        || callee.contains("db_");
-    if is_db_call && let Some(table_name) = extract_sql_table(call_text).or_else(|| key.clone()) {
-        let tag = format!("table:{table_name}");
-        fp.resources.insert(tag.clone());
-        let lower_call = call_text.to_ascii_lowercase();
-        if matches!(callee, "insert" | "update" | "delete" | "save" | "upsert")
-            || lower_call.contains("insert into ")
-            || lower_call.contains("update ")
-            || lower_call.contains("delete from ")
-        {
-            fp.written_tables.insert(tag);
-        }
-    }
-
-    // Cache reads/writes/purges (`cache:*`).
-    if callee.contains("cache")
-        || callee.contains("redis")
-        || matches!(callee, "invalidate" | "purge" | "evict")
-    {
-        let cache_key = key.clone().unwrap_or_else(|| "default".to_owned());
-        let tag = format!("cache:{cache_key}");
-        fp.resources.insert(tag.clone());
-        if callee.contains("invalidate")
-            || callee.contains("purge")
-            || callee.contains("evict")
-            || callee.contains("del")
-        {
-            fp.purged_caches.insert(tag);
-        }
-    }
-
-    // HTTP endpoints (`http:*`).
-    if (callee.contains("http") || callee.contains("fetch") || callee.contains("request"))
-        && let Some(k) = &key
-    {
-        fp.resources.insert(format!("http:{k}"));
-    }
-
-    // Queues / topics (`queue:*`).
-    if (callee.contains("queue") || callee.contains("publish") || callee.contains("enqueue"))
-        && let Some(k) = &key
-    {
-        fp.resources.insert(format!("queue:{k}"));
-    }
-
-    // Filesystem (`fs:*`).
-    if (callee.contains("read_file") || callee.contains("write_file") || callee.contains("fs_"))
-        && let Some(k) = &key
-    {
-        fp.resources.insert(format!("fs:{k}"));
-    }
-}
-
-fn classify_custom_resources(
-    callee: &str,
-    arg_lit: Option<&str>,
-    config: &DriftConfig,
-    fp: &mut FunctionFootprint,
-) {
-    for rule in &config.custom_resources {
-        let matched = rule
-            .call_names
-            .iter()
-            .any(|name| name.eq_ignore_ascii_case(callee));
-        if !matched {
-            continue;
-        }
-        let suffix = arg_lit
-            .map(normalize_key)
-            .filter(|s| !s.is_empty())
-            .or_else(|| rule.default_name.clone())
-            .unwrap_or_else(|| callee.to_owned());
-        let prefix = if rule.tag_prefix.ends_with(':') {
-            rule.tag_prefix.clone()
-        } else {
-            format!("{}:", rule.tag_prefix)
-        };
-        fp.resources.insert(format!("{prefix}{suffix}"));
-    }
-}
-
-fn extract_sql_table(text: &str) -> Option<String> {
-    let lower = text.to_ascii_lowercase();
-    for kw in ["insert into ", "update ", "delete from ", "from "] {
-        if let Some(pos) = lower.find(kw) {
-            let rest = lower.get(pos + kw.len()..)?;
-            let name: String = rest
-                .trim_start()
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if !name.is_empty() {
-                return Some(name);
-            }
-        }
-    }
-    None
+fn unquote_arg_string(node: Node<'_>, bytes: &[u8]) -> Option<String> {
+    let raw = slice_text(node, bytes)?.trim();
+    (!is_rust_byte_string(raw))
+        .then(|| {
+            RustString::from_node(node, bytes).map_or_else(
+                || {
+                    let clean = raw.trim_matches(['"', '\'', '`']);
+                    (!clean.is_empty()).then(|| clean.to_owned())
+                },
+                |parsed| (parsed.prefix != "b" && !parsed.body.is_empty()).then_some(parsed.body),
+            )
+        })
+        .flatten()
 }
 
 fn first_string_arg(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
-    let mut cursor = call_node.walk();
+    let root = call_node
+        .child_by_field_name("arguments")
+        .unwrap_or(call_node);
+    let mut cursor = root.walk();
     loop {
         let node = cursor.node();
-        if matches!(
+        let is_string_node = matches!(
             node.kind(),
-            "string_literal" | "string" | "interpreted_string_literal" | "string_content"
-        ) && let Some(raw) = slice_text(node, bytes)
-        {
-            let clean = raw.trim().trim_matches(['"', '\'', '`']);
-            if !clean.is_empty() {
-                return Some(clean.to_owned());
+            "string_literal" | "raw_string_literal" | "string" | "interpreted_string_literal"
+        );
+        if is_string_node {
+            if let Some(text) = unquote_arg_string(node, bytes) {
+                return Some(text);
             }
-        }
-        if cursor.goto_first_child() {
+        } else if cursor.goto_first_child() {
             continue;
         }
         while !cursor.goto_next_sibling() {
@@ -367,6 +275,35 @@ fn first_string_arg(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
             }
         }
     }
+}
+
+fn call_receiver_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
+    let target = call_node
+        .child_by_field_name("function")
+        .or_else(|| call_node.named_child(0))?;
+    let recv_node = match target.kind() {
+        "field_expression" => target.child_by_field_name("value")?,
+        "member_expression" => target.child_by_field_name("object")?,
+        "selector_expression" => target.child_by_field_name("operand")?,
+        "scoped_identifier" => target.child_by_field_name("path")?,
+        _ => return None,
+    };
+    let leaf = match recv_node.kind() {
+        "field_expression" | "selector_expression" => {
+            recv_node.child_by_field_name("field").unwrap_or(recv_node)
+        }
+        "member_expression" => recv_node
+            .child_by_field_name("property")
+            .unwrap_or(recv_node),
+        "scoped_identifier" => recv_node.child_by_field_name("name").unwrap_or(recv_node),
+        _ => recv_node,
+    };
+    let raw = slice_text(leaf, bytes)?.trim();
+    let ident: String = raw
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    (!ident.is_empty()).then_some(ident)
 }
 
 fn call_head_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
@@ -409,20 +346,6 @@ fn span_of(node: Node<'_>) -> Span {
         byte_start: node.start_byte(),
         byte_end: node.end_byte(),
     }
-}
-
-fn normalize_key(raw: &str) -> String {
-    raw.trim()
-        .to_ascii_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '*' | '-') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }
 
 fn avg_name_similarity(members: &[usize], footprints: &[FunctionFootprint]) -> f64 {

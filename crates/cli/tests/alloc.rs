@@ -152,6 +152,7 @@ fn check_duplicate_index_bounded_allocations() -> Result<(), String> {
                     ast_shape: 0,
                     subtree_hashes: Vec::new(),
                     stmt_hashes: Vec::new(),
+                    stmt_weights: Vec::new(),
                 })
                 .collect();
             (format!("src/file_{i}.rs"), frags)

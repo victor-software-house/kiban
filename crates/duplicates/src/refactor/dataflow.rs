@@ -1,12 +1,12 @@
 //! Eight-bit 69-case dataflow table, dead-write pruning, and exit synthesis.
 
+mod exits;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
-
-use kiban_syntax::lang::Language;
 use serde::{Deserialize, Serialize};
+
+pub use self::exits::{ExitPlan, RustReturnShape, synthesize_exits};
 
 /// Whether an extracted region produces an output value for its caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,123 +228,7 @@ fn split_plain_assignment(line: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn contains_ident(text: &str, ident: &str) -> bool {
+pub(super) fn contains_ident(text: &str, ident: &str) -> bool {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .any(|tok| tok == ident)
-}
-
-/// Six-way Rust return shape selected during exit synthesis.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum RustReturnShape {
-    /// Normal value return `T`.
-    #[serde(rename = "VALUE")]
-    Plain,
-    /// Single early-exit boolean flag `bool`.
-    Bool,
-    /// Early return/break with no payload (`ControlFlow` / `Option<()>`).
-    OptionControlFlow,
-    /// Early return carrying a value (`Option<T>`).
-    #[serde(rename = "OPTION_VALUE")]
-    OptionOutput,
-    /// Explicit `Result<T, E>` return.
-    Result,
-    /// Propagating `?` operator with no final value (`Result<(), E>`).
-    TryOperator,
-}
-
-/// Minimal synthesized control-flow exit plan for an extracted block.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExitPlan {
-    /// Selected control-flow discriminator (`void`, `bool`, `ctrl_switch`, or
-    /// `value`).
-    pub discriminator: String,
-    /// Six-way Rust return shape when extracting Rust code.
-    pub rust_return: Option<RustReturnShape>,
-    /// True when Go-style early error elision applies (`if err != nil`).
-    pub early_error_elision: bool,
-    /// Free jump labels or targets (`break`, `continue`, `return`) found.
-    pub jump_targets: Vec<String>,
-}
-
-/// Classifies non-local exits inside `region_source` and selects the smallest
-/// valid exit representation for `lang`.
-#[must_use]
-pub fn synthesize_exits(
-    lang: Language,
-    region_source: &str,
-    output_presence: OutputPresence,
-) -> ExitPlan {
-    let has_output_value = matches!(output_presence, OutputPresence::Produced);
-    let mut jumps = BTreeSet::new();
-    let mut has_return_val = false;
-    let mut has_bare_return = false;
-    let mut has_try_op = false;
-    let mut has_err_check = false;
-
-    for raw in region_source.lines() {
-        let line = raw.trim();
-        if line.starts_with("//") || line.starts_with('#') {
-            continue;
-        }
-        if line.contains('?') && lang == Language::Rust {
-            has_try_op = true;
-        }
-        if line.contains("err != nil") {
-            has_err_check = true;
-        }
-        if contains_ident(line, "return")
-            && let Some(pos) = line.find("return")
-        {
-            let rest = line.get(pos + "return".len()..).unwrap_or("");
-            let tail = rest.split([';', '}']).next().unwrap_or("").trim();
-            if tail.is_empty() {
-                has_bare_return = true;
-                jumps.insert("return".to_owned());
-            } else {
-                has_return_val = true;
-                jumps.insert("return_value".to_owned());
-            }
-        }
-        if contains_ident(line, "break") {
-            jumps.insert("break".to_owned());
-        }
-        if contains_ident(line, "continue") {
-            jumps.insert("continue".to_owned());
-        }
-    }
-
-    let jump_targets: Vec<String> = jumps.into_iter().collect();
-    let has_err_ctor = region_source.contains("Err(");
-    let rust_return = (lang == Language::Rust).then_some(
-        match (has_try_op, has_output_value, has_return_val, has_err_ctor) {
-            (true, false, false, _) => RustReturnShape::TryOperator,
-            (true, _, _, _) | (_, _, _, true) => RustReturnShape::Result,
-            (false, true, true, false) => RustReturnShape::OptionOutput,
-            (false, _, _, false) if jump_targets.len() > 1 => RustReturnShape::OptionControlFlow,
-            (false, _, _, false) if has_bare_return || !jump_targets.is_empty() => {
-                RustReturnShape::Bool
-            }
-            (false, _, _, false) => RustReturnShape::Plain,
-        },
-    );
-
-    let discriminator = match (
-        jump_targets.len(),
-        has_return_val,
-        has_output_value || has_try_op,
-    ) {
-        (2.., _, _) => "ctrl_switch",
-        (1, false, _) => "bool",
-        (_, true, _) | (_, _, true) => "value",
-        _ => "void",
-    }
-    .to_owned();
-
-    ExitPlan {
-        discriminator,
-        rust_return,
-        early_error_elision: has_err_check,
-        jump_targets,
-    }
 }

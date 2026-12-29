@@ -72,6 +72,7 @@ fn populated_cache(digest: &str) -> EvalCache {
             ast_shape: 0,
             subtree_hashes: Vec::new(),
             stmt_hashes: Vec::new(),
+            stmt_weights: Vec::new(),
         }]),
     );
     cache.record(

@@ -301,3 +301,145 @@ fn stub_hash_cache_reuses_raw_imports_and_tracks_external_nodes() {
         "fallback stub imports returned when source file is absent"
     );
 }
+
+#[rstest]
+#[case::multiline_named_import(
+    Language::TypeScript,
+    "src/app.ts",
+    indoc! {r#"
+        import {
+          handleCreate,
+          handleExport,
+        } from "./handlers";
+    "#},
+    ("./handlers", 1, false, false)
+)]
+#[case::multiline_tsx_import(
+    Language::Tsx,
+    "src/App.tsx",
+    indoc! {r#"
+        import {
+          Button,
+          Card,
+        } from "./components";
+        export const App = () => <Button />;
+    "#},
+    ("./components", 1, false, false)
+)]
+#[case::multiline_named_export(
+    Language::TypeScript,
+    "src/reexport.ts",
+    indoc! {r#"
+        export {
+          alpha,
+          beta,
+        } from "./utils";
+    "#},
+    ("./utils", 1, false, false)
+)]
+#[case::barrel_star_export(
+    Language::TypeScript,
+    "src/index.ts",
+    indoc! {r#"
+        export * from "./barrel";
+    "#},
+    ("./barrel", 1, true, false)
+)]
+#[case::side_effect_import(
+    Language::TypeScript,
+    "src/boot.ts",
+    indoc! {r#"
+        import "./setup";
+    "#},
+    ("./setup", 1, false, false)
+)]
+#[case::static_require(
+    Language::TypeScript,
+    "src/cjs.ts",
+    "const handlers = require('./handlers');\n",
+    ("./handlers", 1, false, false)
+)]
+#[case::dynamic_require(
+    Language::TypeScript,
+    "src/cjs.ts",
+    "const handlers = require(targetPath);\n",
+    ("<dynamic-require>", 1, false, true)
+)]
+#[case::static_import_call(
+    Language::TypeScript,
+    "src/lazy.ts",
+    "const mod = import('./lazy');\n",
+    ("./lazy", 1, false, false)
+)]
+#[case::dynamic_import_call(
+    Language::TypeScript,
+    "src/lazy.ts",
+    "const mod = import(modulePath);\n",
+    ("<dynamic-import>", 1, false, true)
+)]
+fn extracts_multiline_and_dynamic_typescript_imports(
+    #[case] lang: Language,
+    #[case] path: &str,
+    #[case] src: &str,
+    #[case] expected: (&str, usize, bool, bool),
+) {
+    let entry = index_entry(lang, path, src);
+    let raws = extract_raw_imports_from_source(src, &entry);
+    let found = raws.iter().find(|r| r.specifier == expected.0).map(|r| {
+        (
+            r.specifier.as_str(),
+            r.line,
+            r.is_barrel_reexport,
+            r.is_dynamic,
+        )
+    });
+    assert_eq!(found, Some(expected), "extracted raw imports: {raws:?}");
+}
+
+#[test]
+fn multiline_typescript_import_resolves_module_graph_edge() {
+    let sources = BTreeMap::from([
+        (
+            "web/main.ts".to_owned(),
+            indoc! {r#"
+                import {
+                  handleCreate,
+                  handleExport,
+                } from "./handlers";
+            "#}
+            .to_owned(),
+        ),
+        (
+            "web/handlers.ts".to_owned(),
+            indoc! {"
+                export function handleCreate() {}
+                export function handleExport() {}
+            "}
+            .to_owned(),
+        ),
+    ]);
+    let entries = vec![
+        index_entry(Language::TypeScript, "web/main.ts", &sources["web/main.ts"]),
+        index_entry(
+            Language::TypeScript,
+            "web/handlers.ts",
+            &sources["web/handlers.ts"],
+        ),
+    ];
+    let mut cache = StubEdgeCache::default();
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut cache);
+    let resolved: BTreeSet<(&str, &str)> = graph
+        .edges
+        .iter()
+        .map(|edge| {
+            (
+                graph.nodes[edge.from].path.as_str(),
+                graph.nodes[edge.to].path.as_str(),
+            )
+        })
+        .collect();
+    assert!(
+        resolved.contains(&("web/main.ts", "web/handlers.ts")),
+        "expected multiline TS import edge in {resolved:?}"
+    );
+}

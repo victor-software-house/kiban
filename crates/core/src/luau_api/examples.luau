@@ -5,7 +5,7 @@ repo {
   generated = { "**/generated/**" },
 }
 
-use { "@std/rust", "@std/markdown" }
+use { "@std/rust", "@std/shell" }
 disable { "rust/print-macro" }
 
 ignore {
@@ -55,6 +55,7 @@ grammars {
       comment_prefixes = { "--" },
       delimiter_kinds = { ",", ";" },
       ignore_node_kinds = { "comment" },
+      skip_node_kinds = { "import_statement" },
     },
   },
 }
@@ -83,9 +84,9 @@ artifacts {
 }
 
 configure "duplicates" {
-  min_tokens = 30,
-  min_statements = 4,
-  near_miss_threshold = 0.80,
+  warn_tokens = 24,
+  warn_lines = 5,
+  tier3_min_sim = 0.75,
 }
 
 configure "refactor" {
@@ -104,11 +105,10 @@ configure "refactor" {
   },
 }
 
-configure "arch" {
-  boundaries = {
+configure "architecture" {
+  layers = {
     {
       name = "layers",
-      mode = "layers",
       layers = { "crates/core/**", "crates/engine/**", "crates/cli/**" },
     },
   },

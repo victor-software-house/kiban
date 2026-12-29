@@ -497,7 +497,7 @@ Opt-in dynamic Tree-sitter shared libraries, hash pins, custom profiles, and LSP
 
 Declare local prebuilt shared libraries (`.so`, `.dylib`, `.dll`) in `grammars { ... }` inside `.kiban/init.luau` so `kiban check`, `kiban ast`, `kiban test-rule`, `kiban search`, `kiban rewrite`, and `kiban lsp` parse extra languages without growing the core binary.
 
-- Set `search_paths` and per-language `dynamic.<lang_id>` entries with `library` (file path, filename, or platform map such as `darwin_arm64`, `linux_x64`, `linux_arm64`, `windows_x64`), optional `symbol`, `sha256` pin, `extensions`, `filenames`, and profile lists (`statement_containers`, `comment_prefixes`, `delimiter_kinds`, `ignore_node_kinds`).
+- Set `search_paths` and per-language `dynamic.<lang_id>` entries with `library` (file path, filename, or platform map such as `darwin_arm64`, `linux_x64`, `linux_arm64`, `windows_x64`), optional `symbol`, `sha256` pin, `extensions`, `filenames`, and profile lists (`statement_containers`, `comment_prefixes`, `delimiter_kinds`, `ignore_node_kinds`, `skip_node_kinds`).
 - Control missing-file and ABI checks with `on_missing`, `on_abi_mismatch` (`ignore`, `warn`, `error`) and `disable_dynamic`.
 - Override from the CLI or environment with `--grammar-dir`, `--no-dynamic-grammars`, `--on-missing-grammar` (`KIBAN_GRAMMAR_DIR`, `KIBAN_ON_MISSING_GRAMMAR`).
 - Manual CLI runs load declared grammars directly unless `--no-dynamic-grammars` is set. Inside `kiban lsp`, untrusted repos skip all native loads until `kiban trust` runs.
