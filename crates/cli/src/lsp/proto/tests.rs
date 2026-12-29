@@ -108,6 +108,7 @@ fn diagnostics_and_code_actions_round_trip_cleanly() {
         vec![LspTextEdit {
             range,
             new_text: r##"r#"ok"#"##.to_owned(),
+            annotation_id: None,
         }],
     );
     let action = CodeAction {
@@ -118,6 +119,7 @@ fn diagnostics_and_code_actions_round_trip_cleanly() {
         edit: Some(WorkspaceEdit {
             changes: Some(changes),
             document_changes: None,
+            change_annotations: None,
         }),
         resolve_token: None,
     };

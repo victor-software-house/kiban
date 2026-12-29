@@ -11,6 +11,7 @@ use std::{
     thread::Builder,
 };
 
+use kiban_arch::StubEdgeCache;
 use kiban_core::{cache::DuplicateFragment, diagnostic::Diagnostic as KibanDiagnostic, plan::Plan};
 use kiban_duplicates::{CloneCluster, detect_clone_clusters};
 use kiban_engine::{
@@ -49,6 +50,7 @@ pub(super) struct WorkspacePool {
     fragments: BTreeMap<String, Vec<DuplicateFragment>>,
     indexed_sources: BTreeMap<String, String>,
     markdown_paths: BTreeSet<String>,
+    edge_cache: StubEdgeCache,
     warmed: bool,
 }
 
@@ -59,6 +61,7 @@ impl WorkspacePool {
             fragments: BTreeMap::new(),
             indexed_sources: BTreeMap::new(),
             markdown_paths: BTreeSet::new(),
+            edge_cache: StubEdgeCache::default(),
             warmed: false,
         }
     }
@@ -76,9 +79,30 @@ impl WorkspacePool {
         self.markdown_paths.iter().cloned().collect()
     }
 
+    /// Keeps cached Markdown paths fresh on open, save, close, and file events.
+    pub(super) fn sync_markdown_path(&mut self, repo_root: &Path, rel_path: &str, ignored: bool) {
+        let is_md = Path::new(rel_path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+        if !is_md {
+            return;
+        }
+        if !ignored && repo_root.join(rel_path).is_file() {
+            self.markdown_paths.insert(rel_path.to_owned());
+        } else {
+            self.markdown_paths.remove(rel_path);
+        }
+    }
+
     /// Returns the last cleanly indexed source text for an open buffer.
     pub(super) fn indexed_source(&self, rel_path: &str) -> Option<&str> {
         self.indexed_sources.get(rel_path).map(String::as_str)
+    }
+
+    /// Returns the map of cleanly indexed open-buffer sources and the session
+    /// content-hashed import edge cache for graph construction.
+    pub(super) const fn graph_inputs(&mut self) -> (&BTreeMap<String, String>, &mut StubEdgeCache) {
+        (&self.indexed_sources, &mut self.edge_cache)
     }
 
     /// Merges a warmup snapshot while keeping open-buffer edits intact.

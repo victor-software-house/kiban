@@ -420,12 +420,9 @@ pub struct IdeSetupArgs {
     pub dir: Option<PathBuf>,
 }
 
-/// Arguments for `kiban lsp`.
-#[derive(Debug, Args)]
-pub struct LspArgs {
-    /// Repo root overriding LSP `workspaceFolders` or `rootUri`.
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
+/// Runtime policy flags shared between `kiban lsp` CLI args and `LspOptions`.
+#[derive(Debug, Default, Clone, Args)]
+pub struct LspSessionFlags {
     /// Debounce delay in milliseconds before cross-file peer refresh runs.
     #[arg(long, value_name = "MS")]
     pub debounce_ms: Option<u64>,
@@ -433,6 +430,20 @@ pub struct LspArgs {
     /// errors.
     #[arg(long)]
     pub no_skip_peers_on_syntax_error: bool,
+    /// Disable attaching to external language servers.
+    #[arg(long)]
+    pub no_lsp: bool,
+}
+
+/// Arguments for `kiban lsp`.
+#[derive(Debug, Args)]
+pub struct LspArgs {
+    /// Repo root overriding LSP `workspaceFolders` or `rootUri`.
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
+    pub dir: Option<PathBuf>,
+    /// Runtime session behavior flags.
+    #[command(flatten)]
+    pub flags: LspSessionFlags,
     /// Nested per-folder ignore file flags.
     #[command(flatten)]
     pub nested_ignore: NestedIgnoreArgs,

@@ -15,12 +15,14 @@ export interface DuplicateCodeLensSpec {
 export function buildCodeLensSpecsForDocument(
 	docUri: string,
 	clusters: readonly CloneClusterView[],
+	normalizeUri: (uri: string) => string = (uri) => uri,
 ): DuplicateCodeLensSpec[] {
+	const targetUri = normalizeUri(docUri);
 	const specs: DuplicateCodeLensSpec[] = [];
 	for (const cluster of clusters) {
 		for (let idx = 0; idx < cluster.sites.length; idx += 1) {
 			const site = cluster.sites[idx];
-			if (!site || site.uri !== docUri) {
+			if (!site || normalizeUri(site.uri) !== targetUri) {
 				continue;
 			}
 			const peerIndex = idx === 0 ? 1 : 0;

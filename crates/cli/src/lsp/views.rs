@@ -35,12 +35,19 @@ use crate::{cli::current_host_os, commands::lsp_bridge::resolve_contained_file};
 pub(super) const INVALID_PARAMS: i32 = -32602;
 pub(super) const INTERNAL_ERROR: i32 = -32603;
 
-/// Shared borrowed session state passed to custom `kiban/*` view handlers.
+/// Shared borrowed session state passed to read-only `kiban/*` view handlers.
 pub(super) struct ViewContext<'a> {
     pub(super) repo_root: &'a Path,
     pub(super) plan: &'a Plan,
     pub(super) pool: &'a WorkspacePool,
     pub(super) duplicates_enabled: bool,
+}
+
+/// Mutable session context for views that update cached graph edges.
+pub(super) struct ViewContextMut<'a> {
+    pub(super) repo_root: &'a Path,
+    pub(super) plan: &'a Plan,
+    pub(super) pool: &'a mut WorkspacePool,
 }
 
 /// Sort mode for `kiban/workspaceDuplicates`.

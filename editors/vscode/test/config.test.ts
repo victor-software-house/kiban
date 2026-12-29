@@ -43,5 +43,17 @@ describe('config and activation markers', () => {
 		expect(settings.externalBridge).toBe('off');
 		expect(settings.codeLensDuplicates).toBe(true);
 		expect(settings.showHoleDecorations).toBe(true);
+
+		const invalidValues = new Map<string, unknown>([
+			['diff.contextLines', 999],
+			['autoDownload', 'invalid'],
+			['enable', 'yes'],
+		]);
+		const recovered = readKibanSettings({
+			get: <T>(section: string) => invalidValues.get(section) as T | undefined,
+		});
+		expect(recovered.diffContextLines).toBe(3);
+		expect(recovered.autoDownload).toBe('prompt');
+		expect(recovered.enable).toBe(true);
 	});
 });

@@ -35,9 +35,13 @@ export interface FolderStateChangeEvent {
 interface FolderClientEntry {
 	folder: vscode.WorkspaceFolder;
 	client: LanguageClient;
+	configWatcher: vscode.FileSystemWatcher;
 	duplicatesCache: Map<DuplicateGroupBy, WorkspaceDuplicatesResponse>;
+	duplicatesInFlight: Map<DuplicateGroupBy, Promise<WorkspaceDuplicatesResponse>>;
 	architectureCache: ArchitectureOverviewResponse | null;
+	architectureInFlight: Promise<ArchitectureOverviewResponse> | null;
 	trustCache: TrustStatusResponse | null;
+	trustInFlight: Promise<TrustStatusResponse> | null;
 }
 
 function toLspTrace(mode: KibanSettings['traceServer']): Trace {
@@ -54,10 +58,11 @@ function toLspTrace(mode: KibanSettings['traceServer']): Trace {
 /** Runs one `kiban lsp` server per open folder. */
 export class WorkspaceClientManager implements vscode.Disposable {
 	private readonly entries = new Map<string, FolderClientEntry>();
+	private readonly resolvedBinaries = new Map<string, ResolvedBinary>();
 	private readonly outputChannel: vscode.LogOutputChannel;
 	private readonly stateChangeEmitter = new vscode.EventEmitter<FolderStateChangeEvent>();
 	private readonly clientsChangedEmitter = new vscode.EventEmitter<void>();
-	private resolvedBinary: ResolvedBinary | null = null;
+	private lifecycleQueue: Promise<void> = Promise.resolve();
 	private binaryPrompted = false;
 
 	public readonly onDidStateChange: vscode.Event<FolderStateChangeEvent> =
@@ -75,8 +80,14 @@ export class WorkspaceClientManager implements vscode.Disposable {
 		return [...this.entries.values()].map((entry) => entry.folder);
 	}
 
-	public get binaryInfo(): ResolvedBinary | null {
-		return this.resolvedBinary;
+	public binaryInfoFor(folderUri: string | null): ResolvedBinary | null {
+		if (folderUri) {
+			const specific = this.resolvedBinaries.get(folderUri);
+			if (specific) {
+				return specific;
+			}
+		}
+		return this.resolvedBinaries.values().next().value ?? null;
 	}
 
 	public readSettings(scope?: vscode.ConfigurationScope): KibanSettings {
@@ -102,7 +113,17 @@ export class WorkspaceClientManager implements vscode.Disposable {
 		return this.entries.keys().next().value ?? null;
 	}
 
-	public async syncWorkspaceFolders(): Promise<void> {
+	private enqueueLifecycle(op: () => Promise<void>): Promise<void> {
+		const next = this.lifecycleQueue.then(op, op);
+		this.lifecycleQueue = next.catch(() => undefined);
+		return next;
+	}
+
+	public syncWorkspaceFolders(): Promise<void> {
+		return this.enqueueLifecycle(() => this.syncWorkspaceFoldersLocked());
+	}
+
+	private async syncWorkspaceFoldersLocked(): Promise<void> {
 		const currentFolders = vscode.workspace.workspaceFolders ?? [];
 		const wanted = new Map<string, vscode.WorkspaceFolder>();
 		for (const folder of currentFolders) {
@@ -129,21 +150,25 @@ export class WorkspaceClientManager implements vscode.Disposable {
 		this.clientsChangedEmitter.fire();
 	}
 
-	public async restartAll(): Promise<void> {
-		this.resolvedBinary = null;
-		this.binaryPrompted = false;
-		const keys = [...this.entries.keys()];
-		for (const key of keys) {
-			await this.stopFolder(key);
-		}
-		await this.syncWorkspaceFolders();
+	public restartAll(): Promise<void> {
+		return this.enqueueLifecycle(async () => {
+			this.resolvedBinaries.clear();
+			this.binaryPrompted = false;
+			for (const key of Array.from(this.entries.keys())) {
+				await this.stopFolder(key);
+			}
+			await this.syncWorkspaceFoldersLocked();
+		});
 	}
 
 	public invalidateAll(): void {
 		for (const entry of this.entries.values()) {
 			entry.duplicatesCache.clear();
+			entry.duplicatesInFlight.clear();
 			entry.architectureCache = null;
+			entry.architectureInFlight = null;
 			entry.trustCache = null;
+			entry.trustInFlight = null;
 		}
 		this.clientsChangedEmitter.fire();
 	}
@@ -172,21 +197,38 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			return null;
 		}
 		const groupBy = options.groupBy ?? 'roi';
-		if (!options.force && options.minTokens === undefined) {
+		const isCacheable = options.minTokens === undefined;
+		if (!options.force && isCacheable) {
 			const cached = entry.duplicatesCache.get(groupBy);
 			if (cached) {
 				return cached;
 			}
+			const pending = entry.duplicatesInFlight.get(groupBy);
+			if (pending) {
+				return pending;
+			}
 		}
-		const raw = await entry.client.sendRequest<unknown>(METHOD_WORKSPACE_DUPLICATES, {
-			groupBy,
-			...(options.minTokens !== undefined ? { minTokens: options.minTokens } : {}),
-		});
-		const parsed = parseWorkspaceDuplicates(raw);
-		if (options.minTokens === undefined) {
-			entry.duplicatesCache.set(groupBy, parsed);
+		const request = entry.client
+			.sendRequest<unknown>(METHOD_WORKSPACE_DUPLICATES, {
+				groupBy,
+				...(options.minTokens !== undefined ? { minTokens: options.minTokens } : {}),
+			})
+			.then((raw) => {
+				const parsed = parseWorkspaceDuplicates(raw);
+				if (isCacheable) {
+					entry.duplicatesCache.set(groupBy, parsed);
+				}
+				return parsed;
+			});
+		if (isCacheable) {
+			entry.duplicatesInFlight.set(groupBy, request);
+			void request.finally(() => {
+				if (entry.duplicatesInFlight.get(groupBy) === request) {
+					entry.duplicatesInFlight.delete(groupBy);
+				}
+			});
 		}
-		return parsed;
+		return request;
 	}
 
 	public async getClusterCompare(
@@ -223,19 +265,36 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			params.dsmDepth === undefined &&
 			params.focus === undefined &&
 			params.cyclesOnly === undefined;
-		if (!params.force && isDefaultQuery && entry.architectureCache) {
-			return entry.architectureCache;
+		if (!params.force && isDefaultQuery) {
+			if (entry.architectureCache) {
+				return entry.architectureCache;
+			}
+			if (entry.architectureInFlight) {
+				return entry.architectureInFlight;
+			}
 		}
-		const raw = await entry.client.sendRequest<unknown>(METHOD_ARCHITECTURE_OVERVIEW, {
-			...(params.dsmDepth !== undefined ? { dsmDepth: params.dsmDepth } : {}),
-			...(params.focus !== undefined ? { focus: params.focus } : {}),
-			...(params.cyclesOnly !== undefined ? { cyclesOnly: params.cyclesOnly } : {}),
-		});
-		const parsed = parseArchitectureOverview(raw);
+		const request = entry.client
+			.sendRequest<unknown>(METHOD_ARCHITECTURE_OVERVIEW, {
+				...(params.dsmDepth !== undefined ? { dsmDepth: params.dsmDepth } : {}),
+				...(params.focus !== undefined ? { focus: params.focus } : {}),
+				...(params.cyclesOnly !== undefined ? { cyclesOnly: params.cyclesOnly } : {}),
+			})
+			.then((raw) => {
+				const parsed = parseArchitectureOverview(raw);
+				if (isDefaultQuery) {
+					entry.architectureCache = parsed;
+				}
+				return parsed;
+			});
 		if (isDefaultQuery) {
-			entry.architectureCache = parsed;
+			entry.architectureInFlight = request;
+			void request.finally(() => {
+				if (entry.architectureInFlight === request) {
+					entry.architectureInFlight = null;
+				}
+			});
 		}
-		return parsed;
+		return request;
 	}
 
 	public async getTrustStatus(
@@ -246,18 +305,33 @@ export class WorkspaceClientManager implements vscode.Disposable {
 		if (!entry) {
 			return null;
 		}
-		if (!force && entry.trustCache) {
-			return entry.trustCache;
+		if (!force) {
+			if (entry.trustCache) {
+				return entry.trustCache;
+			}
+			if (entry.trustInFlight) {
+				return entry.trustInFlight;
+			}
 		}
-		const raw = await entry.client.sendRequest<unknown>(METHOD_TRUST_STATUS, {});
-		const parsed = parseTrustStatus(raw);
-		entry.trustCache = parsed;
-		return parsed;
+		const request = entry.client.sendRequest<unknown>(METHOD_TRUST_STATUS, {}).then((raw) => {
+			const parsed = parseTrustStatus(raw);
+			entry.trustCache = parsed;
+			return parsed;
+		});
+		entry.trustInFlight = request;
+		void request.finally(() => {
+			if (entry.trustInFlight === request) {
+				entry.trustInFlight = null;
+			}
+		});
+		return request;
 	}
 
 	private async ensureBinary(folder: vscode.WorkspaceFolder): Promise<ResolvedBinary | null> {
-		if (this.resolvedBinary) {
-			return this.resolvedBinary;
+		const folderKey = folder.uri.toString();
+		const cached = this.resolvedBinaries.get(folderKey);
+		if (cached) {
+			return cached;
 		}
 		const settings = this.readSettings(folder);
 		try {
@@ -282,9 +356,9 @@ export class WorkspaceClientManager implements vscode.Disposable {
 				},
 			});
 			if (resolved) {
-				this.resolvedBinary = resolved;
+				this.resolvedBinaries.set(folderKey, resolved);
 				this.outputChannel.appendLine(
-					`[kiban] using binary ${resolved.executablePath} (source: ${resolved.source})`,
+					`[kiban] using binary ${resolved.executablePath} for ${folder.name} (source: ${resolved.source})`,
 				);
 				return resolved;
 			}
@@ -327,7 +401,6 @@ export class WorkspaceClientManager implements vscode.Disposable {
 		await vscode.workspace
 			.getConfiguration('kiban')
 			.update('path', file.fsPath, vscode.ConfigurationTarget.Global);
-		await this.restartAll();
 	}
 
 	private async startFolder(folder: vscode.WorkspaceFolder): Promise<void> {
@@ -346,19 +419,18 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			transport: TransportKind.stdio,
 			options: { cwd: folder.uri.fsPath },
 		};
+		const configWatcher = vscode.workspace.createFileSystemWatcher(
+			new vscode.RelativePattern(
+				folder,
+				'{kiban.luau,.config/kiban.luau,.config/kiban/**/*.luau,.kiban/**/*.luau,**/.kibanignore,**/*.md}',
+			),
+		);
 		const clientOptions: LanguageClientOptions = {
 			workspaceFolder: folder,
 			documentSelector: [{ scheme: 'file', pattern: `${folder.uri.fsPath}/**/*` }],
 			outputChannel: this.outputChannel,
 			synchronize: {
-				fileEvents: [
-					vscode.workspace.createFileSystemWatcher(
-						new vscode.RelativePattern(
-							folder,
-							'{kiban.luau,.config/kiban.luau,.config/kiban/**/*.luau,.kiban/**/*.luau,**/.kibanignore}',
-						),
-					),
-				],
+				fileEvents: [configWatcher],
 			},
 		};
 		const client = new LanguageClient(
@@ -367,30 +439,46 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			serverOptions,
 			clientOptions,
 		);
-		await client.setTrace(toLspTrace(settings.traceServer));
 		const folderKey = folder.uri.toString();
 		const entry: FolderClientEntry = {
 			folder,
 			client,
+			configWatcher,
 			duplicatesCache: new Map(),
+			duplicatesInFlight: new Map(),
 			architectureCache: null,
+			architectureInFlight: null,
 			trustCache: null,
+			trustInFlight: null,
 		};
-		this.entries.set(folderKey, entry);
 
-		await client.start();
+		try {
+			await client.setTrace(toLspTrace(settings.traceServer));
+			await client.start();
+		} catch (err) {
+			configWatcher.dispose();
+			const msg = err instanceof Error ? err.message : String(err);
+			this.outputChannel.appendLine(`[kiban] failed to start ${folder.name}: ${msg}`);
+			void vscode.window.showErrorMessage(`Kiban failed to start for ${folder.name}: ${msg}`);
+			return;
+		}
+
+		this.entries.set(folderKey, entry);
 		client.onNotification(METHOD_WORKSPACE_STATE_CHANGED, (raw: unknown) => {
 			try {
 				const change = parseWorkspaceStateChanged(raw);
 				switch (change.kind) {
 					case 'duplicates':
 						entry.duplicatesCache.clear();
+						entry.duplicatesInFlight.clear();
 						break;
 					case 'architecture':
 						entry.architectureCache = null;
+						entry.architectureInFlight = null;
 						break;
 					case 'trust':
 						entry.trustCache = null;
+						entry.trustInFlight = null;
 						break;
 				}
 				this.stateChangeEmitter.fire({ folderUri: folderKey, change });
@@ -407,6 +495,7 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			return;
 		}
 		this.entries.delete(folderKey);
+		entry.configWatcher.dispose();
 		try {
 			await entry.client.stop();
 		} catch (err) {
@@ -415,11 +504,12 @@ export class WorkspaceClientManager implements vscode.Disposable {
 		}
 	}
 
-	public async stopAll(): Promise<void> {
-		const keys = [...this.entries.keys()];
-		for (const key of keys) {
-			await this.stopFolder(key);
-		}
+	public stopAll(): Promise<void> {
+		return this.enqueueLifecycle(async () => {
+			for (const key of Array.from(this.entries.keys())) {
+				await this.stopFolder(key);
+			}
+		});
 	}
 
 	public dispose(): void {

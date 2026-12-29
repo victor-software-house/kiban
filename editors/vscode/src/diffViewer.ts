@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import type { WorkspaceClientManager } from '@/client';
@@ -68,6 +69,9 @@ export class KibanCloneContentProvider implements vscode.TextDocumentContentProv
 		this.contents.clear();
 	}
 }
+
+const DUPLICATE_EXTRACT_ACTION_TITLE = 'Extract shared helper across duplicate sites';
+const CODE_ACTION_RESOLVE_COUNT = 20;
 
 /** Opens side-by-side clone diffs, marks holes and gaps, and runs extract previews. */
 export class CloneDiffController implements vscode.Disposable {
@@ -240,13 +244,14 @@ export class CloneDiffController implements vscode.Disposable {
 			resolved.uri,
 			resolved.range,
 			vscode.CodeActionKind.RefactorExtract.value,
+			CODE_ACTION_RESOLVE_COUNT,
 		);
 		const extractAction = actions?.find(
 			(item): item is vscode.CodeAction =>
-				'edit' in item && item.edit !== undefined && item.title.toLowerCase().includes('extract'),
+				'edit' in item && item.edit !== undefined && item.title === DUPLICATE_EXTRACT_ACTION_TITLE,
 		);
 		if (!extractAction?.edit) {
-			const fallbackReason = this.activeDiff?.compare.notApplicableReason;
+			const fallbackReason = target ? undefined : this.activeDiff?.compare.notApplicableReason;
 			const msg = fallbackReason
 				? `Kiban cannot extract this clone automatically: ${fallbackReason}`
 				: 'No extractable duplicate refactoring available at this location.';
@@ -254,8 +259,17 @@ export class CloneDiffController implements vscode.Disposable {
 			return;
 		}
 
+		const entries = extractAction.edit.entries();
+		const hasResourceOps =
+			extractAction.edit.size > entries.length ||
+			entries.some(([docUri]) => docUri.scheme === 'file' && !existsSync(docUri.fsPath));
+		if (hasResourceOps) {
+			await vscode.workspace.applyEdit(extractAction.edit);
+			return;
+		}
+
 		const previewEdit = new vscode.WorkspaceEdit();
-		for (const [docUri, edits] of extractAction.edit.entries()) {
+		for (const [docUri, edits] of entries) {
 			for (const edit of edits) {
 				previewEdit.replace(docUri, edit.range, edit.newText, {
 					label: extractAction.title,
@@ -298,6 +312,9 @@ export class CloneDiffController implements vscode.Disposable {
 				),
 		);
 		void vscode.commands.executeCommand('setContext', 'kiban.inCloneDiff', inCloneDiff);
+		if (!inCloneDiff && this.activeDiff && !this.activeDiff.fullFileMode) {
+			this.activeDiff = null;
+		}
 
 		const active = this.activeDiff;
 		if (!active || active.fullFileMode) {

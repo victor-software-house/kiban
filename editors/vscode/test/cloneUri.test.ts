@@ -10,8 +10,8 @@ describe('kiban-clone URI codec', () => {
 			contextLines: 5,
 			folderUri: 'file:///repo',
 		});
-		expect(uri).toStartWith('kiban-clone://');
-		expect(uri).toContain('/1/billing.rs?');
+		expect(uri).toStartWith('kiban-clone://clone/1/billing.rs?');
+		expect(uri).toContain('fp=rust%3Adeadbeef1234');
 
 		const parsed = parseCloneUriString(uri);
 		expect(parsed).toEqual({
@@ -21,6 +21,9 @@ describe('kiban-clone URI codec', () => {
 			contextLines: 5,
 			folderUri: 'file:///repo',
 		});
+
+		const unescapedColon = uri.replace('rust%3Adeadbeef1234', 'rust:deadbeef1234');
+		expect(parseCloneUriString(unescapedColon)?.fingerprint).toBe('rust:deadbeef1234');
 	});
 
 	it('clamps context lines and rejects invalid schemes or missing folder params', () => {

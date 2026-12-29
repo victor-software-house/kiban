@@ -144,7 +144,6 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
     repo.file(
         ".kiban/init.luau",
         indoc! {r#"
-            use { "@std/ts" }
             configure "architecture" {
               cycle_severity = "error",
               layers = {

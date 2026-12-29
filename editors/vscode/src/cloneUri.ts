@@ -12,13 +12,13 @@ export interface CloneDocumentRef {
 
 /** Builds a `kiban-clone://` URI string keeping the source file extension. */
 export function formatCloneUriString(ref: CloneDocumentRef): string {
-	const encodedFp = encodeURIComponent(ref.fingerprint);
 	const safeName = encodeURIComponent(basename(ref.fileName));
 	const params = new URLSearchParams({
 		ctx: String(Math.max(0, Math.min(50, Math.trunc(ref.contextLines)))),
 		folder: ref.folderUri,
+		fp: ref.fingerprint,
 	});
-	return `${KIBAN_CLONE_SCHEME}://${encodedFp}/${ref.siteIndex}/${safeName}?${params.toString()}`;
+	return `${KIBAN_CLONE_SCHEME}://clone/${ref.siteIndex}/${safeName}?${params.toString()}`;
 }
 
 /** Parses a `kiban-clone://` URI back into a [`CloneDocumentRef`]. */
@@ -32,7 +32,7 @@ export function parseCloneUriString(rawUri: string): CloneDocumentRef | null {
 	if (parsed.protocol !== `${KIBAN_CLONE_SCHEME}:`) {
 		return null;
 	}
-	const fingerprint = decodeURIComponent(parsed.hostname);
+	const fingerprint = parsed.searchParams.get('fp') ?? '';
 	const segments = parsed.pathname.split('/').filter((seg) => seg.length > 0);
 	const rawIndex = segments[0];
 	const rawName = segments[1];

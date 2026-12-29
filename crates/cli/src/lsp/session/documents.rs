@@ -6,17 +6,24 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kiban_core::{diagnostic::sort_diagnostics, error::KibanError};
+use kiban_core::{
+    diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics},
+    error::KibanError,
+};
+use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 use lsp_server::Connection;
 
 use super::{DocumentRole, EvalMode, LspSession, OpenDocument};
-use crate::lsp::{
-    convert::{rel_path_for_uri, to_lsp_diagnostic},
-    proto::{
-        DidChangeWatchedFilesParams, DidCloseTextDocumentParams, LspDiagnostic, Uri,
-        WorkspaceStateTopic,
+use crate::{
+    cli::current_host_os,
+    lsp::{
+        convert::{rel_path_for_uri, to_lsp_diagnostic},
+        proto::{
+            DidChangeWatchedFilesParams, DidCloseTextDocumentParams, LspDiagnostic, Uri,
+            WorkspaceStateTopic,
+        },
+        trust::{active_callback_ids, is_kiban_config_path, publish_diagnostics},
     },
-    trust::{is_kiban_config_path, publish_diagnostics},
 };
 
 /// Whether a task manifest edit came from live typing or an explicit save.
@@ -144,6 +151,8 @@ impl LspSession {
                 }
                 DocumentRole::Ignored => {
                     self.pool.remove_file(&closed.rel_path);
+                    self.pool
+                        .sync_markdown_path(&self.repo_root, &closed.rel_path, true);
                 }
                 DocumentRole::Active => {
                     self.pool.reload_from_disk(
@@ -153,6 +162,8 @@ impl LspSession {
                         self.dynamic.registry(),
                         &closed.rel_path,
                     );
+                    self.pool
+                        .sync_markdown_path(&self.repo_root, &closed.rel_path, false);
                 }
             }
         }
@@ -183,6 +194,9 @@ impl LspSession {
                 reload_plan = true;
                 continue;
             }
+            let ignored = self.ignore.is_ignored(&self.repo_root, &rel_path);
+            self.pool
+                .sync_markdown_path(&self.repo_root, &rel_path, ignored);
             if self.ignore.is_nested_ignore_path(&rel_path) {
                 ignore_folders.insert(self.ignore.invalidate_on_disk_change(&rel_path));
             }
@@ -284,5 +298,29 @@ impl LspSession {
             self.open_or_update(connection, uri, text, version, EvalMode::Full)?;
         }
         Ok(())
+    }
+
+    pub(super) fn run_trusted_luau_callbacks(&self, rel_path: &str) -> Vec<KibanDiagnostic> {
+        let host_os = current_host_os();
+        let check_ids = active_callback_ids(&self.plan, host_os);
+        (!check_ids.is_empty())
+            .then(|| {
+                let repo_files = vec![rel_path.to_owned()];
+                run_luau_checks(&LuauCheckRequest {
+                    repo_root: &self.repo_root,
+                    plan: &self.plan,
+                    pack_source: &self.pack_source,
+                    check_ids: &check_ids,
+                    repo_files: &repo_files,
+                    budget: Phase2Budget::default(),
+                })
+                .ok()
+            })
+            .flatten()
+            .map_or_else(Vec::new, |all| {
+                all.into_iter()
+                    .filter(|diag| diag.path == rel_path)
+                    .collect()
+            })
     }
 }

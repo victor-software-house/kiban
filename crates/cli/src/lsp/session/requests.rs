@@ -14,8 +14,9 @@ use crate::lsp::{
         METHOD_TRUST_STATUS, METHOD_WORKSPACE_DUPLICATES,
     },
     views::{
-        ViewContext, handle_architecture_overview_request, handle_cluster_compare_request,
-        handle_trust_status_request, handle_workspace_duplicates_request,
+        ViewContext, ViewContextMut, handle_architecture_overview_request,
+        handle_cluster_compare_request, handle_trust_status_request,
+        handle_workspace_duplicates_request,
     },
 };
 
@@ -51,8 +52,12 @@ impl LspSession {
                 handle_cluster_compare_request(&ctx, req)
             }
             METHOD_ARCHITECTURE_OVERVIEW => {
-                let ctx = self.view_context();
-                handle_architecture_overview_request(&ctx, req)
+                let mut ctx = ViewContextMut {
+                    repo_root: &self.repo_root,
+                    plan: &self.plan,
+                    pool: &mut self.pool,
+                };
+                handle_architecture_overview_request(&mut ctx, req)
             }
             METHOD_TRUST_STATUS => {
                 let trust = self.trust_level();

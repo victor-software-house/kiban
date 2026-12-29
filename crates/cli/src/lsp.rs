@@ -30,6 +30,7 @@ use self::{
     },
     session::LspSession,
 };
+use crate::cli::args::LspSessionFlags;
 
 /// Options for one `kiban lsp` server run.
 #[derive(Debug, Default, Clone)]
@@ -40,10 +41,8 @@ pub struct LspOptions {
     pub trust_file: Option<PathBuf>,
     /// Optional cache dir for hashed `--config` files.
     pub cfg_cache_dir: Option<PathBuf>,
-    /// Optional CLI override for debounced cross-file peer refresh delay in ms.
-    pub debounce_ms: Option<u64>,
-    /// Optional CLI override to run peer checks even on syntax-broken buffers.
-    pub skip_peers_on_syntax_error: Option<bool>,
+    /// Shared CLI session behavior flags (debounce, peer errors, external LSP).
+    pub flags: LspSessionFlags,
     /// Optional CLI overrides for nested ignore file walking.
     pub nested_ignore: NestedIgnoreOverride,
     /// Optional CLI overrides for task-queue suppression validation.
