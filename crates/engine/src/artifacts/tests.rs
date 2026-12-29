@@ -188,6 +188,30 @@ fn cargo_json_obeys_ignore_inline_disable_baseline_and_sarif_output() {
     "pkg/main.go",
     8
 )]
+#[case::pyright(
+    CompilerJsonFormat::Pyright,
+    r#"{"generalDiagnostics":[{"file":"app/main.py","severity":"error","message":"Cannot assign str to int","rule":"reportAssignmentType","range":{"start":{"line":4,"character":2},"end":{"line":4,"character":10}}}]}"#,
+    "compiler/pyright/reportAssignmentType",
+    Severity::Error,
+    "app/main.py",
+    5
+)]
+#[case::ruff(
+    CompilerJsonFormat::Ruff,
+    r#"[{"code":"F401","message":"`os` imported but unused","filename":"app/util.py","location":{"row":2,"column":8},"end_location":{"row":2,"column":10}}]"#,
+    "compiler/ruff/F401",
+    Severity::Error,
+    "app/util.py",
+    2
+)]
+#[case::swiftc(
+    CompilerJsonFormat::Swiftc,
+    r#"[{"file":"Sources/App/Main.swift","line":19,"column":5,"severity":"warning","code":"unused_value","message":"immutable value was never used"}]"#,
+    "compiler/swiftc/unused_value",
+    Severity::Warn,
+    "Sources/App/Main.swift",
+    19
+)]
 fn presets_parse_compiler_diagnostics(
     #[case] format: CompilerJsonFormat,
     #[case] payload: &str,

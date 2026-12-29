@@ -1,5 +1,7 @@
-//! Readers for `cargo`, `tsc`, `go`, and `custom` JSON-pointer compiler
-//! diagnostic logs.
+//! Readers for `cargo`, `tsc`, `go`, `pyright`, `ruff`, `swiftc`, and
+//! `custom` compiler JSON diagnostic logs.
+
+mod presets;
 
 use std::{collections::BTreeMap, fs, path::Path};
 
@@ -9,6 +11,8 @@ use kiban_core::{
     plan::{CompilerJsonFormat, CompilerJsonMapping, CompilerJsonSpec, Severity},
 };
 use serde_json::{Map, Value};
+
+use self::presets::{parse_pyright_record, parse_ruff_record, parse_swiftc_record};
 
 /// Reads a compiler JSON file for `spec` under `max_bytes`.
 ///
@@ -67,6 +71,19 @@ pub fn parse_compiler_json_str(
             }
             CompilerJsonFormat::Go => {
                 parse_go_record(repo_root, record, &spec.severity_map, &mut diagnostics);
+            }
+            CompilerJsonFormat::Pyright => {
+                parse_pyright_record(repo_root, record, &spec.severity_map, &mut diagnostics);
+            }
+            CompilerJsonFormat::Ruff => {
+                if let Some(diag) = parse_ruff_record(repo_root, record, &spec.severity_map) {
+                    diagnostics.push(diag);
+                }
+            }
+            CompilerJsonFormat::Swiftc => {
+                if let Some(diag) = parse_swiftc_record(repo_root, record, &spec.severity_map) {
+                    diagnostics.push(diag);
+                }
             }
             CompilerJsonFormat::Custom => {
                 if let Some(mapping) = &spec.mapping
@@ -467,7 +484,7 @@ fn parse_custom_record(
     })
 }
 
-fn resolve_severity(
+pub(super) fn resolve_severity(
     raw: &str,
     severity_map: &BTreeMap<String, Severity>,
     default_fn: fn(&str) -> Option<Severity>,
@@ -542,7 +559,7 @@ fn parse_go_posn(posn: &str) -> Option<(&str, usize, usize)> {
     Some((before_last, last_num.max(1), 1))
 }
 
-fn normalize_diag_path(repo_root: &Path, raw: &str) -> String {
+pub(super) fn normalize_diag_path(repo_root: &Path, raw: &str) -> String {
     let candidate = Path::new(raw);
     let stripped = if candidate.is_absolute() {
         candidate
@@ -566,7 +583,7 @@ fn normalize_diag_path(repo_root: &Path, raw: &str) -> String {
         .to_owned()
 }
 
-fn json_usize(opt: Option<&Value>) -> Option<usize> {
+pub(super) fn json_usize(opt: Option<&Value>) -> Option<usize> {
     opt.and_then(json_usize_val)
 }
 
@@ -578,7 +595,7 @@ fn json_usize_val(val: &Value) -> Option<usize> {
     }
 }
 
-fn json_code_string(val: &Value) -> Option<String> {
+pub(super) fn json_code_string(val: &Value) -> Option<String> {
     match val {
         Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_owned()),
         Value::Number(n) => Some(n.to_string()),

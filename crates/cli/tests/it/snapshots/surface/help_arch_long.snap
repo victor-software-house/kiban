@@ -36,7 +36,8 @@ Options
 │  ┆                       ┆             ┆ KIBAN_LOOKUP_TABLE]                 │
 │  ┆ --compiler-json       ┆ FORMAT:PATH ┆ Offline compiler JSON log           │
 │  ┆                       ┆             ┆ `<format>:<path>` (`cargo`, `tsc`,  │
-│  ┆                       ┆             ┆ or `go`; repeatable) [env:          │
+│  ┆                       ┆             ┆ `go`, `pyright`, `ruff`, or         │
+│  ┆                       ┆             ┆ `swiftc`; repeatable) [env:         │
 │  ┆                       ┆             ┆ KIBAN_COMPILER_JSON]                │
 │  ┆ --on-stale-artifact   ┆ LEVEL       ┆ Override stale-artifact policy      │
 │  ┆                       ┆             ┆ (`ignore`, `warn`, or `error`)      │

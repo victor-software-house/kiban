@@ -450,7 +450,7 @@ pub(super) fn byte_offset_to_position(source: &str, byte_offset: usize) -> Posit
     Position { line, character }
 }
 
-fn span_to_range(source: &str, diag: &KibanDiagnostic) -> Range {
+pub(super) fn span_to_range(source: &str, diag: &KibanDiagnostic) -> Range {
     if diag.span.byte_end > diag.span.byte_start && diag.span.byte_end <= source.len() {
         return Range {
             start: byte_offset_to_position(source, diag.span.byte_start),
@@ -498,7 +498,7 @@ impl IntoEdit for Range {
     }
 }
 
-fn ranges_overlap(a: Range, b: Range) -> bool {
+pub(super) fn ranges_overlap(a: Range, b: Range) -> bool {
     !(a.end < b.start || b.end < a.start)
 }
 

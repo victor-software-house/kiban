@@ -99,7 +99,7 @@ cmd check display_order=6 args_override_self=#false help="Run native rules and c
     flag --lookup-table help="Offline lookup table path or glob for symbols and subtypes (repeatable)" var=#true {
         arg <PATH>… var=#true
     }
-    flag --compiler-json help="Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)" var=#true {
+    flag --compiler-json help="Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, `go`, `pyright`, `ruff`, or `swiftc`; repeatable)" var=#true {
         arg <FORMAT:PATH>… var=#true
     }
     flag --on-stale-artifact help="Override stale-artifact policy (`ignore`, `warn`, or `error`)" {
@@ -546,7 +546,7 @@ cmd arch display_order=21 args_override_self=#false help="Check architecture bou
     flag --lookup-table help="Offline lookup table path or glob for symbols and subtypes (repeatable)" var=#true {
         arg <PATH>… var=#true
     }
-    flag --compiler-json help="Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)" var=#true {
+    flag --compiler-json help="Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, `go`, `pyright`, `ruff`, or `swiftc`; repeatable)" var=#true {
         arg <FORMAT:PATH>… var=#true
     }
     flag --on-stale-artifact help="Override stale-artifact policy (`ignore`, `warn`, or `error`)" {

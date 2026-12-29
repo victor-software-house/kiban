@@ -12,7 +12,7 @@ Configure offline artifact ingestion in `.kiban/init.luau` under `artifacts { ..
 
 - `--scip <path>` and `artifacts.scip` stream `index.scip` files into `kiban-index` without starting a language server.
 - `--lookup-table <path>` and `artifacts.lookup_tables` load compact JSON symbol and subtype lookup tables.
-- `--compiler-json <format>:<path>` and `artifacts.compiler_json` ingest `cargo`, `tsc`, `go`, `custom` JSON diagnostic logs through ignores, inline disables, `.kiban/baseline.toml` (`[diagnostics]`), and `--format sarif`.
+- `--compiler-json <format>:<path>` and `artifacts.compiler_json` ingest `cargo`, `tsc`, `go`, `pyright`, `ruff`, `swiftc`, `custom` JSON diagnostic logs through ignores, inline disables, `.kiban/baseline.toml` (`[diagnostics]`), and `--format sarif`.
 - `--on-stale-artifact`, `--on-missing-artifact`, and `--require-evidence` enforce BLAKE3 hash, mtime, and line-bound freshness checks.
 
 [kiban:skill:artifacts] end of topic v<VERSION>

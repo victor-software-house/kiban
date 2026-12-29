@@ -38,6 +38,9 @@ fn defaults_match_design_contract() {
 #[case::cargo("cargo", CompilerJsonFormat::Cargo)]
 #[case::tsc("tsc", CompilerJsonFormat::Tsc)]
 #[case::go("go", CompilerJsonFormat::Go)]
+#[case::pyright("pyright", CompilerJsonFormat::Pyright)]
+#[case::ruff("ruff", CompilerJsonFormat::Ruff)]
+#[case::swiftc("swiftc", CompilerJsonFormat::Swiftc)]
 #[case::custom("custom", CompilerJsonFormat::Custom)]
 fn compiler_json_format_parses_known_literals(
     #[case] raw: &str,
@@ -71,6 +74,21 @@ fn cli_compiler_json_arg_rejects_invalid_inputs(#[case] raw: &str) {
 )]
 #[case::tsc("tsc:dist/tsc.json", CompilerJsonFormat::Tsc, "dist/tsc.json")]
 #[case::go("go:build/vet.json", CompilerJsonFormat::Go, "build/vet.json")]
+#[case::pyright(
+    "pyright:reports/pyright.json",
+    CompilerJsonFormat::Pyright,
+    "reports/pyright.json"
+)]
+#[case::ruff(
+    "ruff:reports/ruff.json",
+    CompilerJsonFormat::Ruff,
+    "reports/ruff.json"
+)]
+#[case::swiftc(
+    "swiftc:build/swiftc.json",
+    CompilerJsonFormat::Swiftc,
+    "build/swiftc.json"
+)]
 fn cli_compiler_json_arg_parses_presets(
     #[case] raw: &str,
     #[case] expected_fmt: CompilerJsonFormat,

@@ -1,5 +1,6 @@
-//! Lazy `extract-to-file` code actions for `kiban lsp`.
+//! Lazy `extract-to-file` and duplicate-extract code actions for `kiban lsp`.
 
+mod duplicates;
 #[cfg(test)]
 mod tests;
 
@@ -10,12 +11,15 @@ use std::{
 };
 
 use kiban_arch::{ArchConfig, simulate_extract_boundaries};
-use kiban_core::plan::{BoundaryEnforcement, EditPlan, ExtractToFileConfig, Plan};
+use kiban_core::plan::{
+    BoundaryEnforcement, EditPlan, ExtractToFileConfig, OrganizeImportsConfig, Plan,
+};
 use kiban_engine::extract_file::{ExtractFileRequest, decls_in_byte_range, plan_extract_to_file};
 use kiban_index::WorkspaceIndex;
 use kiban_syntax::lang::{Language, LanguageId};
 use lsp_server::{Request, Response};
 
+use self::duplicates::{duplicate_extract_actions, resolve_duplicate_extract_action};
 use super::{
     convert::{
         CodeActionDoc, build_code_actions, edit_plan_to_workspace_edit, position_to_byte_offset,
@@ -48,16 +52,17 @@ pub(super) fn handle_code_action_request(
     };
     let organize_cfg = plan.resolve_imports_config().map_or_default(|c| c.organize);
     let only = params.context.only.as_deref();
-    let wants_extract = file_create_support == ClientFileCreateSupport::Supported
-        && only.is_none_or(|kinds| {
-            kinds.is_empty()
-                || kinds.iter().any(|kind| {
-                    kind == CODE_ACTION_KIND_REFACTOR_EXTRACT
-                        || kind == "refactor"
-                        || kind.starts_with("refactor.extract.")
-                        || kind.is_empty()
-                })
-        });
+    let wants_extract_kind = only.is_none_or(|kinds| {
+        kinds.is_empty()
+            || kinds.iter().any(|kind| {
+                kind == CODE_ACTION_KIND_REFACTOR_EXTRACT
+                    || kind == "refactor"
+                    || kind.starts_with("refactor.extract.")
+                    || kind.is_empty()
+            })
+    });
+    let wants_extract_file =
+        file_create_support == ClientFileCreateSupport::Supported && wants_extract_kind;
     let key = params.text_document.uri.as_str();
     let actions = documents.get(key).map_or_else(Vec::new, |doc| {
         let view = CodeActionDoc {
@@ -67,7 +72,16 @@ pub(super) fn handle_code_action_request(
             diagnostics: &doc.diagnostics,
         };
         let mut list = build_code_actions(repo_root, &view, params.range, only, &organize_cfg);
-        if wants_extract {
+        if wants_extract_kind {
+            list.extend(duplicate_extract_actions(
+                repo_root,
+                &doc.uri,
+                &doc.text,
+                &doc.diagnostics,
+                params.range,
+            ));
+        }
+        if wants_extract_file {
             list.extend(extract_to_file_actions(
                 &doc.uri,
                 &doc.rel_path,
@@ -100,86 +114,123 @@ pub(super) fn handle_code_action_resolve_request(
         }
     };
     let organize_cfg = plan.resolve_imports_config().map_or_default(|c| c.organize);
-    let resolved = match action.resolve_token.clone() {
-        Some(CodeActionResolveToken {
-            ref uri,
+    let resolved = resolve_code_action_dispatch(
+        repo_root,
+        plan,
+        documents,
+        workspace_index,
+        file_create_support,
+        &organize_cfg,
+        action,
+    );
+    match serde_json::to_value(resolved) {
+        Ok(val) => Response::new_ok(req.id, val),
+        Err(err) => Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
+    }
+}
+
+fn collect_open_buffers(documents: &BTreeMap<String, OpenDocument>) -> BTreeMap<String, String> {
+    documents
+        .values()
+        .map(|d| (d.rel_path.clone(), d.text.clone()))
+        .collect()
+}
+
+fn resolve_code_action_dispatch(
+    repo_root: &Path,
+    plan: &Plan,
+    documents: &BTreeMap<String, OpenDocument>,
+    workspace_index: &WorkspaceIndex,
+    file_create_support: ClientFileCreateSupport,
+    organize_cfg: &OrganizeImportsConfig,
+    action: CodeAction,
+) -> CodeAction {
+    let Some(token) = action.resolve_token.clone() else {
+        return action;
+    };
+    let Some(doc) = documents.get(token.uri.as_str()) else {
+        return action;
+    };
+    match token {
+        CodeActionResolveToken {
+            uri: _,
+            expected_content_hash: _,
+            diagnostic_index: Some(_),
+            action_category: Some(ref cat),
+            extract_rel_path: _,
+            extract_symbols: _,
+            extract_target_path: _,
+        } if cat == CODE_ACTION_KIND_REFACTOR_EXTRACT => {
+            let open_buffers = collect_open_buffers(documents);
+            resolve_duplicate_extract_action(
+                repo_root,
+                plan,
+                &open_buffers,
+                &doc.rel_path,
+                &doc.text,
+                &doc.diagnostics,
+                action,
+            )
+        }
+        CodeActionResolveToken {
+            uri: _,
             expected_content_hash: _,
             diagnostic_index: Some(_),
             action_category: _,
             extract_rel_path: _,
             extract_symbols: _,
             extract_target_path: _,
-        }) => documents.get(uri.as_str()).map_or_else(
-            || action.clone(),
-            |doc| {
-                resolve_code_action(
-                    &doc.uri,
-                    &doc.rel_path,
-                    &doc.text,
-                    &doc.diagnostics,
-                    &organize_cfg,
-                    action.clone(),
-                )
-            },
+        } => resolve_code_action(
+            &doc.uri,
+            &doc.rel_path,
+            &doc.text,
+            &doc.diagnostics,
+            organize_cfg,
+            action,
         ),
-        Some(CodeActionResolveToken {
-            ref uri,
+        CodeActionResolveToken {
+            uri: _,
             expected_content_hash: _,
             diagnostic_index: None,
             action_category: Some(ref cat),
             extract_rel_path: _,
             extract_symbols: _,
             extract_target_path: _,
-        }) if cat == CODE_ACTION_KIND_ORGANIZE_IMPORTS => documents.get(uri.as_str()).map_or_else(
-            || action.clone(),
-            |doc| {
-                resolve_code_action(
-                    &doc.uri,
-                    &doc.rel_path,
-                    &doc.text,
-                    &doc.diagnostics,
-                    &organize_cfg,
-                    action.clone(),
-                )
-            },
+        } if cat == CODE_ACTION_KIND_ORGANIZE_IMPORTS => resolve_code_action(
+            &doc.uri,
+            &doc.rel_path,
+            &doc.text,
+            &doc.diagnostics,
+            organize_cfg,
+            action,
         ),
-        Some(CodeActionResolveToken {
-            uri,
+        CodeActionResolveToken {
+            uri: _,
             expected_content_hash,
             diagnostic_index: _,
             action_category: _,
             extract_rel_path: Some(rel_path),
             extract_symbols: Some(symbols),
             extract_target_path: Some(target_path),
-        }) => documents.get(uri.as_str()).map_or_else(
-            || action.clone(),
-            |doc| {
-                let open_buffers: BTreeMap<String, String> = documents
-                    .values()
-                    .map(|d| (d.rel_path.clone(), d.text.clone()))
-                    .collect();
-                resolve_extract_action(
-                    &ExtractResolveInput {
-                        repo_root,
-                        plan,
-                        workspace_index,
-                        open_buffers: &open_buffers,
-                        source: &doc.text,
-                        rel_path: &rel_path,
-                        target_path: &target_path,
-                        expected_content_hash: &expected_content_hash,
-                        file_create_support,
-                    },
-                    &symbols,
-                    action.clone(),
-                )
-            },
-        ),
-        Some(_) | None => action,
-    };
-    match serde_json::to_value(resolved) {
-        Ok(val) => Response::new_ok(req.id, val),
-        Err(err) => Response::new_err(req.id, INTERNAL_ERROR, err.to_string()),
+        } => {
+            let open_buffers = collect_open_buffers(documents);
+            resolve_extract_action(
+                &ExtractResolveInput {
+                    repo_root,
+                    plan,
+                    workspace_index,
+                    open_buffers: &open_buffers,
+                    source: &doc.text,
+                    rel_path: &rel_path,
+                    target_path: &target_path,
+                    expected_content_hash: &expected_content_hash,
+                    file_create_support,
+                },
+                &symbols,
+                action,
+            )
+        }
+        _ => action,
     }
 }
 

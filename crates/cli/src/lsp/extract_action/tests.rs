@@ -1,9 +1,13 @@
 mod fixture;
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, slice};
 
 use indoc::indoc;
-use kiban_core::plan::{EditPlan, ExtractToFileConfig, FileEditPlan, Plan};
+use kiban_core::{
+    diagnostic::{Diagnostic, RelatedLocation, Span},
+    plan::{EditPlan, ExtractToFileConfig, FileEditPlan, Plan, Severity},
+};
+use kiban_duplicates::DUPLICATES_RULE;
 use kiban_index::{IndexConfig, WorkspaceIndex, extract_file_entry};
 use kiban_syntax::{
     Parser,
@@ -14,10 +18,14 @@ use serde_json::json;
 
 use self::fixture::ExtractFixture;
 use super::{
-    ExtractResolveInput, collect_scoped_extract_sources, import_leaf_stem,
-    is_blocked_by_boundaries, rust_parent_mod_candidates, same_lang_family,
+    ExtractResolveInput, collect_scoped_extract_sources,
+    duplicates::{duplicate_extract_actions, resolve_duplicate_extract_action},
+    import_leaf_stem, is_blocked_by_boundaries, rust_parent_mod_candidates, same_lang_family,
 };
-use crate::lsp::proto::ClientFileCreateSupport;
+use crate::lsp::{
+    convert::path_to_uri,
+    proto::{CODE_ACTION_KIND_REFACTOR_EXTRACT, ClientFileCreateSupport, Position, Range},
+};
 
 #[rstest]
 #[case::root_file("src/alpha.rs", &["src/lib.rs", "src/main.rs"])]
@@ -174,4 +182,91 @@ fn scoped_extract_sources_and_boundary_check_use_workspace_index() {
         &mut scoped,
         &edit_plan
     ));
+}
+
+#[test]
+fn duplicate_code_action_resolves_shared_helper_workspace_edit() {
+    let fx = ExtractFixture::new("kiban-dup-extract-action");
+    let src_a = indoc! {r#"
+        export function checkBilling(raw: string) {
+          const trimmed = raw.trim();
+          if (trimmed.length === 0) {
+            logError("billing");
+          }
+        }
+    "#};
+    let src_b = indoc! {r#"
+        export function checkAuth(raw: string) {
+          const cleaned = raw.trim();
+          if (cleaned.length === 0) {
+            logError("auth");
+          }
+        }
+    "#};
+    fx.write("src/billing.ts", src_a);
+    fx.write("src/auth.ts", src_b);
+
+    let start_a = src_a.find("const trimmed").expect("start a");
+    let end_a = src_a.rfind('}').expect("end a");
+    let start_b = src_b.find("const cleaned").expect("start b");
+    let end_b = src_b.rfind('}').expect("end b");
+    let diag = Diagnostic::builder()
+        .rule_id(DUPLICATES_RULE)
+        .path("src/billing.ts")
+        .span(Span {
+            line: 2,
+            column: 3,
+            end_line: 5,
+            end_column: 4,
+            byte_start: start_a,
+            byte_end: end_a,
+        })
+        .severity(Severity::Warn)
+        .message("duplicate code block")
+        .related(vec![RelatedLocation {
+            path: "src/auth.ts".to_owned(),
+            span: Span {
+                line: 2,
+                column: 3,
+                end_line: 5,
+                end_column: 4,
+                byte_start: start_b,
+                byte_end: end_b,
+            },
+            message: "also duplicated here".to_owned(),
+        }])
+        .build();
+    let uri_a = path_to_uri(fx.root(), "src/billing.ts");
+    let req_range = Range {
+        start: Position {
+            line: 1,
+            character: 0,
+        },
+        end: Position {
+            line: 4,
+            character: 5,
+        },
+    };
+    let stubs =
+        duplicate_extract_actions(fx.root(), &uri_a, src_a, slice::from_ref(&diag), req_range);
+    assert_eq!(stubs.len(), 1);
+    assert_eq!(
+        stubs[0].action_category.as_deref(),
+        Some(CODE_ACTION_KIND_REFACTOR_EXTRACT)
+    );
+    assert!(stubs[0].edit.is_none(), "stub stays lazy until resolve");
+
+    let open = BTreeMap::from([("src/billing.ts".to_owned(), src_a.to_owned())]);
+    let resolved = resolve_duplicate_extract_action(
+        fx.root(),
+        &Plan::default(),
+        &open,
+        "src/billing.ts",
+        src_a,
+        &[diag],
+        stubs[0].clone(),
+    );
+    let ws_edit = resolved.edit.expect("resolved workspace edit");
+    let changes = ws_edit.changes.expect("in-place file changes");
+    assert_eq!(changes.len(), 2, "updates both duplicate files");
 }

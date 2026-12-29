@@ -271,7 +271,7 @@ pub(super) fn skill_doc() -> SkillDoc {
                     li {
                         code("--compiler-json <format>:<path>") " and "
                         code("artifacts.compiler_json")
-                        " ingest " code(["cargo", "tsc", "go", "custom"])
+                        " ingest " code(["cargo", "tsc", "go", "pyright", "ruff", "swiftc", "custom"])
                         " JSON diagnostic logs through ignores, inline disables, "
                         code(".kiban/baseline.toml") " (" code("[diagnostics]")
                         "), and " code("--format sarif") "."

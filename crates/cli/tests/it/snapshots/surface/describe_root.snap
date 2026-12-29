@@ -883,7 +883,7 @@ expression: __ctl_rendered
           "value_names": [
             "FORMAT:PATH"
           ],
-          "help": "Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)",
+          "help": "Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, `go`, `pyright`, `ruff`, or `swiftc`; repeatable)",
           "env": "KIBAN_COMPILER_JSON",
           "requirement": "optional",
           "scope": "local",
@@ -1507,7 +1507,7 @@ expression: __ctl_rendered
           "value_names": [
             "FORMAT:PATH"
           ],
-          "help": "Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)",
+          "help": "Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, `go`, `pyright`, `ruff`, or `swiftc`; repeatable)",
           "env": "KIBAN_COMPILER_JSON",
           "requirement": "optional",
           "scope": "local",
@@ -1969,7 +1969,7 @@ expression: __ctl_rendered
             "x-ctl-flag": "--co-change-window"
           },
           "compiler-json": {
-            "description": "Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`; repeatable)",
+            "description": "Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, `go`, `pyright`, `ruff`, or `swiftc`; repeatable)",
             "items": {
               "type": "string"
             },

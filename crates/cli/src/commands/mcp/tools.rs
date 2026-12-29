@@ -1,10 +1,6 @@
-//! Schema definitions and symbolic dispatch for the seven `kiban mcp` tools.
+//! Schema definitions and symbolic dispatch for the ten `kiban mcp` tools.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    result::Result as StdResult,
-};
+use std::{fs, path::Path, result::Result as StdResult};
 
 use anyhow::{Result, anyhow};
 use kiban_arch::{
@@ -16,12 +12,11 @@ use kiban_core::{
     cache::CacheMode,
     pack::CompositePackSource,
     plan::{
-        DynamicGrammarMode, EditPlan, GrammarsCliOverrides, HistoryCliOverrides, Plan,
-        ResolvedTaskRow,
+        ArtifactsCliOverrides, CompilerJsonSpec, DynamicGrammarMode, GrammarsCliOverrides,
+        HistoryCliOverrides, Plan, ResolvedTaskRow,
     },
     trust::{TrustLevel, TrustStore, default_trust_file},
 };
-use kiban_duplicates::refactor::RefactorConfig;
 use kiban_engine::{
     checks::Selector,
     engine::{CheckOptions, run_check},
@@ -29,24 +24,27 @@ use kiban_engine::{
     task_queue::UNKNOWN_TASK_RULE,
 };
 use kiban_index::{IndexConfig, IndexedSymbol, WorkspaceIndex};
+use kiban_lsp_client::ExecutionSurface;
 use kiban_luau::worker::{Phase2Budget, TaskResolverRequest, run_task_queue_resolvers};
 use kiban_map::{
     CacheWarmth, CollisionConfig, MapConfig, MapQuery, PreflightConfig, PreflightQuery,
     build_map_report, find_all_clashes, render_map_text, render_preflight_text, run_preflight,
 };
-use kiban_stm::{
-    RewriteRequest, StmConfig, build_edit_plan_for_file, compile_template, find_matches,
-};
-use kiban_syntax::{Parser, lang::Language};
 use serde::{Serialize, Serializer, ser::SerializeStruct as _};
 use serde_json::{Value, json};
 
-use super::McpConfig;
+use super::{
+    McpConfig,
+    refactor_tools::{
+        open_mcp_lsp_bridge, run_tool_extract_file, run_tool_organize_imports, run_tool_refactor,
+        run_tool_rename,
+    },
+};
 use crate::{
-    cli::formats::render_ai_diagnostics,
+    cli::{LspBridgeArgs, formats::render_ai_diagnostics},
     commands::{
         arch::{ArchCheckOptions, CheckDiffTarget, run_arch_for_check},
-        refactor::{resolve_refactor_config, run_clone_refactor},
+        lsp_bridge::{enrich_arch_report, enrich_check_report},
     },
 };
 
@@ -69,8 +67,20 @@ pub(super) fn dispatch_symbolic_tool(
             run_tool_architecture(repo_root, plan, index, refreshed_files, args)
         }
         "kiban_refactor" => run_tool_refactor(repo_root, plan, index, refreshed_files, args),
+        "kiban_extract_file" => run_tool_extract_file(repo_root, plan, refreshed_files, args),
+        "kiban_organize_imports" => {
+            run_tool_organize_imports(repo_root, plan, index, refreshed_files, args)
+        }
+        "kiban_rename" => run_tool_rename(repo_root, plan, refreshed_files, args),
         _ => Err(anyhow!("unknown tool {name:?}")),
     }
+}
+
+pub(super) fn mcp_workspace_trust(repo_root: &Path) -> TrustLevel {
+    default_trust_file()
+        .as_deref()
+        .map_or_else(TrustStore::new, TrustStore::load)
+        .level_for(repo_root)
 }
 
 fn run_tool_check(
@@ -104,10 +114,7 @@ fn run_tool_check(
     } else {
         FileScope::All
     };
-    let trust = default_trust_file()
-        .as_deref()
-        .map_or_else(TrustStore::new, TrustStore::load)
-        .level_for(repo_root);
+    let trust = mcp_workspace_trust(repo_root);
     let (extra_task_rows, resolver_blocked) = match resolve_mcp_task_rows(repo_root, plan, trust) {
         McpTaskRows::Complete(rows) => (rows, false),
         McpTaskRows::ResolverBlocked => (Vec::new(), true),
@@ -119,12 +126,24 @@ fn run_tool_check(
         },
         ..GrammarsCliOverrides::default()
     };
+    let scip = string_vec_arg(args, "scip");
+    let compiler_json: Vec<CompilerJsonSpec> = string_vec_arg(args, "compiler_json")
+        .iter()
+        .map(|raw| CompilerJsonSpec::parse_cli_arg(raw))
+        .collect::<StdResult<_, _>>()?;
+    let artifacts =
+        (!scip.is_empty() || !compiler_json.is_empty()).then(|| ArtifactsCliOverrides {
+            scip,
+            compiler_json,
+            ..ArtifactsCliOverrides::default()
+        });
     let options = CheckOptions {
         scope,
         cache_mode: CacheMode::Disabled,
         selectors: selectors.clone(),
         extra_task_rows,
         grammars,
+        artifacts_override: artifacts.clone(),
         baseline_from_ref: baseline_from_ref.clone(),
         ..CheckOptions::default()
     };
@@ -142,12 +161,22 @@ fn run_tool_check(
     let arch_opts = ArchCheckOptions {
         diff_target,
         history: HistoryCliOverrides::default(),
-        artifacts_override: None,
+        artifacts_override: artifacts.as_ref(),
         preloaded_artifacts: preloaded_artifacts.as_deref(),
         evidence_policy: EvidencePolicy::FromConfig,
     };
     run_arch_for_check(repo_root, plan, &selectors, &arch_opts, &mut report)?;
     report.loaded_artifacts = preloaded_artifacts;
+
+    let want_lsp = args.get("lsp").and_then(Value::as_bool).unwrap_or(false);
+    if want_lsp && trust == TrustLevel::Trusted {
+        let flags = LspBridgeArgs {
+            lsp: true,
+            deep: false,
+            no_lsp: false,
+        };
+        enrich_check_report(repo_root, plan, flags, &mut report)?;
+    }
 
     let text = render_ai_diagnostics(&report.diagnostics, 3_200);
     let structured = json!({
@@ -505,9 +534,16 @@ fn run_tool_architecture(
     } else {
         EvidencePolicy::FromConfig
     };
-    let report = run_architecture_audit(
+    let mut report = run_architecture_audit(
         repo_root, &entries, &md_paths, &arch_cfg, &mut cache, &diff_ctx, policy,
     )?;
+    let want_lsp = args.get("lsp").and_then(Value::as_bool).unwrap_or(false);
+    if want_lsp
+        && let Some(mut bridge) =
+            open_mcp_lsp_bridge(repo_root, plan, ExecutionSurface::McpSession)?
+    {
+        enrich_arch_report(repo_root, &mut bridge, &mut report, &entries);
+    }
     let text = render_ai_diagnostics(&report.diagnostics, 3_200);
     let structured = json!({
         "refreshed_files": refreshed_files,
@@ -552,133 +588,6 @@ fn collect_caller_hits(
     hits
 }
 
-fn run_tool_refactor_template(
-    repo_root: &Path,
-    plan: &Plan,
-    index: &WorkspaceIndex,
-    refreshed_files: usize,
-    args: &Value,
-    pattern: &str,
-    replace: &str,
-) -> Result<(String, Value)> {
-    let lang_key = args
-        .get("lang")
-        .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("`kiban_refactor` with pattern/replace requires `lang`"))?;
-    let lang =
-        Language::parse_str(lang_key).ok_or_else(|| anyhow!("unknown language {lang_key:?}"))?;
-    let stm_cfg = plan
-        .overrides
-        .get("stm")
-        .map(StmConfig::from_json_override)
-        .transpose()?
-        .unwrap_or_default();
-    let template = compile_template(lang, pattern, &stm_cfg, &[])?;
-    let idx_cfg = IndexConfig::default();
-    let mut parser = Parser::new();
-    parser
-        .set_language(&lang.grammar())
-        .map_err(|err| anyhow!("grammar error: {err}"))?;
-
-    let mut planned_files = Vec::new();
-    for entry in index.entries() {
-        if entry.lang != lang || !template.may_match_entry(entry, &idx_cfg) {
-            continue;
-        }
-        let Ok(source) = fs::read_to_string(repo_root.join(&entry.path)) else {
-            continue;
-        };
-        let Some(tree) = parser.parse(&source, None) else {
-            continue;
-        };
-        let report = find_matches(&template, &tree, &source, &stm_cfg);
-        if report.matches.is_empty() {
-            continue;
-        }
-        let req = RewriteRequest {
-            id: "kiban/mcp/refactor",
-            summary: pattern,
-            lang,
-            file_path: PathBuf::from(&entry.path),
-            replacement_template: replace,
-            transform_luau: None,
-        };
-        let plan_for_file = build_edit_plan_for_file(&req, &source, &report.matches, &stm_cfg)?;
-        planned_files.extend(plan_for_file.files);
-    }
-    let edit_plan = EditPlan {
-        id: "kiban/mcp/refactor".to_owned(),
-        summary: format!(
-            "preview rewrite `{pattern}` across {} file(s)",
-            planned_files.len()
-        ),
-        confidence: 0.95,
-        files: planned_files,
-        evidence: None,
-    };
-    let diff = edit_plan.combined_diff();
-    Ok((
-        diff,
-        json!({
-            "refreshed_files": refreshed_files,
-            "read_only": true,
-            "edit_plan": edit_plan
-        }),
-    ))
-}
-
-fn run_tool_refactor(
-    repo_root: &Path,
-    plan: &Plan,
-    index: &WorkspaceIndex,
-    refreshed_files: usize,
-    args: &Value,
-) -> Result<(String, Value)> {
-    // Syntax template preview mode (strictly read-only; never writes disk).
-    if let (Some(pattern), Some(replace)) = (
-        args.get("pattern").and_then(Value::as_str),
-        args.get("replace").and_then(Value::as_str),
-    ) {
-        return run_tool_refactor_template(
-            repo_root,
-            plan,
-            index,
-            refreshed_files,
-            args,
-            pattern,
-            replace,
-        );
-    }
-
-    let mut rcfg: RefactorConfig = resolve_refactor_config(plan)?;
-    if let Some(mult) = args.get("roi_multiplier").and_then(Value::as_f64) {
-        rcfg.roi_multiplier = mult;
-    }
-    if let Some(cap) = usize_arg(args, "max_total_params") {
-        rcfg.max_total_params = cap;
-    }
-    if let Some(cap) = usize_arg(args, "max_divergence_params") {
-        rcfg.max_divergence_params = cap;
-    }
-    let helper_name = args
-        .get("helper_name")
-        .and_then(Value::as_str)
-        .unwrap_or("extracted_shared_helper");
-
-    let outcome = run_clone_refactor(repo_root, plan, Some(index), helper_name, &rcfg, None)?;
-    let diff = outcome.edit_plan.as_ref().map_or_else(
-        || "no extractable clones found\n".to_owned(),
-        EditPlan::combined_diff,
-    );
-    let structured = json!({
-        "refreshed_files": refreshed_files,
-        "read_only": true,
-        "outcomes": outcome.outcomes,
-        "edit_plan": outcome.edit_plan
-    });
-    Ok((diff, structured))
-}
-
 enum McpTaskRows {
     Complete(Vec<ResolvedTaskRow>),
     ResolverBlocked,
@@ -706,7 +615,7 @@ fn resolve_mcp_task_rows(repo_root: &Path, plan: &Plan, trust: TrustLevel) -> Mc
     }
 }
 
-fn usize_arg(args: &Value, key: &str) -> Option<usize> {
+pub(super) fn usize_arg(args: &Value, key: &str) -> Option<usize> {
     args.get(key)
         .and_then(Value::as_u64)
         .and_then(|v| usize::try_from(v).ok())
@@ -718,7 +627,7 @@ fn split_symbolic_member(raw: &str) -> (Option<&str>, &str) {
         .map_or((None, raw), |(container, member)| (Some(container), member))
 }
 
-fn string_vec_arg(args: &Value, key: &str) -> Vec<String> {
+pub(super) fn string_vec_arg(args: &Value, key: &str) -> Vec<String> {
     args.get(key)
         .and_then(Value::as_array)
         .map_or_default(|arr| {

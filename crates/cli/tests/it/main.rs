@@ -21,6 +21,7 @@ mod lsp_and_ide;
 mod lsp_client_bridge;
 mod luau_workers;
 mod map_and_preflight;
+mod mcp_refactoring_and_compiler;
 mod mise_and_specs;
 mod nested_ignore;
 mod organize_imports;
