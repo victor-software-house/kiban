@@ -266,7 +266,7 @@ pub(super) fn evaluate_line_limits(
                         structure_diag(
                             path,
                             Severity::Warn,
-                            format!("{path}: {actual} {unit} (warns over {warn_lines})"),
+                            format!("{actual} {unit} (warns over {warn_lines})"),
                             None,
                         )
                     }),
@@ -292,7 +292,7 @@ pub(super) fn evaluate_line_limits(
                     path,
                     Severity::Error,
                     format!(
-                        "{path}: {actual} {unit} exceeds allowed limit {limit} ({})",
+                        "{actual} {unit} exceeds allowed limit {limit} ({})",
                         allowed.reason
                     ),
                     None,
@@ -306,13 +306,13 @@ pub(super) fn evaluate_line_limits(
                 None => Some(structure_diag(
                     path,
                     Severity::Error,
-                    format!("{path}: {actual} {unit} exceeds limit {fail_lines}"),
+                    format!("{actual} {unit} exceeds limit {fail_lines}"),
                     Some(scope.split_hint().to_owned()),
                 )),
                 Some(&cap) if actual > cap => Some(structure_diag(
                     path,
                     Severity::Error,
-                    format!("{path}: {actual} {unit} grew past baseline {cap}"),
+                    format!("{actual} {unit} grew past baseline {cap}"),
                     Some(scope.shrink_hint().to_owned()),
                 )),
                 Some(&cap) if cap > actual => Some(structure_diag(
@@ -333,9 +333,7 @@ pub(super) fn evaluate_line_limits(
             out.push(structure_diag(
                 path,
                 Severity::Warn,
-                format!(
-                    "{path}: {actual} {unit} (warns over {warn_lines}, fails over {fail_lines})"
-                ),
+                format!("{actual} {unit} (warns over {warn_lines}, fails over {fail_lines})"),
                 None,
             ));
         }
@@ -416,7 +414,7 @@ fn evaluate_dir_limits_disabled(
                     dir,
                     Severity::Warn,
                     format!(
-                        "{dir}: {actual} source files (warns over {})",
+                        "{actual} source files (warns over {})",
                         config.warn_dir_files
                     ),
                     Some(
@@ -452,7 +450,7 @@ fn evaluate_dir_entry(
                 dir,
                 Severity::Error,
                 format!(
-                    "{dir}: {actual} source files exceeds allowed limit {limit} ({})",
+                    "{actual} source files exceeds allowed limit {limit} ({})",
                     allowed.reason
                 ),
                 None,
@@ -467,7 +465,7 @@ fn evaluate_dir_entry(
                 dir,
                 Severity::Warn,
                 format!(
-                    "{dir}: {actual} source files (warns over {}, fails over {})",
+                    "{actual} source files (warns over {}, fails over {})",
                     config.warn_dir_files, config.max_dir_files
                 ),
                 Some(
@@ -482,7 +480,7 @@ fn evaluate_dir_entry(
                 dir,
                 Severity::Error,
                 format!(
-                    "{dir}: {actual} source files exceeds limit {}",
+                    "{actual} source files exceeds limit {}",
                     config.max_dir_files
                 ),
                 Some(
@@ -493,7 +491,7 @@ fn evaluate_dir_entry(
             Some(&cap) if actual > cap => out.push(structure_diag(
                 dir,
                 Severity::Error,
-                format!("{dir}: {actual} source files grew past baseline {cap}"),
+                format!("{actual} source files grew past baseline {cap}"),
                 None,
             )),
             Some(&cap) if cap > actual => out.push(structure_diag(

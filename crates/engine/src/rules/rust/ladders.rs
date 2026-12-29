@@ -244,7 +244,7 @@ fn check_if_else_literal_chain(
             node,
             IF_ELSE_LITERAL_CHAIN_RULE,
             severity,
-            "Replace if/else-if chain comparing against literals with a match expression",
+            "replace if/else-if chain comparing against literals with a match expression",
             r#"Rewrite literal equality chains as `match x { "a" => ..., "b" => ..., _ => ... }`."#,
             out,
         );
@@ -299,7 +299,7 @@ fn check_no_long_if_else_chain(
             NO_LONG_IF_ELSE_CHAIN_RULE,
             cfg.severity,
             format!(
-                "If/else-if chain has {branches} branches (limit {}); prefer match or helper dispatch",
+                "if/else-if chain has {branches} branches (limit {}); prefer match or helper dispatch",
                 cfg.min_branches
             ),
             "Replace long `if` / `else if` chains with `match`, `Option`/`Result` combinators, or a lookup table.",

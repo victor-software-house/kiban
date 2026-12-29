@@ -51,7 +51,7 @@ Options
 │  ┆ --dry-run                  ┆        ┆ Preview unified diffs without       │
 │  ┆                            ┆        ┆ writing files to disk (default)     │
 │  ┆                            ┆        ┆ [env: KIBAN_DRY_RUN]                │
-│  ┆ --apply                    ┆        ┆ Write generated `EditPlan` changes  │
+│  ┆ --apply                    ┆        ┆ Write generated edit plan changes   │
 │  ┆                            ┆        ┆ atomically to disk [env:            │
 │  ┆                            ┆        ┆ KIBAN_APPLY]                        │
 │  ┆ --min-confidence           ┆ SCORE  ┆ Minimum confidence in `[0.0, 1.0]`  │

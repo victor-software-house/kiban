@@ -8,4 +8,4 @@ src/orphan.rs:1:1: warning [arch/reachability/orphaned-module]: `src/orphan.rs` 
 health: score=82.83 prior_lines=2000
 explain: src/helpers.rs only_tested confidence=100 [base:private_fn(+100)]
 explain: src/helpers.rs truly_dead confidence=100 [base:private_fn(+100)]
-explain: src/orphan.rs src/orphan.rs confidence=70 [base:orphaned_module(+70)]
+explain: src/orphan.rs confidence=70 [base:orphaned_module(+70)]

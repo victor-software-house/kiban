@@ -19,14 +19,14 @@ Commands
 │ trust      ┆ Manage trust for repo LSP callbacks                             │
 │ check-size ┆ Check stripped release binary size against configurable byte    │
 │            ┆ caps                                                            │
-│ map        ┆ Render a token-capped Personalized `PageRank` map and utility   │
+│ map        ┆ Render a token-capped Personalized PageRank map and utility     │
 │            ┆ hotspots                                                        │
 │ preflight  ┆ Run a sub-30 ms pre-write gate for clashes, clones, boundaries, │
 │            ┆ and blast radius                                                │
 │ search     ┆ Search workspace files with concrete-syntax Tree-sitter         │
 │            ┆ templates                                                       │
-│ rewrite    ┆ Rewrite matched syntax templates with safe auto-parens and      │
-│            ┆ `EditPlan`                                                      │
+│ rewrite    ┆ Rewrite matched syntax templates with safe auto-parens and edit │
+│            ┆ plans                                                           │
 │ refactor   ┆ Extract shared helpers from clones or syntax templates          │
 │ arch       ┆ Check architecture boundaries, cycles, containment, and         │
 │            ┆ dependency matrix                                               │

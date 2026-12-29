@@ -1,10 +1,14 @@
 //! Renders shared functions, call sites, and cross-file imports.
 
+mod body;
 mod imports;
 
 use kiban_syntax::lang::Language;
 
-pub(super) use self::imports::{cross_file_import_line, import_insert_offset};
+pub(super) use self::{
+    body::{RenderedBody, leading_line_indent, synthesize_body_source},
+    imports::{cross_file_import_line, import_insert_offset, import_trailing_separator},
+};
 use super::dataflow::{ExitPlan, RustReturnShape};
 
 pub(super) struct WrappedSnippet {
@@ -85,28 +89,41 @@ pub(super) fn render_shared_fn(
     lang: Language,
     name: &str,
     params: &[(String, String)],
-    body_tokens: &[String],
+    body: &RenderedBody,
     exit: &ExitPlan,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
-    let body = body_tokens.join(" ");
     match lang {
-        Language::Rust => render_rust_shared_fn(name, params, &body, exit, return_spec),
+        Language::Rust => render_rust_shared_fn(name, params, body, exit, return_spec),
         Language::TypeScript | Language::Tsx => {
-            render_ts_shared_fn(name, params, &body, return_spec)
+            render_ts_shared_fn(name, params, body, return_spec)
         }
-        Language::Go => render_go_shared_fn(name, params, &body, return_spec),
-        Language::Luau => render_luau_shared_fn(name, params, &body, return_spec),
+        Language::Go => render_go_shared_fn(name, params, body, return_spec),
+        Language::Luau => render_luau_shared_fn(name, params, body, return_spec),
         Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
             String::new()
         }
     }
 }
 
+fn indent_body(body: &RenderedBody, indent: &str) -> String {
+    body.lines
+        .iter()
+        .map(|line| {
+            if line.raw_continuation || line.text.is_empty() {
+                line.text.clone()
+            } else {
+                format!("{indent}{}", line.text)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn render_rust_shared_fn(
     name: &str,
     params: &[(String, String)],
-    body: &str,
+    body: &RenderedBody,
     exit: &ExitPlan,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
@@ -115,6 +132,7 @@ fn render_rust_shared_fn(
         .map(|(p, ty)| format!("{p}: {ty}"))
         .collect::<Vec<_>>()
         .join(", ");
+    let indented = indent_body(body, "    ");
     match return_spec {
         ExtractedReturn::None => {
             let ret = match exit.rust_return {
@@ -130,12 +148,12 @@ fn render_rust_shared_fn(
                 | None => "",
             };
             let header = format!("pub fn {name}({typed_params}){ret} {{");
-            [header, format!("    {body}"), "}".to_owned()].join("\n")
+            [header, indented, "}".to_owned()].join("\n")
         }
         ExtractedReturn::WholeFn { return_annotation } => {
             let ret = return_annotation.map_or_else(String::new, |ty| format!(" -> {ty}"));
             let header = format!("pub fn {name}({typed_params}){ret} {{");
-            [header, format!("    {body}"), "}".to_owned()].join("\n")
+            [header, indented, "}".to_owned()].join("\n")
         }
         ExtractedReturn::SingleLocal {
             canonical_local,
@@ -144,7 +162,7 @@ fn render_rust_shared_fn(
             let header = format!("pub fn {name}({typed_params}) -> {annotation} {{");
             [
                 header,
-                format!("    {body}"),
+                indented,
                 format!("    {canonical_local}"),
                 "}".to_owned(),
             ]
@@ -156,7 +174,7 @@ fn render_rust_shared_fn(
 fn render_ts_shared_fn(
     name: &str,
     params: &[(String, String)],
-    body: &str,
+    body: &RenderedBody,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
     let typed_params = params
@@ -168,15 +186,16 @@ fn render_ts_shared_fn(
         )
         .collect::<Vec<_>>()
         .join(", ");
+    let indented = indent_body(body, "  ");
     match return_spec {
         ExtractedReturn::None => {
             let header = format!("export function {name}({typed_params}) {{");
-            [header, format!("  {body}"), "}".to_owned()].join("\n")
+            [header, indented, "}".to_owned()].join("\n")
         }
         ExtractedReturn::WholeFn { return_annotation } => {
             let ret = return_annotation.map_or_else(String::new, |ty| format!(": {ty}"));
             let header = format!("export function {name}({typed_params}){ret} {{");
-            [header, format!("  {body}"), "}".to_owned()].join("\n")
+            [header, indented, "}".to_owned()].join("\n")
         }
         ExtractedReturn::SingleLocal {
             canonical_local,
@@ -185,7 +204,7 @@ fn render_ts_shared_fn(
             let header = format!("export function {name}({typed_params}) {{");
             [
                 header,
-                format!("  {body}"),
+                indented,
                 format!("  return {canonical_local};"),
                 "}".to_owned(),
             ]
@@ -197,7 +216,7 @@ fn render_ts_shared_fn(
 fn render_go_shared_fn(
     name: &str,
     params: &[(String, String)],
-    body: &str,
+    body: &RenderedBody,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
     let typed_params = params
@@ -205,15 +224,16 @@ fn render_go_shared_fn(
         .map(|(p, ty)| format!("{p} {ty}"))
         .collect::<Vec<_>>()
         .join(", ");
+    let indented = indent_body(body, "\t");
     match return_spec {
         ExtractedReturn::None => {
             let header = format!("func {name}({typed_params}) {{");
-            [header, format!("\t{body}"), "}".to_owned()].join("\n")
+            [header, indented, "}".to_owned()].join("\n")
         }
         ExtractedReturn::WholeFn { return_annotation } => {
             let ret = return_annotation.map_or_else(String::new, |ty| format!(" {ty}"));
             let header = format!("func {name}({typed_params}){ret} {{");
-            [header, format!("\t{body}"), "}".to_owned()].join("\n")
+            [header, indented, "}".to_owned()].join("\n")
         }
         ExtractedReturn::SingleLocal {
             canonical_local,
@@ -222,7 +242,7 @@ fn render_go_shared_fn(
             let header = format!("func {name}({typed_params}) {annotation} {{");
             [
                 header,
-                format!("\t{body}"),
+                indented,
                 format!("\treturn {canonical_local}"),
                 "}".to_owned(),
             ]
@@ -234,7 +254,7 @@ fn render_go_shared_fn(
 fn render_luau_shared_fn(
     name: &str,
     params: &[(String, String)],
-    body: &str,
+    body: &RenderedBody,
     return_spec: &ExtractedReturn<'_>,
 ) -> String {
     let typed_params = params
@@ -243,13 +263,14 @@ fn render_luau_shared_fn(
         .collect::<Vec<_>>()
         .join(", ");
     let header = format!("local function {name}({typed_params})");
+    let indented = indent_body(body, "  ");
     match return_spec {
         ExtractedReturn::SingleLocal {
             canonical_local,
             annotation: _,
         } => [
             header,
-            format!("  {body}"),
+            indented,
             format!("  return {canonical_local}"),
             "end".to_owned(),
         ]
@@ -257,7 +278,7 @@ fn render_luau_shared_fn(
         ExtractedReturn::None
         | ExtractedReturn::WholeFn {
             return_annotation: _,
-        } => [header, format!("  {body}"), "end".to_owned()].join("\n"),
+        } => [header, indented, "end".to_owned()].join("\n"),
     }
 }
 

@@ -119,7 +119,7 @@ fn emit_loop_diag(path: &str, node: Node<'_>, out: &mut Vec<Diagnostic>) {
         path,
         node,
         "rust/no-test-case-loop",
-        "Test iterates over a case table or joins case outputs instead of using rstest",
+        "test iterates over a case table or joins case outputs instead of using rstest",
         "Use #[rstest] with #[case::name(...)] / #[values(...)] or insta::glob! over fixtures.",
         out,
     );

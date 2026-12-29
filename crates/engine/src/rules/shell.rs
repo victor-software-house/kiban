@@ -127,18 +127,22 @@ fn check_adhoc_codesign(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec
     }
 
     if found_adhoc {
-        out.push(Diagnostic { rule_id: "shell/no-adhoc-codesign".to_owned(),
-        path: path.to_owned(),
-        span: node_span(name_node),
-        severity: Severity::Error,
-        message: "Ad-hoc codesign identity '-' is forbidden; use Developer ID signing"
-            .to_owned(),
-        note: Some(
-            "Sign macOS binaries with a Developer ID Application identity and --options runtime."
+        out.push(Diagnostic {
+            rule_id: "shell/no-adhoc-codesign".to_owned(),
+            path: path.to_owned(),
+            span: node_span(name_node),
+            severity: Severity::Error,
+            message: "ad-hoc codesign identity '-' is forbidden; use Developer ID signing"
                 .to_owned(),
-        ),
-        fix: None,
-        related: Vec::new(), rich_message: None, rich_note: None });
+            note: Some(
+                "Sign macOS binaries with a Developer ID Application identity and --options runtime."
+                    .to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
+        });
     }
 }
 
@@ -178,7 +182,7 @@ fn check_inline_mise_env(path: &str, node: Node<'_>, source: &[u8], out: &mut Ve
             path: path.to_owned(),
             span: node_span(node),
             severity: Severity::Error,
-            message: "Inline MISE_ENV assignment inside a mise task script".to_owned(),
+            message: "inline MISE_ENV assignment inside a mise task script".to_owned(),
             note: Some(
                 "Load mise profiles through repository configuration or caller environment."
                     .to_owned(),
@@ -238,7 +242,7 @@ fn push_usage_diag(path: &str, node: Node<'_>, out: &mut Vec<Diagnostic>) {
         path: path.to_owned(),
         span: node_span(node),
         severity: Severity::Error,
-        message: "Manual CLI argument or usage parsing in a mise task script".to_owned(),
+        message: "manual CLI argument or usage parsing in a mise task script".to_owned(),
         note: Some(
             "Declare CLI flags with #USAGE headers and read ${usage_<name>} variables.".to_owned(),
         ),
@@ -272,7 +276,7 @@ fn check_code_heredoc(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<D
             path: path.to_owned(),
             span: node_span(node),
             severity: Severity::Error,
-            message: "Embedded source code heredoc inside a shell script".to_owned(),
+            message: "embedded source code heredoc inside a shell script".to_owned(),
             note: Some(
                 "Move embedded scripts into dedicated files checked in their native language."
                     .to_owned(),
@@ -305,7 +309,7 @@ fn check_embedded_language(path: &str, node: Node<'_>, source: &[u8], out: &mut 
             path: path.to_owned(),
             span: node_span(name_node),
             severity: Severity::Error,
-            message: "Embedded interpreter or inline awk program inside a shell script".to_owned(),
+            message: "embedded interpreter or inline awk program inside a shell script".to_owned(),
             note: Some(
                 "Move inline programs into dedicated script files or use structured CLI tools."
                     .to_owned(),

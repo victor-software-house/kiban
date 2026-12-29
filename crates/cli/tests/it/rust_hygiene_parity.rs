@@ -450,8 +450,8 @@ fn rust_hygiene_configure_paths_and_wrappers() {
     assert_snapshot!(
         render_diagnostics(&report.diagnostics),
         @"
-        src/lib.rs:1:5 [warn] rust/no-super-super: Avoid `super::super::` relative climbs; import from `crate::` instead
-        src/lib.rs:7:13 [warn] rust/max-path-segments: Rust path has 4 segments (max 3); import or alias the parent module or type with `use`
+        src/lib.rs:1:5 [warn] rust/no-super-super: avoid `super::super::` relative climbs; import from `crate::` instead
+        src/lib.rs:7:13 [warn] rust/max-path-segments: path has 4 segments (max 3); import or alias the parent module or type with `use`
         "
     );
 }
@@ -530,7 +530,7 @@ fn rust_hygiene_configure_ladders_and_projection() {
     assert_snapshot!(
         render_diagnostics(&report.diagnostics),
         @"
-        src/lib.rs:3:5 [error] rust/no-long-if-else-chain: If/else-if chain has 4 branches (limit 4); prefer match or helper dispatch
+        src/lib.rs:3:5 [error] rust/no-long-if-else-chain: if/else-if chain has 4 branches (limit 4); prefer match or helper dispatch
         src/lib.rs:7:5 [error] rust/no-collection-push-ladder: 3 consecutive push/insert calls on one collection (limit 3); build declaratively with from([...]), vec![...], or extend([...])
         "
     );

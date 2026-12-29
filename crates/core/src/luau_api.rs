@@ -710,7 +710,7 @@ pub fn render_std_luau_defs() -> String {
         out.push('\n');
         let _ = writeln!(out, "export type {} = {{", table.name);
         for field in table.fields {
-            let _ = writeln!(out, "\t{}: {},", field.name, field.annotation);
+            let _ = writeln!(out, "  {}: {},", field.name, field.annotation);
         }
         out.push_str("}\n");
     }

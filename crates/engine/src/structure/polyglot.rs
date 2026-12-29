@@ -248,21 +248,21 @@ fn check_metric(
             out.push(polyglot_diag(
                 target,
                 Severity::Error,
-                format!("{target}: {actual} {unit} exceeds limit {limit}"),
+                format!("{actual} {unit} exceeds limit {limit}"),
             ));
         }
         (Some(w), Some(limit)) if w > 0 && limit > 0 && actual > w => {
             out.push(polyglot_diag(
                 target,
                 Severity::Warn,
-                format!("{target}: {actual} {unit} (warns over {w}, fails over {limit})"),
+                format!("{actual} {unit} (warns over {w}, fails over {limit})"),
             ));
         }
         (Some(w), _) if w > 0 && actual > w => {
             out.push(polyglot_diag(
                 target,
                 Severity::Warn,
-                format!("{target}: {actual} {unit} (warns over {w})"),
+                format!("{actual} {unit} (warns over {w})"),
             ));
         }
         _ => {}

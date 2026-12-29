@@ -19,7 +19,11 @@ pub struct RefactorArgs {
     #[arg(long)]
     pub dry_run: bool,
     /// Write generated `EditPlan` changes atomically to disk.
-    #[arg(long, conflicts_with = "dry_run")]
+    #[arg(
+        long,
+        conflicts_with = "dry_run",
+        help = "Write generated edit plan changes atomically to disk"
+    )]
     pub apply: bool,
     /// Name for the extracted shared helper function.
     #[arg(long, value_name = "NAME")]
@@ -112,7 +116,11 @@ pub struct ExtractFileArgs {
     #[arg(long)]
     pub dry_run: bool,
     /// Write generated `EditPlan` changes atomically to disk.
-    #[arg(long, conflicts_with = "dry_run")]
+    #[arg(
+        long,
+        conflicts_with = "dry_run",
+        help = "Write generated edit plan changes atomically to disk"
+    )]
     pub apply: bool,
     /// Minimum confidence in `[0.0, 1.0]` required before `--apply` writes.
     #[arg(long, value_name = "SCORE")]

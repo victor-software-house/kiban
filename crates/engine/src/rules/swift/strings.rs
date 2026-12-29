@@ -22,7 +22,7 @@ pub(super) fn check_long_embedded_text(
             path,
             node,
             "swift/long-embedded-text",
-            &format!("Embedded Swift string literal exceeds {max_lines} lines"),
+            &format!("embedded Swift string literal exceeds {max_lines} lines"),
             "Move long configs, templates, and fixtures into dedicated resource files.",
             out,
         );
@@ -51,7 +51,7 @@ pub(super) fn check_no_escaped_quote(
         path: path.to_owned(),
         span,
         severity: Severity::Error,
-        message: "Double-quoted Swift string escapes quotes instead of using a raw string"
+        message: "double-quoted Swift string escapes quotes instead of using a raw string"
             .to_owned(),
         note: Some(r##"Use an extended string literal such as #"{"key": "value"}"#."##.to_owned()),
         fix: Some(text_edit_for_span(span, replacement)),
@@ -79,7 +79,7 @@ pub(super) fn check_no_escaped_newline_literal(
             path,
             node,
             "swift/no-escaped-newline",
-            "Multiline Swift string avoids a multiline literal with escaped \\n",
+            "multiline Swift string avoids a multiline literal with escaped \\n",
             r#"Write multiline text with Swift indented `"""..."""` literals or resource files."#,
             out,
         );
@@ -97,7 +97,7 @@ pub(super) fn check_no_escaped_newline_call(
             path,
             node,
             "swift/no-escaped-newline",
-            "String(repeating: \"\\n\", count: N) avoids a multiline literal",
+            r#"avoid `String(repeating: "\n", count: N)`; use a multiline literal"#,
             r#"Write multiline text with Swift indented `"""..."""` literals."#,
             out,
         );
@@ -124,7 +124,7 @@ pub(super) fn check_no_escaped_newline_call(
             path,
             node,
             "swift/no-escaped-newline",
-            "Consecutive literal newline appends avoid a multiline Swift literal",
+            "consecutive literal newline appends avoid a multiline Swift literal",
             r#"Combine consecutive literal appends into a Swift `"""..."""` literal."#,
             out,
         );
@@ -165,7 +165,7 @@ pub(super) fn check_no_literal_line_join(
             path,
             node,
             "swift/no-literal-line-join",
-            r#"String literal assembled with .joined() instead of a plain literal or """...""""#,
+            r#"string literal assembled with .joined() instead of a plain literal or """...""""#,
             r#"Write literal text as one string or a Swift `"""..."""` multiline literal."#,
             out,
         );

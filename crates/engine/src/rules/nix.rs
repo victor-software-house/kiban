@@ -144,7 +144,7 @@ impl NixRules {
                     path,
                     node,
                     "nix/no-lookup-path",
-                    "Avoid `<...>` lookup paths in Nix expressions",
+                    "avoid `<...>` lookup paths in Nix expressions",
                     "Use pinned flake inputs instead of `$NIX_PATH` lookup paths.",
                     out,
                 );
@@ -157,7 +157,7 @@ impl NixRules {
                     path,
                     node,
                     "nix/no-rec",
-                    "Avoid recursive attribute sets (`rec { ... }`) in Nix",
+                    "avoid recursive attribute sets (`rec { ... }`) in Nix",
                     "Use `let ... in { ... }` or a `finalAttrs:` function instead of `rec`.",
                     out,
                 );
@@ -167,7 +167,7 @@ impl NixRules {
                     path,
                     node,
                     "nix/no-unquoted-url",
-                    "Quote URLs in Nix expressions instead of using bare URIs",
+                    "quote URLs in Nix expressions instead of using bare URIs",
                     r#"Wrap URLs in double quotes, for example `"https://example.com"`."#,
                     out,
                 );
@@ -177,7 +177,7 @@ impl NixRules {
                     path,
                     node,
                     "nix/no-with",
-                    "Avoid `with` scopes in Nix expressions",
+                    "avoid `with` scopes in Nix expressions",
                     "Reference `pkgs.<attr>` directly or use `builtins.attrValues { inherit (pkgs) ...; }`.",
                     out,
                 );
@@ -220,7 +220,7 @@ fn check_no_escaped_quote(path: &str, node: Node<'_>, source: &[u8], out: &mut V
         path: path.to_owned(),
         span,
         severity: Severity::Error,
-        message: "Double-quoted Nix string escapes quotes instead of using an indented string"
+        message: "double-quoted Nix string escapes quotes instead of using an indented string"
             .to_owned(),
         note: Some(
             "Use a Nix ''...'' indented string literal instead of escaping quotes.".to_owned(),
@@ -369,7 +369,7 @@ fn push_inline_shell_diag(path: &str, node: Node<'_>, out: &mut Vec<Diagnostic>)
         path: path.to_owned(),
         span: node_span(node),
         severity: Severity::Error,
-        message: "Multi-line shell script embedded inside a Nix expression".to_owned(),
+        message: "multi-line shell script embedded inside a Nix expression".to_owned(),
         note: Some(
             "Move the script to a standalone .sh file loaded with builtins.readFile.".to_owned(),
         ),
@@ -390,7 +390,7 @@ fn check_no_parent_path(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec
             path: path.to_owned(),
             span: node_span(node),
             severity: Severity::Error,
-            message: "Nix path climbs a parent directory with ..".to_owned(),
+            message: "path climbs a parent directory with ..".to_owned(),
             note: Some("Anchor paths from repoRoot = ./. in flake.nix instead of ../.".to_owned()),
             fix: None,
             related: Vec::new(),

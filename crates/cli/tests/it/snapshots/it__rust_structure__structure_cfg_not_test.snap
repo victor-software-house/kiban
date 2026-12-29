@@ -2,5 +2,5 @@
 source: crates/cli/tests/it/rust_structure.rs
 expression: render_diagnostics(&prod_fail.diagnostics)
 ---
-src/config.rs:1:1 [warn] rust/structure: src/config.rs: 600 lines (warns over 500, fails over 800)
-src/prod.rs:1:1 [error] rust/structure: src/prod.rs: 903 lines exceeds limit 800
+src/config.rs:1:1 [warn] rust/structure: 600 lines (warns over 500, fails over 800)
+src/prod.rs:1:1 [error] rust/structure: 903 lines exceeds limit 800

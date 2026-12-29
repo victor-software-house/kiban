@@ -129,6 +129,7 @@ fn whole_function_rust_clones_extract_with_renamed_params_and_loop_continue() {
 
     let expected_invoicing = indoc! {"
         use crate::billing::extracted_shared_helper;
+
         pub fn price_invoice(rows: &[(i64, i64)], tax_bps: i64, coupon: i64) -> i64 {
             extracted_shared_helper(rows, tax_bps, coupon)
         }
@@ -137,17 +138,7 @@ fn whole_function_rust_clones_extract_with_renamed_params_and_loop_continue() {
         invoicing_updated, expected_invoicing,
         "invoicing file must import and delegate cleanly"
     );
-    let expected_billing_prefix = indoc! {"
-        pub fn price_order(items: &[(i64, i64)], rate: i64, discount: i64) -> i64 {
-            extracted_shared_helper(items, rate, discount)
-        }
-
-        pub fn extracted_shared_helper(items: &[(i64, i64)], rate: i64, discount: i64) -> i64 {
-    "};
-    assert!(
-        billing_updated.starts_with(expected_billing_prefix),
-        "billing file must delegate and declare typed helper: {billing_updated}"
-    );
+    insta::assert_snapshot!("whole_fn_rust_extracted_billing", billing_updated);
 }
 
 #[test]
@@ -210,6 +201,7 @@ fn whole_function_typescript_clones_forward_return_value() {
     assert_parses_cleanly(Language::TypeScript, &billing_updated);
     let expected_invoicing = indoc! {r#"
         import { computePrice } from "./billing";
+
         export function priceInvoice(rows: number[], tax: number): number {
           return computePrice(rows, tax);
         }

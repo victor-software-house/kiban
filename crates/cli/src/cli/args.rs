@@ -69,6 +69,7 @@ pub enum Command {
     /// Check stripped release binary size against configurable byte caps.
     CheckSize(CheckSizeArgs),
     /// Render a token-capped Personalized `PageRank` map and utility hotspots.
+    #[command(about = "Render a token-capped Personalized PageRank map and utility hotspots")]
     Map(MapArgs),
     /// Run a sub-30 ms pre-write gate for clashes, clones, boundaries, and
     /// blast radius.
@@ -76,6 +77,7 @@ pub enum Command {
     /// Search workspace files with concrete-syntax Tree-sitter templates.
     Search(SearchArgs),
     /// Rewrite matched syntax templates with safe auto-parens and `EditPlan`.
+    #[command(about = "Rewrite matched syntax templates with safe auto-parens and edit plans")]
     Rewrite(RewriteArgs),
     /// Extract shared helpers from clones or syntax templates.
     Refactor(RefactorArgs),
@@ -513,7 +515,11 @@ pub struct MapArgs {
     #[arg(long, value_name = "N")]
     pub tokens: Option<usize>,
     /// Focused file paths boosted in Personalized `PageRank`.
-    #[arg(long, value_name = "PATH")]
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Focused file paths boosted in Personalized PageRank"
+    )]
     pub focus: Vec<String>,
     /// Symbol names boosted in graph edge weighting.
     #[arg(long, value_name = "SYMBOL")]

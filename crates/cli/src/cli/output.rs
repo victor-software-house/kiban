@@ -382,14 +382,24 @@ fn present_arch(outcome: &ArchOutcome) -> Document {
                 .iter()
                 .map(|s| format!("{}({:+})", s.label, s.delta))
                 .collect();
-            let _ = writeln!(
-                text,
-                "explain: {} {} confidence={} [{}]",
-                finding.path,
-                finding.symbol,
-                finding.confidence,
-                steps.join(" ")
-            );
+            if finding.symbol == finding.path {
+                let _ = writeln!(
+                    text,
+                    "explain: {} confidence={} [{}]",
+                    finding.path,
+                    finding.confidence,
+                    steps.join(" ")
+                );
+            } else {
+                let _ = writeln!(
+                    text,
+                    "explain: {} {} confidence={} [{}]",
+                    finding.path,
+                    finding.symbol,
+                    finding.confidence,
+                    steps.join(" ")
+                );
+            }
         }
     }
     if text.is_empty() {

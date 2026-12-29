@@ -7,6 +7,8 @@ use kiban_syntax::{Node, lang::Language};
 pub(super) struct TokenLeaf {
     pub(super) node_name: String,
     pub(super) text: String,
+    pub(super) byte_start: usize,
+    pub(super) byte_end: usize,
 }
 
 pub(super) fn collect_range_leaves(
@@ -21,7 +23,11 @@ pub(super) fn collect_range_leaves(
         let node = cursor.node();
         let atomic_literal = matches!(
             node.kind(),
-            "string_literal" | "raw_string_literal" | "string" | "interpreted_string_literal"
+            "string_literal"
+                | "raw_string_literal"
+                | "string"
+                | "template_string"
+                | "interpreted_string_literal"
         );
         if (node.child_count() == 0 || atomic_literal)
             && !node.is_extra()
@@ -34,6 +40,8 @@ pub(super) fn collect_range_leaves(
             leaves.push(TokenLeaf {
                 node_name: node.kind().to_owned(),
                 text: text.to_owned(),
+                byte_start: node.start_byte().saturating_sub(range_start),
+                byte_end: node.end_byte().saturating_sub(range_start),
             });
             if atomic_literal {
                 while !cursor.goto_next_sibling() {
