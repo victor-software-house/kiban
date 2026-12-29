@@ -81,6 +81,11 @@ use super::{decode_prepared_rename, decode_workspace_edits, extract_type_from_ho
     var total int64
     ```
 "}, "int64")]
+#[case::go_untyped_const(indoc! {"
+    ```go
+    const limit untyped int = 5
+    ```
+"}, "")]
 #[case::py_variable(indoc! {"
     ```python
     (variable) amount: float

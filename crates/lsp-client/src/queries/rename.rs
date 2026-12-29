@@ -246,6 +246,11 @@ fn is_non_value_declaration(line: &str) -> bool {
         "async fn ",
         "unsafe fn ",
         "const fn ",
+        "const ",
+        "static ",
+        "let ",
+        "var ",
+        "field ",
         "struct ",
         "enum ",
         "trait ",
@@ -274,9 +279,8 @@ fn extract_declaration_annotation(line: &str) -> Option<String> {
         && let Some((_, ty_part)) = go_rest.trim().split_once(char::is_whitespace)
     {
         let ty = strip_top_level_initializer(ty_part).trim();
-        if !ty.is_empty() {
-            return Some(ty.to_owned());
-        }
+        return (!ty.is_empty() && !ty.starts_with("untyped ") && ty != "untyped")
+            .then(|| ty.to_owned());
     }
     if let Some((lhs, rhs)) = split_top_level_colon(cleaned) {
         let lhs_trim = strip_rust_visibility(lhs.trim());

@@ -30,6 +30,7 @@ use self::{
 use super::{
     config::RefactorConfig,
     dataflow::{ExitPlan, OutputPresence, synthesize_exits},
+    mutation::is_mutated_in_code,
     oracle::{TypeOracle, query_shared_oracle_annotation},
     render::{
         RenderedBody, leading_line_indent, supports_helper_synthesis, synthesize_body_source,
@@ -381,7 +382,21 @@ fn anti_unify_leaves(
             })
             .clone();
         if param_name != first_tok.text {
-            replacements.push((first_tok.byte_start, first_tok.byte_end, param_name));
+            let is_word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+            let bytes = canonical_slice.as_bytes();
+            let before = first_tok
+                .byte_start
+                .checked_sub(1)
+                .and_then(|idx| bytes.get(idx))
+                .is_some_and(is_word);
+            let after = bytes.get(first_tok.byte_end).is_some_and(is_word);
+            let lead = if before { " " } else { "" };
+            let trail = if after { " " } else { "" };
+            replacements.push((
+                first_tok.byte_start,
+                first_tok.byte_end,
+                format!("{lead}{param_name}{trail}"),
+            ));
         }
     }
 
@@ -433,19 +448,42 @@ fn resolve_divergence_leaf(
     pos: usize,
     oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<String, Box<RefactorOutcome>> {
-    if !leaf_streams
+    let all_param = leaf_streams
         .iter()
-        .all(|stream| is_parameterizable_at(stream, pos))
-    {
-        return Err(reject(
-            NotApplicableReason::IncompatibleStructure,
-            format!(
-                "incompatible syntax token {:?} at leaf position {pos}",
-                first_tok.text
-            ),
-            0,
-            0,
-        ));
+        .all(|stream| is_parameterizable_at(stream, pos));
+    let mutated_divergent = sites.iter().zip(leaf_streams).any(|(site, stream)| {
+        stream.get(pos).is_some_and(|tok| {
+            tok.node_name == "identifier"
+                && site
+                    .source
+                    .get(site.byte_range())
+                    .is_some_and(|slice| is_mutated_in_code(lang, &tok.text, slice))
+        })
+    });
+    match (all_param, mutated_divergent) {
+        (false, _) => {
+            return Err(reject(
+                NotApplicableReason::IncompatibleStructure,
+                format!(
+                    "incompatible syntax token {:?} at leaf position {pos}",
+                    first_tok.text
+                ),
+                0,
+                0,
+            ));
+        }
+        (true, true) => {
+            return Err(reject(
+                NotApplicableReason::IncompatibleStructure,
+                format!(
+                    "divergent identifier {:?} is mutated and cannot be passed by value",
+                    first_tok.text
+                ),
+                0,
+                0,
+            ));
+        }
+        (true, false) => {}
     }
     infer_divergence_annotation(lang, leaf_streams, pos)
         .or_else(|| {

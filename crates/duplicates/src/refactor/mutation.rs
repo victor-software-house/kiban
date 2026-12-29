@@ -227,35 +227,173 @@ fn classify_rust_node(node: Node<'_>, bytes: &[u8], var_name: &str) -> MutationS
                 MutationShape::ReadOnly
             }
         }
+        "macro_invocation" => classify_rust_macro_invocation(node, bytes, var_name),
         _ => MutationShape::ReadOnly,
     }
 }
 
+fn classify_rust_macro_invocation(node: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
+    let mut walk = node.walk();
+    let Some(tt) = node
+        .named_children(&mut walk)
+        .find(|child| child.kind() == "token_tree")
+    else {
+        return MutationShape::ReadOnly;
+    };
+    let macro_leaf = node
+        .child_by_field_name("macro")
+        .and_then(|m| m.utf8_text(bytes).ok())
+        .and_then(|text| text.rsplit("::").next())
+        .map(str::trim);
+    let first_arg = if matches!(macro_leaf, Some("write" | "writeln")) {
+        classify_rust_write_macro_first_arg(tt, bytes, var_name)
+    } else {
+        MutationShape::ReadOnly
+    };
+    first_arg.max(classify_rust_token_tree(tt, bytes, var_name))
+}
+
+fn classify_rust_write_macro_first_arg(
+    tt: Node<'_>,
+    bytes: &[u8],
+    var_name: &str,
+) -> MutationShape {
+    let mut walk = tt.walk();
+    let args: Vec<Node<'_>> = tt
+        .children(&mut walk)
+        .skip(1)
+        .take_while(|child| {
+            !child
+                .utf8_text(bytes)
+                .is_ok_and(|t| matches!(t.trim(), "," | ")" | "]" | "}"))
+        })
+        .collect();
+    match args.as_slice() {
+        [amp, mut_kw, target, rest @ ..]
+            if amp.utf8_text(bytes).is_ok_and(|t| t.trim() == "&")
+                && mut_kw.kind() == "mutable_specifier"
+                && ident_matches(*target, bytes, var_name) =>
+        {
+            if rest.first().is_some_and(|tok| {
+                tok.utf8_text(bytes)
+                    .is_ok_and(|t| matches!(t.trim(), "." | "["))
+            }) {
+                MutationShape::MethodOrIndex
+            } else {
+                MutationShape::MutRefBorrow
+            }
+        }
+        [target, ..] if ident_matches(*target, bytes, var_name) => MutationShape::MethodOrIndex,
+        _ => MutationShape::ReadOnly,
+    }
+}
+
+fn classify_rust_token_tree(tt: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
+    let mut walk = tt.walk();
+    let children: Vec<Node<'_>> = tt.children(&mut walk).collect();
+    let mut best = MutationShape::ReadOnly;
+    for (idx, child) in children.iter().enumerate() {
+        if child.kind() == "token_tree" {
+            best = best.max(classify_rust_token_tree(*child, bytes, var_name));
+            continue;
+        }
+        if child.utf8_text(bytes).is_ok_and(|t| t.trim() == "&")
+            && children
+                .get(idx + 1)
+                .is_some_and(|n| n.kind() == "mutable_specifier")
+            && children
+                .get(idx + 2)
+                .is_some_and(|n| ident_matches(*n, bytes, var_name))
+        {
+            let shape = if children.get(idx + 3).is_some_and(|n| {
+                n.utf8_text(bytes)
+                    .is_ok_and(|t| matches!(t.trim(), "." | "["))
+            }) {
+                MutationShape::MethodOrIndex
+            } else {
+                MutationShape::MutRefBorrow
+            };
+            best = best.max(shape);
+        }
+        let prev_is_member = idx
+            .checked_sub(1)
+            .and_then(|p| children.get(p))
+            .is_some_and(|n| {
+                n.utf8_text(bytes)
+                    .is_ok_and(|t| matches!(t.trim(), "." | "::"))
+            });
+        if !prev_is_member
+            && ident_matches(*child, bytes, var_name)
+            && children.get(idx + 1).is_some_and(|n| {
+                n.utf8_text(bytes).is_ok_and(|t| {
+                    matches!(
+                        t.trim(),
+                        "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>="
+                    )
+                })
+            })
+        {
+            return MutationShape::DirectAssign;
+        }
+    }
+    best
+}
+
 fn classify_go_node(node: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
     match node.kind() {
-        "assignment_statement"
-            if node
-                .child_by_field_name("left")
-                .is_some_and(|left| go_expr_list_assigns_ident(left, bytes, var_name)) =>
-        {
-            MutationShape::DirectAssign
-        }
-        "range_clause"
-            if go_range_uses_plain_assign(node, bytes)
-                && node
-                    .child_by_field_name("left")
-                    .is_some_and(|left| go_expr_list_assigns_ident(left, bytes, var_name)) =>
-        {
-            MutationShape::DirectAssign
-        }
-        "inc_statement" | "dec_statement"
-            if node
-                .named_child(0)
-                .is_some_and(|op| ident_matches(op, bytes, var_name)) =>
-        {
-            MutationShape::DirectAssign
+        "assignment_statement" => node
+            .child_by_field_name("left")
+            .map_or(MutationShape::ReadOnly, |left| {
+                classify_go_lhs_list(left, bytes, var_name)
+            }),
+        "range_clause" if go_range_uses_plain_assign(node, bytes) => node
+            .child_by_field_name("left")
+            .map_or(MutationShape::ReadOnly, |left| {
+                classify_go_lhs_list(left, bytes, var_name)
+            }),
+        "inc_statement" | "dec_statement" => {
+            node.named_child(0).map_or(MutationShape::ReadOnly, |op| {
+                classify_go_lhs_expr(op, bytes, var_name)
+            })
         }
         _ => MutationShape::ReadOnly,
+    }
+}
+
+fn classify_go_lhs_list(left: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
+    let direct = classify_go_lhs_expr(left, bytes, var_name);
+    let mut walk = left.walk();
+    left.named_children(&mut walk)
+        .map(|child| classify_go_lhs_expr(child, bytes, var_name))
+        .fold(direct, Ord::max)
+}
+
+fn classify_go_lhs_expr(expr: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
+    if ident_matches(expr, bytes, var_name) {
+        MutationShape::DirectAssign
+    } else if go_place_root_ident(expr, bytes) == Some(var_name) {
+        MutationShape::MethodOrIndex
+    } else {
+        MutationShape::ReadOnly
+    }
+}
+
+fn go_place_root_ident<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
+    let mut cur = node;
+    let mut unwrapped = false;
+    loop {
+        match cur.kind() {
+            "selector_expression" | "index_expression" | "unary_expression" => {
+                unwrapped = true;
+                cur = cur.child_by_field_name("operand")?;
+            }
+            "parenthesized_expression" => {
+                unwrapped = true;
+                cur = cur.named_child(0)?;
+            }
+            "identifier" if unwrapped => return cur.utf8_text(bytes).ok().map(str::trim),
+            _ => return None,
+        }
     }
 }
 
@@ -305,8 +443,7 @@ fn rust_lhs_rebinds_ident(node: Node<'_>, bytes: &[u8], var_name: &str) -> bool 
     match node.kind() {
         "identifier" | "shorthand_field_identifier" => node
             .utf8_text(bytes)
-            .ok()
-            .is_some_and(|text| text.trim() == var_name),
+            .is_ok_and(|text| text.trim() == var_name),
         "parenthesized_expression" | "tuple_expression" | "slice_pattern" | "tuple_pattern" => {
             let mut walk = node.walk();
             node.named_children(&mut walk)
@@ -357,15 +494,6 @@ pub(super) fn has_mutable_specifier(node: Node<'_>) -> bool {
         .any(|child| child.kind() == "mutable_specifier")
 }
 
-fn go_expr_list_assigns_ident(left: Node<'_>, bytes: &[u8], var_name: &str) -> bool {
-    if ident_matches(left, bytes, var_name) {
-        return true;
-    }
-    let mut walk = left.walk();
-    left.named_children(&mut walk)
-        .any(|child| ident_matches(child, bytes, var_name))
-}
-
 fn go_range_uses_plain_assign(range_node: Node<'_>, bytes: &[u8]) -> bool {
     let mut walk = range_node.walk();
     range_node
@@ -377,8 +505,7 @@ fn ts_lhs_assigns_ident(node: Node<'_>, bytes: &[u8], var_name: &str) -> bool {
     match node.kind() {
         "identifier" | "shorthand_property_identifier_pattern" => node
             .utf8_text(bytes)
-            .ok()
-            .is_some_and(|text| text.trim() == var_name),
+            .is_ok_and(|text| text.trim() == var_name),
         "parenthesized_expression" | "array_pattern" | "object_pattern" | "rest_pattern" => {
             let mut walk = node.walk();
             node.named_children(&mut walk)
@@ -398,8 +525,7 @@ fn ident_matches(node: Node<'_>, bytes: &[u8], var_name: &str) -> bool {
     node.kind() == "identifier"
         && node
             .utf8_text(bytes)
-            .ok()
-            .is_some_and(|text| text.trim() == var_name)
+            .is_ok_and(|text| text.trim() == var_name)
 }
 
 fn is_rust_value_ident(node: Node<'_>) -> bool {
