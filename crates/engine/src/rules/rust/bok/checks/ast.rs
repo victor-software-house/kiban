@@ -262,12 +262,11 @@ pub(super) fn is_const_ident(ident: &str) -> bool {
 pub(super) fn is_runtime_static_ident(arg: Node<'_>, ident: &str, source: &[u8]) -> bool {
     let mut cur = arg.parent();
     while let Some(scope) = cur {
-        let is_value_scope = matches!(scope.kind(), "source_file" | "block")
-            || (scope.kind() == "declaration_list"
-                && scope
-                    .parent()
-                    .is_some_and(|parent| parent.kind() == "mod_item"));
-        if is_value_scope {
+        let is_mod_scope = scope.kind() == "declaration_list"
+            && scope
+                .parent()
+                .is_some_and(|parent| parent.kind() == "mod_item");
+        if is_mod_scope || matches!(scope.kind(), "source_file" | "block") {
             let mut cursor = scope.walk();
             for item in scope.named_children(&mut cursor) {
                 let declares_ident = matches!(item.kind(), "static_item" | "const_item")
@@ -281,10 +280,24 @@ pub(super) fn is_runtime_static_ident(arg: Node<'_>, ident: &str, source: &[u8])
                         && static_item_is_runtime_wrapper(item, source);
                 }
             }
+            if is_mod_scope && !module_imports_parent_ident(scope, ident, source) {
+                return false;
+            }
         }
         cur = scope.parent();
     }
     false
+}
+
+fn module_imports_parent_ident(scope: Node<'_>, ident: &str, source: &[u8]) -> bool {
+    let mut cursor = scope.walk();
+    scope
+        .named_children(&mut cursor)
+        .filter(|item| item.kind() == "use_declaration")
+        .filter_map(|item| item.child_by_field_name("argument"))
+        .filter_map(|arg| arg.utf8_text(source).ok())
+        .map(str::trim)
+        .any(|path| path.starts_with("super::") && (path.contains('*') || has_word(path, ident)))
 }
 
 fn static_item_is_runtime_wrapper(item: Node<'_>, source: &[u8]) -> bool {

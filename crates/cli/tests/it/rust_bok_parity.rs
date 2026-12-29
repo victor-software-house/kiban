@@ -457,6 +457,19 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
     "rust/no-static-toml-lazylock",
     Some(Severity::Warn)
 )]
+#[case::static_toml_lazylock_outer_static_stopped_at_mod(
+    indoc! {"
+        static RAW: LazyLock<String> = LazyLock::new(|| String::new());
+        mod inner {
+            use crate::assets::RAW;
+            static CFG: LazyLock<Cfg> = LazyLock::new(|| {
+                toml::from_str(RAW).unwrap()
+            });
+        }
+    "},
+    "rust/no-static-toml-lazylock",
+    Some(Severity::Warn)
+)]
 fn rust_bok_rules_match_positive_and_negative_cases(
     #[case] src: &str,
     #[case] rule_id: &str,
