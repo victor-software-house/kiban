@@ -27,11 +27,17 @@ struct CallSiteCacheKey {
     include_tests: bool,
 }
 
+#[derive(Debug, Clone)]
+struct CachedCallSiteEntry {
+    content_hash: [u8; 32],
+    extraction: Option<FileCallSiteExtraction>,
+}
+
 /// Content-hash-keyed cache of AST-extracted per-file call-site graphs shared
 /// across `kiban_callers` invocations inside one [`super::SymbolicMcpServer`].
 #[derive(Debug, Default)]
 pub(super) struct DriftCallSiteCache {
-    entries: Mutex<BTreeMap<CallSiteCacheKey, ([u8; 32], Option<FileCallSiteExtraction>)>>,
+    entries: Mutex<BTreeMap<CallSiteCacheKey, CachedCallSiteEntry>>,
 }
 
 impl DriftCallSiteCache {
@@ -46,20 +52,26 @@ impl DriftCallSiteCache {
             path: entry.path.clone(),
             include_tests: cfg.include_tests,
         };
-        if let Some((cached_hash, cached)) = self
+        if let Some(cached) = self
             .entries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&key)
-            && *cached_hash == entry.content_hash
+            && cached.content_hash == entry.content_hash
         {
-            return cached.clone();
+            return cached.extraction.clone();
         }
         let extracted = extract_file_call_sites(repo_root, entry, cfg);
         self.entries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key, (entry.content_hash, extracted.clone()));
+            .insert(
+                key,
+                CachedCallSiteEntry {
+                    content_hash: entry.content_hash,
+                    extraction: extracted.clone(),
+                },
+            );
         extracted
     }
 
@@ -190,19 +202,25 @@ fn collect_member_outliers(
     let target_set = BTreeSet::from([member_name.to_owned()]);
 
     for (idx, entry) in entries.iter().enumerate() {
+        let mut defines_member = false;
         for sym in &entry.symbols {
             if sym.role == SymbolRole::Function {
                 fn_definers.entry(sym.name.as_str()).or_default().push(idx);
+                if sym.name == member_name {
+                    defines_member = true;
+                }
             }
         }
-        if entry
+        let references_member = entry
             .references
             .binary_search_by(|r| r.as_str().cmp(member_name))
-            .is_ok()
+            .is_ok();
+        if (references_member || defines_member)
             && visited_files.insert(idx)
             && let Some(extracted) = call_cache.get_or_extract(repo_root, entry, drift_cfg)
         {
             next_callees.extend(extracted.callees_of_callers(&target_set));
+            next_callees.extend(extracted.callees_of_functions(&target_set));
             extracted_files.insert(idx, extracted);
         }
     }
@@ -217,21 +235,22 @@ fn collect_member_outliers(
             break;
         }
         expanded_callees.extend(pending.iter().cloned());
+        let def_files: BTreeSet<usize> = pending
+            .iter()
+            .filter_map(|callee| fn_definers.get(callee.as_str()))
+            .flatten()
+            .copied()
+            .collect();
         let mut hop_callees = BTreeSet::new();
-        for callee in &pending {
-            let Some(def_indices) = fn_definers.get(callee.as_str()) else {
-                continue;
-            };
-            for &def_idx in def_indices {
-                if visited_files.insert(def_idx)
-                    && let Some(entry) = entries.get(def_idx)
-                    && let Some(extracted) = call_cache.get_or_extract(repo_root, entry, drift_cfg)
-                {
-                    extracted_files.insert(def_idx, extracted);
-                }
-                if let Some(extracted) = extracted_files.get(&def_idx) {
-                    hop_callees.extend(extracted.callees_of_functions(&pending));
-                }
+        for def_idx in def_files {
+            if visited_files.insert(def_idx)
+                && let Some(entry) = entries.get(def_idx)
+                && let Some(extracted) = call_cache.get_or_extract(repo_root, entry, drift_cfg)
+            {
+                extracted_files.insert(def_idx, extracted);
+            }
+            if let Some(extracted) = extracted_files.get(&def_idx) {
+                hop_callees.extend(extracted.callees_of_functions(&pending));
             }
         }
         next_callees = hop_callees;
