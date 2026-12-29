@@ -333,20 +333,19 @@ fn shadow_go_header_bindings(
                 }
             }
         }
-        "func_literal" => {
+        "func_literal"
             if node
                 .child_by_field_name("body")
-                .is_some_and(|body| before_byte >= body.start_byte())
+                .is_some_and(|body| before_byte >= body.start_byte()) =>
+        {
+            if let Some(params) = node.child_by_field_name("parameters") {
+                clear_pattern_bindings(params, bytes, scope);
+            }
+            if let Some(result) = node
+                .child_by_field_name("result")
+                .filter(|res| res.kind() == "parameter_list")
             {
-                if let Some(params) = node.child_by_field_name("parameters") {
-                    clear_pattern_bindings(params, bytes, scope);
-                }
-                if let Some(result) = node
-                    .child_by_field_name("result")
-                    .filter(|res| res.kind() == "parameter_list")
-                {
-                    clear_pattern_bindings(result, bytes, scope);
-                }
+                clear_pattern_bindings(result, bytes, scope);
             }
         }
         _ => {}

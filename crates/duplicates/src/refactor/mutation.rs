@@ -338,9 +338,7 @@ fn classify_rust_token_tree(tt: Node<'_>, bytes: &[u8], var_name: &str) -> Mutat
             if is_assign {
                 return MutationShape::DirectAssign;
             }
-            if matches!(next_text, Some("." | "["))
-                && token_tree_place_calls_mut_method(&children, idx + 1, bytes)
-            {
+            if token_tree_place_calls_mut_method(&children, idx + 1, bytes) {
                 best = best.max(MutationShape::MethodOrIndex);
             }
         }
@@ -356,30 +354,36 @@ fn token_tree_place_calls_mut_method(
     let mut cur = start_idx;
     while let Some(tok) = children.get(cur) {
         let text = tok.utf8_text(bytes).ok().map(str::trim);
-        if tok.kind() == "token_tree" && text.is_some_and(|t| t.starts_with('[')) {
-            cur += 1;
-            continue;
+        match text {
+            Some(t) if tok.kind() == "token_tree" && t.starts_with('[') => cur += 1,
+            Some("=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=")
+                if cur > start_idx =>
+            {
+                return true;
+            }
+            Some(".") => match children
+                .get(cur + 1)
+                .filter(|n| matches!(n.kind(), "identifier" | "integer_literal"))
+            {
+                Some(member) => {
+                    let after = skip_token_tree_turbofish(children, cur + 2, bytes);
+                    let is_call = children.get(after).is_some_and(|call_tt| {
+                        call_tt.kind() == "token_tree"
+                            && call_tt
+                                .utf8_text(bytes)
+                                .is_ok_and(|t| t.trim_start().starts_with('('))
+                    });
+                    if is_call {
+                        return member
+                            .utf8_text(bytes)
+                            .is_ok_and(|name| !READ_ONLY_RUST_METHODS.contains(&name.trim()));
+                    }
+                    cur += 2;
+                }
+                None => return false,
+            },
+            _ => return false,
         }
-        let Some(member) = (text == Some("."))
-            .then(|| children.get(cur + 1))
-            .flatten()
-            .filter(|n| n.kind() == "identifier")
-        else {
-            return false;
-        };
-        let after = skip_token_tree_turbofish(children, cur + 2, bytes);
-        let is_call = children.get(after).is_some_and(|call_tt| {
-            call_tt.kind() == "token_tree"
-                && call_tt
-                    .utf8_text(bytes)
-                    .is_ok_and(|t| t.trim_start().starts_with('('))
-        });
-        if is_call {
-            return member
-                .utf8_text(bytes)
-                .is_ok_and(|name| !READ_ONLY_RUST_METHODS.contains(&name.trim()));
-        }
-        cur += 2;
     }
     false
 }
