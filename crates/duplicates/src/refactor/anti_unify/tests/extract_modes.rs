@@ -398,6 +398,60 @@ fn whole_function_typescript_clones_forward_return_value() {
     "let kept = sum_positive(items);",
     "let out = sum_positive(items);"
 )]
+#[case::rust_join_on_mut_origin_stays_immutable(
+    indoc! {r#"
+        pub fn render_a(items: &[&str]) -> String {
+            let mut kept: Vec<&str> = Vec::new();
+            for &val in items {
+                if !val.is_empty() {
+                    kept.push(val);
+                }
+            }
+            kept.join(",")
+        }
+    "#},
+    indoc! {r#"
+        pub fn render_b(items: &[&str]) -> String {
+            let mut out: Vec<&str> = Vec::new();
+            for &row in items {
+                if !row.is_empty() {
+                    out.push(row);
+                }
+            }
+            out.join(";")
+        }
+    "#},
+    r#"    kept.join(",")"#,
+    r#"    out.join(";")"#,
+    "let kept = sum_positive(items);",
+    "let out = sum_positive(items);"
+)]
+#[case::rust_immutable_origin_stays_immutable_for_unknown_method(
+    indoc! {"
+        pub fn inspect_a(items: &[i64]) -> Vec<i64> {
+            let kept: Vec<i64> = items
+                .iter()
+                .copied()
+                .filter(|&val| val > 0)
+                .collect();
+            kept.custom_snapshot()
+        }
+    "},
+    indoc! {"
+        pub fn inspect_b(items: &[i64]) -> Vec<i64> {
+            let out: Vec<i64> = items
+                .iter()
+                .copied()
+                .filter(|&row| row > 0)
+                .collect();
+            out.custom_snapshot()
+        }
+    "},
+    "    kept.custom_snapshot()",
+    "    out.custom_snapshot()",
+    "let kept = sum_positive(items);",
+    "let out = sum_positive(items);"
+)]
 fn single_typed_output_inner_local_extracts_cleanly(
     #[case] src_a: &str,
     #[case] src_b: &str,
@@ -406,11 +460,11 @@ fn single_typed_output_inner_local_extracts_cleanly(
     #[case] expected_call_a: &str,
     #[case] expected_call_b: &str,
 ) {
-    let start_a = src_a.find("let mut ").expect("start a");
+    let start_a = src_a.find("let ").expect("start a");
     let end_a = src_a.rfind(post_marker_a).expect("end a");
     let post_a = &src_a[end_a..];
 
-    let start_b = src_b.find("let mut ").expect("start b");
+    let start_b = src_b.find("let ").expect("start b");
     let end_b = src_b.rfind(post_marker_b).expect("end b");
     let post_b = &src_b[end_b..];
 

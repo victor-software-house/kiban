@@ -109,8 +109,16 @@ pub(super) fn resolve_output_binding(
             let mutated_after = sites
                 .iter()
                 .zip(&site_names)
-                .map(|(site, name)| {
-                    if is_mutated_after_region(lang, name, &site.post_region_source) {
+                .enumerate()
+                .map(|(idx, (site, name))| {
+                    let rust_allows_mut = lang != Language::Rust
+                        || parsed
+                            .leaf_streams
+                            .get(idx)
+                            .is_some_and(|stream| is_rust_binding_declared_mut(stream, name));
+                    if rust_allows_mut
+                        && is_mutated_after_region(lang, name, &site.post_region_source)
+                    {
                         BindingMutability::Mutable
                     } else {
                         BindingMutability::Immutable
@@ -225,7 +233,34 @@ const READ_ONLY_RUST_METHODS: &[&str] = &[
     "hash",
     "fmt",
     "deref",
+    "join",
+    "concat",
+    "binary_search",
+    "binary_search_by",
+    "binary_search_by_key",
+    "windows",
+    "chunks",
+    "chunks_exact",
+    "is_some",
+    "is_none",
+    "is_ok",
+    "is_err",
+    "unwrap_or",
+    "unwrap_or_else",
+    "unwrap_or_default",
 ];
+
+fn is_rust_binding_declared_mut(stream: &[TokenLeaf], name: &str) -> bool {
+    stream.windows(2).any(|pair| {
+        matches!(
+            pair,
+            [prev, cur]
+                if prev.node_name == "mutable_specifier"
+                    && cur.node_name == "identifier"
+                    && cur.text == name
+        )
+    })
+}
 
 fn is_mutated_after_region(lang: Language, var_name: &str, post_region: &str) -> bool {
     let needle = var_name.as_bytes();

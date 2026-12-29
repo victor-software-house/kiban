@@ -248,6 +248,42 @@ fn exit_synthesis_selects_six_way_rust_return_shape(
     Some(RustReturnShape::Bool),
     vec!["continue".to_owned()]
 )]
+#[case::rust_macro_loop_local_break_ignored(
+    Language::Rust,
+    indoc! {"
+        for x in xs {
+            tokio::select! { _ = rx => break, }
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
+#[case::rust_macro_outer_labeled_break_preserved(
+    Language::Rust,
+    indoc! {"
+        for x in xs {
+            tokio::select! { _ = rx => break 'outer, }
+        }
+    "},
+    OutputPresence::None,
+    "bool",
+    Some(RustReturnShape::Bool),
+    vec!["break".to_owned()]
+)]
+#[case::rust_macro_inner_labeled_break_ignored(
+    Language::Rust,
+    indoc! {"
+        'inner: for x in xs {
+            tokio::select! { _ = rx => break 'inner, }
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
 #[case::rust_macro_string_question_not_try_op(
     Language::Rust,
     r#"println!("ready? done");"#,
