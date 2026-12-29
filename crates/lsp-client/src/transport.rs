@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kiban_core::error::KibanError;
+use kiban_core::{error::KibanError, fs_path::percent_decode};
 use serde_json::{Value, json};
 
 use crate::{config::ServerSpec, encoding::OffsetEncoding};
@@ -556,7 +556,7 @@ pub fn path_to_file_uri(path: &Path) -> String {
 #[must_use]
 pub fn file_uri_to_rel_path(uri: &str, repo_root: &Path) -> String {
     let stripped = uri.strip_prefix("file://").unwrap_or(uri);
-    let decoded = percent_decode_uri_path(stripped);
+    let decoded = percent_decode(stripped).unwrap_or_else(|| stripped.to_owned());
     let path = Path::new(&decoded);
     let canon_root = repo_root
         .canonicalize()
@@ -567,35 +567,4 @@ pub fn file_uri_to_rel_path(uri: &str, repo_root: &Path) -> String {
         .ok()
         .map(|rel| rel.to_string_lossy().into_owned());
     relative.unwrap_or(decoded)
-}
-
-fn percent_decode_uri_path(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut idx = 0usize;
-    while let Some(&byte) = bytes.get(idx) {
-        if byte == b'%'
-            && let Some((hi, lo)) = bytes
-                .get(idx + 1)
-                .and_then(|&b| hex_nibble(b))
-                .zip(bytes.get(idx + 2).and_then(|&b| hex_nibble(b)))
-        {
-            out.push((hi << 4) | lo);
-            idx += 3;
-            continue;
-        }
-        out.push(byte);
-        idx += 1;
-    }
-    String::from_utf8(out)
-        .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned())
-}
-
-const fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }

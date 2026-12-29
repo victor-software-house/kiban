@@ -159,7 +159,7 @@ fn extract_ts_imports(source: &str, lang: Language, out: &mut Vec<RawImport>) {
     }
 }
 
-fn parse_ts_tree(source: &str, lang: Language) -> Option<Tree> {
+pub(super) fn parse_ts_tree(source: &str, lang: Language) -> Option<Tree> {
     let mut parser = Parser::new();
     let grammar = lang.try_grammar()?;
     parser.set_language(&grammar).ok()?;
@@ -219,7 +219,7 @@ fn unquote_ts_string(node: Node<'_>, bytes: &[u8]) -> Option<String> {
     (!unquoted.is_empty()).then(|| unquoted.to_owned())
 }
 
-fn slice_node_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
+pub(super) fn slice_node_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
     bytes
         .get(node.start_byte()..node.end_byte())
         .and_then(|slice| str::from_utf8(slice).ok())
@@ -325,42 +325,45 @@ fn extract_python_import_from(node: Node<'_>, bytes: &[u8], out: &mut Vec<RawImp
     else {
         return;
     };
-    if !raw_mod.chars().all(|ch| ch == '.') {
+    if is_wildcard {
         out.push(RawImport {
             specifier: raw_mod.to_owned(),
             line,
-            is_barrel_reexport: is_wildcard,
+            is_barrel_reexport: true,
             is_dynamic: false,
         });
-        return;
-    }
-    let mut nc = node.walk();
-    let mut emitted = false;
-    for imported in node.children_by_field_name("name", &mut nc) {
-        let target = if imported.kind() == "aliased_import" {
-            imported.child_by_field_name("name").unwrap_or(imported)
-        } else {
-            imported
-        };
-        if let Some(sym) = slice_node_text(target, bytes).map(str::trim)
-            && !sym.is_empty()
-        {
-            emitted = true;
+    } else {
+        let dots_only = raw_mod.chars().all(|ch| ch == '.');
+        let mut nc = node.walk();
+        let mut emitted = false;
+        for imported in node.children_by_field_name("name", &mut nc) {
+            let target = if imported.kind() == "aliased_import" {
+                imported.child_by_field_name("name").unwrap_or(imported)
+            } else {
+                imported
+            };
+            if let Some(sym) = slice_node_text(target, bytes).map(str::trim)
+                && !sym.is_empty()
+            {
+                emitted = true;
+                let specifier =
+                    if dots_only { format!("{raw_mod}{sym}") } else { format!("{raw_mod}.{sym}") };
+                out.push(RawImport {
+                    specifier,
+                    line,
+                    is_barrel_reexport: false,
+                    is_dynamic: false,
+                });
+            }
+        }
+        if !emitted {
             out.push(RawImport {
-                specifier: format!("{raw_mod}{sym}"),
+                specifier: raw_mod.to_owned(),
                 line,
-                is_barrel_reexport: is_wildcard,
+                is_barrel_reexport: false,
                 is_dynamic: false,
             });
         }
-    }
-    if !emitted {
-        out.push(RawImport {
-            specifier: raw_mod.to_owned(),
-            line,
-            is_barrel_reexport: is_wildcard,
-            is_dynamic: false,
-        });
     }
 }
 
@@ -377,11 +380,13 @@ fn extract_python_dynamic_import(node: Node<'_>, bytes: &[u8]) -> Option<RawImpo
     });
     match first_arg {
         Some(arg) if arg.kind() == "string" => {
-            unquote_ts_string(arg, bytes).map(|specifier| RawImport {
-                specifier,
+            let literal = unquote_ts_string(arg, bytes);
+            let is_dynamic = literal.is_none();
+            Some(RawImport {
+                specifier: literal.unwrap_or_else(|| "<dynamic-import>".to_owned()),
                 line,
                 is_barrel_reexport: false,
-                is_dynamic: false,
+                is_dynamic,
             })
         }
         _ => Some(RawImport {

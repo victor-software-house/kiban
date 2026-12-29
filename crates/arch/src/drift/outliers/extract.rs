@@ -206,8 +206,10 @@ fn is_auth_guard_callee(callee: &str) -> bool {
                 | "authz"
                 | "authorize"
                 | "authorized"
+                | "authorization"
                 | "authenticate"
                 | "authenticated"
+                | "authentication"
                 | "permission"
                 | "permissions"
                 | "perm"
@@ -219,7 +221,7 @@ fn is_auth_guard_callee(callee: &str) -> bool {
     })
 }
 
-fn split_ident_words(ident: &str) -> Vec<String> {
+pub(crate) fn split_ident_words(ident: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut cur = String::new();
     let mut prev_lower = false;

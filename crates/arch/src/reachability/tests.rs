@@ -673,6 +673,7 @@ fn ts_class_heritage_detects_implements_with_inline_generics(
 
 #[rstest]
 #[case::shebang_script(
+    Language::Python,
     "scripts/tool.py",
     indoc! {"
         #!/usr/bin/env python3
@@ -682,6 +683,7 @@ fn ts_class_heritage_detects_implements_with_inline_generics(
     true
 )]
 #[case::main_guard_script(
+    Language::Python,
     "scripts/cli.py",
     indoc! {r#"
         def run():
@@ -693,6 +695,7 @@ fn ts_class_heritage_detects_implements_with_inline_generics(
     true
 )]
 #[case::setup_py(
+    Language::Python,
     "setup.py",
     indoc! {"
         def configure():
@@ -701,6 +704,7 @@ fn ts_class_heritage_detects_implements_with_inline_generics(
     true
 )]
 #[case::plain_library_module(
+    Language::Python,
     "pkg/orphan.py",
     indoc! {"
         def helper():
@@ -708,13 +712,23 @@ fn ts_class_heritage_detects_implements_with_inline_generics(
     "},
     false
 )]
+#[case::rust_inner_attribute_not_shebang(
+    Language::Rust,
+    "src/orphan.rs",
+    indoc! {"
+        #![allow(dead_code)]
+        fn helper() -> i32 { 1 }
+    "},
+    false
+)]
 fn python_script_entry_points_register_as_root_modules(
+    #[case] lang: Language,
     #[case] rel_path: &str,
     #[case] src: &str,
     #[case] expected_root: bool,
 ) {
     let sources = BTreeMap::from([(rel_path.to_owned(), src.to_owned())]);
-    let entries = vec![parse_file_entry(Language::Python, rel_path, src)];
+    let entries = vec![parse_file_entry(lang, rel_path, src)];
     let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
     let sym_graph = SymbolGraph::build(&sources, &entries, &graph, None, None);
     assert_eq!(

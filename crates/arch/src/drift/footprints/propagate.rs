@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use kiban_syntax::Node;
 
 use super::{call_head_name, slice_text};
+use crate::drift::outliers::split_ident_words;
 
 /// View over a function node used when sharing guard tags across calls.
 pub(crate) trait GuardNode {
@@ -167,9 +168,10 @@ pub(super) fn extract_enclosing_traits(
 
 fn is_non_interface_member(fn_node: Node<'_>, symbol: &str, bytes: &[u8]) -> bool {
     let mut walk = fn_node.walk();
+    let is_py_dunder = symbol.starts_with("__") && symbol.ends_with("__");
     matches!(symbol, "constructor" | "__init__")
         || symbol.starts_with('#')
-        || (fn_node.kind() == "function_definition" && symbol.starts_with('_'))
+        || (fn_node.kind() == "function_definition" && symbol.starts_with('_') && !is_py_dunder)
         || fn_node.children(&mut walk).any(|child| {
             child.kind() == "accessibility_modifier"
                 && slice_text(child, bytes)
@@ -209,6 +211,9 @@ fn extract_py_base_names(class_node: Node<'_>, bytes: &[u8]) -> Vec<String> {
     let mut out = Vec::new();
     let mut walk = supers.walk();
     for base in supers.named_children(&mut walk) {
+        if matches!(base.kind(), "keyword_argument" | "comment") {
+            continue;
+        }
         if let Some(ident) = slice_text(base, bytes).and_then(clean_trait_ident)
             && !matches!(ident.as_str(), "object" | "ABC" | "Protocol" | "Generic")
             && !out.contains(&ident)
@@ -339,7 +344,7 @@ fn collect_cleanup_calls(subtree: Node<'_>, bytes: &[u8], out: &mut BTreeSet<Str
             "call_expression" | "function_call" | "call" | "macro_invocation"
         ) && let Some(callee) = call_head_name(node, bytes)
         {
-            classify_cleanup_action(&callee.to_ascii_lowercase(), out);
+            classify_cleanup_action(&callee, out);
         }
         if cursor.goto_first_child() {
             continue;
@@ -352,7 +357,8 @@ fn collect_cleanup_calls(subtree: Node<'_>, bytes: &[u8], out: &mut BTreeSet<Str
     }
 }
 
-fn classify_cleanup_action(callee_lower: &str, out: &mut BTreeSet<String>) {
+fn classify_cleanup_action(callee: &str, out: &mut BTreeSet<String>) {
+    let callee_lower = callee.to_ascii_lowercase();
     if callee_lower.contains("rollback")
         || callee_lower.contains("revert")
         || callee_lower.contains("abort")
@@ -379,13 +385,14 @@ fn classify_cleanup_action(callee_lower: &str, out: &mut BTreeSet<String>) {
     {
         out.insert("cleanup:metric".to_owned());
     }
-    if callee_lower.starts_with("log_")
-        || callee_lower.ends_with("_log")
-        || matches!(
-            callee_lower,
+    let words = split_ident_words(callee);
+    let is_log_call = words.first().is_some_and(|w| {
+        matches!(
+            w.as_str(),
             "log" | "logf" | "logln" | "logerror" | "logwarn" | "error" | "warn" | "eprintln"
         )
-    {
+    }) || words.last().is_some_and(|w| w == "log");
+    if is_log_call {
         out.insert("cleanup:log".to_owned());
     }
 }

@@ -36,6 +36,7 @@ pub fn check_impl_symmetry(
         }
     }
 
+    let mut seen: BTreeSet<(usize, String)> = BTreeSet::new();
     let mut diags = Vec::new();
     for ((trait_name, method), members) in by_trait_method {
         let k = members.len();
@@ -65,6 +66,9 @@ pub fn check_impl_symmetry(
                 let Some(missing_fp) = footprints.get(idx) else {
                     continue;
                 };
+                if !seen.insert((idx, axis.to_owned())) {
+                    continue;
+                }
                 diags.push(symmetry_diagnostic(
                     RULE_IMPL_SYMMETRY,
                     &missing_fp.path,

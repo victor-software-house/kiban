@@ -311,12 +311,12 @@ fn impl_symmetry_tracks_all_interfaces_abstract_classes_and_skips_private_or_nes
           private helper() { logger.info("priv"); }
           handle() { authorize(); }
         }
-        class B implements Disposable, RouteHandler {
+        class B implements RouteHandler {
           constructor() { logger.info("b"); }
           private helper() { logger.info("priv"); }
           handle() { authorize(); }
         }
-        class C implements Disposable, RouteHandler {
+        class C implements RouteHandler {
           constructor() {}
           private helper() {}
           handle() {
@@ -334,10 +334,7 @@ fn impl_symmetry_tracks_all_interfaces_abstract_classes_and_skips_private_or_nes
     let msgs: Vec<&str> = diags.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(
         msgs,
-        vec![
-            "`Disposable::handle` omits `auth` guard used by 2/3 sibling impls",
-            "`RouteHandler::handle` omits `auth` guard used by 2/3 sibling impls",
-        ]
+        vec!["`RouteHandler::handle` omits `auth` guard used by 2/3 sibling impls"]
     );
 }
 
@@ -401,5 +398,85 @@ fn call_free_ambiguous_callee_blocks_false_guard_propagation() {
         diags.len(),
         1,
         "call-free ambiguous check_in must prevent false auth propagation: {diags:?}"
+    );
+}
+
+#[test]
+fn python_classes_skip_metaclasses_keep_dunders_and_credit_camel_logs() {
+    let py_a = indoc! {r#"
+        class A(Handler, metaclass=ABCMeta):
+            def __init__(self):
+                pass
+            def _internal(self):
+                self.db.insert("orders")
+            def __call__(self, req):
+                authorize(req)
+                try:
+                    self.db.insert("orders")
+                except RuntimeError:
+                    logException("failed")
+    "#};
+    let py_b = indoc! {r#"
+        class B(Handler, metaclass=ABCMeta):
+            def __call__(self, req):
+                authorize(req)
+                try:
+                    self.db.update("orders")
+                except RuntimeError:
+                    logException("failed")
+        class C(Handler, metaclass=ABCMeta):
+            def __call__(self, req):
+                try:
+                    self.db.delete("orders")
+                except RuntimeError:
+                    logException("failed")
+    "#};
+    let cfg = DriftConfig::default();
+    let fps = extract_resource_footprints_from_sources(
+        &[
+            ("pkg/a.py", Language::Python, py_a),
+            ("pkg/b.py", Language::Python, py_b),
+        ],
+        &cfg,
+    );
+    assert!(
+        fps.iter()
+            .all(|fp| !fp.impl_traits.iter().any(|t| t == "metaclass")),
+        "metaclass keyword argument must never appear as base class: {fps:?}"
+    );
+    let sym_diags = check_impl_symmetry(&fps, &cfg);
+    assert_eq!(
+        sym_diags.len(),
+        1,
+        "dunder __call__ must be checked for Handler symmetry: {sym_diags:?}"
+    );
+    let clusters = cluster_resource_footprints(&fps, &cfg);
+    let cleanup_diags = check_error_cleanup(&clusters, &fps, &cfg);
+    assert_eq!(
+        cleanup_diags,
+        Vec::new(),
+        "camelCase logException must credit cleanup:log across Python except clauses"
+    );
+
+    let ts_dup = indoc! {"
+        class H1 implements Alpha, Beta {
+            run(req: Req) { authorize(req); return 1; }
+        }
+        class H2 implements Alpha, Beta {
+            run(req: Req) { authorize(req); return 2; }
+        }
+        class H3 implements Alpha, Beta {
+            run(req: Req) { return 3; }
+        }
+    "};
+    let ts_fps = extract_resource_footprints_from_sources(
+        &[("src/dup.ts", Language::TypeScript, ts_dup)],
+        &cfg,
+    );
+    let ts_sym = check_impl_symmetry(&ts_fps, &cfg);
+    assert_eq!(
+        ts_sym.len(),
+        1,
+        "shared missing axis across two implemented interfaces must deduplicate: {ts_sym:?}"
     );
 }

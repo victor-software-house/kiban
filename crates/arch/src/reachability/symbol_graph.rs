@@ -151,7 +151,9 @@ pub(super) fn is_entry_point_path(path: &str) -> bool {
 }
 
 fn is_script_entry_source(lang: &LanguageId, source: &str) -> bool {
-    source.starts_with("#!")
+    (source.starts_with("#!")
+        && !source.starts_with("#![")
+        && lang.as_builtin() != Some(Language::Rust))
         || (lang.as_builtin() == Some(Language::Python) && has_python_main_guard(source))
 }
 

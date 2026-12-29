@@ -361,3 +361,67 @@ fn mcp_organize_imports_enforces_containment_and_propagates_config_errors() {
         .expect("bad cfg reply");
     assert_eq!(bad_resp["result"]["isError"].as_bool(), Some(true));
 }
+
+#[test]
+fn mcp_callers_propagates_cross_file_guard_within_configured_hops() {
+    let suite = Suite::new("mcp-callers-hops").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            repo { default_branch = "main" }
+        "#},
+    )
+    .expect("kiban.luau");
+    repo.file(
+        "src/guard.rs",
+        indoc! {"
+            pub fn prepare_session() {
+                authorize();
+            }
+        "},
+    )
+    .expect("src/guard.rs");
+    repo.file(
+        "src/db.rs",
+        indoc! {"
+            pub fn write_db() {}
+            pub fn authorize() {}
+        "},
+    )
+    .expect("src/db.rs");
+    repo.file(
+        "src/handlers.rs",
+        indoc! {"
+            use crate::{db::{authorize, write_db}, guard::prepare_session};
+            pub fn h1() { authorize(); write_db(); }
+            pub fn h2() { authorize(); write_db(); }
+            pub fn h3() { authorize(); write_db(); }
+            pub fn h4() { authorize(); write_db(); }
+            pub fn h5() { prepare_session(); write_db(); }
+        "},
+    )
+    .expect("src/handlers.rs");
+
+    let server = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
+    let resp = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_callers",
+                "arguments": { "path": "src/db.rs", "symbol": "write_db" }
+            }
+        }))
+        .expect("callers reply");
+    assert_eq!(resp["result"]["isError"].as_bool(), Some(false));
+    assert_eq!(
+        resp["result"]["structuredContent"]["outliers"]
+            .as_array()
+            .map(Vec::len),
+        Some(0),
+        "cross-file helper guard must propagate in kiban_callers: {resp}"
+    );
+}

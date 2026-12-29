@@ -193,8 +193,8 @@ pub(super) fn resolve_or_create_target(
     path_to_id: &mut BTreeMap<String, usize>,
 ) -> Option<usize> {
     try_resolve_internal(src, specifier, crates, dir_index, path_to_id).or_else(|| {
-        (!is_rust_internal_specifier(specifier)).then(|| {
-            let ext_key = format!("ext:{}", normalize_external_name(specifier));
+        (!is_internal_only_specifier(src, specifier)).then(|| {
+            let ext_key = format!("ext:{}", normalize_external_name(specifier, &src.path));
             *path_to_id.entry(ext_key.clone()).or_insert_with(|| {
                 let id = nodes.len();
                 nodes.push(ModuleNode {
@@ -210,6 +210,15 @@ pub(super) fn resolve_or_create_target(
             })
         })
     })
+}
+
+fn is_internal_only_specifier(src: &ModuleNode, specifier: &str) -> bool {
+    is_rust_internal_specifier(specifier)
+        || (is_python_path(&src.path) && specifier.starts_with('.'))
+}
+
+fn is_python_path(path: &str) -> bool {
+    has_ext(path, "py") || has_ext(path, "pyi")
 }
 
 fn is_rust_internal_specifier(specifier: &str) -> bool {
@@ -292,7 +301,7 @@ fn resolve_python_specifier(
     specifier: &str,
     path_to_id: &BTreeMap<String, usize>,
 ) -> Option<usize> {
-    if !has_ext(&src.path, "py") && !has_ext(&src.path, "pyi") {
+    if !is_python_path(&src.path) {
         return None;
     }
     let dot_count = specifier.bytes().take_while(|&b| b == b'.').count();
@@ -301,22 +310,46 @@ fn resolve_python_specifier(
     match (dot_count, rel_path.is_empty()) {
         (0, true) => None,
         (0, false) => find_python_module(&rel_path, path_to_id)
-            .or_else(|| find_python_module(&format!("src/{rel_path}"), path_to_id)),
+            .or_else(|| find_python_module(&format!("src/{rel_path}"), path_to_id))
+            .or_else(|| {
+                let (parent, _) = rel_path.rsplit_once('/')?;
+                find_python_module(parent, path_to_id)
+                    .or_else(|| find_python_module(&format!("src/{parent}"), path_to_id))
+            })
+            .filter(|&id| id != src.id),
         (dots, _) => {
             let mut parts: Vec<&str> = src_dir.split('/').filter(|s| !s.is_empty()).collect();
             for _ in 1..dots {
                 let _ = parts.pop();
             }
-            if !rel_path.is_empty() {
-                parts.push(&rel_path);
-            }
-            find_python_module(&parts.join("/"), path_to_id)
+            let package = parts.join("/");
+            let has_rel = !rel_path.is_empty();
+            let full = match (package.is_empty(), has_rel) {
+                (_, false) => package,
+                (true, true) => rel_path,
+                (false, true) => format!("{package}/{rel_path}"),
+            };
+            find_python_module(&full, path_to_id)
+                .or_else(|| {
+                    has_rel
+                        .then(|| {
+                            let fallback = full.rsplit_once('/').map_or("", |(p, _)| p);
+                            find_python_module(fallback, path_to_id)
+                        })
+                        .flatten()
+                })
+                .filter(|&id| id != src.id)
         }
     }
 }
 
 fn find_python_module(base: &str, path_to_id: &BTreeMap<String, usize>) -> Option<usize> {
     let clean = base.trim_start_matches('/');
+    if clean.is_empty() {
+        return ["__init__.py", "__init__.pyi"]
+            .into_iter()
+            .find_map(|candidate| path_to_id.get(candidate).copied());
+    }
     [
         format!("{clean}.py"),
         format!("{clean}.pyi"),
@@ -490,7 +523,7 @@ fn first_rust_segment(spec: &str) -> &str {
         .trim()
 }
 
-fn normalize_external_name(spec: &str) -> String {
+fn normalize_external_name(spec: &str, src_path: &str) -> String {
     match spec.split_once("::") {
         Some((first, _)) => first.trim().to_owned(),
         None if spec.starts_with('@') => {
@@ -502,7 +535,7 @@ fn normalize_external_name(spec: &str) -> String {
         }
         None => {
             let head = spec.split('/').next().unwrap_or(spec).trim();
-            if !spec.contains('/') && !head.starts_with('.') {
+            if is_python_path(src_path) && !spec.contains('/') && !head.starts_with('.') {
                 head.split('.').next().unwrap_or(head).trim().to_owned()
             } else {
                 head.to_owned()
