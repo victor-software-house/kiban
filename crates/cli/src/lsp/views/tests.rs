@@ -27,8 +27,8 @@ use crate::lsp::proto::{Position, Range, Uri};
 fn site_for_body(path: &str, src: &str, start_pat: &str, end_pat: &str) -> ClusterSite {
     let byte_start = src.find(start_pat).expect("start pat");
     let byte_end = src.find(end_pat).expect("end pat") + end_pat.len();
-    let start_line = src[..byte_start].lines().count() + 1;
-    let end_line = src[..byte_end].lines().count().max(start_line);
+    let start_line = src[..byte_start].bytes().filter(|&b| b == b'\n').count() + 1;
+    let end_line = (src[..byte_end].bytes().filter(|&b| b == b'\n').count() + 1).max(start_line);
     ClusterSite {
         path: path.to_owned(),
         span: Span {

@@ -11,7 +11,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kiban_arch::StubEdgeCache;
 use kiban_core::{
     diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics},
     error::KibanError,
@@ -114,7 +113,6 @@ pub(super) struct LspSession {
     lsp_policy: LspPolicyConfig,
     documents: BTreeMap<String, OpenDocument>,
     pool: WorkspacePool,
-    edge_cache: StubEdgeCache,
     warmup_rx: Option<Receiver<WarmupSnapshot>>,
     pending_peer_deadline: Option<Instant>,
     pending_arch_notify: bool,
@@ -163,7 +161,6 @@ impl LspSession {
             lsp_policy,
             documents: BTreeMap::new(),
             pool: WorkspacePool::new(),
-            edge_cache: StubEdgeCache::default(),
             warmup_rx,
             pending_peer_deadline: None,
             pending_arch_notify: false,
@@ -310,7 +307,6 @@ impl LspSession {
             self.lsp_bridge.reset();
             self.rules = rules;
             self.pool = WorkspacePool::new();
-            self.edge_cache = StubEdgeCache::default();
             self.pending_arch_notify = false;
             for doc in self.documents.values() {
                 if self.ignore.is_nested_ignore_path(&doc.rel_path)
@@ -629,8 +625,7 @@ impl LspSession {
                     EvalMode::Full => true,
                     EvalMode::FastOnChange => dup_changed || syntax_recovered,
                 };
-            let schedule_arch =
-                mode == EvalMode::FastOnChange && (stub_changed || syntax_recovered);
+            let schedule_arch = stub_changed || syntax_recovered;
             if schedule_arch {
                 self.pending_arch_notify = true;
             }

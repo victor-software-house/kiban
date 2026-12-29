@@ -11,7 +11,6 @@ use std::{
     path::Path,
 };
 
-use kiban_arch::StubEdgeCache;
 use kiban_core::{
     plan::{GrammarsCliOverrides, Plan},
     trust::TrustLevel,
@@ -28,7 +27,6 @@ pub(super) use self::{
 use super::{
     convert::{byte_offset_to_position, path_to_uri},
     proto::{Position, Range, Uri},
-    session::OpenDocument,
     trust::active_callback_ids,
     workspace::WorkspacePool,
 };
@@ -41,9 +39,7 @@ pub(super) const INTERNAL_ERROR: i32 = -32603;
 pub(super) struct ViewContext<'a> {
     pub(super) repo_root: &'a Path,
     pub(super) plan: &'a Plan,
-    pub(super) documents: &'a BTreeMap<String, OpenDocument>,
     pub(super) pool: &'a WorkspacePool,
-    pub(super) edge_cache: &'a mut StubEdgeCache,
     pub(super) duplicates_enabled: bool,
 }
 
@@ -164,7 +160,6 @@ pub(super) fn build_workspace_duplicates_response(
     ctx: &ViewContext<'_>,
     params: &WorkspaceDuplicatesParams,
 ) -> WorkspaceDuplicatesResponse {
-    let open_buffers = open_buffer_map(ctx.documents);
     let mut source_cache: BTreeMap<String, Option<String>> = BTreeMap::new();
     let raw_clusters = if ctx.duplicates_enabled {
         ctx.pool.detect_clone_clusters(ctx.plan)
@@ -176,7 +171,6 @@ pub(super) fn build_workspace_duplicates_response(
         .filter_map(|cluster| {
             build_cluster_view(
                 ctx.repo_root,
-                &open_buffers,
                 ctx.pool,
                 &mut source_cache,
                 cluster,
@@ -198,7 +192,6 @@ pub(super) fn build_workspace_duplicates_response(
 
 fn build_cluster_view(
     repo_root: &Path,
-    open_buffers: &BTreeMap<String, String>,
     pool: &WorkspacePool,
     source_cache: &mut BTreeMap<String, Option<String>>,
     cluster: CloneCluster,
@@ -223,8 +216,7 @@ fn build_cluster_view(
     let mut sites = Vec::with_capacity(raw_sites.len());
     for site in raw_sites {
         let source =
-            cached_workspace_source(repo_root, open_buffers, pool, source_cache, &site.path)
-                .unwrap_or("");
+            cached_workspace_source(repo_root, pool, source_cache, &site.path).unwrap_or("");
         let slice = slice_for_site(source, &site);
         slice_texts.push(slice.to_owned());
         sites.push(build_site_view(
@@ -331,24 +323,14 @@ fn split_ident_tokens(text: &str) -> BTreeSet<&str> {
         .collect()
 }
 
-pub(super) fn open_buffer_map(
-    documents: &BTreeMap<String, OpenDocument>,
-) -> BTreeMap<String, String> {
-    documents
-        .values()
-        .map(|doc| (doc.rel_path.clone(), doc.text.clone()))
-        .collect()
-}
-
 pub(super) fn cached_workspace_source<'a>(
     repo_root: &Path,
-    open_buffers: &BTreeMap<String, String>,
     pool: &WorkspacePool,
     cache: &'a mut BTreeMap<String, Option<String>>,
     rel_path: &str,
 ) -> Option<&'a str> {
     if !cache.contains_key(rel_path) {
-        let loaded = read_workspace_source(repo_root, open_buffers, pool, rel_path);
+        let loaded = read_workspace_source(repo_root, pool, rel_path);
         cache.insert(rel_path.to_owned(), loaded);
     }
     cache.get(rel_path).and_then(Option::as_deref)
@@ -356,17 +338,14 @@ pub(super) fn cached_workspace_source<'a>(
 
 pub(super) fn read_workspace_source(
     repo_root: &Path,
-    open_buffers: &BTreeMap<String, String>,
     pool: &WorkspacePool,
     rel_path: &str,
 ) -> Option<String> {
     if let Some(indexed) = pool.indexed_source(rel_path) {
         return Some(indexed.to_owned());
     }
-    open_buffers.get(rel_path).cloned().or_else(|| {
-        let resolved = resolve_contained_file(repo_root, rel_path).ok()?;
-        fs::read_to_string(resolved).ok()
-    })
+    let resolved = resolve_contained_file(repo_root, rel_path).ok()?;
+    fs::read_to_string(resolved).ok()
 }
 
 pub(super) fn site_span_to_range(source: &str, site: &ClusterSite) -> Range {
@@ -429,10 +408,10 @@ pub(super) fn decode_optional_params<T>(raw: Value) -> Result<T, String>
 where
     T: Default + for<'de> Deserialize<'de>,
 {
-    match raw {
-        Value::Null => Ok(T::default()),
-        other => serde_json::from_value(other).map_err(|err| format!("invalid params: {err}")),
+    if raw.is_null() {
+        return Ok(T::default());
     }
+    serde_json::from_value(raw).map_err(|err| format!("invalid params: {err}"))
 }
 
 pub(super) fn encode_ok_response<T: Serialize>(id: RequestId, value: &T) -> Response {

@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::{
     INTERNAL_ERROR, INVALID_PARAMS, ViewContext, cached_workspace_source, encode_ok_response,
-    open_buffer_map, site_span_to_range, slice_for_site,
+    site_span_to_range, slice_for_site,
 };
 use crate::{
     commands::refactor::enclosing_block_end,
@@ -143,15 +143,7 @@ pub(in crate::lsp) fn handle_cluster_compare_request(
     else {
         return Response::new_ok(req.id, Value::Null);
     };
-    let open_buffers = open_buffer_map(ctx.documents);
-    match build_cluster_compare_response(
-        ctx.repo_root,
-        ctx.plan,
-        &open_buffers,
-        ctx.pool,
-        &cluster,
-        &params,
-    ) {
+    match build_cluster_compare_response(ctx.repo_root, ctx.plan, ctx.pool, &cluster, &params) {
         Ok(response) => encode_ok_response(req.id, &response),
         Err(CompareError::OutOfBounds) => Response::new_err(
             req.id,
@@ -169,7 +161,6 @@ pub(in crate::lsp) fn handle_cluster_compare_request(
 fn build_cluster_compare_response(
     repo_root: &Path,
     plan: &Plan,
-    open_buffers: &BTreeMap<String, String>,
     pool: &WorkspacePool,
     cluster: &CloneCluster,
     params: &ClusterCompareParams,
@@ -188,24 +179,12 @@ fn build_cluster_compare_response(
         .min(MAX_CONTEXT_LINES);
 
     let mut source_cache: BTreeMap<String, Option<String>> = BTreeMap::new();
-    let left_src = cached_workspace_source(
-        repo_root,
-        open_buffers,
-        pool,
-        &mut source_cache,
-        &left_site.path,
-    )
-    .ok_or_else(|| CompareError::UnreadableSource(left_site.path.clone()))?
-    .to_owned();
-    let right_src = cached_workspace_source(
-        repo_root,
-        open_buffers,
-        pool,
-        &mut source_cache,
-        &right_site.path,
-    )
-    .ok_or_else(|| CompareError::UnreadableSource(right_site.path.clone()))?
-    .to_owned();
+    let left_src = cached_workspace_source(repo_root, pool, &mut source_cache, &left_site.path)
+        .ok_or_else(|| CompareError::UnreadableSource(left_site.path.clone()))?
+        .to_owned();
+    let right_src = cached_workspace_source(repo_root, pool, &mut source_cache, &right_site.path)
+        .ok_or_else(|| CompareError::UnreadableSource(right_site.path.clone()))?
+        .to_owned();
     let left_pane = build_compare_side(
         repo_root,
         &left_src,
@@ -227,14 +206,8 @@ fn build_cluster_compare_response(
         (&left_src, left_site, left_pane.slice_start_line),
         (&right_src, right_site, right_pane.slice_start_line),
     );
-    let (extract_applicable, extract_summary, not_applicable_reason) = summarize_extractability(
-        repo_root,
-        plan,
-        open_buffers,
-        pool,
-        &mut source_cache,
-        cluster,
-    );
+    let (extract_applicable, extract_summary, not_applicable_reason) =
+        summarize_extractability(repo_root, plan, pool, &mut source_cache, cluster);
 
     Ok(ClusterCompareResponse {
         fingerprint: cluster.fingerprint.clone(),
@@ -312,20 +285,18 @@ pub(super) fn compute_holes_and_gaps(
 ) -> (Vec<HoleHighlightDto>, Vec<GapHighlightDto>) {
     let (left_src, left_site, left_slice_start) = left;
     let (right_src, right_site, right_slice_start) = right;
-    let holes = lang
-        .map(|builtin| {
-            let left_leaves = extract_site_leaves(builtin, left_src, left_site);
-            let right_leaves = extract_site_leaves(builtin, right_src, right_site);
-            align_leaf_holes(
-                left_src,
-                left_slice_start,
-                &left_leaves,
-                right_src,
-                right_slice_start,
-                &right_leaves,
-            )
-        })
-        .unwrap_or_default();
+    let holes = lang.map_or_default(|builtin| {
+        let left_leaves = extract_site_leaves(builtin, left_src, left_site);
+        let right_leaves = extract_site_leaves(builtin, right_src, right_site);
+        align_leaf_holes(
+            left_src,
+            left_slice_start,
+            &left_leaves,
+            right_src,
+            right_slice_start,
+            &right_leaves,
+        )
+    });
 
     let left_slice = slice_for_site(left_src, left_site);
     let right_slice = slice_for_site(right_src, right_site);
@@ -564,13 +535,12 @@ fn compute_line_gaps(
 fn summarize_extractability(
     repo_root: &Path,
     plan: &Plan,
-    open_buffers: &BTreeMap<String, String>,
     pool: &WorkspacePool,
     source_cache: &mut BTreeMap<String, Option<String>>,
     cluster: &CloneCluster,
 ) -> (bool, Option<String>, Option<String>) {
     let Some((sites, placements)) =
-        build_cluster_refactor_inputs(repo_root, open_buffers, pool, source_cache, cluster)
+        build_cluster_refactor_inputs(repo_root, pool, source_cache, cluster)
     else {
         return (false, None, None);
     };
@@ -589,7 +559,6 @@ fn summarize_extractability(
 
 fn build_cluster_refactor_inputs(
     repo_root: &Path,
-    open_buffers: &BTreeMap<String, String>,
     pool: &WorkspacePool,
     source_cache: &mut BTreeMap<String, Option<String>>,
     cluster: &CloneCluster,
@@ -600,8 +569,7 @@ fn build_cluster_refactor_inputs(
     let mut shared_lang: Option<Language> = None;
 
     for site in &cluster.sites {
-        let src = cached_workspace_source(repo_root, open_buffers, pool, source_cache, &site.path)?
-            .to_owned();
+        let src = cached_workspace_source(repo_root, pool, source_cache, &site.path)?.to_owned();
         let lang = Language::detect(Path::new(&site.path), src.as_bytes()).filter(|&detected| {
             shared_lang.is_none_or(|prev| prev == detected)
                 && site.span.byte_start < site.span.byte_end

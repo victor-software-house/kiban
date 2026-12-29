@@ -31,6 +31,7 @@ use crate::commands::refactor::resolve_duplicate_config;
 pub(super) struct WarmupSnapshot {
     pub(super) index: WorkspaceIndex,
     pub(super) fragments: BTreeMap<String, Vec<DuplicateFragment>>,
+    pub(super) markdown_paths: Vec<String>,
 }
 
 /// Result of indexing one in-memory document buffer for peer checks.
@@ -47,6 +48,7 @@ pub(super) struct WorkspacePool {
     index: WorkspaceIndex,
     fragments: BTreeMap<String, Vec<DuplicateFragment>>,
     indexed_sources: BTreeMap<String, String>,
+    markdown_paths: BTreeSet<String>,
     warmed: bool,
 }
 
@@ -56,6 +58,7 @@ impl WorkspacePool {
             index: WorkspaceIndex::new(),
             fragments: BTreeMap::new(),
             indexed_sources: BTreeMap::new(),
+            markdown_paths: BTreeSet::new(),
             warmed: false,
         }
     }
@@ -68,6 +71,11 @@ impl WorkspacePool {
         &self.index
     }
 
+    /// Returns cached workspace Markdown paths collected during warmup.
+    pub(super) fn markdown_paths(&self) -> Vec<String> {
+        self.markdown_paths.iter().cloned().collect()
+    }
+
     /// Returns the last cleanly indexed source text for an open buffer.
     pub(super) fn indexed_source(&self, rel_path: &str) -> Option<&str> {
         self.indexed_sources.get(rel_path).map(String::as_str)
@@ -76,6 +84,7 @@ impl WorkspacePool {
     /// Merges a warmup snapshot while keeping open-buffer edits intact.
     pub(super) fn apply_warmup(&mut self, snapshot: WarmupSnapshot, open_paths: &BTreeSet<String>) {
         self.warmed = true;
+        self.markdown_paths = snapshot.markdown_paths.into_iter().collect();
         for entry in snapshot.index.entries() {
             if !open_paths.contains(&entry.path) {
                 self.index.upsert_entry(entry.clone());
@@ -258,6 +267,7 @@ fn build_warmup_snapshot(
 ) -> WarmupSnapshot {
     let mut index = WorkspaceIndex::new();
     let mut fragments = BTreeMap::new();
+    let mut markdown_paths = Vec::new();
     let runner = DuplicateRunner::from_plan(plan, &[]).ok().flatten();
     let Ok((discovered, _audit)) = discover_and_filter_files(
         repo_root,
@@ -265,13 +275,23 @@ fn build_warmup_snapshot(
         &plan.ignore,
         &FileScope::All,
     ) else {
-        return WarmupSnapshot { index, fragments };
+        return WarmupSnapshot {
+            index,
+            fragments,
+            markdown_paths,
+        };
     };
     let generated_cfg = GeneratedFilterConfig::default();
     let index_cfg = IndexConfig::from_dynamic_registry(dynamic_grammars);
     let mut parser = Parser::new();
 
     for file in discovered {
+        if Path::new(&file.display_path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        {
+            markdown_paths.push(file.display_path.clone());
+        }
         let Ok(bytes) = fs::read(&file.path) else {
             continue;
         };
@@ -323,7 +343,11 @@ fn build_warmup_snapshot(
         }
     }
 
-    WarmupSnapshot { index, fragments }
+    WarmupSnapshot {
+        index,
+        fragments,
+        markdown_paths,
+    }
 }
 
 fn detect_language(

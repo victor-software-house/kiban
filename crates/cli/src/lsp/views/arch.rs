@@ -7,12 +7,12 @@ use std::{
 
 use kiban_arch::{
     ArchConfig, AuditArtifactContext, AuditDiffContext, CycleReport, DsmMatrix, DsmOptions,
-    EvidencePolicy, ModuleGraph, ModuleRole, build_dsm, render_dsm_html,
+    EvidencePolicy, ModuleGraph, ModuleRole, StubEdgeCache, build_dsm, render_dsm_html,
     run_architecture_audit_with_graph,
 };
 use kiban_core::{
     diagnostic::Diagnostic as KibanDiagnostic,
-    plan::{PillarScore, Plan},
+    plan::{PillarScore, Plan, Severity},
 };
 use kiban_engine::{files::FileScope, ignore_eval::discover_and_filter_files};
 use kiban_index::{FileIndexEntry, WorkspaceIndex};
@@ -136,7 +136,7 @@ pub(super) struct ArchitectureOverviewResponse {
 
 /// Handles `kiban/architectureOverview`.
 pub(in crate::lsp) fn handle_architecture_overview_request(
-    ctx: &mut ViewContext<'_>,
+    ctx: &ViewContext<'_>,
     req: Request,
 ) -> Response {
     let params = match decode_optional_params::<ArchitectureOverviewParams>(req.params) {
@@ -150,13 +150,23 @@ pub(in crate::lsp) fn handle_architecture_overview_request(
 }
 
 pub(super) fn build_architecture_overview_response(
-    ctx: &mut ViewContext<'_>,
+    ctx: &ViewContext<'_>,
     params: &ArchitectureOverviewParams,
 ) -> Result<ArchitectureOverviewResponse, String> {
     let arch_cfg = ArchConfig::from_plan(ctx.plan).map_err(|err| err.to_string())?;
     let entries: Vec<FileIndexEntry> = ctx.pool.index().entries().cloned().collect();
-    let md_paths = discover_markdown_paths(ctx.repo_root, ctx.plan);
-    let mut graph = ModuleGraph::build(ctx.repo_root, &entries, ctx.edge_cache);
+    let md_paths = if arch_cfg.line_anchor.enabled && arch_cfg.line_anchor.severity != Severity::Off
+    {
+        if ctx.pool.is_warmed() {
+            ctx.pool.markdown_paths()
+        } else {
+            discover_markdown_paths(ctx.repo_root, ctx.plan)
+        }
+    } else {
+        Vec::new()
+    };
+    let mut edge_cache = StubEdgeCache::default();
+    let mut graph = ModuleGraph::build(ctx.repo_root, &entries, &mut edge_cache);
     let report = run_architecture_audit_with_graph(
         ctx.repo_root,
         &entries,
