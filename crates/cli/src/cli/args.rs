@@ -27,6 +27,7 @@ pub use self::{
     task_queue::TaskQueueArgs,
 };
 use super::usage_error;
+use crate::lsp::LspSessionFlags;
 
 /// Single-pass repo rule runner, LSP server, and pack runtime.
 #[derive(Debug, Parser)]
@@ -418,21 +419,6 @@ pub struct IdeSetupArgs {
     /// Repo root path (defaults to current dir).
     #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub dir: Option<PathBuf>,
-}
-
-/// Runtime policy flags shared between `kiban lsp` CLI args and `LspOptions`.
-#[derive(Debug, Default, Clone, Args)]
-pub struct LspSessionFlags {
-    /// Debounce delay in milliseconds before cross-file peer refresh runs.
-    #[arg(long, value_name = "MS")]
-    pub debounce_ms: Option<u64>,
-    /// Run cross-file peer checks even while the active buffer has syntax
-    /// errors.
-    #[arg(long)]
-    pub no_skip_peers_on_syntax_error: bool,
-    /// Disable attaching to external language servers.
-    #[arg(long)]
-    pub no_lsp: bool,
 }
 
 /// Arguments for `kiban lsp`.

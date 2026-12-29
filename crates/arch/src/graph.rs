@@ -265,14 +265,18 @@ impl ModuleGraph {
                         });
                     let extracted =
                         extract_raw_imports_from_source(source.as_deref().unwrap_or(""), entry);
-                    cache.entries.insert(
-                        entry.path.clone(),
-                        CachedStubEntry {
-                            content_hash: entry.content_hash,
-                            parse_healthy: healthy,
-                            imports: extracted.clone(),
-                        },
-                    );
+                    if source.as_deref().is_some_and(|src| {
+                        blake3::hash(src.as_bytes()).as_bytes() == &entry.content_hash
+                    }) {
+                        cache.entries.insert(
+                            entry.path.clone(),
+                            CachedStubEntry {
+                                content_hash: entry.content_hash,
+                                parse_healthy: healthy,
+                                imports: extracted.clone(),
+                            },
+                        );
+                    }
                     (healthy, extracted)
                 }
             };

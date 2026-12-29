@@ -13,6 +13,7 @@ mod workspace;
 
 use std::path::PathBuf;
 
+use clap::Args;
 use kiban_core::{
     error::KibanError,
     plan::{GrammarsCliOverrides, NestedIgnoreOverride, TaskQueueOverride},
@@ -30,7 +31,21 @@ use self::{
     },
     session::LspSession,
 };
-use crate::cli::args::LspSessionFlags;
+
+/// Runtime policy flags shared between `kiban lsp` CLI args and `LspOptions`.
+#[derive(Debug, Default, Clone, Args)]
+pub struct LspSessionFlags {
+    /// Debounce delay in milliseconds before cross-file peer refresh runs.
+    #[arg(long, value_name = "MS")]
+    pub debounce_ms: Option<u64>,
+    /// Run cross-file peer checks even while the active buffer has syntax
+    /// errors.
+    #[arg(long)]
+    pub no_skip_peers_on_syntax_error: bool,
+    /// Disable attaching to external language servers.
+    #[arg(long)]
+    pub no_lsp: bool,
+}
 
 /// Options for one `kiban lsp` server run.
 #[derive(Debug, Default, Clone)]

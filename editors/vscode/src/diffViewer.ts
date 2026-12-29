@@ -302,14 +302,18 @@ export class CloneDiffController implements vscode.Disposable {
 
 	private syncContextAndDecorations(): void {
 		const editors = vscode.window.visibleTextEditors;
+		const activeFullLeft = this.activeDiff?.fullFileMode
+			? vscode.Uri.parse(this.activeDiff.compare.left.uri).toString()
+			: null;
+		const activeFullRight = this.activeDiff?.fullFileMode
+			? vscode.Uri.parse(this.activeDiff.compare.right.uri).toString()
+			: null;
 		const inCloneDiff = editors.some(
 			(ed) =>
 				ed.document.uri.scheme === KIBAN_CLONE_SCHEME ||
-				Boolean(
-					this.activeDiff?.fullFileMode &&
-						(ed.document.uri.toString() === this.activeDiff.compare.left.uri ||
-							ed.document.uri.toString() === this.activeDiff.compare.right.uri),
-				),
+				(activeFullLeft !== null &&
+					(ed.document.uri.toString() === activeFullLeft ||
+						ed.document.uri.toString() === activeFullRight)),
 		);
 		void vscode.commands.executeCommand('setContext', 'kiban.inCloneDiff', inCloneDiff);
 		if (!inCloneDiff && this.activeDiff && !this.activeDiff.fullFileMode) {

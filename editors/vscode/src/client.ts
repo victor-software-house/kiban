@@ -215,7 +215,7 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			})
 			.then((raw) => {
 				const parsed = parseWorkspaceDuplicates(raw);
-				if (isCacheable) {
+				if (isCacheable && entry.duplicatesInFlight.get(groupBy) === request) {
 					entry.duplicatesCache.set(groupBy, parsed);
 				}
 				return parsed;
@@ -281,7 +281,7 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			})
 			.then((raw) => {
 				const parsed = parseArchitectureOverview(raw);
-				if (isDefaultQuery) {
+				if (isDefaultQuery && entry.architectureInFlight === request) {
 					entry.architectureCache = parsed;
 				}
 				return parsed;
@@ -315,7 +315,9 @@ export class WorkspaceClientManager implements vscode.Disposable {
 		}
 		const request = entry.client.sendRequest<unknown>(METHOD_TRUST_STATUS, {}).then((raw) => {
 			const parsed = parseTrustStatus(raw);
-			entry.trustCache = parsed;
+			if (entry.trustInFlight === request) {
+				entry.trustCache = parsed;
+			}
 			return parsed;
 		});
 		entry.trustInFlight = request;
@@ -491,6 +493,7 @@ export class WorkspaceClientManager implements vscode.Disposable {
 
 	private async stopFolder(folderKey: string): Promise<void> {
 		const entry = this.entries.get(folderKey);
+		this.resolvedBinaries.delete(folderKey);
 		if (!entry) {
 			return;
 		}
