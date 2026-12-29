@@ -338,7 +338,12 @@ fn classify_rust_token_tree(tt: Node<'_>, bytes: &[u8], var_name: &str) -> Mutat
             if is_assign {
                 return MutationShape::DirectAssign;
             }
-            if token_tree_place_calls_mut_method(&children, idx + 1, bytes) {
+            let place_assign = if matches!(prev_text, Some("(" | ",")) {
+                MacroPlaceAssign::NamedArgOnly
+            } else {
+                MacroPlaceAssign::Allowed
+            };
+            if token_tree_place_calls_mut_method(&children, idx + 1, bytes, place_assign) {
                 best = best.max(MutationShape::MethodOrIndex);
             }
         }
@@ -346,26 +351,43 @@ fn classify_rust_token_tree(tt: Node<'_>, bytes: &[u8], var_name: &str) -> Mutat
     best
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MacroPlaceAssign {
+    Allowed,
+    NamedArgOnly,
+}
+
 fn token_tree_place_calls_mut_method(
     children: &[Node<'_>],
     start_idx: usize,
     bytes: &[u8],
+    place_assign: MacroPlaceAssign,
 ) -> bool {
     let mut cur = start_idx;
+    let mut saw_place_only_segment = false;
     while let Some(tok) = children.get(cur) {
         let text = tok.utf8_text(bytes).ok().map(str::trim);
         match text {
-            Some(t) if tok.kind() == "token_tree" && t.starts_with('[') => cur += 1,
-            Some("=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=")
+            Some(t) if tok.kind() == "token_tree" && t.starts_with('[') => {
+                saw_place_only_segment = true;
+                cur += 1;
+            }
+            Some("=") if cur > start_idx => {
+                return saw_place_only_segment || place_assign == MacroPlaceAssign::Allowed;
+            }
+            Some("+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=")
                 if cur > start_idx =>
             {
                 return true;
             }
             Some(".") => match children
                 .get(cur + 1)
-                .filter(|n| matches!(n.kind(), "identifier" | "integer_literal"))
+                .filter(|n| matches!(n.kind(), "identifier" | "integer_literal" | "float_literal"))
             {
                 Some(member) => {
+                    if member.kind() != "identifier" {
+                        saw_place_only_segment = true;
+                    }
                     let after = skip_token_tree_turbofish(children, cur + 2, bytes);
                     let is_call = children.get(after).is_some_and(|call_tt| {
                         call_tt.kind() == "token_tree"
