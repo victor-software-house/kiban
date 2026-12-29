@@ -12,6 +12,7 @@ use std::{
 };
 
 use kiban_core::{cache::DuplicateFragment, diagnostic::Diagnostic as KibanDiagnostic, plan::Plan};
+use kiban_duplicates::{CloneCluster, detect_clone_clusters};
 use kiban_engine::{
     duplicates::DuplicateRunner, files::FileScope, ignore_eval::discover_and_filter_files,
 };
@@ -23,6 +24,8 @@ use kiban_syntax::{
     ignore::collect_suppressions_with_syntax,
     lang::{Language, LanguageId},
 };
+
+use crate::commands::refactor::resolve_duplicate_config;
 
 /// Completed background warmup snapshot of workspace index and clone fragments.
 pub(super) struct WarmupSnapshot {
@@ -179,6 +182,19 @@ impl WorkspacePool {
             &text,
             SyntaxErrorPolicy::IncludePeers,
         );
+    }
+
+    /// Computes structured three-tier clone clusters across all indexed files.
+    pub(super) fn detect_clone_clusters(&self, plan: &Plan) -> Vec<CloneCluster> {
+        let Ok(dup_cfg) = resolve_duplicate_config(plan) else {
+            return Vec::new();
+        };
+        let file_refs: Vec<(&str, &[DuplicateFragment])> = self
+            .fragments
+            .iter()
+            .map(|(path, frags)| (path.as_str(), frags.as_slice()))
+            .collect();
+        detect_clone_clusters(&file_refs, &dup_cfg)
     }
 
     /// Computes workspace-wide clone diagnostics grouped by repository-relative

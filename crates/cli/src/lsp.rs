@@ -8,6 +8,7 @@ mod proto;
 mod session;
 mod task_queue;
 mod trust;
+mod views;
 mod workspace;
 
 use std::path::PathBuf;

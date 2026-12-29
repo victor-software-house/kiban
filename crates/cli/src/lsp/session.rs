@@ -35,12 +35,13 @@ use super::{
         ClientFileCreateSupport, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
         DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
         LspDiagnostic, METHOD_DID_CHANGE, METHOD_DID_CHANGE_WATCHED_FILES, METHOD_DID_CLOSE,
-        METHOD_DID_OPEN, METHOD_DID_SAVE, Uri,
+        METHOD_DID_OPEN, METHOD_DID_SAVE, Uri, WorkspaceStateTopic,
     },
     task_queue::LspTaskQueueState,
     trust::{
         CachedTrust, LspDynamicGrammars, active_callback_ids, is_kiban_config_path,
-        load_workspace_plan, publish_diagnostics, resolve_lsp_policy,
+        load_workspace_plan, publish_diagnostics, publish_workspace_state_changed,
+        resolve_lsp_policy,
     },
     workspace::{SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool, spawn_warmup},
 };
@@ -117,6 +118,7 @@ pub(super) struct LspSession {
     published_closed_peers: BTreeMap<String, Vec<LspDiagnostic>>,
     lsp_bridge: SessionLspBridge,
     file_create_support: ClientFileCreateSupport,
+    state_revision: u64,
 }
 
 impl LspSession {
@@ -163,6 +165,7 @@ impl LspSession {
             published_closed_peers: BTreeMap::new(),
             lsp_bridge: SessionLspBridge::default(),
             file_create_support,
+            state_revision: 0,
         })
     }
 
@@ -212,6 +215,8 @@ impl LspSession {
                     .collect();
                 self.pool.apply_warmup(snapshot, &open_paths);
                 self.refresh_cross_file_peers(connection)?;
+                self.notify_state_changed(connection, WorkspaceStateTopic::Duplicates)?;
+                self.notify_state_changed(connection, WorkspaceStateTopic::Architecture)?;
                 Ok(true)
             }
             Err(TryRecvError::Disconnected) => {
@@ -267,6 +272,15 @@ impl LspSession {
             .level_for(self.options.trust_file.as_deref(), &self.repo_root)
     }
 
+    pub(super) fn notify_state_changed(
+        &mut self,
+        connection: &Connection,
+        kind: WorkspaceStateTopic,
+    ) -> Result<(), KibanError> {
+        self.state_revision = self.state_revision.saturating_add(1);
+        publish_workspace_state_changed(connection, kind, self.state_revision)
+    }
+
     fn reload_plan(&mut self) {
         let (pack_source, plan) = load_workspace_plan(&self.repo_root, self.ignore.cli_override());
         let trust = self.trust_level();
@@ -310,10 +324,10 @@ impl LspSession {
         }
     }
 
-    fn sync_dynamic_trust(&mut self) {
+    fn sync_dynamic_trust(&mut self) -> bool {
         let trust = self.trust_level();
         if self.dynamic.trust_matches(trust) {
-            return;
+            return false;
         }
         let dynamic =
             LspDynamicGrammars::load(&self.repo_root, &self.plan, &self.options.grammars, trust);
@@ -321,6 +335,7 @@ impl LspSession {
             self.rules = rules;
         }
         self.dynamic = dynamic;
+        true
     }
 
     fn handle_notification(
@@ -395,6 +410,9 @@ impl LspSession {
             Some(path) if is_kiban_config_path(path) => {
                 self.reload_plan();
                 self.refresh_all_open_documents(connection)?;
+                self.notify_state_changed(connection, WorkspaceStateTopic::Duplicates)?;
+                self.notify_state_changed(connection, WorkspaceStateTopic::Architecture)?;
+                self.notify_state_changed(connection, WorkspaceStateTopic::Trust)?;
             }
             Some(path) if self.task_queue.is_task_source_path(path) => {
                 let live_text = params
@@ -434,6 +452,7 @@ impl LspSession {
                         version,
                         EvalMode::Full,
                     )?;
+                    self.notify_state_changed(connection, WorkspaceStateTopic::Architecture)?;
                 }
             }
         }
@@ -503,7 +522,9 @@ impl LspSession {
         version: Option<i32>,
         mode: EvalMode,
     ) -> Result<(), KibanError> {
-        self.sync_dynamic_trust();
+        if self.sync_dynamic_trust() {
+            self.notify_state_changed(connection, WorkspaceStateTopic::Trust)?;
+        }
         let key = uri.as_str().to_owned();
         let mut local_diags = evaluate_in_process_buffer_with_grammars(
             &self.repo_root,
@@ -658,6 +679,7 @@ impl LspSession {
             .map(|doc| doc.rel_path.clone())
             .collect();
 
+        let mut any_changed = false;
         for doc in self.documents.values_mut() {
             let next_peers = clones_by_path.remove(&doc.rel_path).unwrap_or_default();
             doc.peer_diagnostics = next_peers;
@@ -674,6 +696,7 @@ impl LspSession {
             doc.diagnostics = merged;
             if doc.last_published.as_ref() != Some(&lsp_diags) {
                 doc.last_published = Some(lsp_diags.clone());
+                any_changed = true;
                 publish_diagnostics(connection, doc.uri.clone(), doc.version, lsp_diags)?;
             }
         }
@@ -721,8 +744,12 @@ impl LspSession {
                 let uri = path_to_uri(&self.repo_root, &peer_path);
                 self.published_closed_peers
                     .insert(peer_path, lsp_diags.clone());
+                any_changed = true;
                 publish_diagnostics(connection, uri, None, lsp_diags)?;
             }
+        }
+        if any_changed {
+            self.notify_state_changed(connection, WorkspaceStateTopic::Duplicates)?;
         }
         Ok(())
     }
