@@ -65,7 +65,7 @@ impl<'a> SymbolGraph<'a> {
                 rust_inline_test_ranges(&entry.path, &entry.lang, source)
             };
             let go_package = go_package_name(&entry.lang, source);
-            let impl_type_ranges = implementing_type_ranges(entry, source);
+            let impl_type_ranges = implementing_type_ranges(&entry.lang, source);
 
             for sym in &entry.symbols {
                 if matches!(sym.role, SymbolRole::Impl | SymbolRole::Module) {
@@ -270,8 +270,6 @@ fn detect_symbol_penalties(
         .is_some_and(|c| c.contains(" for "))
         || in_byte_ranges(impl_type_ranges, sym.byte_start, sym.byte_end)
         || header_window.contains("@override")
-        || header_window.contains("implements ")
-        || decl_line.contains("implements ")
     {
         signals.push(PenaltySignal::TraitMethod);
     }
@@ -392,19 +390,51 @@ fn is_go_library_export(
         && go_package.is_some_and(|pkg| !pkg.is_empty() && pkg != "main")
 }
 
-fn implementing_type_ranges(entry: &FileIndexEntry, source: &str) -> Vec<(usize, usize)> {
-    entry
-        .symbols
-        .iter()
-        .filter(|sym| {
-            let header = source
-                .get(sym.byte_start..sym.byte_end)
-                .and_then(|slice| slice.split('{').next())
-                .unwrap_or(&sym.signature);
-            header.contains("implements ")
+fn implementing_type_ranges(lang: &LanguageId, source: &str) -> Vec<(usize, usize)> {
+    lang.as_builtin()
+        .filter(|builtin| {
+            matches!(builtin, Language::TypeScript | Language::Tsx) && !source.is_empty()
         })
-        .map(|sym| (sym.byte_start, sym.byte_end))
-        .collect()
+        .and_then(|builtin| parse_tree(source, builtin))
+        .map_or_else(Vec::new, |tree| {
+            collect_ts_implementing_class_ranges(tree.root_node())
+        })
+}
+
+fn collect_ts_implementing_class_ranges(root: Node<'_>) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut cursor = root.walk();
+    loop {
+        let node = cursor.node();
+        if matches!(
+            node.kind(),
+            "class_declaration" | "abstract_class_declaration" | "class"
+        ) && ts_class_has_implements_clause(node)
+        {
+            ranges.push((node.start_byte(), node.end_byte()));
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return ranges;
+            }
+        }
+    }
+}
+
+fn ts_class_has_implements_clause(class_node: Node<'_>) -> bool {
+    let mut cursor = class_node.walk();
+    class_node
+        .named_children(&mut cursor)
+        .filter(|child| child.kind() == "class_heritage")
+        .any(|heritage| {
+            let mut h_cursor = heritage.walk();
+            heritage
+                .named_children(&mut h_cursor)
+                .any(|clause| clause.kind() == "implements_clause")
+        })
 }
 
 fn attached_header_above(source: &str, line: usize, count: usize) -> String {

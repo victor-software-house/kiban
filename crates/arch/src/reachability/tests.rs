@@ -609,3 +609,64 @@ fn implementing_class_methods_and_cfg_doc_comments_retain_penalties() {
         "penalties={penalties_by_name:?}"
     );
 }
+
+#[rstest]
+#[case::generic_object_base_with_implements(
+    indoc! {"
+        class Runner extends Base<{ id: string }> implements Job {
+          execute() {}
+        }
+    "},
+    "execute",
+    &[PenaltySignal::TraitMethod]
+)]
+#[case::generic_type_param_object_with_implements(
+    indoc! {"
+        class Runner<T extends { id: string }> implements Job {
+          execute() {}
+        }
+    "},
+    "execute",
+    &[PenaltySignal::TraitMethod]
+)]
+#[case::multiline_header_implements(
+    indoc! {"
+        class Runner
+          extends Base<{ id: string }>
+          implements Job
+        {
+          execute() {}
+        }
+    "},
+    "execute",
+    &[PenaltySignal::TraitMethod]
+)]
+#[case::generic_object_base_without_implements(
+    indoc! {"
+        class Runner extends Base<{ id: string }> {
+          execute() {}
+        }
+    "},
+    "execute",
+    &[]
+)]
+fn ts_class_heritage_detects_implements_with_inline_generics(
+    #[case] ts_src: &str,
+    #[case] method: &str,
+    #[case] expected: &[PenaltySignal],
+) {
+    let sources = BTreeMap::from([("src/runner.ts".to_owned(), ts_src.to_owned())]);
+    let entries = vec![parse_file_entry(
+        Language::TypeScript,
+        "src/runner.ts",
+        ts_src,
+    )];
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
+    let sym_graph = SymbolGraph::build(&sources, &entries, &graph, None, None);
+    let actual = sym_graph
+        .nodes
+        .iter()
+        .find(|node| node.symbol.name == method)
+        .map(|node| node.penalties.as_slice());
+    assert_eq!(actual, Some(expected));
+}

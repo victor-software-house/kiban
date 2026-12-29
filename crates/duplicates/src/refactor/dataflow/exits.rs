@@ -212,7 +212,7 @@ fn record_exit_node(
             scan.flags.set(ExitFlags::TRY_OP);
         }
         "token_tree" if scan.lang == Language::Rust && is_macro_token_tree(node) => {
-            scan_rust_macro_token_tree(node, source, scan);
+            scan_rust_macro_token_tree(node, source, depth, scan);
         }
         "call_expression" if scan.lang == Language::Rust && is_rust_err_call(node, source) => {
             scan.flags.set(ExitFlags::ERR_CTOR);
@@ -236,7 +236,12 @@ fn is_macro_token_tree(node: Node<'_>) -> bool {
     false
 }
 
-fn scan_rust_macro_token_tree(node: Node<'_>, source: &[u8], scan: &mut ExitScan) {
+fn scan_rust_macro_token_tree(
+    node: Node<'_>,
+    source: &[u8],
+    depth: ExitDepth,
+    scan: &mut ExitScan,
+) {
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         if child.kind() == "token_tree" {
@@ -246,22 +251,50 @@ fn scan_rust_macro_token_tree(node: Node<'_>, source: &[u8], scan: &mut ExitScan
             Ok("?") => scan.flags.set(ExitFlags::TRY_OP),
             Ok("return") => record_macro_return(child, source, scan),
             Ok(jump @ ("break" | "continue")) => {
-                scan.jumps.insert(jump.to_owned());
+                let local_depth = if jump == "break" { depth.breaks } else { depth.loops };
+                let is_local = extract_macro_jump_label(child, source)
+                    .map_or(local_depth > 0, |label| {
+                        scan.declared_labels.iter().any(|decl| decl == &label)
+                    });
+                if !is_local {
+                    scan.jumps.insert(jump.to_owned());
+                }
             }
             _ => {}
         }
     }
 }
 
-fn record_macro_return(token: Node<'_>, source: &[u8], scan: &mut ExitScan) {
+fn next_non_comment_sibling(token: Node<'_>) -> Option<Node<'_>> {
     let mut next = token.next_sibling();
     while let Some(sibling) = next {
         if !matches!(sibling.kind(), "line_comment" | "block_comment") {
-            break;
+            return Some(sibling);
         }
         next = sibling.next_sibling();
     }
-    let is_bare = next
+    None
+}
+
+fn extract_macro_jump_label(token: Node<'_>, source: &[u8]) -> Option<String> {
+    let next = next_non_comment_sibling(token)?;
+    let rest = next.utf8_text(source).ok()?.trim().strip_prefix('\'')?;
+    let name = if rest.is_empty() {
+        next_non_comment_sibling(next)?
+            .utf8_text(source)
+            .ok()?
+            .trim()
+    } else {
+        rest
+    };
+    let is_ident = !name.is_empty()
+        && !name.ends_with('\'')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    is_ident.then(|| name.to_owned())
+}
+
+fn record_macro_return(token: Node<'_>, source: &[u8], scan: &mut ExitScan) {
+    let is_bare = next_non_comment_sibling(token)
         .and_then(|sibling| sibling.utf8_text(source).ok())
         .is_none_or(|text| matches!(text, "," | ";" | ")" | "]" | "}"));
     if is_bare {
