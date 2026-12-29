@@ -32,6 +32,8 @@ unixd-os.workspace = true
 
 [features]
 default = []
+## Unix socket, lock, and event loop helpers from `unixd-os`.
+mcp-daemon = []
 yaml = ["dep:saphyr"]
 
 [dev-dependencies]

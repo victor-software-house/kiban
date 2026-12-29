@@ -22,6 +22,7 @@ mod lsp_client_bridge;
 mod lsp_workspace_views;
 mod luau_workers;
 mod map_and_preflight;
+mod mcp_daemon;
 mod mcp_refactoring_and_compiler;
 mod mise_and_specs;
 mod nested_ignore;

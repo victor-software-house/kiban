@@ -18,7 +18,7 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 - Audit module boundaries, cycles, containment, and `#L` links with `kiban arch`, or render a dependency matrix with `kiban arch dsm --render ascii|json|html`.
 - Enable bounded git co-change partner checks and unfinished-migration guards in `configure "history" { ... }` or via `--co-change`, `--no-co-change`, `--co-change-window`, `--migration-guard`, `--no-migration-guard`, and pass `--require-evidence` in CI to fail on shallow git clones.
 - Long CLI options bind `KIBAN_<FLAG>` environment variables (for example `KIBAN_CO_CHANGE` and `KIBAN_CO_CHANGE_WINDOW`); explicit CLI flags win over environment variables and config.
-- Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]`.
+- Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]` (bridges to a live shared daemon when available; pass `--no-daemon` for direct in-process stdio, `--daemon` to serve a private `0600` Unix socket with `KIBAN_SOCKET`, `KIBAN_IDLE_TIMEOUT`, or `--install-service`, `--uninstall-service` to manage socket activation).
 - Move top-level items across files with exact three-way import splitting, header preservation, visibility updates, and architecture checks using `kiban refactor extract-file --source <file> --symbol <name> --target <file>` (preview by default; pass `--apply` to write), configured under `configure "refactor" { extract_to_file = { ... } }`.
 - Opt into external language server enrichment with `--lsp`, `--deep`, `--no-lsp` or configure warm sockets in `configure "lsp_clients"`.
 

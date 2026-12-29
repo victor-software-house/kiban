@@ -19,7 +19,16 @@ pub use kiban_luau as luau;
 #[doc(no_inline)]
 pub use kiban_syntax as syntax;
 
-pub use self::commands::{McpConfig, SymbolicMcpServer, ToolMask};
+#[cfg(feature = "mcp-daemon")]
+#[cfg_attr(docsrs, doc(cfg(feature = "mcp-daemon")))]
+pub use self::commands::mcp_daemon;
+pub use self::commands::{
+    CacheStats, McpConfig, McpServiceOutcome, PressureAction, ServiceMechanism, SymbolicMcpServer,
+    ToolMask,
+};
+#[cfg(feature = "mcp-daemon")]
+#[cfg_attr(docsrs, doc(cfg(feature = "mcp-daemon")))]
+pub use self::commands::{McpDaemonConfig, McpDaemonError, ServeMode};
 
 #[cfg(test)]
 mod tests {

@@ -236,6 +236,27 @@ mod impl_enabled {
             Ok(Self { config, exclude })
         }
 
+        fn extract_snippet_fragments(
+            &self,
+            virtual_path: &str,
+            lang: Language,
+            snippet: &str,
+        ) -> Vec<DuplicateFragment> {
+            let mut parser = Parser::new();
+            lang.try_grammar()
+                .filter(|grammar| parser.set_language(grammar).is_ok())
+                .and_then(|_| parser.parse(snippet, None))
+                .map_or_default(|snippet_tree| {
+                    extract_fragments(
+                        virtual_path,
+                        lang,
+                        &snippet_tree,
+                        snippet.as_bytes(),
+                        &self.config,
+                    )
+                })
+        }
+
         /// Previews cross-file clone matches for a proposed code snippet
         /// against indexed workspace files.
         #[must_use]
@@ -247,22 +268,15 @@ mod impl_enabled {
             snippet: &str,
             workspace_files: &[(String, Language, Vec<u8>)],
         ) -> Vec<Diagnostic> {
-            let mut parser = Parser::new();
             let virtual_path = format!("__preflight__/{target_rel}");
-            let Some(snippet_frags) = lang
-                .try_grammar()
-                .filter(|grammar| parser.set_language(grammar).is_ok())
-                .and_then(|_| parser.parse(snippet, None))
-                .map(|snippet_tree| {
-                    extract_fragments(
-                        &virtual_path,
-                        lang,
-                        &snippet_tree,
-                        snippet.as_bytes(),
-                        &self.config,
-                    )
-                })
-                .filter(|frags| !frags.is_empty())
+            let mut parser = Parser::new();
+            let Some(snippet_frags) =
+                Some(self.extract_snippet_fragments(&virtual_path, lang, snippet))
+                    .filter(|frags| !frags.is_empty())
+                    .filter(|_| {
+                        lang.try_grammar()
+                            .is_some_and(|grammar| parser.set_language(&grammar).is_ok())
+                    })
             else {
                 return Vec::new();
             };
@@ -281,6 +295,40 @@ mod impl_enabled {
                     }
                 }
             }
+
+            let changed = BTreeSet::from([virtual_path]);
+            self.detect_workspace_filtered(
+                repo_root,
+                &per_file,
+                BaselineErrors::Skip,
+                &BTreeMap::new(),
+                Some(&changed),
+            )
+        }
+
+        /// Previews cross-file clone matches for a proposed code snippet
+        /// against cached workspace fragments.
+        #[must_use]
+        pub fn preview_snippet_clones_from_fragments(
+            &self,
+            repo_root: &Path,
+            target_rel: &str,
+            lang: Language,
+            snippet: &str,
+            cached_fragments: &BTreeMap<String, Vec<DuplicateFragment>>,
+        ) -> Vec<Diagnostic> {
+            let virtual_path = format!("__preflight__/{target_rel}");
+            let snippet_frags = self.extract_snippet_fragments(&virtual_path, lang, snippet);
+            if snippet_frags.is_empty() {
+                return Vec::new();
+            }
+
+            let mut per_file: BTreeMap<String, Vec<DuplicateFragment>> = cached_fragments
+                .iter()
+                .filter(|(path, frags)| path.as_str() != target_rel && !frags.is_empty())
+                .map(|(path, frags)| (path.clone(), frags.clone()))
+                .collect();
+            per_file.insert(virtual_path.clone(), snippet_frags);
 
             let changed = BTreeSet::from([virtual_path]);
             self.detect_workspace_filtered(

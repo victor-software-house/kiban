@@ -17,6 +17,7 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 [dependencies]
 anyhow.workspace = true
 blake3.workspace = true
+bok = { workspace = true, features = ["builder", "enum-str", "getter"] }
 clap.workspace = true
 ctl-core = { workspace = true, features = [
   "app",
@@ -39,6 +40,19 @@ kiban-syntax = { workspace = true, features = ["full"] }
 lsp-server.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror = { workspace = true, optional = true }
+unixd-mcp = { workspace = true, optional = true }
+unixd-service = { workspace = true, optional = true }
+
+[features]
+default = []
+## Shared MCP daemon on a private Unix socket.
+mcp-daemon = [
+  "dep:thiserror",
+  "dep:unixd-mcp",
+  "dep:unixd-service",
+  "kiban-core/mcp-daemon",
+]
 
 [dev-dependencies]
 ctl-core = { workspace = true, features = ["fixture"] }

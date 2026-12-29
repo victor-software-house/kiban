@@ -1,0 +1,125 @@
+//! CLI mode routing for `kiban mcp`.
+
+#[cfg(feature = "mcp-daemon")]
+use std::env;
+
+use anyhow::Result;
+#[cfg(not(feature = "mcp-daemon"))]
+use anyhow::anyhow;
+
+#[cfg(feature = "mcp-daemon")]
+use super::daemon::{
+    McpDaemonConfig, ServeMode, bridge_stdio_with_default_dir, install_mcp_service,
+    is_daemon_socket_live, serve_daemon_until_signal, uninstall_mcp_service,
+};
+use super::{McpConfig, SymbolicMcpServer};
+use crate::{
+    cli::{CliOutput, EmptyOutcome, McpArgs, resolve_root},
+    commands::index_cache::load_plan_or_default,
+};
+
+#[derive(Clone, Copy)]
+enum McpCommandMode {
+    InstallService,
+    UninstallService,
+    Daemon,
+    StdioDirect,
+    StdioAuto,
+}
+
+pub(crate) fn run_mcp_cmd(args: McpArgs) -> Result<CliOutput> {
+    let mode = match (
+        args.install_service,
+        args.uninstall_service,
+        args.daemon,
+        args.no_daemon,
+    ) {
+        (true, _, _, _) => McpCommandMode::InstallService,
+        (false, true, _, _) => McpCommandMode::UninstallService,
+        (false, false, true, _) => McpCommandMode::Daemon,
+        (false, false, false, true) => McpCommandMode::StdioDirect,
+        (false, false, false, false) => McpCommandMode::StdioAuto,
+    };
+    dispatch_mcp_command(mode, args)
+}
+
+#[cfg(feature = "mcp-daemon")]
+fn dispatch_mcp_command(mode: McpCommandMode, args: McpArgs) -> Result<CliOutput> {
+    let explicit_dir = args.dir.is_some();
+    let repo_root = resolve_root(args.dir)?;
+    let plan = load_plan_or_default(&repo_root).unwrap_or_default();
+    let mut cfg = McpConfig::from_plan(&plan);
+    let custom_tools = args.tools.is_some();
+    if let Some(mask) = args.tools {
+        cfg.tool_mask = mask;
+    }
+    let explicit_socket = args.socket.is_some();
+    let daemon_cfg = McpDaemonConfig::from_mcp_config(&cfg, args.socket, args.idle_timeout);
+    let serve_mode = if args.managed || explicit_socket {
+        ServeMode::Managed
+    } else {
+        ServeMode::Auto
+    };
+
+    match mode {
+        McpCommandMode::InstallService => {
+            let program = env::current_exe()?;
+            let outcome = install_mcp_service(&program, &daemon_cfg)?;
+            Ok(CliOutput::McpService(outcome))
+        }
+        McpCommandMode::UninstallService => {
+            let outcome = uninstall_mcp_service(&daemon_cfg)?;
+            Ok(CliOutput::McpService(outcome))
+        }
+        McpCommandMode::Daemon => {
+            let server = if explicit_dir {
+                SymbolicMcpServer::new(repo_root, cfg)
+            } else {
+                SymbolicMcpServer::new_daemon(repo_root, cfg)
+            };
+            serve_daemon_until_signal(server, &daemon_cfg, serve_mode)?;
+            Ok(CliOutput::Empty(EmptyOutcome::default()))
+        }
+        McpCommandMode::StdioDirect => {
+            SymbolicMcpServer::new(repo_root, cfg).serve_stdio()?;
+            Ok(CliOutput::Empty(EmptyOutcome::default()))
+        }
+        McpCommandMode::StdioAuto => {
+            let socket_path = daemon_cfg.resolve_socket_path("kiban");
+            let should_bridge =
+                explicit_socket || (!custom_tools && is_daemon_socket_live(&socket_path));
+            if should_bridge {
+                bridge_stdio_with_default_dir(&daemon_cfg, &repo_root)?;
+            } else {
+                SymbolicMcpServer::new(repo_root, cfg).serve_stdio()?;
+            }
+            Ok(CliOutput::Empty(EmptyOutcome::default()))
+        }
+    }
+}
+
+#[cfg(not(feature = "mcp-daemon"))]
+fn dispatch_mcp_command(mode: McpCommandMode, args: McpArgs) -> Result<CliOutput> {
+    match mode {
+        McpCommandMode::InstallService
+        | McpCommandMode::UninstallService
+        | McpCommandMode::Daemon => Err(anyhow!(
+            "MCP daemon transport requires building kiban with `--features mcp-daemon`"
+        )),
+        McpCommandMode::StdioDirect | McpCommandMode::StdioAuto => {
+            if args.socket.is_some() {
+                return Err(anyhow!(
+                    "--socket requires building kiban with `--features mcp-daemon`"
+                ));
+            }
+            let repo_root = resolve_root(args.dir)?;
+            let plan = load_plan_or_default(&repo_root).unwrap_or_default();
+            let mut cfg = McpConfig::from_plan(&plan);
+            if let Some(mask) = args.tools {
+                cfg.tool_mask = mask;
+            }
+            SymbolicMcpServer::new(repo_root, cfg).serve_stdio()?;
+            Ok(CliOutput::Empty(EmptyOutcome::default()))
+        }
+    }
+}

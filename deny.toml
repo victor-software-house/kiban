@@ -70,12 +70,11 @@ deny = [
     { crate = "ignore", wrappers = ["kiban-engine"], reason = "repository file walking lives in kiban-engine" },
     { crate = "globset", wrappers = ["kiban-engine", "kiban-arch", "ignore", "insta"], reason = "glob matching lives in kiban-engine, kiban-arch, and transitively via ignore and insta" },
     { crate = "lsp-server", wrappers = ["kiban"], reason = "LSP stdio transport lives in the kiban binary" },
-    { crate = "unixd-os", wrappers = ["kiban-core"], reason = "private persistence, flock locks, and server hardening stay isolated in kiban-core" },
+    { crate = "unixd-mcp", wrappers = ["kiban"], reason = "optional MCP daemon and stdio bridge live in the kiban binary" },
+    { crate = "unixd-service", wrappers = ["kiban"], reason = "optional MCP service activation and install live in the kiban binary" },
+    { crate = "unixd-os", wrappers = ["kiban-core", "unixd-mcp", "unixd-protocol", "unixd-secrets", "unixd-service"], reason = "private persistence, flock locks, poller, and hardening stay isolated in kiban-core and unixd crates" },
 ]
-skip = [
-    { crate = "bok@0.0.4", reason = "ctl-core 0.9.0-rc.22 still depends on bok 0.0.4; remove once ctl-core moves to bok 0.0.5" },
-    { crate = "bok-macros@0.0.4", reason = "ctl-core 0.9.0-rc.22 still depends on bok 0.0.4; remove once ctl-core moves to bok 0.0.5" },
-]
+skip = []
 
 # Declarations repeated outside [workspace.dependencies], and unused entries.
 [bans.workspace-dependencies]

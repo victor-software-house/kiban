@@ -180,11 +180,18 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 
 #### `kiban mcp`
 
-| Key     | Type      | Required | Details                                                                                 |
-| ------- | --------- | -------- | --------------------------------------------------------------------------------------- |
-| `dir`   | `string`  | no       | Repo root path (defaults to current dir)                                                |
-| `quiet` | `boolean` | no       | Suppress successful pretty output; default: false                                       |
-| `tools` | `string`  | no       | Comma-separated deny-first tool mask (for example `"-*,kiban_preflight,kiban_symbols"`) |
+| Key                 | Type      | Required | Details                                                                                         |
+| ------------------- | --------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `daemon`            | `boolean` | no       | Run the shared MCP daemon over a private `0600` Unix domain socket; default: false              |
+| `dir`               | `string`  | no       | Repo root path (defaults to current dir)                                                        |
+| `idle-timeout`      | `integer` | no       | Exit the daemon after N seconds with no active requests (`0` disables)                          |
+| `install-service`   | `boolean` | no       | Install the socket-activated MCP daemon service (`launchd` or `systemd --user`); default: false |
+| `managed`           | `boolean` | no       | Bind a managed private socket instead of adopting a service-manager fd; default: false          |
+| `no-daemon`         | `boolean` | no       | Run MCP directly in-process over stdio without bridging to a daemon; default: false             |
+| `quiet`             | `boolean` | no       | Suppress successful pretty output; default: false                                               |
+| `socket`            | `string`  | no       | Explicit private Unix socket path for daemon or bridge mode                                     |
+| `tools`             | `string`  | no       | Comma-separated deny-first tool mask (for example `"-*,kiban_preflight,kiban_symbols"`)         |
+| `uninstall-service` | `boolean` | no       | Remove the socket-activated MCP daemon service and clean up its socket; default: false          |
 
 #### `kiban plan`
 
@@ -448,7 +455,7 @@ IDE setup, LSP server, callback trust, Git hooks, and MCP
 - Audit module boundaries, cycles, containment, and `#L` links with `kiban arch`, or render a dependency matrix with `kiban arch dsm --render ascii|json|html`.
 - Enable bounded git co-change partner checks and unfinished-migration guards in `configure "history" { ... }` or via `--co-change`, `--no-co-change`, `--co-change-window`, `--migration-guard`, `--no-migration-guard`, and pass `--require-evidence` in CI to fail on shallow git clones.
 - Long CLI options bind `KIBAN_<FLAG>` environment variables (for example `KIBAN_CO_CHANGE` and `KIBAN_CO_CHANGE_WINDOW`); explicit CLI flags win over environment variables and config.
-- Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]`.
+- Start the embedded symbolic MCP server over stdio with `kiban mcp [--tools <mask>]` (bridges to a live shared daemon when available; pass `--no-daemon` for direct in-process stdio, `--daemon` to serve a private `0600` Unix socket with `KIBAN_SOCKET`, `KIBAN_IDLE_TIMEOUT`, or `--install-service`, `--uninstall-service` to manage socket activation).
 - Move top-level items across files with exact three-way import splitting, header preservation, visibility updates, and architecture checks using `kiban refactor extract-file --source <file> --symbol <name> --target <file>` (preview by default; pass `--apply` to write), configured under `configure "refactor" { extract_to_file = { ... } }`.
 - Opt into external language server enrichment with `--lsp`, `--deep`, `--no-lsp` or configure warm sockets in `configure "lsp_clients"`.
 

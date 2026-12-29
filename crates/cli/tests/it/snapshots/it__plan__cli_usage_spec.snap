@@ -274,7 +274,26 @@ cmd mcp display_order=12 args_override_self=#false help="Start the MCP server ov
     flag --tools help="Comma-separated deny-first tool mask (for example `\"-*,kiban_preflight,kiban_symbols\"`)" {
         arg <MASK>
     }
-    complete path type=dir
+    flag --daemon help="Run the shared MCP daemon over a private `0600` Unix domain socket" {
+        conflicts "--no-daemon" "--install-service" "--uninstall-service"
+    }
+    flag --no-daemon help="Run MCP directly in-process over stdio without bridging to a daemon" {
+        conflicts "--daemon" "--socket" "--idle-timeout" "--managed" "--install-service" "--uninstall-service"
+    }
+    flag --socket help="Explicit private Unix socket path for daemon or bridge mode" {
+        arg <PATH>
+    }
+    flag --idle-timeout help="Exit the daemon after N seconds with no active requests (`0` disables)" {
+        arg <SECS>
+    }
+    flag --managed help="Bind a managed private socket instead of adopting a service-manager fd"
+    flag --install-service help="Install the socket-activated MCP daemon service (`launchd` or `systemd --user`)" {
+        conflicts "--daemon" "--no-daemon" "--uninstall-service"
+    }
+    flag --uninstall-service help="Remove the socket-activated MCP daemon service and clean up its socket" {
+        conflicts "--daemon" "--no-daemon" "--install-service"
+    }
+    complete path type=path
 }
 cmd plan display_order=13 args_override_self=#false help="Read Phase 1 config and print the plan or needed tools" unknown_flags=error {
     flag --dir help="Repo root path (defaults to current dir)" {

@@ -10,7 +10,14 @@ pub(crate) mod preflight;
 pub(crate) mod refactor;
 pub(crate) mod stm;
 
-pub use self::mcp::{McpConfig, SymbolicMcpServer, ToolMask};
+#[cfg(feature = "mcp-daemon")]
+pub use self::mcp::daemon as mcp_daemon;
+#[cfg(feature = "mcp-daemon")]
+pub use self::mcp::daemon::{McpDaemonConfig, McpDaemonError, ServeMode};
+pub use self::mcp::{
+    CacheStats, McpConfig, McpServiceOutcome, PressureAction, ServiceMechanism, SymbolicMcpServer,
+    ToolMask,
+};
 pub(crate) use self::{
     arch::{
         ArchCheckOptions, ArchOutcome, CheckDiffTarget, DsmOutcome, run_arch_cmd,

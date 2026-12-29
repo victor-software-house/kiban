@@ -7,12 +7,33 @@ Usage: kiban mcp [OPTIONS]
 Start the MCP server over stdio
 
 Options
-┌──┬─────────┬──────┬──────────────────────────────────────────────────────────┐
-│  ┆ --dir   ┆ PATH ┆ Repo root path (defaults to current dir) [env:           │
-│  ┆         ┆      ┆ KIBAN_DIR]                                               │
-│  ┆ --tools ┆ MASK ┆ Comma-separated deny-first tool mask (for example        │
-│  ┆         ┆      ┆ `"-*,kiban_preflight,kiban_symbols"`) [env: KIBAN_TOOLS] │
-└──┴─────────┴──────┴──────────────────────────────────────────────────────────┘
+┌──┬─────────────────────┬──────┬──────────────────────────────────────────────┐
+│  ┆ --dir               ┆ PATH ┆ Repo root path (defaults to current dir)     │
+│  ┆                     ┆      ┆ [env: KIBAN_DIR]                             │
+│  ┆ --tools             ┆ MASK ┆ Comma-separated deny-first tool mask (for    │
+│  ┆                     ┆      ┆ example                                      │
+│  ┆                     ┆      ┆ `"-*,kiban_preflight,kiban_symbols"`) [env:  │
+│  ┆                     ┆      ┆ KIBAN_TOOLS]                                 │
+│  ┆ --daemon            ┆      ┆ Run the shared MCP daemon over a private     │
+│  ┆                     ┆      ┆ `0600` Unix domain socket [env:              │
+│  ┆                     ┆      ┆ KIBAN_DAEMON]                                │
+│  ┆ --no-daemon         ┆      ┆ Run MCP directly in-process over stdio       │
+│  ┆                     ┆      ┆ without bridging to a daemon                 │
+│  ┆ --socket            ┆ PATH ┆ Explicit private Unix socket path for daemon │
+│  ┆                     ┆      ┆ or bridge mode [env: KIBAN_SOCKET]           │
+│  ┆ --idle-timeout      ┆ SECS ┆ Exit the daemon after N seconds with no      │
+│  ┆                     ┆      ┆ active requests (`0` disables) [env:         │
+│  ┆                     ┆      ┆ KIBAN_IDLE_TIMEOUT]                          │
+│  ┆ --managed           ┆      ┆ Bind a managed private socket instead of     │
+│  ┆                     ┆      ┆ adopting a service-manager fd [env:          │
+│  ┆                     ┆      ┆ KIBAN_MANAGED]                               │
+│  ┆ --install-service   ┆      ┆ Install the socket-activated MCP daemon      │
+│  ┆                     ┆      ┆ service (`launchd` or `systemd --user`)      │
+│  ┆                     ┆      ┆ [env: KIBAN_INSTALL_SERVICE]                 │
+│  ┆ --uninstall-service ┆      ┆ Remove the socket-activated MCP daemon       │
+│  ┆                     ┆      ┆ service and clean up its socket [env:        │
+│  ┆                     ┆      ┆ KIBAN_UNINSTALL_SERVICE]                     │
+└──┴─────────────────────┴──────┴──────────────────────────────────────────────┘
 
 Output
 ┌────┬────────────┬─────────────────────┬────────────────────────────────────┐

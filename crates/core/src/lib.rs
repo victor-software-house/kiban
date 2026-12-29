@@ -23,6 +23,9 @@ pub mod trust;
 #[cfg_attr(docsrs, doc(cfg(feature = "yaml")))]
 pub mod yaml;
 
+#[cfg(all(unix, feature = "mcp-daemon"))]
+#[cfg_attr(docsrs, doc(cfg(all(unix, feature = "mcp-daemon"))))]
+pub use self::sys::daemon_os;
 pub use self::sys::{fs_path, git, private_io};
 
 /// Crate version built into the binary.

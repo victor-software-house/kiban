@@ -4375,6 +4375,111 @@ expression: __ctl_rendered
           "scope": "local",
           "hidden": false,
           "takes_values": true
+        },
+        {
+          "id": "daemon",
+          "long": "daemon",
+          "value_names": [
+            "DAEMON"
+          ],
+          "help": "Run the shared MCP daemon over a private `0600` Unix domain socket",
+          "env": "KIBAN_DAEMON",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "no_daemon",
+          "long": "no-daemon",
+          "value_names": [
+            "NO_DAEMON"
+          ],
+          "help": "Run MCP directly in-process over stdio without bridging to a daemon",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "socket",
+          "long": "socket",
+          "value_names": [
+            "PATH"
+          ],
+          "help": "Explicit private Unix socket path for daemon or bridge mode",
+          "env": "KIBAN_SOCKET",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "idle_timeout",
+          "long": "idle-timeout",
+          "value_names": [
+            "SECS"
+          ],
+          "help": "Exit the daemon after N seconds with no active requests (`0` disables)",
+          "env": "KIBAN_IDLE_TIMEOUT",
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": true
+        },
+        {
+          "id": "managed",
+          "long": "managed",
+          "value_names": [
+            "MANAGED"
+          ],
+          "help": "Bind a managed private socket instead of adopting a service-manager fd",
+          "env": "KIBAN_MANAGED",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "install_service",
+          "long": "install-service",
+          "value_names": [
+            "INSTALL_SERVICE"
+          ],
+          "help": "Install the socket-activated MCP daemon service (`launchd` or `systemd --user`)",
+          "env": "KIBAN_INSTALL_SERVICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
+          "id": "uninstall_service",
+          "long": "uninstall-service",
+          "value_names": [
+            "UNINSTALL_SERVICE"
+          ],
+          "help": "Remove the socket-activated MCP daemon service and clean up its socket",
+          "env": "KIBAN_UNINSTALL_SERVICE",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
         }
       ],
       "inherited_arguments": [
@@ -4516,10 +4621,40 @@ expression: __ctl_rendered
       "input_schema": {
         "additionalProperties": false,
         "properties": {
+          "daemon": {
+            "default": false,
+            "description": "Run the shared MCP daemon over a private `0600` Unix domain socket",
+            "type": "boolean",
+            "x-ctl-flag": "--daemon"
+          },
           "dir": {
             "description": "Repo root path (defaults to current dir)",
             "type": "string",
             "x-ctl-flag": "--dir"
+          },
+          "idle-timeout": {
+            "description": "Exit the daemon after N seconds with no active requests (`0` disables)",
+            "minimum": 0,
+            "type": "integer",
+            "x-ctl-flag": "--idle-timeout"
+          },
+          "install-service": {
+            "default": false,
+            "description": "Install the socket-activated MCP daemon service (`launchd` or `systemd --user`)",
+            "type": "boolean",
+            "x-ctl-flag": "--install-service"
+          },
+          "managed": {
+            "default": false,
+            "description": "Bind a managed private socket instead of adopting a service-manager fd",
+            "type": "boolean",
+            "x-ctl-flag": "--managed"
+          },
+          "no-daemon": {
+            "default": false,
+            "description": "Run MCP directly in-process over stdio without bridging to a daemon",
+            "type": "boolean",
+            "x-ctl-flag": "--no-daemon"
           },
           "quiet": {
             "default": false,
@@ -4527,14 +4662,63 @@ expression: __ctl_rendered
             "type": "boolean",
             "x-ctl-flag": "--quiet"
           },
+          "socket": {
+            "description": "Explicit private Unix socket path for daemon or bridge mode",
+            "type": "string",
+            "x-ctl-flag": "--socket"
+          },
           "tools": {
             "description": "Comma-separated deny-first tool mask (for example `\"-*,kiban_preflight,kiban_symbols\"`)",
             "type": "string",
             "x-ctl-flag": "--tools"
+          },
+          "uninstall-service": {
+            "default": false,
+            "description": "Remove the socket-activated MCP daemon service and clean up its socket",
+            "type": "boolean",
+            "x-ctl-flag": "--uninstall-service"
           }
         },
         "required": [],
-        "type": "object"
+        "type": "object",
+        "x-ctl-conflicts": [
+          [
+            "daemon",
+            "install-service"
+          ],
+          [
+            "daemon",
+            "no-daemon"
+          ],
+          [
+            "daemon",
+            "uninstall-service"
+          ],
+          [
+            "idle-timeout",
+            "no-daemon"
+          ],
+          [
+            "install-service",
+            "no-daemon"
+          ],
+          [
+            "install-service",
+            "uninstall-service"
+          ],
+          [
+            "managed",
+            "no-daemon"
+          ],
+          [
+            "no-daemon",
+            "socket"
+          ],
+          [
+            "no-daemon",
+            "uninstall-service"
+          ]
+        ]
       },
       "hints": {
         "read_only": false,
