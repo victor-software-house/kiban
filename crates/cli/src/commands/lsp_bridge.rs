@@ -9,6 +9,7 @@ use kiban_core::{
     plan::{FileEditPlan, GrammarsCliOverrides, Plan},
     trust::TrustLevel,
 };
+use kiban_duplicates::refactor::TypeOracle;
 use kiban_engine::engine::CheckReport;
 use kiban_index::FileIndexEntry;
 use kiban_lsp_client::{
@@ -17,6 +18,36 @@ use kiban_lsp_client::{
 use kiban_syntax::lang::Language;
 
 use crate::{cli::LspBridgeArgs, commands::refactor::RefactorCliOutcome};
+
+/// [`TypeOracle`] backed by a live [`LspBridge`] (`hover` + `inlayHint`).
+///
+/// Queries the external language server lazily only when syntax-only analysis
+/// cannot prove a concrete type annotation.
+pub(crate) struct LspTypeOracle<'a> {
+    bridge: &'a mut LspBridge,
+}
+
+impl<'a> LspTypeOracle<'a> {
+    /// Wraps `bridge` as a [`TypeOracle`].
+    pub(crate) const fn new(bridge: &'a mut LspBridge) -> Self {
+        Self { bridge }
+    }
+}
+
+impl TypeOracle for LspTypeOracle<'_> {
+    fn resolve_type(
+        &mut self,
+        lang: Language,
+        rel_path: &str,
+        source: &str,
+        byte_offset: usize,
+    ) -> Option<String> {
+        if self.bridge.mode() == SurfaceMode::Off {
+            return None;
+        }
+        query_candidate_signature(self.bridge, lang.as_str(), rel_path, source, byte_offset)
+    }
+}
 
 /// Builds a lazy [`LspBridge`] for a manual CLI command.
 ///

@@ -22,13 +22,14 @@ use crate::refactor::{
         CallSiteBinding, ExtractedReturn, cross_file_import_line, import_insert_offset,
         import_trailing_separator, render_call_site, render_shared_fn,
     },
+    scope::ResolvedFreeInput,
 };
 
 pub(super) struct RefactorPlanInputs<'a> {
     pub(super) helper_name: &'a str,
     pub(super) lang: Language,
     pub(super) sites: &'a [CloneSite],
-    pub(super) typed_free_inputs: &'a [(String, String)],
+    pub(super) typed_free_inputs: &'a [ResolvedFreeInput],
     pub(super) unified: &'a AntiUnifyResult,
     pub(super) whole_fn: Option<&'a WholeFnMatch>,
     pub(super) output_binding: &'a OutputBinding,
@@ -156,7 +157,12 @@ fn collect_helper_params(inputs: &RefactorPlanInputs<'_>) -> Vec<(String, String
             all_params.push((param.binding.clone(), param.annotation.clone()));
         }
     }
-    all_params.extend(inputs.typed_free_inputs.iter().cloned());
+    all_params.extend(
+        inputs
+            .typed_free_inputs
+            .iter()
+            .map(|input| (input.name.clone(), input.annotation.clone())),
+    );
     for (idx, ann) in inputs.unified.param_annotations.iter().enumerate() {
         all_params.push((format!("p{idx}"), ann.clone()));
     }
@@ -175,7 +181,7 @@ fn collect_call_args(inputs: &RefactorPlanInputs<'_>, site_idx: usize) -> Vec<St
         inputs
             .typed_free_inputs
             .iter()
-            .map(|(name, _)| name.clone()),
+            .map(|input| input.call_arg.clone()),
     );
     for tuple in &inputs.unified.param_tuples {
         if let Some(arg) = tuple.get(site_idx) {
@@ -196,9 +202,22 @@ fn select_extracted_return(output_binding: &OutputBinding) -> ExtractedReturn<'_
             site_names: _,
             annotation,
             mutated_after: _,
+            exit_wrap,
         } => ExtractedReturn::SingleLocal {
             canonical_local: canonical_name.as_str(),
             annotation: annotation.as_str(),
+            exit_wrap,
+        },
+        OutputBinding::MultipleLocals {
+            canonical_names,
+            site_names: _,
+            annotations,
+            mutated_after: _,
+            exit_wrap,
+        } => ExtractedReturn::MultipleLocals {
+            canonical_locals: canonical_names.as_slice(),
+            annotations: annotations.as_slice(),
+            exit_wrap,
         },
     }
 }
@@ -228,13 +247,26 @@ fn select_call_binding<'a>(
             site_names,
             annotation: _,
             mutated_after,
-        } => {
-            let var = site_names.get(site_idx).map_or("", String::as_str);
-            match mutated_after.get(site_idx).copied() {
-                Some(BindingMutability::Mutable) => CallSiteBinding::BindMutable(var),
-                Some(BindingMutability::Immutable) | None => CallSiteBinding::BindImmutable(var),
-            }
-        }
+            exit_wrap,
+        } => CallSiteBinding::BindSingle {
+            var: site_names.get(site_idx).map_or("", String::as_str),
+            mutability: mutated_after
+                .get(site_idx)
+                .copied()
+                .unwrap_or(BindingMutability::Immutable),
+            try_op: exit_wrap.needs_try_op(),
+        },
+        OutputBinding::MultipleLocals {
+            canonical_names: _,
+            site_names,
+            annotations: _,
+            mutated_after,
+            exit_wrap,
+        } => CallSiteBinding::BindTuple {
+            vars: site_names.get(site_idx).map_or(&[], Vec::as_slice),
+            mutabilities: mutated_after.get(site_idx).map_or(&[], Vec::as_slice),
+            try_op: exit_wrap.needs_try_op(),
+        },
     }
 }
 
