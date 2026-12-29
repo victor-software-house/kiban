@@ -10,7 +10,7 @@ use indoc::indoc;
 use serde_json::{Value, json};
 
 use crate::common::{
-    Suite, kiban_cmd,
+    Scenario, Suite, kiban_cmd,
     lsp::{LspTestClient, file_uri},
 };
 
@@ -218,6 +218,15 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
             .is_some_and(|html| html.contains("<table>"))
     );
 
+    assert_trust_flip_and_closed_file_refresh(&mut client, &repo, &xdg);
+    client.shutdown().expect("shutdown lsp");
+}
+
+fn assert_trust_flip_and_closed_file_refresh(
+    client: &mut LspTestClient,
+    repo: &Scenario,
+    xdg: &Path,
+) {
     let untrusted_resp = client
         .request("kiban/trustStatus", &json!({}))
         .expect("trustStatus untrusted");
@@ -242,7 +251,6 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
         .expect("run kiban trust");
     assert!(trust_out.status.success(), "kiban trust must succeed");
 
-    // Opening a file refreshes trust cache and emits a trust state update.
     let view_uri = file_uri(&repo.path().join("src/ui/view.ts"));
     let _ = client.did_open(
         &view_uri,
@@ -256,8 +264,6 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
     assert_eq!(trusted_resp["result"]["trusted"].as_bool(), Some(true));
     assert_eq!(trusted_resp["result"]["pendingCallbacks"], json!([]));
 
-    // External disk edits to closed files refresh cached imports on the next
-    // overview.
     repo.file(
         "src/core/run.ts",
         "export function coreRun() { return 42; }\n",
@@ -279,6 +285,4 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
         json!([]),
         "removing upward import in closed file must clear layer violations: {refreshed_arch}"
     );
-
-    client.shutdown().expect("shutdown lsp");
 }
