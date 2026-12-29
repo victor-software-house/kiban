@@ -50,6 +50,7 @@ pub(super) struct WarmupSnapshot {
     pub(super) fragments: BTreeMap<String, Vec<DuplicateFragment>>,
     pub(super) markdown_paths: Vec<String>,
     pub(super) disk_stamps: BTreeMap<String, DiskStamp>,
+    pub(super) skipped_paths: Vec<String>,
 }
 
 /// Result of indexing one in-memory document buffer for peer checks.
@@ -156,6 +157,11 @@ impl WorkspacePool {
         for (path, stamp) in snapshot.disk_stamps {
             if !open_paths.contains(&path) {
                 self.disk_stamps.insert(path, stamp);
+            }
+        }
+        for path in snapshot.skipped_paths {
+            if !open_paths.contains(&path) && self.index.get_by_path(&path).is_none() {
+                self.missing_paths.insert(path);
             }
         }
     }
@@ -426,6 +432,7 @@ fn build_warmup_snapshot(
     let mut fragments = BTreeMap::new();
     let mut markdown_paths = Vec::new();
     let mut disk_stamps = BTreeMap::new();
+    let mut skipped_paths = Vec::new();
     let runner = DuplicateRunner::from_plan(plan, &[]).ok().flatten();
     let Ok((discovered, _audit)) = discover_and_filter_files(
         repo_root,
@@ -438,6 +445,7 @@ fn build_warmup_snapshot(
             fragments,
             markdown_paths,
             disk_stamps,
+            skipped_paths,
         };
     };
     let generated_cfg = GeneratedFilterConfig::default();
@@ -453,21 +461,27 @@ fn build_warmup_snapshot(
         }
         let stamp = read_disk_stamp(&file.path);
         let Ok(bytes) = fs::read(&file.path) else {
+            skipped_paths.push(file.display_path);
             continue;
         };
         if classify_generated(&file.display_path, &bytes, &generated_cfg).is_some() {
+            skipped_paths.push(file.display_path);
             continue;
         }
         let Some(lang) = detect_language(&file.display_path, &bytes, dynamic_grammars) else {
+            skipped_paths.push(file.display_path);
             continue;
         };
         let Some(grammar) = dynamic_grammars.language_for_id(&lang) else {
+            skipped_paths.push(file.display_path);
             continue;
         };
         if parser.set_language(&grammar).is_err() {
+            skipped_paths.push(file.display_path);
             continue;
         }
         let Some(tree) = parser.parse(&bytes, None) else {
+            skipped_paths.push(file.display_path);
             continue;
         };
         if let Some(meta) = stamp {
@@ -511,6 +525,7 @@ fn build_warmup_snapshot(
         fragments,
         markdown_paths,
         disk_stamps,
+        skipped_paths,
     }
 }
 

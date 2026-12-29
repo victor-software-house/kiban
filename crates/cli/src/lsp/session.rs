@@ -345,6 +345,11 @@ impl LspSession {
         }
         self.dynamic = dynamic;
         self.pool.retry_skipped_files();
+        self.warmup_rx = Some(spawn_warmup(
+            self.repo_root.clone(),
+            self.plan.clone(),
+            self.dynamic.registry().clone(),
+        ));
         true
     }
 
