@@ -275,7 +275,7 @@ impl WorkspacePool {
                 self.missing_paths.insert(rel_path);
                 continue;
             };
-            if cached_hash.is_some() && self.disk_stamps.get(&rel_path) == Some(&stamp) {
+            if self.disk_stamps.get(&rel_path) == Some(&stamp) {
                 continue;
             }
             let Ok(bytes) = fs::read(&full) else {
@@ -283,17 +283,19 @@ impl WorkspacePool {
                 self.missing_paths.insert(rel_path);
                 continue;
             };
-            self.disk_stamps.insert(rel_path.clone(), stamp);
-            self.missing_paths.remove(&rel_path);
             if cached_hash.is_some_and(|hash| blake3::hash(&bytes).as_bytes() == &hash) {
+                self.disk_stamps.insert(rel_path.clone(), stamp);
+                self.missing_paths.remove(&rel_path);
                 continue;
             }
             let Ok(text) = String::from_utf8(bytes) else {
                 self.remove_file(&rel_path);
+                self.disk_stamps.insert(rel_path.clone(), stamp);
+                self.missing_paths.insert(rel_path);
                 continue;
             };
             self.edge_cache.invalidate(&rel_path);
-            let _ = self.update_buffer(
+            let outcome = self.update_buffer(
                 plan,
                 runner,
                 dynamic_grammars,
@@ -302,6 +304,17 @@ impl WorkspacePool {
                 SyntaxErrorPolicy::IncludePeers,
             );
             self.indexed_sources.remove(&rel_path);
+            match outcome {
+                Some(_) => {
+                    self.disk_stamps.insert(rel_path.clone(), stamp);
+                    self.missing_paths.remove(&rel_path);
+                }
+                None => {
+                    self.remove_file(&rel_path);
+                    self.disk_stamps.insert(rel_path.clone(), stamp);
+                    self.missing_paths.insert(rel_path);
+                }
+            }
         }
     }
 
@@ -319,12 +332,10 @@ impl WorkspacePool {
         let stamp = read_disk_stamp(&full);
         let Ok(text) = fs::read_to_string(&full) else {
             self.remove_file(rel_path);
+            self.missing_paths.insert(rel_path.to_owned());
             return;
         };
-        if let Some(meta) = stamp {
-            self.disk_stamps.insert(rel_path.to_owned(), meta);
-        }
-        let _ = self.update_buffer(
+        let outcome = self.update_buffer(
             plan,
             runner,
             dynamic_grammars,
@@ -333,6 +344,21 @@ impl WorkspacePool {
             SyntaxErrorPolicy::IncludePeers,
         );
         self.indexed_sources.remove(rel_path);
+        match outcome {
+            Some(_) => {
+                if let Some(meta) = stamp {
+                    self.disk_stamps.insert(rel_path.to_owned(), meta);
+                }
+                self.missing_paths.remove(rel_path);
+            }
+            None => {
+                self.remove_file(rel_path);
+                if let Some(meta) = stamp {
+                    self.disk_stamps.insert(rel_path.to_owned(), meta);
+                }
+                self.missing_paths.insert(rel_path.to_owned());
+            }
+        }
     }
 
     /// Computes structured three-tier clone clusters across all indexed files.

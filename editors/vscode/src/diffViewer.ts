@@ -307,9 +307,10 @@ export class CloneDiffController implements vscode.Disposable {
 	private isEditorInActiveDiff(editor: vscode.TextEditor, active: ActiveCloneDiff): boolean {
 		const key = editor.document.uri.toString();
 		if (active.fullFileMode) {
-			return (
-				key === vscode.Uri.parse(active.compare.left.uri).toString() ||
-				key === vscode.Uri.parse(active.compare.right.uri).toString()
+			return [active.compare.left, active.compare.right].some(
+				(side) =>
+					key === vscode.Uri.parse(side.uri).toString() &&
+					toVscodeRange(side.realRange).intersection(editor.selection) !== undefined,
 			);
 		}
 		return key === active.leftUri.toString() || key === active.rightUri.toString();

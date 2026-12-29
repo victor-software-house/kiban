@@ -4,6 +4,7 @@ import { accessSync, chmodSync, constants, mkdirSync, rmSync, writeFileSync } fr
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
+import * as z from 'zod';
 import type { AutoDownloadPolicy } from '@/config';
 
 const execFileAsync = promisify(execFile);
@@ -118,24 +119,50 @@ export function computeSha256Hex(bytes: Uint8Array): string {
 	return createHash('sha256').update(bytes).digest('hex');
 }
 
-/** Parses a `sha256sum`-format checksum manifest (`<hex>  <filename>`). */
-export function findExpectedSha256(checksumText: string, assetName: string): string | null {
-	for (const rawLine of checksumText.split(/\r?\n/)) {
-		const trimmed = rawLine.trim();
-		if (trimmed.length === 0) {
-			continue;
-		}
-		const match = /^([0-9a-fA-F]{64})\s+\*?(.+)$/.exec(trimmed);
-		if (!match) {
-			continue;
-		}
-		const digest = match[1];
-		const name = match[2]?.trim();
-		if (digest && name === assetName) {
-			return digest.toLowerCase();
-		}
+const PackslipBundleSchema = z.object({
+	dsseEnvelope: z.object({
+		payloadType: z.literal('application/vnd.in-toto+json'),
+		payload: z.string().min(1),
+	}),
+});
+
+const PackslipStatementSchema = z.object({
+	_type: z.literal('https://in-toto.io/Statement/v1'),
+	subject: z.array(
+		z.object({
+			name: z.string().min(1),
+			digest: z.object({
+				sha256: z.string().regex(/^[0-9a-fA-F]{64}$/),
+			}),
+		}),
+	),
+});
+
+/** Reads the SHA-256 hex digest for `assetName` from `packslip.sigstore.json`. */
+export function findExpectedSha256InPackslip(bundleText: string, assetName: string): string | null {
+	let rawBundle: unknown;
+	try {
+		rawBundle = JSON.parse(bundleText);
+	} catch {
+		return null;
 	}
-	return null;
+	const bundle = PackslipBundleSchema.safeParse(rawBundle);
+	if (!bundle.success) {
+		return null;
+	}
+	let rawStatement: unknown;
+	try {
+		const decoded = Buffer.from(bundle.data.dsseEnvelope.payload, 'base64').toString('utf8');
+		rawStatement = JSON.parse(decoded);
+	} catch {
+		return null;
+	}
+	const statement = PackslipStatementSchema.safeParse(rawStatement);
+	if (!statement.success) {
+		return null;
+	}
+	const entry = statement.data.subject.find((item) => item.name === assetName);
+	return entry ? entry.digest.sha256.toLowerCase() : null;
 }
 
 function findOnSearchDirs(
@@ -195,6 +222,12 @@ export function normalizeVersionTag(version: string): string {
 	return version.startsWith('v') ? version : `v${version}`;
 }
 
+/** Formats the release archive filename for `version` and `target`. */
+export function releaseAssetName(version: string, target: string): string {
+	const rawVersion = version.startsWith('v') ? version.slice(1) : version;
+	return `kiban_${rawVersion}_${target}.tar.gz`;
+}
+
 /** Downloads and SHA-256 checks a `kiban` release into a versioned folder. */
 export async function downloadVerifiedBinary(
 	version: string,
@@ -206,18 +239,18 @@ export async function downloadVerifiedBinary(
 		throw new Error(`no prebuilt kiban release for ${deps.platform}/${deps.arch}`);
 	}
 	const tag = normalizeVersionTag(version);
-	const assetName = `kiban_${tag}_${target}.tar.gz`;
+	const assetName = releaseAssetName(version, target);
 	const archiveUrl = `${GITHUB_RELEASES_BASE}/${tag}/${assetName}`;
-	const checksumUrl = `${GITHUB_RELEASES_BASE}/${tag}/checksums.txt`;
+	const manifestUrl = `${GITHUB_RELEASES_BASE}/${tag}/packslip.sigstore.json`;
 
-	const [archiveBytes, checksumBytes] = await Promise.all([
+	const [archiveBytes, manifestBytes] = await Promise.all([
 		deps.fetchBytes(archiveUrl),
-		deps.fetchBytes(checksumUrl),
+		deps.fetchBytes(manifestUrl),
 	]);
-	const checksumText = new TextDecoder().decode(checksumBytes);
-	const expectedHex = findExpectedSha256(checksumText, assetName);
+	const bundleText = new TextDecoder().decode(manifestBytes);
+	const expectedHex = findExpectedSha256InPackslip(bundleText, assetName);
 	if (!expectedHex) {
-		throw new Error(`checksums.txt did not contain an entry for ${assetName}`);
+		throw new Error(`packslip.sigstore.json did not contain an entry for ${assetName}`);
 	}
 	const actualHex = computeSha256Hex(archiveBytes);
 	if (actualHex !== expectedHex) {
