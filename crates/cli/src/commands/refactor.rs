@@ -334,7 +334,7 @@ fn build_cluster_sites(
     (sites, placements)
 }
 
-fn enclosing_block_end(
+pub(crate) fn enclosing_block_end(
     parser: &mut Parser,
     lang: Language,
     src: &str,
@@ -376,7 +376,7 @@ pub(crate) fn resolve_refactor_config(plan: &Plan) -> Result<RefactorConfig> {
     Ok(RefactorConfig::from_plan(plan)?)
 }
 
-fn resolve_duplicate_config(plan: &Plan) -> DuplicateConfig {
+pub(crate) fn resolve_duplicate_config(plan: &Plan) -> DuplicateConfig {
     let raw = plan
         .overrides
         .get(DUPLICATES_RULE)

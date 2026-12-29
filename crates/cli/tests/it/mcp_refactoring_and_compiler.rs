@@ -175,4 +175,176 @@ fn mcp_rename_fails_closed_when_workspace_is_untrusted() {
         }))
         .expect("rename reply");
     assert_eq!(resp["result"]["isError"].as_bool(), Some(true));
+
+    let escape_rename = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_rename",
+                "arguments": {
+                    "path": "../outside.rs",
+                    "byte_offset": 0,
+                    "new_name": "renamed_demo"
+                }
+            }
+        }))
+        .expect("escape rename reply");
+    assert_eq!(escape_rename["result"]["isError"].as_bool(), Some(true));
+}
+
+#[test]
+fn mcp_refactor_clone_mode_and_extract_file_options() {
+    let suite = Suite::new("mcp-refactor-options").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            repo { default_branch = "main" }
+            configure "duplicates" { warn_tokens = 12, warn_lines = 3 }
+        "#},
+    )
+    .expect("kiban.luau");
+    repo.file(
+        "src/a.rs",
+        indoc! {r#"
+            pub fn run_a(raw: &str) -> usize {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return "a".len();
+                }
+                trimmed.len()
+            }
+        "#},
+    )
+    .expect("src/a.rs");
+    repo.file(
+        "src/b.rs",
+        indoc! {r#"
+            pub fn run_b(raw: &str) -> usize {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return "b".len();
+                }
+                trimmed.len()
+            }
+        "#},
+    )
+    .expect("src/b.rs");
+
+    let server = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
+    let refactor_resp = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_refactor",
+                "arguments": {
+                    "helper_name": "shared_trim_len",
+                    "roi_multiplier": 1.0,
+                    "max_total_params": 6,
+                    "max_divergence_params": 3,
+                    "lsp": true
+                }
+            }
+        }))
+        .expect("refactor reply");
+    assert_eq!(refactor_resp["result"]["isError"].as_bool(), Some(false));
+    assert!(
+        refactor_resp["result"]["structuredContent"]["edit_plan"].is_object(),
+        "clone refactor must emit an EditPlan: {refactor_resp}"
+    );
+
+    let extract_opts = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_extract_file",
+                "arguments": {
+                    "source": "src/a.rs",
+                    "target": "src/moved.rs",
+                    "symbols": ["run_a"],
+                    "reexport": "public_only",
+                    "visibility_promotion": "minimal",
+                    "preserve_headers": true,
+                    "update_callers": true,
+                    "enforce_boundaries": "warn",
+                    "allow_existing_target": false,
+                    "lsp": true
+                }
+            }
+        }))
+        .expect("extract opts reply");
+    assert_eq!(extract_opts["result"]["isError"].as_bool(), Some(false));
+}
+
+#[test]
+fn mcp_organize_imports_enforces_containment_and_propagates_config_errors() {
+    let suite = Suite::new("mcp-imports-guards").expect("suite");
+    let repo = suite.scenario("repo").expect("scenario");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            use { "@std/rust" }
+            repo { default_branch = "main" }
+        "#},
+    )
+    .expect("kiban.luau");
+    repo.file("src/a.rs", "pub fn ok() -> usize { 1 }\n")
+        .expect("src/a.rs");
+
+    let server = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
+    let escape_imports = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_organize_imports",
+                "arguments": { "paths": ["../outside.rs"], "remove_unused": false }
+            }
+        }))
+        .expect("escape imports reply");
+    assert_eq!(escape_imports["result"]["isError"].as_bool(), Some(true));
+
+    let workspace_imports = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_organize_imports",
+                "arguments": { "remove_unused": false }
+            }
+        }))
+        .expect("workspace imports reply");
+    assert_eq!(
+        workspace_imports["result"]["isError"].as_bool(),
+        Some(false)
+    );
+
+    let bad = suite.scenario("bad-imports-cfg").expect("bad scenario");
+    bad.file(
+        "kiban.luau",
+        indoc! {r#"
+            repo { default_branch = "main" }
+            configure "imports" { organize = { unknown_field = true } }
+        "#},
+    )
+    .expect("bad kiban.luau");
+    let bad_server = SymbolicMcpServer::new(bad.path().to_path_buf(), McpConfig::default());
+    let bad_resp = bad_server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": { "name": "kiban_organize_imports", "arguments": {} }
+        }))
+        .expect("bad cfg reply");
+    assert_eq!(bad_resp["result"]["isError"].as_bool(), Some(true));
 }

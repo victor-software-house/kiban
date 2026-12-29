@@ -4,10 +4,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use kiban_arch::{ArchitectureReport, ConfidenceStep};
 use kiban_core::{
     diagnostic::sort_diagnostics,
@@ -364,6 +364,60 @@ pub(crate) struct RenameSymbolOutcome {
     pub(crate) evidence: Vec<String>,
 }
 
+/// Resolves `rel_path` inside `repo_root` and rejects escapes.
+pub(crate) fn resolve_contained_file(repo_root: &Path, rel_path: &str) -> Result<PathBuf> {
+    reject_escaping_components(rel_path)?;
+    let canonical_root = fs::canonicalize(repo_root)?;
+    let resolved = fs::canonicalize(repo_root.join(rel_path))
+        .map_err(|err| anyhow!("cannot resolve `{rel_path}` inside repository: {err}"))?;
+    if !resolved.starts_with(&canonical_root) {
+        return Err(anyhow!(
+            "path `{rel_path}` must reside inside the repository"
+        ));
+    }
+    Ok(resolved)
+}
+
+/// Checks that `rel_path` stays inside `repo_root` even before creation.
+pub(crate) fn validate_contained_target_path(repo_root: &Path, rel_path: &str) -> Result<()> {
+    reject_escaping_components(rel_path)?;
+    let canonical_root = fs::canonicalize(repo_root)?;
+    let mut probe = repo_root.join(rel_path);
+    loop {
+        if let Ok(resolved) = fs::canonicalize(&probe) {
+            if !resolved.starts_with(&canonical_root) {
+                return Err(anyhow!(
+                    "path `{rel_path}` must reside inside the repository"
+                ));
+            }
+            return Ok(());
+        }
+        let Some(parent) = probe.parent() else {
+            return Err(anyhow!(
+                "path `{rel_path}` must reside inside the repository"
+            ));
+        };
+        probe = parent.to_path_buf();
+    }
+}
+
+fn reject_escaping_components(rel_path: &str) -> Result<()> {
+    let path = Path::new(rel_path);
+    if path.is_absolute()
+        || path.components().any(|comp| {
+            matches!(
+                comp,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Err(anyhow!(
+            "path `{rel_path}` must reside inside the repository"
+        ));
+    }
+    Ok(())
+}
+
 /// Plans a read-only cross-file rename via `prepareRename` and `rename`.
 pub(crate) fn rename_symbol_edit_plan(
     repo_root: &Path,
@@ -378,7 +432,8 @@ pub(crate) fn rename_symbol_edit_plan(
             .map(|note| format!("{}: {}", note.language, note.reason))
             .collect()
     };
-    let source = fs::read_to_string(repo_root.join(rel_path))?;
+    let resolved_input = resolve_contained_file(repo_root, rel_path)?;
+    let source = fs::read_to_string(&resolved_input)?;
     let (prepared, rename_res) = match Language::detect(Path::new(rel_path), source.as_bytes()) {
         Some(lang) => (
             bridge.prepare_rename(lang.as_str(), rel_path, &source, byte_offset),
@@ -401,14 +456,15 @@ pub(crate) fn rename_symbol_edit_plan(
     };
     let mut by_file: BTreeMap<String, Vec<WorkspaceTextEdit>> = BTreeMap::new();
     for edit in raw_edits {
+        reject_escaping_components(&edit.path)?;
         by_file.entry(edit.path.clone()).or_default().push(edit);
     }
 
     let mut file_plans = Vec::with_capacity(by_file.len());
     for (file_rel, edits) in by_file {
-        let Ok(file_src) = fs::read_to_string(repo_root.join(&file_rel)) else {
-            continue;
-        };
+        let resolved_file = resolve_contained_file(repo_root, &file_rel)?;
+        let file_src = fs::read_to_string(&resolved_file)
+            .map_err(|err| anyhow!("cannot read `{file_rel}` referenced by rename edits: {err}"))?;
         let byte_edits: Vec<ByteEdit> = edits
             .into_iter()
             .map(|edit| ByteEdit {

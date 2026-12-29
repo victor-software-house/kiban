@@ -9,10 +9,7 @@ use std::{
 
 use anyhow::{Result, anyhow};
 use kiban_core::{
-    plan::{
-        BoundaryEnforcement, EditPlan, OrganizeImportsConfig, Plan, ReexportPolicy,
-        VisibilityPromotion,
-    },
+    plan::{BoundaryEnforcement, EditPlan, Plan, ReexportPolicy, VisibilityPromotion},
     trust::TrustLevel,
 };
 use kiban_duplicates::refactor::RefactorConfig;
@@ -27,7 +24,10 @@ use serde_json::{Value, json};
 
 use super::tools::{mcp_workspace_trust, string_vec_arg, usize_arg};
 use crate::commands::{
-    lsp_bridge::{LspTypeOracle, enrich_refactor_outcome, rename_symbol_edit_plan},
+    lsp_bridge::{
+        LspTypeOracle, enrich_refactor_outcome, rename_symbol_edit_plan, resolve_contained_file,
+        validate_contained_target_path,
+    },
     refactor::{
         extract_file::execute_extract_file_plan, resolve_refactor_config, run_clone_refactor,
     },
@@ -200,6 +200,8 @@ pub(super) fn run_tool_extract_file(
             "`kiban_extract_file` requires at least one entry in `symbols`"
         ));
     }
+    let _ = resolve_contained_file(repo_root, source)?;
+    validate_contained_target_path(repo_root, target)?;
 
     let mut cfg = plan.resolve_extract_to_file_config()?;
     if let Some(raw) = args.get("reexport").and_then(Value::as_str) {
@@ -262,25 +264,28 @@ pub(super) fn run_tool_organize_imports(
     refreshed_files: usize,
     args: &Value,
 ) -> Result<(String, Value)> {
-    let mut cfg = plan.resolve_imports_config().map_or_else(
-        |_| OrganizeImportsConfig::default(),
-        |resolved| resolved.organize,
-    );
+    let mut cfg = plan.resolve_imports_config()?.organize;
     cfg.enabled = true;
     if let Some(remove_unused) = args.get("remove_unused").and_then(Value::as_bool) {
         cfg.remove_unused = remove_unused;
     }
 
     let requested_paths = string_vec_arg(args, "paths");
-    let target_paths: Vec<String> = if requested_paths.is_empty() {
-        index.entries().map(|entry| entry.path.clone()).collect()
-    } else {
+    let explicit_paths = !requested_paths.is_empty();
+    let target_paths: Vec<String> = if explicit_paths {
         requested_paths
+    } else {
+        index.entries().map(|entry| entry.path.clone()).collect()
     };
 
     let mut file_plans = Vec::new();
     for rel in target_paths {
-        let Ok(source) = fs::read_to_string(repo_root.join(&rel)) else {
+        let resolved = match resolve_contained_file(repo_root, &rel) {
+            Ok(path) => path,
+            Err(err) if explicit_paths => return Err(err),
+            Err(_) => continue,
+        };
+        let Ok(source) = fs::read_to_string(&resolved) else {
             continue;
         };
         if let Some(outcome) = organize_imports_for_buffer(&rel, &source, &cfg)? {
@@ -316,7 +321,8 @@ pub(super) fn run_tool_rename(
         .and_then(Value::as_str)
         .filter(|name| !name.trim().is_empty())
         .ok_or_else(|| anyhow!("`kiban_rename` requires a non-empty `new_name`"))?;
-    let source = fs::read_to_string(repo_root.join(path))?;
+    let resolved = resolve_contained_file(repo_root, path)?;
+    let source = fs::read_to_string(&resolved)?;
     let byte_offset = if let Some(offset) = usize_arg(args, "byte_offset") {
         offset.min(source.len())
     } else {
@@ -380,8 +386,27 @@ fn line_col_to_byte_offset(source: &str, line_one_based: usize, col_one_based: u
             cur_line += 1;
             cur_col = 0;
         } else {
-            cur_col += 1;
+            cur_col += ch.len_utf8();
         }
     }
     source.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use indoc::indoc;
+
+    use super::line_col_to_byte_offset;
+
+    #[test]
+    fn utf8_byte_columns_resolve_after_multibyte_prefix() {
+        let src = indoc! {"
+            // café
+            const café = value;
+        "};
+        let line_start = src.find("const").expect("line 2 start");
+        let val_pos = src.find("value").expect("value byte offset");
+        let utf8_col = (val_pos - line_start) + 1;
+        assert_eq!(line_col_to_byte_offset(src, 2, utf8_col), val_pos);
+    }
 }

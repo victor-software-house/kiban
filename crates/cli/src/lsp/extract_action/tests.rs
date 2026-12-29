@@ -256,17 +256,118 @@ fn duplicate_code_action_resolves_shared_helper_workspace_edit() {
     );
     assert!(stubs[0].edit.is_none(), "stub stays lazy until resolve");
 
+    let mut plan = Plan::default();
+    plan.overrides.insert(
+        DUPLICATES_RULE.to_owned(),
+        json!({ "warn_tokens": 12, "warn_lines": 3 }),
+    );
     let open = BTreeMap::from([("src/billing.ts".to_owned(), src_a.to_owned())]);
     let resolved = resolve_duplicate_extract_action(
         fx.root(),
-        &Plan::default(),
+        &plan,
         &open,
         "src/billing.ts",
         src_a,
-        &[diag],
+        slice::from_ref(&diag),
         stubs[0].clone(),
     );
     let ws_edit = resolved.edit.expect("resolved workspace edit");
     let changes = ws_edit.changes.expect("in-place file changes");
     assert_eq!(changes.len(), 2, "updates both duplicate files");
+}
+
+#[test]
+fn duplicate_code_action_re_detects_shifted_peer_and_rejects_drift() {
+    let fx = ExtractFixture::new("kiban-dup-extract-action-shift");
+    let src_a = indoc! {r#"
+        export function checkBilling(raw: string) {
+          const trimmed = raw.trim();
+          if (trimmed.length === 0) {
+            logError("billing");
+          }
+        }
+    "#};
+    let shifted_b = indoc! {r#"
+        // comment 1
+        // comment 2
+        export function checkAuth(raw: string) {
+          const cleaned = raw.trim();
+          if (cleaned.length === 0) {
+            logError("auth");
+          }
+        }
+    "#};
+    fx.write("src/billing.ts", src_a);
+    fx.write("src/auth.ts", shifted_b);
+
+    let stale_span = Span {
+        line: 2,
+        column: 3,
+        end_line: 5,
+        end_column: 4,
+        byte_start: 0,
+        byte_end: 10,
+    };
+    let diag = Diagnostic::builder()
+        .rule_id(DUPLICATES_RULE)
+        .path("src/billing.ts")
+        .span(Span {
+            byte_start: src_a.find("const trimmed").expect("start a"),
+            byte_end: src_a.rfind('}').expect("end a"),
+            ..stale_span
+        })
+        .severity(Severity::Warn)
+        .message("duplicate code block")
+        .related(vec![RelatedLocation {
+            path: "src/auth.ts".to_owned(),
+            span: stale_span,
+            message: "stale peer span".to_owned(),
+        }])
+        .build();
+    let uri_a = path_to_uri(fx.root(), "src/billing.ts");
+    let req_range = Range {
+        start: Position {
+            line: 1,
+            character: 0,
+        },
+        end: Position {
+            line: 4,
+            character: 5,
+        },
+    };
+    let stubs =
+        duplicate_extract_actions(fx.root(), &uri_a, src_a, slice::from_ref(&diag), req_range);
+    let mut plan = Plan::default();
+    plan.overrides.insert(
+        DUPLICATES_RULE.to_owned(),
+        json!({ "warn_tokens": 12, "warn_lines": 3 }),
+    );
+    let open = BTreeMap::from([("src/billing.ts".to_owned(), src_a.to_owned())]);
+    let resolve = || {
+        resolve_duplicate_extract_action(
+            fx.root(),
+            &plan,
+            &open,
+            "src/billing.ts",
+            src_a,
+            slice::from_ref(&diag),
+            stubs[0].clone(),
+        )
+    };
+
+    let shifted_changes = resolve()
+        .edit
+        .expect("re-detected clone resolves after peer comment shift")
+        .changes
+        .expect("shifted edits");
+    let auth_edits = shifted_changes
+        .get(&path_to_uri(fx.root(), "src/auth.ts"))
+        .expect("auth edits");
+    assert!(
+        auth_edits.iter().all(|e| e.range.start.line >= 2),
+        "shifted peer edits must target post-comment lines: {auth_edits:?}"
+    );
+
+    fx.write("src/auth.ts", "export const unrelated = 42;\n");
+    assert!(resolve().edit.is_none(), "drifted peer must return None");
 }

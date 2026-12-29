@@ -1,22 +1,33 @@
 //! Lazy code actions for duplicate hits.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 use kiban_core::{
+    cache::DuplicateFragment,
     diagnostic::{Diagnostic as KibanDiagnostic, Span},
     plan::Plan,
 };
 use kiban_duplicates::{
-    DUPLICATES_RULE,
+    CloneCluster, DUPLICATES_RULE, detect_clone_clusters, extract_fragments,
     refactor::{CloneSite, PlacementCandidate, RefactorConfig, plan_extract_refactor},
 };
-use kiban_syntax::lang::Language;
+use kiban_syntax::{Parser, lang::Language};
 
-use crate::lsp::{
-    convert::{edit_plan_to_workspace_edit, ranges_overlap, span_to_range, to_lsp_diagnostic},
-    proto::{
-        CODE_ACTION_KIND_REFACTOR_EXTRACT, CodeAction, CodeActionResolveToken, Range, Uri,
-        WorkspaceEdit,
+use crate::{
+    commands::{
+        lsp_bridge::resolve_contained_file,
+        refactor::{enclosing_block_end, resolve_duplicate_config},
+    },
+    lsp::{
+        convert::{edit_plan_to_workspace_edit, ranges_overlap, span_to_range, to_lsp_diagnostic},
+        proto::{
+            CODE_ACTION_KIND_REFACTOR_EXTRACT, CodeAction, CodeActionResolveToken, Range, Uri,
+            WorkspaceEdit,
+        },
     },
 };
 
@@ -97,34 +108,10 @@ fn resolve_duplicate_extract_edit(
         .flatten()
         .filter(|d| d.rule_id == DUPLICATES_RULE && !d.related.is_empty())?;
     let lang = Language::detect(Path::new(rel_path), source.as_bytes())?;
-    let mut sources = open_buffers.clone();
-    sources.insert(rel_path.to_owned(), source.to_owned());
-
-    let mut sites = Vec::with_capacity(1 + diag.related.len());
-    sites.push(build_clone_site(rel_path, lang, source, diag.span)?);
-    for rel in &diag.related {
-        let peer_src = if let Some(cached) = sources.get(&rel.path) {
-            cached.clone()
-        } else {
-            let loaded = fs::read_to_string(repo_root.join(&rel.path)).ok()?;
-            sources.insert(rel.path.clone(), loaded.clone());
-            loaded
-        };
-        let peer_lang = Language::detect(Path::new(&rel.path), peer_src.as_bytes())?;
-        if peer_lang != lang {
-            return None;
-        }
-        sites.push(build_clone_site(&rel.path, peer_lang, &peer_src, rel.span)?);
-    }
-
-    let placements: Vec<PlacementCandidate> = sites
-        .iter()
-        .map(|site| PlacementCandidate {
-            path: site.path.clone(),
-            fan_in: 0,
-            introduces_cycle: false,
-        })
-        .collect();
+    let (sources, peer_paths) =
+        load_candidate_sources(repo_root, open_buffers, rel_path, source, diag, lang)?;
+    let cluster = detect_fresh_cluster(&sources, lang, plan, rel_path, diag.span, &peer_paths)?;
+    let (sites, placements) = build_fresh_clone_sites(&cluster, &sources, lang)?;
     let cfg = RefactorConfig::from_plan(plan).unwrap_or_default();
     let outcome =
         plan_extract_refactor("extracted_shared_helper", &sites, &placements, &cfg).ok()?;
@@ -132,50 +119,119 @@ fn resolve_duplicate_extract_edit(
     Some(edit_plan_to_workspace_edit(repo_root, &sources, &edit_plan))
 }
 
-fn build_clone_site(rel_path: &str, lang: Language, source: &str, span: Span) -> Option<CloneSite> {
-    let (byte_start, byte_end) = resolve_span_bytes(source, span)?;
-    let post_end = (byte_end + 1024).min(source.len());
-    let post_region_source = source
-        .get(byte_end..source.floor_char_boundary(post_end))
-        .unwrap_or("")
-        .to_owned();
-    Some(CloneSite {
-        path: rel_path.to_owned(),
-        lang,
-        source: source.to_owned(),
-        byte_start,
-        byte_end,
-        post_region_source,
-    })
-}
-
-fn resolve_span_bytes(source: &str, span: Span) -> Option<(usize, usize)> {
-    if span.byte_end > span.byte_start && span.byte_end <= source.len() {
-        return Some((span.byte_start, span.byte_end));
-    }
-    let start = line_col_to_byte(source, span.line, span.column);
-    let end = line_col_to_byte(source, span.end_line, span.end_column);
-    (end > start && end <= source.len()).then_some((start, end))
-}
-
-fn line_col_to_byte(source: &str, line_one_based: usize, col_one_based: usize) -> usize {
-    let target_line = line_one_based.saturating_sub(1);
-    let target_col = col_one_based.saturating_sub(1);
-    let mut cur_line = 0usize;
-    let mut cur_col = 0usize;
-    for (byte_idx, ch) in source.char_indices() {
-        if cur_line == target_line && cur_col >= target_col {
-            return byte_idx;
+fn load_candidate_sources(
+    repo_root: &Path,
+    open_buffers: &BTreeMap<String, String>,
+    rel_path: &str,
+    source: &str,
+    diag: &KibanDiagnostic,
+    lang: Language,
+) -> Option<(BTreeMap<String, String>, BTreeSet<String>)> {
+    let mut sources = BTreeMap::new();
+    sources.insert(rel_path.to_owned(), source.to_owned());
+    let mut peer_paths = BTreeSet::new();
+    for rel in &diag.related {
+        peer_paths.insert(rel.path.clone());
+        if sources.contains_key(&rel.path) {
+            continue;
         }
-        if ch == '\n' {
-            if cur_line == target_line {
-                return byte_idx;
-            }
-            cur_line += 1;
-            cur_col = 0;
+        let peer_src = if let Some(cached) = open_buffers.get(&rel.path) {
+            cached.clone()
         } else {
-            cur_col += 1;
+            let resolved = resolve_contained_file(repo_root, &rel.path).ok()?;
+            fs::read_to_string(resolved).ok()?
+        };
+        if Language::detect(Path::new(&rel.path), peer_src.as_bytes()) != Some(lang) {
+            return None;
+        }
+        sources.insert(rel.path.clone(), peer_src);
+    }
+    Some((sources, peer_paths))
+}
+
+fn detect_fresh_cluster(
+    sources: &BTreeMap<String, String>,
+    lang: Language,
+    plan: &Plan,
+    rel_path: &str,
+    diag_span: Span,
+    peer_paths: &BTreeSet<String>,
+) -> Option<CloneCluster> {
+    let dup_cfg = resolve_duplicate_config(plan);
+    let mut parser = Parser::new();
+    parser.set_language(&lang.grammar()).ok()?;
+    let mut owned_frags: Vec<(&str, Vec<DuplicateFragment>)> = Vec::with_capacity(sources.len());
+    for (path, text) in sources {
+        let Some(tree) = parser.parse(text, None) else {
+            continue;
+        };
+        let frags = extract_fragments(path, lang, &tree, text.as_bytes(), &dup_cfg);
+        if !frags.is_empty() {
+            owned_frags.push((path.as_str(), frags));
         }
     }
-    source.len()
+    let frag_refs: Vec<(&str, &[DuplicateFragment])> = owned_frags
+        .iter()
+        .map(|(path, frags)| (*path, frags.as_slice()))
+        .collect();
+    let clusters = detect_clone_clusters(&frag_refs, &dup_cfg);
+    clusters
+        .into_iter()
+        .filter(|cluster| {
+            let has_primary = cluster
+                .sites
+                .iter()
+                .any(|site| site.path == rel_path && spans_overlap_lines(site.span, diag_span));
+            let has_peer = cluster
+                .sites
+                .iter()
+                .any(|site| peer_paths.contains(&site.path));
+            has_primary && has_peer
+        })
+        .max_by_key(|cluster| {
+            cluster
+                .sites
+                .iter()
+                .filter(|site| site.path == rel_path && spans_overlap_lines(site.span, diag_span))
+                .map(|site| site.metrics.tokens)
+                .max()
+                .unwrap_or(0)
+        })
+}
+
+fn build_fresh_clone_sites(
+    cluster: &CloneCluster,
+    sources: &BTreeMap<String, String>,
+    lang: Language,
+) -> Option<(Vec<CloneSite>, Vec<PlacementCandidate>)> {
+    let mut parser = Parser::new();
+    let mut sites = Vec::with_capacity(cluster.sites.len());
+    let mut placements = Vec::with_capacity(cluster.sites.len());
+    for site in &cluster.sites {
+        let src = sources.get(&site.path)?;
+        let byte_start = site.span.byte_start;
+        let byte_end = site.span.byte_end;
+        if byte_start >= byte_end || byte_end > src.len() {
+            return None;
+        }
+        let block_end = enclosing_block_end(&mut parser, lang, src, byte_start, byte_end);
+        sites.push(CloneSite {
+            path: site.path.clone(),
+            lang,
+            source: src.clone(),
+            byte_start,
+            byte_end,
+            post_region_source: src.get(byte_end..block_end).unwrap_or("").to_owned(),
+        });
+        placements.push(PlacementCandidate {
+            path: site.path.clone(),
+            fan_in: 0,
+            introduces_cycle: false,
+        });
+    }
+    (sites.len() >= 2).then_some((sites, placements))
+}
+
+fn spans_overlap_lines(a: Span, b: Span) -> bool {
+    a.line <= b.end_line && b.line <= a.end_line
 }
