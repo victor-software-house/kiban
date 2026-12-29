@@ -190,7 +190,12 @@ async function resolveViaMise(
 	return resolved;
 }
 
-/** Downloads and SHA-256 verifies a `kiban` release into `globalStorageDir/bin`. */
+/** Normalizes a version string into a `v`-prefixed release tag. */
+export function normalizeVersionTag(version: string): string {
+	return version.startsWith('v') ? version : `v${version}`;
+}
+
+/** Downloads and SHA-256 checks a `kiban` release into a versioned folder. */
 export async function downloadVerifiedBinary(
 	version: string,
 	globalStorageDir: string,
@@ -200,7 +205,7 @@ export async function downloadVerifiedBinary(
 	if (!target) {
 		throw new Error(`no prebuilt kiban release for ${deps.platform}/${deps.arch}`);
 	}
-	const tag = version.startsWith('v') ? version : `v${version}`;
+	const tag = normalizeVersionTag(version);
 	const assetName = `kiban_${tag}_${target}.tar.gz`;
 	const archiveUrl = `${GITHUB_RELEASES_BASE}/${tag}/${assetName}`;
 	const checksumUrl = `${GITHUB_RELEASES_BASE}/${tag}/checksums.txt`;
@@ -219,7 +224,7 @@ export async function downloadVerifiedBinary(
 		throw new Error(`SHA-256 mismatch for ${assetName}: expected ${expectedHex}, got ${actualHex}`);
 	}
 
-	const binDir = join(globalStorageDir, 'bin');
+	const binDir = join(globalStorageDir, 'bin', tag);
 	const archivePath = join(binDir, assetName);
 	const installedPath = join(binDir, 'kiban');
 	deps.mkdir(binDir);
@@ -260,7 +265,9 @@ export async function resolveKibanBinary(
 		return { executablePath: fromPath, source: 'path' };
 	}
 
-	const managedPath = join(options.globalStorageDir, 'bin', 'kiban');
+	const tag = normalizeVersionTag(options.extensionVersion);
+	const managedDir = join(options.globalStorageDir, 'bin', tag);
+	const managedPath = join(managedDir, 'kiban');
 	if (deps.isExecutable(managedPath)) {
 		return { executablePath: managedPath, source: 'managed' };
 	}
@@ -269,10 +276,7 @@ export async function resolveKibanBinary(
 		case 'never':
 			return null;
 		case 'prompt': {
-			const tag = options.extensionVersion.startsWith('v')
-				? options.extensionVersion
-				: `v${options.extensionVersion}`;
-			const approved = await options.confirmDownload(tag, join(options.globalStorageDir, 'bin'));
+			const approved = await options.confirmDownload(tag, managedDir);
 			if (!approved) {
 				return null;
 			}

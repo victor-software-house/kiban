@@ -12,15 +12,15 @@ export const ServerTraceModeSchema = z.enum(['off', 'messages', 'verbose']);
 export type ServerTraceMode = z.infer<typeof ServerTraceModeSchema>;
 
 export const KibanSettingsSchema = z.object({
-	enable: z.boolean().default(true),
-	path: z.string().default(''),
-	autoDownload: AutoDownloadPolicySchema.default('prompt'),
-	enableWithoutConfig: z.boolean().default(false),
-	codeLensDuplicates: z.boolean().default(true),
-	diffContextLines: z.int().min(0).max(50).default(3),
-	showHoleDecorations: z.boolean().default(true),
-	externalBridge: ExternalBridgeModeSchema.default('auto'),
-	traceServer: ServerTraceModeSchema.default('off'),
+	enable: z.boolean().default(true).catch(true),
+	path: z.string().default('').catch(''),
+	autoDownload: AutoDownloadPolicySchema.default('prompt').catch('prompt'),
+	enableWithoutConfig: z.boolean().default(false).catch(false),
+	codeLensDuplicates: z.boolean().default(true).catch(true),
+	diffContextLines: z.int().min(0).max(50).default(3).catch(3),
+	showHoleDecorations: z.boolean().default(true).catch(true),
+	externalBridge: ExternalBridgeModeSchema.default('auto').catch('auto'),
+	traceServer: ServerTraceModeSchema.default('off').catch('off'),
 });
 export type KibanSettings = z.infer<typeof KibanSettingsSchema>;
 

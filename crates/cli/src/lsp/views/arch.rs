@@ -7,7 +7,7 @@ use std::{
 
 use kiban_arch::{
     ArchConfig, AuditArtifactContext, AuditDiffContext, CycleReport, DsmMatrix, DsmOptions,
-    EvidencePolicy, ModuleGraph, ModuleRole, StubEdgeCache, build_dsm, render_dsm_html,
+    EvidencePolicy, ModuleGraph, ModuleRole, build_dsm, render_dsm_html,
     run_architecture_audit_with_graph,
 };
 use kiban_core::{
@@ -23,7 +23,7 @@ use lsp_server::{Request, Response};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    INTERNAL_ERROR, INVALID_PARAMS, ViewContext, decode_optional_params, encode_ok_response,
+    INTERNAL_ERROR, INVALID_PARAMS, ViewContextMut, decode_optional_params, encode_ok_response,
 };
 use crate::lsp::{
     convert::path_to_uri,
@@ -136,7 +136,7 @@ pub(super) struct ArchitectureOverviewResponse {
 
 /// Handles `kiban/architectureOverview`.
 pub(in crate::lsp) fn handle_architecture_overview_request(
-    ctx: &ViewContext<'_>,
+    ctx: &mut ViewContextMut<'_>,
     req: Request,
 ) -> Response {
     let params = match decode_optional_params::<ArchitectureOverviewParams>(req.params) {
@@ -150,10 +150,17 @@ pub(in crate::lsp) fn handle_architecture_overview_request(
 }
 
 pub(super) fn build_architecture_overview_response(
-    ctx: &ViewContext<'_>,
+    ctx: &mut ViewContextMut<'_>,
     params: &ArchitectureOverviewParams,
 ) -> Result<ArchitectureOverviewResponse, String> {
     let arch_cfg = ArchConfig::from_plan(ctx.plan).map_err(|err| err.to_string())?;
+    ctx.pool.refresh_closed_files_from_disk(
+        ctx.repo_root,
+        ctx.plan,
+        ctx.duplicate_runner,
+        ctx.dynamic_grammars,
+        ctx.open_paths,
+    );
     let entries: Vec<FileIndexEntry> = ctx.pool.index().entries().cloned().collect();
     let md_paths = if arch_cfg.line_anchor.enabled && arch_cfg.line_anchor.severity != Severity::Off
     {
@@ -165,8 +172,9 @@ pub(super) fn build_architecture_overview_response(
     } else {
         Vec::new()
     };
-    let mut edge_cache = StubEdgeCache::default();
-    let mut graph = ModuleGraph::build(ctx.repo_root, &entries, &mut edge_cache);
+    let (overrides, edge_cache) = ctx.pool.graph_inputs();
+    let mut graph =
+        ModuleGraph::build_with_overrides(ctx.repo_root, &entries, overrides, edge_cache);
     let report = run_architecture_audit_with_graph(
         ctx.repo_root,
         &entries,

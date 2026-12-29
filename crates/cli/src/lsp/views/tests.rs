@@ -208,8 +208,8 @@ fn trust_status_lists_pending_dynamic_grammars_only_when_untrusted() {
     let trusted =
         build_trust_status_response(&plan, &GrammarsCliOverrides::default(), TrustLevel::Trusted);
     assert!(trusted.trusted);
-    assert!(trusted.pending_callbacks.is_empty());
-    assert!(trusted.pending_dynamic_grammars.is_empty());
+    assert_eq!(trusted.pending_callbacks, Vec::<String>::new());
+    assert_eq!(trusted.pending_dynamic_grammars, Vec::<String>::new());
 }
 
 #[test]
@@ -315,7 +315,7 @@ fn enclosing_symbol_ignores_preceding_finished_declaration() {
     let mut index = WorkspaceIndex::new();
     index.upsert_entry(entry);
 
-    let inside_early = src.find("1").expect("inside early");
+    let inside_early = src.find('1').expect("inside early");
     assert_eq!(
         enclosing_symbol_name(&index, "src/lib.rs", inside_early).as_deref(),
         Some("early")

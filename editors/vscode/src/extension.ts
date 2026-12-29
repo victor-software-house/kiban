@@ -8,6 +8,7 @@ import {
 	KibanCloneContentProvider,
 	openSourceLocation,
 } from '@/diffViewer';
+import { DsmWebviewController } from '@/dsmWebview';
 import { KibanStatusBar } from '@/statusBar';
 import { ArchitectureTreeProvider } from '@/views/architectureTree';
 import { DuplicatesTreeProvider } from '@/views/duplicatesTree';
@@ -32,6 +33,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 	const contentProvider = new KibanCloneContentProvider(clients);
 	const diffController = new CloneDiffController(clients, contentProvider);
+	const dsmController = new DsmWebviewController(clients);
 	const codeLensProvider = new DuplicateCodeLensProvider(clients);
 	const duplicatesTree = new DuplicatesTreeProvider(clients);
 	const architectureTree = new ArchitectureTreeProvider(clients);
@@ -42,6 +44,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		clients,
 		contentProvider,
 		diffController,
+		dsmController,
 		codeLensProvider,
 		duplicatesTree,
 		architectureTree,
@@ -79,6 +82,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			void statusBar.refresh();
 		}),
 		vscode.commands.registerCommand('kiban.showQuickActions', () => statusBar.showQuickActions()),
+		vscode.commands.registerCommand('kiban.openDsm', () => dsmController.open()),
 		vscode.commands.registerCommand('kiban.runTrust', () => {
 			statusBar.runTrustInTerminal();
 		}),

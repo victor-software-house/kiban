@@ -6,6 +6,7 @@ import { buildStatusBarPresentation } from '@/views/treeModels';
 export class KibanStatusBar implements vscode.Disposable {
 	private readonly item: vscode.StatusBarItem;
 	private readonly disposables: vscode.Disposable[] = [];
+	private refreshSeq = 0;
 
 	public constructor(private readonly clients: WorkspaceClientManager) {
 		this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
@@ -25,6 +26,8 @@ export class KibanStatusBar implements vscode.Disposable {
 	}
 
 	public async refresh(): Promise<void> {
+		this.refreshSeq += 1;
+		const seq = this.refreshSeq;
 		const folderUri = this.clients.activeFolderUri();
 		if (!folderUri) {
 			this.item.hide();
@@ -35,6 +38,9 @@ export class KibanStatusBar implements vscode.Disposable {
 			this.clients.getTrustStatus(folderUri).catch(() => null),
 			this.clients.getWorkspaceDuplicates(folderUri).catch(() => null),
 		]);
+		if (seq !== this.refreshSeq) {
+			return;
+		}
 		const presentation = buildStatusBarPresentation(
 			overview,
 			trust,
@@ -64,6 +70,11 @@ export class KibanStatusBar implements vscode.Disposable {
 				label: '$(refresh) Refresh Kiban Workspace Views',
 				description: 'Reload duplicates, architecture, and hotspots',
 				command: 'kiban.refresh',
+			},
+			{
+				label: '$(table) Open Architecture Matrix',
+				description: 'Interactive dependency matrix with click-to-jump',
+				command: 'kiban.openDsm',
 			},
 			{
 				label: '$(files) Focus Duplicates Explorer',
@@ -105,13 +116,19 @@ export class KibanStatusBar implements vscode.Disposable {
 		const folder = folderUri
 			? vscode.workspace.getWorkspaceFolder(vscode.Uri.parse(folderUri))
 			: vscode.workspace.workspaceFolders?.[0];
-		const binary = this.clients.binaryInfo?.executablePath ?? 'kiban';
-		const terminal = vscode.window.createTerminal({
-			name: 'Kiban Trust',
-			cwd: folder?.uri.fsPath,
-		});
-		terminal.show(false);
-		terminal.sendText(`${binary} trust`, true);
+		const binary = this.clients.binaryInfoFor(folderUri)?.executablePath ?? 'kiban';
+		const task = new vscode.Task(
+			{ type: 'shell' },
+			folder ?? vscode.TaskScope.Workspace,
+			'Kiban Trust',
+			'kiban',
+			new vscode.ShellExecution(
+				{ value: binary, quoting: vscode.ShellQuoting.Strong },
+				['trust'],
+				folder ? { cwd: folder.uri.fsPath } : {},
+			),
+		);
+		void vscode.tasks.executeTask(task);
 	}
 
 	public dispose(): void {

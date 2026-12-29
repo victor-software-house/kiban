@@ -22,13 +22,12 @@ use kiban_engine::{
     adapters::run_adapters_on_buffer, buffer::evaluate_in_process_buffer_with_grammars,
     duplicates::DuplicateRunner, rules::CompiledRules,
 };
-use kiban_luau::worker::{LuauCheckRequest, Phase2Budget, run_luau_checks};
 use lsp_server::{Connection, Message, Notification};
 
 use self::documents::TaskEditTrigger;
 use super::{
     LspOptions,
-    bridge::SessionLspBridge,
+    bridge::{ExternalBridgePolicy, SessionLspBridge},
     convert::{path_to_uri, rel_path_for_uri, to_lsp_diagnostic},
     ignore::LspIgnoreState,
     proto::{
@@ -39,13 +38,13 @@ use super::{
     },
     task_queue::LspTaskQueueState,
     trust::{
-        CachedTrust, LspDynamicGrammars, active_callback_ids, is_kiban_config_path,
-        load_workspace_plan, publish_diagnostics, publish_workspace_state_changed,
-        resolve_lsp_policy,
+        CachedTrust, LspDynamicGrammars, is_kiban_config_path, load_workspace_plan,
+        publish_diagnostics, publish_workspace_state_changed, resolve_lsp_policy,
     },
-    workspace::{SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool, spawn_warmup},
+    workspace::{
+        MarkdownVisibility, SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool, spawn_warmup,
+    },
 };
-use crate::cli::current_host_os;
 
 const DUPLICATES_RULE_ID: &str = "duplicates";
 
@@ -139,8 +138,8 @@ impl LspSession {
         let duplicate_runner = DuplicateRunner::from_plan(&plan, &[])?;
         let lsp_policy = resolve_lsp_policy(
             &plan,
-            options.debounce_ms,
-            options.skip_peers_on_syntax_error,
+            options.flags.debounce_ms,
+            options.flags.no_skip_peers_on_syntax_error.then_some(false),
         );
         let warmup_rx = Some(spawn_warmup(
             repo_root.clone(),
@@ -296,8 +295,11 @@ impl LspSession {
             self.duplicate_runner = DuplicateRunner::from_plan(&plan, &[]).ok().flatten();
             self.lsp_policy = resolve_lsp_policy(
                 &plan,
-                self.options.debounce_ms,
-                self.options.skip_peers_on_syntax_error,
+                self.options.flags.debounce_ms,
+                self.options
+                    .flags
+                    .no_skip_peers_on_syntax_error
+                    .then_some(false),
             );
             self.pack_source = pack_source;
             self.plan = plan.clone();
@@ -501,6 +503,11 @@ impl LspSession {
             }
             DocumentRole::Ignored => {
                 self.pool.remove_file(&rel_path);
+                self.pool.sync_markdown_path(
+                    &self.repo_root,
+                    &rel_path,
+                    MarkdownVisibility::Ignored,
+                );
                 let key = uri.as_str().to_owned();
                 self.documents.insert(
                     key,
@@ -516,6 +523,11 @@ impl LspSession {
                 publish_diagnostics(connection, uri, version, Vec::new())
             }
             DocumentRole::Active => {
+                self.pool.sync_markdown_path(
+                    &self.repo_root,
+                    &rel_path,
+                    MarkdownVisibility::Active,
+                );
                 self.eval_active_document(connection, uri, rel_path, text, version, mode)
             }
         }
@@ -660,10 +672,16 @@ impl LspSession {
                 if trust == TrustLevel::Trusted {
                     ext.extend(self.run_trusted_luau_callbacks(rel_path));
                 }
+                let bridge_policy = if self.options.flags.no_lsp {
+                    ExternalBridgePolicy::Disabled
+                } else {
+                    ExternalBridgePolicy::Enabled
+                };
                 ext.extend(self.lsp_bridge.pull_diagnostics(
                     &self.repo_root,
                     &self.plan,
                     trust,
+                    bridge_policy,
                     rel_path,
                     text,
                 ));
@@ -767,29 +785,5 @@ impl LspSession {
             self.notify_state_changed(connection, WorkspaceStateTopic::Duplicates)?;
         }
         Ok(())
-    }
-
-    fn run_trusted_luau_callbacks(&self, rel_path: &str) -> Vec<KibanDiagnostic> {
-        let host_os = current_host_os();
-        let check_ids = active_callback_ids(&self.plan, host_os);
-        (!check_ids.is_empty())
-            .then(|| {
-                let repo_files = vec![rel_path.to_owned()];
-                run_luau_checks(&LuauCheckRequest {
-                    repo_root: &self.repo_root,
-                    plan: &self.plan,
-                    pack_source: &self.pack_source,
-                    check_ids: &check_ids,
-                    repo_files: &repo_files,
-                    budget: Phase2Budget::default(),
-                })
-                .ok()
-            })
-            .flatten()
-            .map_or_else(Vec::new, |all| {
-                all.into_iter()
-                    .filter(|diag| diag.path == rel_path)
-                    .collect()
-            })
     }
 }

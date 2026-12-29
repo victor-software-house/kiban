@@ -10,7 +10,7 @@ use indoc::indoc;
 use serde_json::{Value, json};
 
 use crate::common::{
-    Suite, kiban_cmd,
+    Scenario, Suite, kiban_cmd,
     lsp::{LspTestClient, file_uri},
 };
 
@@ -135,16 +135,18 @@ fn lsp_workspace_duplicates_and_cluster_compare_return_holes_and_extractability(
     client.shutdown().expect("shutdown lsp");
 }
 
-#[test]
-fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip() {
-    let suite = Suite::new("lsp-views-arch").expect("suite");
-    let repo = suite.scenario("repo").expect("scenario");
-    let xdg = create_xdg_sandbox(repo.path().parent().expect("parent")).expect("xdg");
+fn setup_arch_and_trust_repo(name: &str) -> IoResult<(Suite, Scenario, PathBuf)> {
+    let suite = Suite::new(name)?;
+    let repo = suite.scenario("repo")?;
+    let parent = repo
+        .path()
+        .parent()
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "repo parent missing"))?;
+    let xdg = create_xdg_sandbox(parent)?;
 
     repo.file(
         ".kiban/init.luau",
         indoc! {r#"
-            use { "@std/ts" }
             configure "architecture" {
               cycle_severity = "error",
               layers = {
@@ -155,8 +157,7 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
               },
             }
         "#},
-    )
-    .expect("init.luau");
+    )?;
     repo.file(
         ".kiban/checks/audit.luau",
         indoc! {r#"
@@ -164,25 +165,27 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
               run = function(_ctx) end,
             }
         "#},
-    )
-    .expect("audit.luau");
+    )?;
     repo.file(
         "src/ui/view.ts",
         indoc! {r#"
             import { coreRun } from "../core/run";
             export function render() { return coreRun(); }
         "#},
-    )
-    .expect("view.ts");
+    )?;
     repo.file(
         "src/core/run.ts",
         indoc! {r#"
             import { render } from "../ui/view";
             export function coreRun() { return render(); }
         "#},
-    )
-    .expect("run.ts");
+    )?;
+    Ok((suite, repo, xdg))
+}
 
+#[test]
+fn lsp_architecture_overview_reports_cycles_layers_and_dsm_edges() {
+    let (_suite, repo, xdg) = setup_arch_and_trust_repo("lsp-views-arch").expect("setup repo");
     let mut client = LspTestClient::spawn_with_xdg(repo.path(), &xdg).expect("spawn lsp");
     let _rev = wait_for_workspace_state(&mut client, "architecture").expect("arch warmup");
 
@@ -219,6 +222,15 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
             .is_some_and(|html| html.contains("<table>"))
     );
 
+    client.shutdown().expect("shutdown lsp");
+}
+
+#[test]
+fn lsp_trust_flip_and_closed_file_refresh_update_views() {
+    let (_suite, repo, xdg) = setup_arch_and_trust_repo("lsp-views-trust").expect("setup repo");
+    let mut client = LspTestClient::spawn_with_xdg(repo.path(), &xdg).expect("spawn lsp");
+    let _rev = wait_for_workspace_state(&mut client, "architecture").expect("arch warmup");
+
     let untrusted_resp = client
         .request("kiban/trustStatus", &json!({}))
         .expect("trustStatus untrusted");
@@ -243,7 +255,6 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
         .expect("run kiban trust");
     assert!(trust_out.status.success(), "kiban trust must succeed");
 
-    // Opening a file refreshes trust cache and emits a trust state update.
     let view_uri = file_uri(&repo.path().join("src/ui/view.ts"));
     let _ = client.did_open(
         &view_uri,
@@ -256,6 +267,28 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
         .expect("trustStatus trusted");
     assert_eq!(trusted_resp["result"]["trusted"].as_bool(), Some(true));
     assert_eq!(trusted_resp["result"]["pendingCallbacks"], json!([]));
+
+    repo.file(
+        "src/core/run.ts",
+        "export function coreRun() { return 42; }\n",
+    )
+    .expect("break cycle externally");
+    let refreshed_arch = client
+        .request(
+            "kiban/architectureOverview",
+            &json!({ "dsmDepth": 2, "cyclesOnly": false }),
+        )
+        .expect("refreshed architectureOverview");
+    assert_eq!(
+        refreshed_arch["result"]["cycles"],
+        json!([]),
+        "breaking cycle in closed file must clear cycles: {refreshed_arch}"
+    );
+    assert_eq!(
+        refreshed_arch["result"]["layers"],
+        json!([]),
+        "removing upward import in closed file must clear layer violations: {refreshed_arch}"
+    );
 
     client.shutdown().expect("shutdown lsp");
 }

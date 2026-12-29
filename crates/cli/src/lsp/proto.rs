@@ -234,12 +234,14 @@ pub(super) struct LspDiagnostic {
     pub(super) related_information: Option<Vec<DiagnosticRelatedInformation>>,
 }
 
-/// LSP 3.17 `TextEdit`.
+/// LSP 3.17 `TextEdit` (or `AnnotatedTextEdit` when `annotation_id` is set).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct LspTextEdit {
     pub(super) range: Range,
     pub(super) new_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) annotation_id: Option<String>,
 }
 
 /// LSP 3.17 `OptionalVersionedTextDocumentIdentifier`.
@@ -263,15 +265,18 @@ pub(super) struct DocumentChange {
     pub(super) text_document: Option<OptionalVersionedTextDocumentIdentifier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) edits: Option<Vec<LspTextEdit>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) annotation_id: Option<String>,
 }
 
 impl DocumentChange {
-    pub(super) fn create_file(uri: Uri) -> Self {
+    pub(super) fn create_file_annotated(uri: Uri, annotation_id: &str) -> Self {
         Self {
             resource_op: Some("create".to_owned()),
             uri: Some(uri),
             text_document: None,
             edits: None,
+            annotation_id: Some(annotation_id.to_owned()),
         }
     }
 
@@ -281,8 +286,17 @@ impl DocumentChange {
             uri: None,
             text_document: Some(OptionalVersionedTextDocumentIdentifier { uri, version: None }),
             edits: Some(edits),
+            annotation_id: None,
         }
     }
+}
+
+/// LSP 3.17 `ChangeAnnotation` guiding editor Refactor Preview confirmation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ChangeAnnotation {
+    pub(super) label: String,
+    pub(super) needs_confirmation: bool,
 }
 
 /// LSP 3.17 `WorkspaceEdit` with deterministic URI key ordering.
@@ -293,6 +307,8 @@ pub(super) struct WorkspaceEdit {
     pub(super) changes: Option<BTreeMap<Uri, Vec<LspTextEdit>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) document_changes: Option<Vec<DocumentChange>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) change_annotations: Option<BTreeMap<String, ChangeAnnotation>>,
 }
 
 /// Opaque token stored on lazy [`CodeAction`] stubs for `codeAction/resolve`.

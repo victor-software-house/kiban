@@ -42,7 +42,9 @@ export class DuplicateCodeLensProvider implements vscode.CodeLensProvider, vscod
 		if (!dups) {
 			return [];
 		}
-		const specs = buildCodeLensSpecsForDocument(document.uri.toString(), dups.clusters);
+		const specs = buildCodeLensSpecsForDocument(document.uri.toString(), dups.clusters, (uri) =>
+			vscode.Uri.parse(uri).toString(),
+		);
 		return specs.map((spec) => {
 			const range = new vscode.Range(
 				new vscode.Position(spec.range.start.line, spec.range.start.character),

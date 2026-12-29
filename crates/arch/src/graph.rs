@@ -120,16 +120,23 @@ impl EvidenceSummary {
 
 #[derive(Debug, Clone)]
 struct CachedStubEntry {
-    stub_hash: [u8; 32],
+    content_hash: [u8; 32],
     parse_healthy: bool,
     imports: Vec<RawImport>,
 }
 
 /// Incremental per-file raw-import and parse-health cache keyed by `(path,
-/// stub_hash)`.
+/// content_hash)`.
 #[derive(Debug, Clone, Default)]
 pub struct StubEdgeCache {
     entries: BTreeMap<String, CachedStubEntry>,
+}
+
+impl StubEdgeCache {
+    /// Drops any cached import entry for `path`.
+    pub fn invalidate(&mut self, path: &str) {
+        self.entries.remove(path);
+    }
 }
 
 /// Raw import extracted from one file before cross-file target resolution.
@@ -168,6 +175,10 @@ pub struct ModuleGraph {
 
 enum SourceStore<'a> {
     Disk(&'a Path),
+    Overlay {
+        root: &'a Path,
+        overrides: &'a BTreeMap<String, String>,
+    },
     Memory(&'a BTreeMap<String, String>),
 }
 
@@ -175,6 +186,10 @@ impl SourceStore<'_> {
     fn read_to_string(&self, rel: &str) -> Option<String> {
         match self {
             Self::Disk(root) => fs::read_to_string(root.join(rel)).ok(),
+            Self::Overlay { root, overrides } => overrides
+                .get(rel)
+                .cloned()
+                .or_else(|| fs::read_to_string(root.join(rel)).ok()),
             Self::Memory(map) => map.get(rel).cloned(),
         }
     }
@@ -182,10 +197,29 @@ impl SourceStore<'_> {
 
 impl ModuleGraph {
     /// Builds a [`ModuleGraph`] from `entries`, reusing cached raw imports and
-    /// parse-health results for files whose `stub_hash` did not change.
+    /// parse-health results for files whose `content_hash` did not change.
     #[must_use]
     pub fn build(repo_root: &Path, entries: &[FileIndexEntry], cache: &mut StubEdgeCache) -> Self {
         Self::build_with_store(&SourceStore::Disk(repo_root), entries, cache)
+    }
+
+    /// Builds a [`ModuleGraph`] preferring in-memory `overrides` for open
+    /// buffers before reading closed files from `repo_root`.
+    #[must_use]
+    pub fn build_with_overrides(
+        repo_root: &Path,
+        entries: &[FileIndexEntry],
+        overrides: &BTreeMap<String, String>,
+        cache: &mut StubEdgeCache,
+    ) -> Self {
+        Self::build_with_store(
+            &SourceStore::Overlay {
+                root: repo_root,
+                overrides,
+            },
+            entries,
+            cache,
+        )
     }
 
     /// Builds a [`ModuleGraph`] entirely from in-memory `sources` (for example,
@@ -225,7 +259,7 @@ impl ModuleGraph {
             let role = classify_role(&entry.path, entry);
 
             let (parse_healthy, raws) = match cache.entries.get(&entry.path) {
-                Some(cached) if cached.stub_hash == entry.stub_hash => {
+                Some(cached) if cached.content_hash == entry.content_hash => {
                     (cached.parse_healthy, cached.imports.clone())
                 }
                 _ => {
@@ -238,14 +272,18 @@ impl ModuleGraph {
                         });
                     let extracted =
                         extract_raw_imports_from_source(source.as_deref().unwrap_or(""), entry);
-                    cache.entries.insert(
-                        entry.path.clone(),
-                        CachedStubEntry {
-                            stub_hash: entry.stub_hash,
-                            parse_healthy: healthy,
-                            imports: extracted.clone(),
-                        },
-                    );
+                    if source.as_deref().is_some_and(|src| {
+                        blake3::hash(src.as_bytes()).as_bytes() == &entry.content_hash
+                    }) {
+                        cache.entries.insert(
+                            entry.path.clone(),
+                            CachedStubEntry {
+                                content_hash: entry.content_hash,
+                                parse_healthy: healthy,
+                                imports: extracted.clone(),
+                            },
+                        );
+                    }
                     (healthy, extracted)
                 }
             };

@@ -175,7 +175,7 @@ fn rust_macro_plain_named_args_distinguish_format_from_assignments(
     MutationShape::ReadOnly
 )]
 #[case::nested_tracing_dotted_field(
-    r#"assert!({ tracing::info!(total.count = 5); true });"#,
+    "assert!({ tracing::info!(total.count = 5); true });",
     MutationShape::ReadOnly
 )]
 #[case::nested_write_first_arg(

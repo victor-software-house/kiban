@@ -119,14 +119,32 @@ describe('binary discovery and SHA-256 verification', () => {
 				confirmDownload: async () => true,
 			},
 			createFakeDeps({
-				isExecutable: (p) => extracted && p === '/store/bin/kiban',
+				isExecutable: (p) => extracted && p === '/store/bin/v0.1.0-rc.10/kiban',
 				fetchBytes: async (url) => (url.endsWith('checksums.txt') ? manifestBytes : payload),
 				extractTarGz: async () => {
 					extracted = true;
 				},
 			}),
 		);
-		expect(okResult).toEqual({ executablePath: '/store/bin/kiban', source: 'managed' });
+		expect(okResult).toEqual({
+			executablePath: '/store/bin/v0.1.0-rc.10/kiban',
+			source: 'managed',
+		});
+
+		const staleSkipped = await resolveKibanBinary(
+			{
+				configuredPath: '',
+				workspaceDir: '/repo',
+				globalStorageDir: '/store',
+				extensionVersion: '0.1.0-rc.11',
+				autoDownload: 'never',
+				confirmDownload: async () => false,
+			},
+			createFakeDeps({
+				isExecutable: (p) => p === '/store/bin/v0.1.0-rc.10/kiban',
+			}),
+		);
+		expect(staleSkipped).toBeNull();
 
 		const tampered = new TextEncoder().encode('tampered-bytes');
 		await expect(

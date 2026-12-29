@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import type { WorkspaceClientManager } from '@/client';
@@ -69,6 +70,9 @@ export class KibanCloneContentProvider implements vscode.TextDocumentContentProv
 	}
 }
 
+const DUPLICATE_EXTRACT_ACTION_TITLE = 'Extract shared helper across duplicate sites';
+const CODE_ACTION_RESOLVE_COUNT = 20;
+
 /** Opens side-by-side clone diffs, marks holes and gaps, and runs extract previews. */
 export class CloneDiffController implements vscode.Disposable {
 	private activeDiff: ActiveCloneDiff | null = null;
@@ -102,6 +106,23 @@ export class CloneDiffController implements vscode.Disposable {
 			}),
 			vscode.window.onDidChangeActiveTextEditor(() => {
 				this.syncContextAndDecorations();
+			}),
+			vscode.workspace.onDidCloseTextDocument((doc) => {
+				const active = this.activeDiff;
+				if (!active) {
+					return;
+				}
+				const closedKey = doc.uri.toString();
+				const leftKey = active.fullFileMode
+					? vscode.Uri.parse(active.compare.left.uri).toString()
+					: active.leftUri.toString();
+				const rightKey = active.fullFileMode
+					? vscode.Uri.parse(active.compare.right.uri).toString()
+					: active.rightUri.toString();
+				if (closedKey === leftKey || closedKey === rightKey) {
+					this.activeDiff = null;
+					this.syncContextAndDecorations();
+				}
 			}),
 		);
 	}
@@ -240,13 +261,21 @@ export class CloneDiffController implements vscode.Disposable {
 			resolved.uri,
 			resolved.range,
 			vscode.CodeActionKind.RefactorExtract.value,
+			CODE_ACTION_RESOLVE_COUNT,
 		);
 		const extractAction = actions?.find(
 			(item): item is vscode.CodeAction =>
-				'edit' in item && item.edit !== undefined && item.title.toLowerCase().includes('extract'),
+				'edit' in item && item.edit !== undefined && item.title === DUPLICATE_EXTRACT_ACTION_TITLE,
 		);
 		if (!extractAction?.edit) {
-			const fallbackReason = this.activeDiff?.compare.notApplicableReason;
+			const activeEditor = vscode.window.activeTextEditor;
+			const fallbackReason =
+				!target &&
+				this.activeDiff &&
+				activeEditor &&
+				this.isEditorInActiveDiff(activeEditor, this.activeDiff)
+					? this.activeDiff.compare.notApplicableReason
+					: undefined;
 			const msg = fallbackReason
 				? `Kiban cannot extract this clone automatically: ${fallbackReason}`
 				: 'No extractable duplicate refactoring available at this location.';
@@ -254,8 +283,17 @@ export class CloneDiffController implements vscode.Disposable {
 			return;
 		}
 
+		const entries = extractAction.edit.entries();
+		const hasResourceOps =
+			extractAction.edit.size > entries.length ||
+			entries.some(([docUri]) => docUri.scheme === 'file' && !existsSync(docUri.fsPath));
+		if (hasResourceOps) {
+			await vscode.workspace.applyEdit(extractAction.edit);
+			return;
+		}
+
 		const previewEdit = new vscode.WorkspaceEdit();
-		for (const [docUri, edits] of extractAction.edit.entries()) {
+		for (const [docUri, edits] of entries) {
 			for (const edit of edits) {
 				previewEdit.replace(docUri, edit.range, edit.newText, {
 					label: extractAction.title,
@@ -266,17 +304,28 @@ export class CloneDiffController implements vscode.Disposable {
 		await vscode.workspace.applyEdit(previewEdit);
 	}
 
+	private isEditorInActiveDiff(editor: vscode.TextEditor, active: ActiveCloneDiff): boolean {
+		const key = editor.document.uri.toString();
+		if (active.fullFileMode) {
+			return (
+				key === vscode.Uri.parse(active.compare.left.uri).toString() ||
+				key === vscode.Uri.parse(active.compare.right.uri).toString()
+			);
+		}
+		return key === active.leftUri.toString() || key === active.rightUri.toString();
+	}
+
 	private resolveExtractTarget(target?: ExtractTarget): ExtractTarget | null {
 		if (target) {
 			return target;
 		}
-		if (this.activeDiff) {
+		const editor = vscode.window.activeTextEditor;
+		if (this.activeDiff && editor && this.isEditorInActiveDiff(editor, this.activeDiff)) {
 			return {
 				uri: vscode.Uri.parse(this.activeDiff.compare.left.uri),
 				range: toVscodeRange(this.activeDiff.compare.left.realRange),
 			};
 		}
-		const editor = vscode.window.activeTextEditor;
 		if (editor?.document.uri.scheme !== 'file') {
 			return null;
 		}
@@ -288,14 +337,18 @@ export class CloneDiffController implements vscode.Disposable {
 
 	private syncContextAndDecorations(): void {
 		const editors = vscode.window.visibleTextEditors;
+		const activeFullLeft = this.activeDiff?.fullFileMode
+			? vscode.Uri.parse(this.activeDiff.compare.left.uri).toString()
+			: null;
+		const activeFullRight = this.activeDiff?.fullFileMode
+			? vscode.Uri.parse(this.activeDiff.compare.right.uri).toString()
+			: null;
 		const inCloneDiff = editors.some(
 			(ed) =>
 				ed.document.uri.scheme === KIBAN_CLONE_SCHEME ||
-				Boolean(
-					this.activeDiff?.fullFileMode &&
-						(ed.document.uri.toString() === this.activeDiff.compare.left.uri ||
-							ed.document.uri.toString() === this.activeDiff.compare.right.uri),
-				),
+				(activeFullLeft !== null &&
+					(ed.document.uri.toString() === activeFullLeft ||
+						ed.document.uri.toString() === activeFullRight)),
 		);
 		void vscode.commands.executeCommand('setContext', 'kiban.inCloneDiff', inCloneDiff);
 

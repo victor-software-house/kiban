@@ -13,6 +13,7 @@ mod workspace;
 
 use std::path::PathBuf;
 
+use clap::Args;
 use kiban_core::{
     error::KibanError,
     plan::{GrammarsCliOverrides, NestedIgnoreOverride, TaskQueueOverride},
@@ -31,6 +32,21 @@ use self::{
     session::LspSession,
 };
 
+/// Runtime policy flags shared between `kiban lsp` CLI args and `LspOptions`.
+#[derive(Debug, Default, Clone, Args)]
+pub struct LspSessionFlags {
+    /// Debounce delay in milliseconds before cross-file peer refresh runs.
+    #[arg(long, value_name = "MS")]
+    pub debounce_ms: Option<u64>,
+    /// Run cross-file peer checks even while the active buffer has syntax
+    /// errors.
+    #[arg(long)]
+    pub no_skip_peers_on_syntax_error: bool,
+    /// Disable attaching to external language servers.
+    #[arg(long)]
+    pub no_lsp: bool,
+}
+
 /// Options for one `kiban lsp` server run.
 #[derive(Debug, Default, Clone)]
 pub struct LspOptions {
@@ -40,10 +56,8 @@ pub struct LspOptions {
     pub trust_file: Option<PathBuf>,
     /// Optional cache dir for hashed `--config` files.
     pub cfg_cache_dir: Option<PathBuf>,
-    /// Optional CLI override for debounced cross-file peer refresh delay in ms.
-    pub debounce_ms: Option<u64>,
-    /// Optional CLI override to run peer checks even on syntax-broken buffers.
-    pub skip_peers_on_syntax_error: Option<bool>,
+    /// Shared CLI session behavior flags (debounce, peer errors, external LSP).
+    pub flags: LspSessionFlags,
     /// Optional CLI overrides for nested ignore file walking.
     pub nested_ignore: NestedIgnoreOverride,
     /// Optional CLI overrides for task-queue suppression validation.

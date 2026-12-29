@@ -16,7 +16,7 @@ use kiban_engine::imports::organize_imports_for_buffer;
 use serde_json::{Value, json};
 
 use super::proto::{
-    CODE_ACTION_KIND_ORGANIZE_IMPORTS, CODE_ACTION_KIND_QUICKFIX, CodeAction,
+    CODE_ACTION_KIND_ORGANIZE_IMPORTS, CODE_ACTION_KIND_QUICKFIX, ChangeAnnotation, CodeAction,
     CodeActionResolveToken, DiagnosticRelatedInformation, DocumentChange, InitializeParams,
     Location, LspDiagnostic, LspTextEdit, Position, Range, SEVERITY_ERROR, SEVERITY_WARNING, Uri,
     WorkspaceEdit,
@@ -263,6 +263,7 @@ pub(super) fn organize_imports_action(
                 end: byte_offset_to_position(source, edit.end),
             },
             new_text: edit.replacement.clone(),
+            annotation_id: None,
         })
         .collect();
     if edits.is_empty() {
@@ -279,6 +280,7 @@ pub(super) fn organize_imports_action(
         edit: Some(WorkspaceEdit {
             changes: Some(changes),
             document_changes: None,
+            change_annotations: None,
         }),
         resolve_token: Some(CodeActionResolveToken {
             uri: uri.clone(),
@@ -325,6 +327,7 @@ pub(super) fn resolve_code_action(
                     WorkspaceEdit {
                         changes: Some(changes),
                         document_changes: None,
+                        change_annotations: None,
                     }
                 })
         };
@@ -352,6 +355,7 @@ pub(super) fn edit_plan_to_workspace_edit(
             };
             existing.as_str()
         };
+        let annotation_id = has_new_file.then(|| "kiban-refactor".to_owned());
         let edits: Vec<LspTextEdit> = file_plan
             .edits
             .iter()
@@ -361,11 +365,15 @@ pub(super) fn edit_plan_to_workspace_edit(
                     end: byte_offset_to_position(source, edit.end),
                 },
                 new_text: edit.replacement.clone(),
+                annotation_id: annotation_id.clone(),
             })
             .collect();
         if has_new_file {
             if file_plan.is_new_file {
-                doc_changes.push(DocumentChange::create_file(uri.clone()));
+                doc_changes.push(DocumentChange::create_file_annotated(
+                    uri.clone(),
+                    "kiban-refactor",
+                ));
             }
             doc_changes.push(DocumentChange::text_document_edit(uri, edits));
         } else {
@@ -374,14 +382,23 @@ pub(super) fn edit_plan_to_workspace_edit(
     }
 
     if has_new_file {
+        let change_annotations = BTreeMap::from([(
+            "kiban-refactor".to_owned(),
+            ChangeAnnotation {
+                label: "Apply Kiban refactoring".to_owned(),
+                needs_confirmation: true,
+            },
+        )]);
         WorkspaceEdit {
             changes: None,
             document_changes: Some(doc_changes),
+            change_annotations: Some(change_annotations),
         }
     } else {
         WorkspaceEdit {
             changes: Some(changes),
             document_changes: None,
+            change_annotations: None,
         }
     }
 }
@@ -430,6 +447,7 @@ pub(super) fn full_document_edit(original: &str, formatted: String) -> LspTextEd
             end,
         },
         new_text: formatted,
+        annotation_id: None,
     }
 }
 
@@ -494,6 +512,7 @@ impl IntoEdit for Range {
         LspTextEdit {
             range: self,
             new_text,
+            annotation_id: None,
         }
     }
 }

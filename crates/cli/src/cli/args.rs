@@ -27,6 +27,7 @@ pub use self::{
     task_queue::TaskQueueArgs,
 };
 use super::usage_error;
+use crate::lsp::LspSessionFlags;
 
 /// Single-pass repo rule runner, LSP server, and pack runtime.
 #[derive(Debug, Parser)]
@@ -426,13 +427,9 @@ pub struct LspArgs {
     /// Repo root overriding LSP `workspaceFolders` or `rootUri`.
     #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
     pub dir: Option<PathBuf>,
-    /// Debounce delay in milliseconds before cross-file peer refresh runs.
-    #[arg(long, value_name = "MS")]
-    pub debounce_ms: Option<u64>,
-    /// Run cross-file peer checks even while the active buffer has syntax
-    /// errors.
-    #[arg(long)]
-    pub no_skip_peers_on_syntax_error: bool,
+    /// Runtime session behavior flags.
+    #[command(flatten)]
+    pub flags: LspSessionFlags,
     /// Nested per-folder ignore file flags.
     #[command(flatten)]
     pub nested_ignore: NestedIgnoreArgs,

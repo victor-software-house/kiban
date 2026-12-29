@@ -10,6 +10,13 @@ use kiban_core::{
 use kiban_lsp_client::{CliLspOverride, ExecutionSurface, LspBridge, LspBridgeConfig};
 use kiban_syntax::lang::Language;
 
+/// Whether external language servers may attach during an LSP session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ExternalBridgePolicy {
+    Enabled,
+    Disabled,
+}
+
 /// Long-lived bridge handle reused across `kiban lsp` evaluations.
 #[derive(Default)]
 pub(super) struct SessionLspBridge {
@@ -31,21 +38,26 @@ impl SessionLspBridge {
         repo_root: &Path,
         plan: &Plan,
         trust_level: TrustLevel,
+        policy: ExternalBridgePolicy,
         rel_path: &str,
         source: &str,
     ) -> Vec<Diagnostic> {
-        let lang_key = Language::from_path(Path::new(rel_path))
-            .map(|lang| lang.as_str().to_owned())
-            .or_else(|| {
-                plan.resolve_grammars_config(&GrammarsCliOverrides::default())
-                    .ok()
-                    .filter(|cfg| !cfg.disable_dynamic)
-                    .and_then(|cfg| {
-                        cfg.find_by_path(Path::new(rel_path))
-                            .map(|(id, _)| id.to_owned())
+        let Some(lang_key) = (policy == ExternalBridgePolicy::Enabled)
+            .then(|| {
+                Language::from_path(Path::new(rel_path))
+                    .map(|lang| lang.as_str().to_owned())
+                    .or_else(|| {
+                        plan.resolve_grammars_config(&GrammarsCliOverrides::default())
+                            .ok()
+                            .filter(|cfg| !cfg.disable_dynamic)
+                            .and_then(|cfg| {
+                                cfg.find_by_path(Path::new(rel_path))
+                                    .map(|(id, _)| id.to_owned())
+                            })
                     })
-            });
-        let Some(lang_key) = lang_key else {
+            })
+            .flatten()
+        else {
             return Vec::new();
         };
         let needs_rebuild = !matches!(self.active, Some((cached, _)) if cached == trust_level);

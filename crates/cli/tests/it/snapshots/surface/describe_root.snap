@@ -3916,6 +3916,21 @@ expression: __ctl_rendered
           "takes_values": false
         },
         {
+          "id": "no_lsp",
+          "long": "no-lsp",
+          "value_names": [
+            "NO_LSP"
+          ],
+          "help": "Disable attaching to external language servers",
+          "default_values": [
+            "false"
+          ],
+          "requirement": "optional",
+          "scope": "local",
+          "hidden": false,
+          "takes_values": false
+        },
+        {
           "id": "nested_ignore",
           "long": "nested-ignore",
           "value_names": [
@@ -4239,6 +4254,12 @@ expression: __ctl_rendered
             "description": "Skip loading dynamic Tree-sitter shared libraries for this run",
             "type": "boolean",
             "x-ctl-flag": "--no-dynamic-grammars"
+          },
+          "no-lsp": {
+            "default": false,
+            "description": "Disable attaching to external language servers",
+            "type": "boolean",
+            "x-ctl-flag": "--no-lsp"
           },
           "no-nested-ignore": {
             "default": false,

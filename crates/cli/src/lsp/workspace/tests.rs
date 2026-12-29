@@ -6,7 +6,7 @@ use kiban_syntax::{
     lang::{Language, LanguageId},
 };
 
-use super::{SyntaxErrorPolicy, WorkspacePool, detect_language};
+use super::{MarkdownVisibility, SyntaxErrorPolicy, WorkspacePool, detect_language};
 
 #[test]
 fn workspace_pool_handles_syntax_errors_shebangs_and_missing_disk_files() {
@@ -38,6 +38,12 @@ fn workspace_pool_handles_syntax_errors_shebangs_and_missing_disk_files() {
         )
         .expect("valid outcome");
     assert!(!ok.has_syntax_error, "valid code parses cleanly");
+    pool.sync_markdown_path(
+        Path::new("/nonexistent-kiban-dir"),
+        "README.md",
+        MarkdownVisibility::Ignored,
+    );
+    assert_eq!(pool.markdown_paths(), Vec::<String>::new());
     pool.reload_from_disk(
         Path::new("/nonexistent-kiban-dir"),
         &plan,

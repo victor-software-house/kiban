@@ -17,6 +17,8 @@ Options
 │  ┆ --no-skip-peers-on-syntax-error ┆       ┆ Run cross-file peer checks even │
 │  ┆                                 ┆       ┆ while the active buffer has     │
 │  ┆                                 ┆       ┆ syntax errors                   │
+│  ┆ --no-lsp                        ┆       ┆ Disable attaching to external   │
+│  ┆                                 ┆       ┆ language servers                │
 │  ┆ --nested-ignore                 ┆       ┆ Enable walking nested           │
 │  ┆                                 ┆       ┆ per-folder ignore files         │
 │  ┆                                 ┆       ┆ (overrides Luau config) [env:   │
