@@ -119,18 +119,13 @@ impl DeclarativeRulePayload {
             return;
         }
         let text = node.utf8_text(source).ok();
-        if let Some(needle) = &self.pattern {
-            let Some(raw) = text else {
-                return;
-            };
-            if !raw.contains(needle.as_str()) {
-                return;
-            }
+        let pattern_ok = self
+            .pattern
+            .as_ref()
+            .is_none_or(|needle| text.is_some_and(|raw| raw.contains(needle.as_str())));
+        if pattern_ok && (self.allow.is_empty() || !self.matches_allow(path, text.unwrap_or(""))) {
+            out.push(self.diagnostic.build(path, node));
         }
-        if !self.allow.is_empty() && self.matches_allow(path, text.unwrap_or("")) {
-            return;
-        }
-        out.push(self.diagnostic.build(path, node));
     }
 }
 
@@ -383,23 +378,23 @@ impl DirOverrideCache {
             return 0;
         }
         let dir = parent_dir(rel_path);
-        if let Some(&cached) = self.dir_to_config.get(dir) {
-            return cached;
-        }
-        let sample = if dir.is_empty() { rel_path.to_owned() } else { format!("{dir}/_") };
-        let mut chosen = 0usize;
-        for rule in &self.rules {
-            let matched = rule.files.is_match(rel_path) || rule.files.is_match(&sample);
-            let excluded = rule
-                .exclude_files
-                .as_ref()
-                .is_some_and(|ex| ex.is_match(rel_path) || ex.is_match(&sample));
-            if matched && !excluded {
-                chosen = rule.config_id;
+        let cached = self.dir_to_config.get(dir).copied();
+        cached.unwrap_or_else(|| {
+            let sample = if dir.is_empty() { rel_path.to_owned() } else { format!("{dir}/_") };
+            let mut chosen = 0usize;
+            for rule in &self.rules {
+                let matched = rule.files.is_match(rel_path) || rule.files.is_match(&sample);
+                let excluded = rule
+                    .exclude_files
+                    .as_ref()
+                    .is_some_and(|ex| ex.is_match(rel_path) || ex.is_match(&sample));
+                if matched && !excluded {
+                    chosen = rule.config_id;
+                }
             }
-        }
-        self.dir_to_config.insert(dir.to_owned(), chosen);
-        chosen
+            self.dir_to_config.insert(dir.to_owned(), chosen);
+            chosen
+        })
     }
 }
 

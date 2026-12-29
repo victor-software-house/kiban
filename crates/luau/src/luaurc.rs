@@ -51,18 +51,24 @@ impl LuauRc {
 
         let mut aliases = BTreeMap::new();
         for (alias, target) in parsed.aliases {
-            if !is_valid_alias_name(&alias) {
-                return Err(KibanError::config(
-                    &rc_path,
-                    format!("invalid alias name {alias:?}"),
-                ));
-            }
             let target_path = Path::new(&target);
-            if has_parent_dir(target_path) || target_path.is_absolute() {
-                return Err(KibanError::config(
-                    &rc_path,
-                    format!("alias {alias:?} must stay inside the repository: {target:?}"),
-                ));
+            match (
+                is_valid_alias_name(&alias),
+                has_parent_dir(target_path) || target_path.is_absolute(),
+            ) {
+                (false, _) => {
+                    return Err(KibanError::config(
+                        &rc_path,
+                        format!("invalid alias name {alias:?}"),
+                    ));
+                }
+                (true, true) => {
+                    return Err(KibanError::config(
+                        &rc_path,
+                        format!("alias {alias:?} must stay inside the repository: {target:?}"),
+                    ));
+                }
+                (true, false) => {}
             }
             let joined = normalize_inside(repo_root, &repo_root.join(target_path));
             aliases.insert(alias.to_ascii_lowercase(), joined);
@@ -190,13 +196,14 @@ fn normalize_inside(root: &Path, candidate: &Path) -> PathBuf {
 }
 
 fn find_luau_module(base: &Path) -> Option<PathBuf> {
-    if base.extension().is_some_and(|ext| ext == "luau") && base.is_file() {
-        return Some(base.to_path_buf());
-    }
-    let with_ext = base.with_extension("luau");
-    if with_ext.is_file() {
-        return Some(with_ext);
-    }
-    let init = base.join("init.luau");
-    init.is_file().then_some(init)
+    (base.extension().is_some_and(|ext| ext == "luau") && base.is_file())
+        .then(|| base.to_path_buf())
+        .or_else(|| {
+            let with_ext = base.with_extension("luau");
+            with_ext.is_file().then_some(with_ext)
+        })
+        .or_else(|| {
+            let init = base.join("init.luau");
+            init.is_file().then_some(init)
+        })
 }

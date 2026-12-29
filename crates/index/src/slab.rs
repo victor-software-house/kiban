@@ -122,14 +122,10 @@ impl SearchSlab {
     /// `query`.
     #[must_use]
     pub fn may_match_exact(&self, query: &str, config: SlabConfig) -> bool {
-        if query.is_empty() {
-            return true;
-        }
-        let len_bit = query.len().min(63);
-        if (self.length_bitset & (1u64 << len_bit)) == 0 {
-            return false;
-        }
-        self.may_match_camel(query) && self.may_match_substring(query, config)
+        query.is_empty()
+            || ((self.length_bitset & (1u64 << query.len().min(63))) != 0
+                && self.may_match_camel(query)
+                && self.may_match_substring(query, config))
     }
 
     /// Returns `true` when this slab could contain a CamelCase or snake-case
@@ -266,16 +262,12 @@ fn bloom_insert(bloom: &mut [u64; 4], bytes: &[u8]) {
 fn bloom_contains(bloom: &[u64; 4], bytes: &[u8]) -> bool {
     let h1 = fnv1a_64(bytes);
     let h2 = h1.rotate_left(29).wrapping_mul(FNV_PRIME);
-    for raw in [h1, h2] {
+    [h1, h2].into_iter().all(|raw| {
         let bit = usize::try_from(raw % u64::try_from(BLOOM_BITS).unwrap_or(256)).unwrap_or(0);
-        let Some(&word) = bloom.get(bit / 64) else {
-            return false;
-        };
-        if (word & (1u64 << (bit % 64))) == 0 {
-            return false;
-        }
-    }
-    true
+        bloom
+            .get(bit / 64)
+            .is_some_and(|&word| (word & (1u64 << (bit % 64))) != 0)
+    })
 }
 
 /// Extracts valley n-grams with a monotonic stack.

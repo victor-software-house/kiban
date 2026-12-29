@@ -13,6 +13,7 @@ use std::{
     path::Path,
 };
 
+use bok::Builder;
 use kiban_core::plan::EvidenceStatus;
 use kiban_index::FileIndexEntry;
 use kiban_syntax::{Parser, lang::Language};
@@ -46,7 +47,7 @@ pub enum ModuleRole {
 }
 
 /// One node in the workspace module graph.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Builder)]
 pub struct ModuleNode {
     /// Dense node index (`0..node_count`).
     pub id: usize,
@@ -258,14 +259,17 @@ impl ModuleGraph {
                 evidence.status = EvidenceStatus::DegradedStatic;
             }
             path_to_id.insert(entry.path.clone(), id);
-            nodes.push(ModuleNode {
-                id,
-                path: entry.path.clone(),
-                module_key,
-                owner,
-                role,
-                parse_healthy,
-                stub_hash: entry.stub_hash,
+            let builder = ModuleNode::builder()
+                .id(id)
+                .path(entry.path.as_str())
+                .module_key(module_key)
+                .owner(owner)
+                .role(role)
+                .stub_hash(entry.stub_hash);
+            nodes.push(if parse_healthy {
+                builder.parse_healthy().build()
+            } else {
+                builder.build()
             });
             raw_by_id.push(raws);
         }
@@ -293,14 +297,7 @@ impl ModuleGraph {
             &mut edges,
         );
 
-        edges.sort_by(|a, b| {
-            a.from
-                .cmp(&b.from)
-                .then_with(|| a.to.cmp(&b.to))
-                .then_with(|| a.is_indirect.cmp(&b.is_indirect))
-                .then_with(|| a.line.cmp(&b.line))
-        });
-        edges.dedup_by(|a, b| a.from == b.from && a.to == b.to && a.is_indirect == b.is_indirect);
+        sort_and_dedup_edges(&mut edges);
 
         let (row_offsets, col_targets, rev_row_offsets, rev_col_sources) =
             build_csr(nodes.len(), &edges);
@@ -465,6 +462,17 @@ fn usize_to_f64(n: usize) -> f64 {
     f64::from(clamped)
 }
 
+fn sort_and_dedup_edges(edges: &mut Vec<ModuleEdge>) {
+    edges.sort_by(|a, b| {
+        a.from
+            .cmp(&b.from)
+            .then_with(|| a.to.cmp(&b.to))
+            .then_with(|| a.is_indirect.cmp(&b.is_indirect))
+            .then_with(|| a.line.cmp(&b.line))
+    });
+    edges.dedup_by(|a, b| a.from == b.from && a.to == b.to && a.is_indirect == b.is_indirect);
+}
+
 fn build_csr(
     node_count: usize,
     edges: &[ModuleEdge],
@@ -542,13 +550,11 @@ fn classify_role(path: &str, entry: &FileIndexEntry) -> ModuleRole {
 
 fn check_source_parse_health(bytes: &[u8], lang: Language) -> bool {
     let mut parser = Parser::new();
-    let Some(grammar) = lang.try_grammar() else {
-        return true;
-    };
-    if parser.set_language(&grammar).is_err() {
-        return true;
-    }
-    parser
-        .parse(bytes, None)
-        .is_some_and(|tree| !tree.root_node().has_error())
+    lang.try_grammar()
+        .filter(|grammar| parser.set_language(grammar).is_ok())
+        .is_none_or(|_| {
+            parser
+                .parse(bytes, None)
+                .is_some_and(|tree| !tree.root_node().has_error())
+        })
 }

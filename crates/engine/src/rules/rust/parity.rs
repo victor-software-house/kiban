@@ -350,13 +350,13 @@ fn is_literal_string_array(node: Node<'_>, source: &[u8]) -> bool {
                 .child_by_field_name("macro")
                 .and_then(|m| m.utf8_text(source).ok())
                 .is_some_and(|name| matches!(name, "vec" | "std::vec" | "alloc::vec"));
-            if !is_vec {
-                return false;
-            }
             let mut cursor = node.walk();
-            let Some(tt) = node
-                .children(&mut cursor)
-                .find(|c| c.kind() == "token_tree")
+            let Some(tt) = is_vec
+                .then(|| {
+                    node.children(&mut cursor)
+                        .find(|c| c.kind() == "token_tree")
+                })
+                .flatten()
             else {
                 return false;
             };
@@ -523,13 +523,10 @@ fn is_inside_cfg_doctest(node: Node<'_>, source: &[u8]) -> bool {
 }
 
 fn clone_receiver_text(node: Node<'_>, source: &[u8]) -> Option<String> {
-    if node.kind() != "call_expression" || !has_empty_args(node, source) {
-        return None;
-    }
-    let func = node.child_by_field_name("function")?;
-    if func.kind() != "field_expression" || !field_is(func, source, "clone") {
-        return None;
-    }
+    let func = (node.kind() == "call_expression" && has_empty_args(node, source))
+        .then(|| node.child_by_field_name("function"))
+        .flatten()
+        .filter(|func| func.kind() == "field_expression" && field_is(*func, source, "clone"))?;
     let val = func.child_by_field_name("value")?;
     let raw = val.utf8_text(source).ok()?;
     let compact: String = raw.chars().filter(|c| !c.is_whitespace()).collect();

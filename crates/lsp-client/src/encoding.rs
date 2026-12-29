@@ -1,44 +1,24 @@
-//! Protocol character offset encoding (`utf-8`, `utf-16`, `utf-32`) and span
-//! math.
+//! Text offset encoding (`utf-8`, `utf-16`, `utf-32`) and span math.
 
 use bok::EnumStr;
-use serde::{Deserialize, Serialize};
 
-/// Character offset encoding negotiated during server initialization.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
-#[bok(trim, case_insensitive, copy)]
+/// Offset encoding picked during server startup.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(trim, case_insensitive, copy, serde)]
 pub enum OffsetEncoding {
-    /// Raw byte offsets on each line.
-    #[serde(rename = "utf-8", alias = "utf8")]
+    /// Raw byte counts on each line.
     #[bok(rename = "utf-8", alias = "utf8")]
     Utf8,
-    /// Standard 16-bit code units (default protocol fallback).
+    /// 16-bit code units (default).
     #[default]
-    #[serde(rename = "utf-16", alias = "utf16")]
     #[bok(rename = "utf-16", alias = "utf16")]
     Utf16,
-    /// Unicode scalar value offsets on each line.
-    #[serde(rename = "utf-32", alias = "utf32")]
+    /// Scalar value counts on each line.
     #[bok(rename = "utf-32", alias = "utf32")]
     Utf32,
 }
 
-impl OffsetEncoding {
-    /// Parses a protocol encoding label (`utf-8`, `utf-16`, or `utf-32`).
-    #[must_use]
-    pub fn parse(raw: &str) -> Option<Self> {
-        Self::parse_str(raw)
-    }
-
-    /// Returns the wire string sent in `general.positionEncodings`.
-    #[must_use]
-    pub const fn as_wire(self) -> &'static str {
-        self.as_str()
-    }
-}
-
-/// Converts a 0-based `(line, character)` protocol position to a byte offset in
-/// `source` under `encoding`.
+/// Maps a 0-based `(line, col)` position to a byte offset in `source`.
 #[must_use]
 pub fn position_to_byte_offset(
     source: &str,

@@ -38,13 +38,14 @@ pub(super) fn populate_unchanged_fragments(
     changed_paths: &BTreeSet<String>,
     fragments: &mut BTreeMap<String, Vec<DuplicateFragment>>,
 ) -> Result<(), KibanError> {
-    if fragments.is_empty() {
-        return Ok(());
-    }
-    let active_langs: BTreeSet<LanguageId> = changed_paths
-        .iter()
-        .filter_map(|path| dynamic_grammars.detect_language(Path::new(path), b""))
-        .collect();
+    let active_langs: BTreeSet<LanguageId> = if fragments.is_empty() {
+        BTreeSet::new()
+    } else {
+        changed_paths
+            .iter()
+            .filter_map(|path| dynamic_grammars.detect_language(Path::new(path), b""))
+            .collect()
+    };
     if active_langs.is_empty() {
         return Ok(());
     }

@@ -241,16 +241,19 @@ impl TaskManifestCache {
         source: &str,
         key: &str,
     ) -> Result<Option<String>, KibanError> {
-        if let Some(live) = self.live_overrides.get(key) {
-            return Ok(Some(live.clone()));
-        }
-        let full = resolve_source_path(repo_root, source);
-        if !full.is_file() {
-            return Ok(None);
-        }
-        fs::read_to_string(&full)
-            .map(Some)
-            .map_err(|err| KibanError::io(&full, err))
+        self.live_overrides.get(key).map_or_else(
+            || {
+                let full = resolve_source_path(repo_root, source);
+                if full.is_file() {
+                    fs::read_to_string(&full)
+                        .map(Some)
+                        .map_err(|err| KibanError::io(&full, err))
+                } else {
+                    Ok(None)
+                }
+            },
+            |live| Ok(Some(live.clone())),
+        )
     }
 }
 

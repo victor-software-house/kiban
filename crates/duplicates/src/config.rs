@@ -3,7 +3,12 @@
 #[cfg(test)]
 mod tests;
 
-use kiban_core::{error::KibanError, plan::Severity};
+use bok::{Defaults, Partial, With};
+use kiban_core::{
+    error::KibanError,
+    plan::{Severity, decode_json_override},
+};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value as JsonValue;
 
 /// Rule ID emitted for duplicate code clones.
@@ -73,38 +78,45 @@ pub enum TestScope {
 }
 
 /// Five Scope-Partitioned Parameterized Syntax Tree (SPST) lexical spaces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Defaults, Partial, With)]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "spaces"),
+    partial(
+        name = "SpaceConfigPatch",
+        derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "explicit per-space boolean switches map one-to-one to the five SPST spaces"
 )]
 pub struct SpaceConfig {
     /// Rename local variables and parameter names.
+    #[bok(partial(attr(serde(alias = "value"))))]
     pub locals: bool,
     /// Rename field and property accesses in their own space.
     pub member: bool,
     /// Rename loop, jump, and argument labels in their own space.
     pub label: bool,
     /// Rename type and generic parameter names in their own space.
+    #[bok(partial(attr(serde(alias = "type"))))]
     pub type_names: bool,
     /// Rename recursive self-calls to the enclosing function or type.
+    #[bok(partial(attr(serde(alias = "self"))))]
     pub self_name: bool,
 }
 
-impl Default for SpaceConfig {
-    fn default() -> Self {
-        Self {
-            locals: true,
-            member: true,
-            label: true,
-            type_names: true,
-            self_name: true,
-        }
-    }
-}
-
 /// Tunable language noise guards for clone extraction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Defaults, Partial, With)]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "noise_guards"),
+    partial(
+        name = "NoiseGuardsPatch",
+        derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent user-configurable noise guard switches"
@@ -124,21 +136,16 @@ pub struct NoiseGuards {
     pub skip_docstrings: bool,
 }
 
-impl Default for NoiseGuards {
-    fn default() -> Self {
-        Self {
-            zero_weight_delimiters: true,
-            skip_class_member_windows: true,
-            skip_swift_stored_props: true,
-            skip_swift_interfaces: true,
-            skip_constructors: false,
-            skip_docstrings: true,
-        }
-    }
-}
-
 /// Tunable weights that rank the best shared copy in each clone group.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Defaults, Partial, With)]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "canonical_weights"),
+    partial(
+        name = "CanonicalWeightsPatch",
+        derive(Debug, Clone, PartialEq, Deserialize),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 pub struct CanonicalWeights {
     /// Score bonus for public or exported declarations.
     pub exported: f64,
@@ -150,19 +157,22 @@ pub struct CanonicalWeights {
     pub shared_paths: Vec<String>,
 }
 
-impl Default for CanonicalWeights {
-    fn default() -> Self {
-        Self {
-            exported: 3.0,
-            shared_module: 2.0,
-            fan_in: 1.5,
-            shared_paths: vec![
-                "core".to_owned(),
-                "shared".to_owned(),
-                "common".to_owned(),
-                "lib".to_owned(),
-            ],
+impl CanonicalWeights {
+    fn validate(&self) -> Result<(), KibanError> {
+        for (key, value) in [
+            ("exported", self.exported),
+            ("shared_module", self.shared_module),
+            ("fan_in", self.fan_in),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(KibanError::invalid_option(
+                    DUPLICATES_RULE,
+                    key,
+                    "must be a non-negative number",
+                ));
+            }
         }
+        Ok(())
     }
 }
 
@@ -192,7 +202,15 @@ pub struct DuplicateOptions {
 }
 
 /// Validated settings for the three-tier SPST clone detector.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Defaults, Partial, With)]
+#[bok(
+    defaults(file = "src/assets/defaults.toml", section = "duplicates"),
+    partial(
+        name = "DuplicateConfigPatch",
+        derive(Debug, Clone, PartialEq, Deserialize),
+        attr(serde(default, deny_unknown_fields))
+    )
+)]
 pub struct DuplicateConfig {
     /// Minimum normalized tokens to emit a warning.
     pub warn_tokens: usize,
@@ -207,22 +225,51 @@ pub struct DuplicateConfig {
     /// Copy count that promotes any clone to an error.
     pub error_occurrences: usize,
     /// Identifier normalization mode.
+    #[bok(
+        defaults(skip),
+        partial(attr(serde(
+            rename = "normalize_identifiers",
+            default,
+            deserialize_with = "deserialize_opt_identifier_mode"
+        )))
+    )]
     pub identifier_mode: IdentifierMode,
     /// Literal normalization mode.
+    #[bok(
+        defaults(skip),
+        partial(attr(serde(
+            rename = "normalize_literals",
+            default,
+            deserialize_with = "deserialize_opt_literal_mode"
+        )))
+    )]
     pub literal_mode: LiteralMode,
     /// Test file filtering mode.
+    #[bok(
+        defaults(skip),
+        partial(attr(serde(
+            rename = "ignore_tests",
+            default,
+            deserialize_with = "deserialize_opt_test_scope"
+        )))
+    )]
     pub test_scope: TestScope,
     /// Glob patterns excluded from clone checks.
     pub exclude: Vec<String>,
     /// Five SPST lexical spaces.
+    #[bok(defaults(skip), with(nested), partial(nested = SpaceConfigPatch))]
     pub spaces: SpaceConfig,
     /// Keep function and method callee names exact by default.
     pub preserve_callees: bool,
     /// Commutative binary operators sorted by operand hash.
     pub commutative_ops: Vec<String>,
     /// Mirrored relational operator pairs `(canonical, mirror)`.
+    #[bok(defaults(
+        map = |pairs: Vec<[String; 2]>| pairs.into_iter().map(Into::into).collect()
+    ))]
     pub relational_mirrors: Vec<(String, String)>,
     /// Language noise guards.
+    #[bok(defaults(skip), with(nested), partial(nested = NoiseGuardsPatch))]
     pub noise_guards: NoiseGuards,
     /// Maximum statements bridged in Tier-2 gapped chains.
     pub max_gap_stmts: usize,
@@ -233,10 +280,12 @@ pub struct DuplicateConfig {
     /// Enable Tier-3 near-miss and reordered unit checks.
     pub tier3_enabled: bool,
     /// Optional explicit severity override for Tier-3 near-miss clones.
+    #[bok(defaults(skip))]
     pub tier3_severity: Option<Severity>,
     /// Minimum multiset similarity for Tier-3 near-miss clones.
     pub tier3_min_sim: f64,
     /// Lower and upper similarity bounds for Tier-3 tri-state triage.
+    #[bok(defaults(map = |band: [f64; 2]| band.into()))]
     pub uncertain_band: (f64, f64),
     /// Minimum repeat ratio (`unique / total`) before boilerplate skip.
     pub rnr_min: f64,
@@ -247,55 +296,8 @@ pub struct DuplicateConfig {
     /// Maximum multiset hashes retained per Tier-3 unit.
     pub max_unit_tokens: usize,
     /// Weights for shared-copy ranking.
+    #[bok(defaults(skip), with(nested), partial(nested = CanonicalWeightsPatch))]
     pub canonical_weights: CanonicalWeights,
-}
-
-impl Default for DuplicateConfig {
-    fn default() -> Self {
-        Self {
-            warn_tokens: DEFAULT_WARN_TOKENS,
-            error_tokens: DEFAULT_ERROR_TOKENS,
-            warn_lines: DEFAULT_WARN_LINES,
-            error_lines: DEFAULT_ERROR_LINES,
-            warn_occurrences: DEFAULT_WARN_OCCURRENCES,
-            error_occurrences: DEFAULT_ERROR_OCCURRENCES,
-            identifier_mode: IdentifierMode::AlphaRename,
-            literal_mode: LiteralMode::Normalize,
-            test_scope: TestScope::SkipTests,
-            exclude: Vec::new(),
-            spaces: SpaceConfig::default(),
-            preserve_callees: true,
-            commutative_ops: default_commutative_ops(),
-            relational_mirrors: default_relational_mirrors(),
-            noise_guards: NoiseGuards::default(),
-            max_gap_stmts: DEFAULT_MAX_GAP_STMTS,
-            max_gap_lines: DEFAULT_MAX_GAP_LINES,
-            min_gap_similarity: DEFAULT_MIN_GAP_SIMILARITY,
-            tier3_enabled: true,
-            tier3_severity: None,
-            tier3_min_sim: DEFAULT_TIER3_MIN_SIM,
-            uncertain_band: (DEFAULT_UNCERTAIN_LOW, DEFAULT_UNCERTAIN_HIGH),
-            rnr_min: DEFAULT_RNR_MIN,
-            boilerplate_z_max: DEFAULT_BOILERPLATE_Z_MAX,
-            max_bucket_size: DEFAULT_MAX_BUCKET_SIZE,
-            max_unit_tokens: DEFAULT_MAX_UNIT_TOKENS,
-            canonical_weights: CanonicalWeights::default(),
-        }
-    }
-}
-
-fn default_commutative_ops() -> Vec<String> {
-    ["+", "*", "==", "!=", "&", "|", "^", "&&", "||"]
-        .iter()
-        .map(|op| (*op).to_owned())
-        .collect()
-}
-
-fn default_relational_mirrors() -> Vec<(String, String)> {
-    vec![
-        ("<".to_owned(), ">".to_owned()),
-        ("<=".to_owned(), ">=".to_owned()),
-    ]
 }
 
 impl DuplicateConfig {
@@ -355,254 +357,136 @@ impl DuplicateConfig {
         Ok(cfg)
     }
 
-    /// Parses `configure "duplicates" { ... }` JSON directly with strict key
-    /// checking and zero extra Serde monomorphization overhead.
+    /// Parses `configure "duplicates" { ... }` JSON with strict schema checks.
     ///
     /// # Errors
     ///
     /// Returns [`KibanError`] on unknown keys, wrong types, or invalid numeric
     /// ranges.
     pub fn from_json_override(val: &JsonValue) -> Result<Self, KibanError> {
-        let Some(obj) = val.as_object() else {
-            return Err(KibanError::invalid_option(
-                DUPLICATES_RULE,
-                "config",
-                "must be a table",
+        let obj = val.as_object().ok_or_else(|| {
+            KibanError::invalid_option(DUPLICATES_RULE, "config", "must be a table")
+        })?;
+        if let Some(bad) = ["spaces", "noise_guards", "canonical_weights"]
+            .into_iter()
+            .find(|key| obj.get(*key).is_some_and(|entry| !entry.is_object()))
+        {
+            return Err(KibanError::parse(
+                format!("{DUPLICATES_RULE} override"),
+                format!("field `{bad}` must be a table"),
             ));
-        };
-
-        let mut opts = DuplicateOptions::default();
-        let mut cfg = Self::default();
-        for (key, item) in obj {
-            match key.as_str() {
-                "warn_tokens" => opts.warn_tokens = Some(read_usize(key, item)?),
-                "error_tokens" => opts.error_tokens = Some(read_usize(key, item)?),
-                "warn_lines" => opts.warn_lines = Some(read_usize(key, item)?),
-                "error_lines" => opts.error_lines = Some(read_usize(key, item)?),
-                "warn_occurrences" => opts.warn_occurrences = Some(read_usize(key, item)?),
-                "error_occurrences" => opts.error_occurrences = Some(read_usize(key, item)?),
-                "normalize_identifiers" => opts.normalize_identifiers = Some(read_bool(key, item)?),
-                "normalize_literals" => opts.normalize_literals = Some(read_bool(key, item)?),
-                "ignore_tests" => opts.ignore_tests = Some(read_bool(key, item)?),
-                "exclude" => opts.exclude = read_string_vec(key, item)?,
-                "preserve_callees" => cfg.preserve_callees = read_bool(key, item)?,
-                "spaces" => apply_spaces_override(&mut cfg.spaces, item)?,
-                "commutative_ops" => cfg.commutative_ops = read_string_vec(key, item)?,
-                "relational_mirrors" => {
-                    cfg.relational_mirrors = read_pair_vec(key, item)?;
-                }
-                "noise_guards" => apply_noise_override(&mut cfg.noise_guards, item)?,
-                "max_gap_stmts" => cfg.max_gap_stmts = read_usize(key, item)?,
-                "max_gap_lines" => cfg.max_gap_lines = read_usize(key, item)?,
-                "min_gap_similarity" => cfg.min_gap_similarity = read_unit_f64(key, item)?,
-                "tier3_enabled" => cfg.tier3_enabled = read_bool(key, item)?,
-                "tier3_severity" => {
-                    let raw = item.as_str().ok_or_else(|| {
-                        KibanError::invalid_option(
-                            DUPLICATES_RULE,
-                            "tier3_severity",
-                            "must be a string",
-                        )
-                    })?;
-                    cfg.tier3_severity = Some(Severity::parse(raw)?);
-                }
-                "tier3_min_sim" => cfg.tier3_min_sim = read_unit_f64(key, item)?,
-                "uncertain_band" => cfg.uncertain_band = read_band(key, item)?,
-                "rnr_min" => cfg.rnr_min = read_unit_f64(key, item)?,
-                "boilerplate_z_max" => cfg.boilerplate_z_max = read_nonneg_f64(key, item)?,
-                "max_bucket_size" => cfg.max_bucket_size = read_usize(key, item)?.max(1),
-                "max_unit_tokens" => cfg.max_unit_tokens = read_usize(key, item)?.max(1),
-                "canonical_weights" => {
-                    apply_canonical_override(&mut cfg.canonical_weights, item)?;
-                }
-                unknown => {
-                    return Err(KibanError::unknown_option(DUPLICATES_RULE, unknown));
-                }
-            }
         }
 
-        let base = Self::from_options(opts)?;
-        cfg.warn_tokens = base.warn_tokens;
-        cfg.error_tokens = base.error_tokens;
-        cfg.warn_lines = base.warn_lines;
-        cfg.error_lines = base.error_lines;
-        cfg.warn_occurrences = base.warn_occurrences;
-        cfg.error_occurrences = base.error_occurrences;
-        cfg.identifier_mode = base.identifier_mode;
-        cfg.literal_mode = base.literal_mode;
-        cfg.test_scope = base.test_scope;
-        cfg.exclude = base.exclude;
+        let patch: DuplicateConfigPatch = decode_json_override(DUPLICATES_RULE, val)?;
+        let (warn_tokens, error_tokens) = resolve_pair(
+            "warn_tokens",
+            "error_tokens",
+            patch.warn_tokens,
+            patch.error_tokens,
+            DEFAULT_WARN_TOKENS,
+            DEFAULT_ERROR_TOKENS,
+            1,
+        )?;
+        let (warn_lines, error_lines) = resolve_pair(
+            "warn_lines",
+            "error_lines",
+            patch.warn_lines,
+            patch.error_lines,
+            DEFAULT_WARN_LINES,
+            DEFAULT_ERROR_LINES,
+            1,
+        )?;
+        let (warn_occurrences, error_occurrences) = resolve_pair(
+            "warn_occurrences",
+            "error_occurrences",
+            patch.warn_occurrences,
+            patch.error_occurrences,
+            DEFAULT_WARN_OCCURRENCES,
+            DEFAULT_ERROR_OCCURRENCES,
+            2,
+        )?;
+
+        let mut cfg = Self::default().with_partial(patch);
+        cfg.warn_tokens = warn_tokens;
+        cfg.error_tokens = error_tokens;
+        cfg.warn_lines = warn_lines;
+        cfg.error_lines = error_lines;
+        cfg.warn_occurrences = warn_occurrences;
+        cfg.error_occurrences = error_occurrences;
+        cfg.max_bucket_size = cfg.max_bucket_size.max(1);
+        cfg.max_unit_tokens = cfg.max_unit_tokens.max(1);
+        cfg.validate()?;
         Ok(cfg)
     }
-}
 
-fn apply_spaces_override(spaces: &mut SpaceConfig, val: &JsonValue) -> Result<(), KibanError> {
-    let Some(obj) = val.as_object() else {
-        return Err(KibanError::invalid_option(
-            DUPLICATES_RULE,
-            "spaces",
-            "must be a table",
-        ));
-    };
-    for (k, v) in obj {
-        match k.as_str() {
-            "value" | "locals" => spaces.locals = read_bool(k, v)?,
-            "member" => spaces.member = read_bool(k, v)?,
-            "label" => spaces.label = read_bool(k, v)?,
-            "type_names" | "type" => spaces.type_names = read_bool(k, v)?,
-            "self_name" | "self" => spaces.self_name = read_bool(k, v)?,
-            other => {
-                return Err(KibanError::unknown_option("duplicates.spaces", other));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn apply_noise_override(guards: &mut NoiseGuards, val: &JsonValue) -> Result<(), KibanError> {
-    let Some(obj) = val.as_object() else {
-        return Err(KibanError::invalid_option(
-            DUPLICATES_RULE,
-            "noise_guards",
-            "must be a table",
-        ));
-    };
-    for (k, v) in obj {
-        match k.as_str() {
-            "zero_weight_delimiters" => guards.zero_weight_delimiters = read_bool(k, v)?,
-            "skip_class_member_windows" => guards.skip_class_member_windows = read_bool(k, v)?,
-            "skip_swift_stored_props" => guards.skip_swift_stored_props = read_bool(k, v)?,
-            "skip_swift_interfaces" => guards.skip_swift_interfaces = read_bool(k, v)?,
-            "skip_constructors" => guards.skip_constructors = read_bool(k, v)?,
-            "skip_docstrings" => guards.skip_docstrings = read_bool(k, v)?,
-            other => {
-                return Err(KibanError::unknown_option("duplicates.noise_guards", other));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn apply_canonical_override(
-    weights: &mut CanonicalWeights,
-    val: &JsonValue,
-) -> Result<(), KibanError> {
-    let Some(obj) = val.as_object() else {
-        return Err(KibanError::invalid_option(
-            DUPLICATES_RULE,
-            "canonical_weights",
-            "must be a table",
-        ));
-    };
-    for (k, v) in obj {
-        match k.as_str() {
-            "exported" => weights.exported = read_nonneg_f64(k, v)?,
-            "shared_module" => weights.shared_module = read_nonneg_f64(k, v)?,
-            "fan_in" => weights.fan_in = read_nonneg_f64(k, v)?,
-            "shared_paths" => weights.shared_paths = read_string_vec(k, v)?,
-            other => {
-                return Err(KibanError::unknown_option(
-                    "duplicates.canonical_weights",
-                    other,
+    fn validate(&self) -> Result<(), KibanError> {
+        for (key, value) in [
+            ("min_gap_similarity", self.min_gap_similarity),
+            ("tier3_min_sim", self.tier3_min_sim),
+            ("rnr_min", self.rnr_min),
+        ] {
+            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+                return Err(KibanError::invalid_option(
+                    DUPLICATES_RULE,
+                    key,
+                    "must be a number in 0.0..=1.0",
                 ));
             }
         }
+        let (low, high) = self.uncertain_band;
+        match self {
+            cfg if !cfg.boilerplate_z_max.is_finite() || cfg.boilerplate_z_max < 0.0 => {
+                Err(KibanError::invalid_option(
+                    DUPLICATES_RULE,
+                    "boilerplate_z_max",
+                    "must be a non-negative number",
+                ))
+            }
+            _ if !(low.is_finite()
+                && high.is_finite()
+                && (0.0..=1.0).contains(&low)
+                && (low..=1.0).contains(&high)) =>
+            {
+                Err(KibanError::invalid_option(
+                    DUPLICATES_RULE,
+                    "uncertain_band",
+                    "must satisfy 0.0 <= low <= high <= 1.0",
+                ))
+            }
+            _ => self.canonical_weights.validate(),
+        }
     }
-    Ok(())
 }
 
-fn read_usize(key: &str, val: &JsonValue) -> Result<usize, KibanError> {
-    val.as_u64()
-        .and_then(|n| usize::try_from(n).ok())
-        .ok_or_else(|| {
-            KibanError::invalid_option(DUPLICATES_RULE, key, "must be a non-negative integer")
-        })
+fn deserialize_opt_identifier_mode<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<IdentifierMode>, D::Error> {
+    Option::<bool>::deserialize(deserializer).map(|opt| {
+        opt.map(
+            |norm| {
+                if norm { IdentifierMode::AlphaRename } else { IdentifierMode::Exact }
+            },
+        )
+    })
 }
 
-fn read_bool(key: &str, val: &JsonValue) -> Result<bool, KibanError> {
-    val.as_bool()
-        .ok_or_else(|| KibanError::invalid_option(DUPLICATES_RULE, key, "must be a boolean"))
+fn deserialize_opt_literal_mode<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<LiteralMode>, D::Error> {
+    Option::<bool>::deserialize(deserializer)
+        .map(|opt| opt.map(|norm| if norm { LiteralMode::Normalize } else { LiteralMode::Exact }))
 }
 
-fn read_unit_f64(key: &str, val: &JsonValue) -> Result<f64, KibanError> {
-    val.as_f64()
-        .filter(|n| n.is_finite() && (0.0..=1.0).contains(n))
-        .ok_or_else(|| {
-            KibanError::invalid_option(DUPLICATES_RULE, key, "must be a number in 0.0..=1.0")
-        })
-}
-
-fn read_nonneg_f64(key: &str, val: &JsonValue) -> Result<f64, KibanError> {
-    val.as_f64()
-        .filter(|n| n.is_finite() && *n >= 0.0)
-        .ok_or_else(|| {
-            KibanError::invalid_option(DUPLICATES_RULE, key, "must be a non-negative number")
-        })
-}
-
-fn read_string_vec(key: &str, val: &JsonValue) -> Result<Vec<String>, KibanError> {
-    let arr = val.as_array().ok_or_else(|| {
-        KibanError::invalid_option(DUPLICATES_RULE, key, "must be a list of strings")
-    })?;
-    arr.iter()
-        .map(|entry| {
-            entry.as_str().map(str::to_owned).ok_or_else(|| {
-                KibanError::invalid_option(DUPLICATES_RULE, key, "entries must be strings")
-            })
-        })
-        .collect()
-}
-
-fn read_pair_vec(key: &str, val: &JsonValue) -> Result<Vec<(String, String)>, KibanError> {
-    let arr = val.as_array().ok_or_else(|| {
-        KibanError::invalid_option(DUPLICATES_RULE, key, "must be a list of two-string pairs")
-    })?;
-    arr.iter()
-        .map(|entry| {
-            entry
-                .as_array()
-                .and_then(|pair| {
-                    Some((
-                        pair.first().and_then(JsonValue::as_str)?.to_owned(),
-                        pair.get(1).and_then(JsonValue::as_str)?.to_owned(),
-                    ))
-                })
-                .ok_or_else(|| {
-                    KibanError::invalid_option(
-                        DUPLICATES_RULE,
-                        key,
-                        "entries must be two-string pairs",
-                    )
-                })
-        })
-        .collect()
-}
-
-fn read_band(key: &str, val: &JsonValue) -> Result<(f64, f64), KibanError> {
-    let (low, high) = val
-        .as_array()
-        .and_then(|arr| {
-            Some((
-                arr.first().and_then(JsonValue::as_f64)?,
-                arr.get(1).and_then(JsonValue::as_f64)?,
-            ))
-        })
-        .ok_or_else(|| {
-            KibanError::invalid_option(DUPLICATES_RULE, key, "must be a [low, high] pair")
-        })?;
-    if low.is_finite()
-        && high.is_finite()
-        && (0.0..=1.0).contains(&low)
-        && (low..=1.0).contains(&high)
-    {
-        Ok((low, high))
-    } else {
-        Err(KibanError::invalid_option(
-            DUPLICATES_RULE,
-            key,
-            "must satisfy 0.0 <= low <= high <= 1.0",
-        ))
-    }
+fn deserialize_opt_test_scope<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<TestScope>, D::Error> {
+    Option::<bool>::deserialize(deserializer).map(|opt| {
+        opt.map(
+            |skip| {
+                if skip { TestScope::SkipTests } else { TestScope::IncludeTests }
+            },
+        )
+    })
 }
 
 fn resolve_pair(

@@ -15,7 +15,14 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 
 [dependencies]
 blake3.workspace = true
-bok = { workspace = true, features = ["builder", "defaults-toml", "enum-str", "partial", "with"] }
+bok = { workspace = true, features = [
+  "alloc",
+  "builder",
+  "defaults-toml",
+  "enum-str",
+  "partial",
+  "with"
+] }
 saphyr = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true

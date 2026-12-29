@@ -117,21 +117,17 @@ pub fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), KibanError> {
 
     let original_perms = fs::metadata(target).ok().map(|meta| meta.permissions());
 
-    if let Err(err) = fs::write(&temp_path, bytes) {
+    let result = (|| -> Result<(), KibanError> {
+        fs::write(&temp_path, bytes).map_err(|err| KibanError::io(&temp_path, err))?;
+        if let Some(perms) = original_perms {
+            let _ = fs::set_permissions(&temp_path, perms);
+        }
+        fs::rename(&temp_path, target).map_err(|err| KibanError::io(target, err))
+    })();
+    if result.is_err() {
         let _ = fs::remove_file(&temp_path);
-        return Err(KibanError::io(&temp_path, err));
     }
-
-    if let Some(perms) = original_perms {
-        let _ = fs::set_permissions(&temp_path, perms);
-    }
-
-    if let Err(err) = fs::rename(&temp_path, target) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(KibanError::io(target, err));
-    }
-
-    Ok(())
+    result
 }
 
 /// Returns the effective user ID of the current process.

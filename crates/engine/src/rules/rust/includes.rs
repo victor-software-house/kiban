@@ -70,10 +70,9 @@ pub(super) fn check_concat_manifest_dir(
     if !is_include_macro(node, source) || is_in_rust_test_code(path, node, source) {
         return;
     }
-    let Some(tokens) = macro_token_tree_text(node, source) else {
-        return;
-    };
-    if starts_with_concat_env(tokens, "CARGO_MANIFEST_DIR") {
+    if macro_token_tree_text(node, source)
+        .is_some_and(|tokens| starts_with_concat_env(tokens, "CARGO_MANIFEST_DIR"))
+    {
         out.push(Diagnostic {
             rule_id: "rust/concat-manifest-dir".to_owned(),
             path: path.to_owned(),
@@ -90,17 +89,15 @@ pub(super) fn check_concat_manifest_dir(
 }
 
 fn is_include_macro(node: Node<'_>, source: &[u8]) -> bool {
-    let Some(mac) = node.child_by_field_name("macro") else {
-        return false;
-    };
-    let Ok(name) = mac.utf8_text(source) else {
-        return false;
-    };
-    let rest = name
-        .strip_prefix("core::")
-        .or_else(|| name.strip_prefix("std::"))
-        .unwrap_or(name);
-    matches!(rest, "include" | "include_str" | "include_bytes")
+    node.child_by_field_name("macro")
+        .and_then(|mac| mac.utf8_text(source).ok())
+        .is_some_and(|name| {
+            let rest = name
+                .strip_prefix("core::")
+                .or_else(|| name.strip_prefix("std::"))
+                .unwrap_or(name);
+            matches!(rest, "include" | "include_str" | "include_bytes")
+        })
 }
 
 fn macro_token_tree_text<'a>(node: Node<'_>, source: &'a [u8]) -> Option<&'a str> {
@@ -163,14 +160,10 @@ fn is_safe_include_tokens(tokens: &str) -> bool {
 }
 
 fn is_allowed_env_call(arg: &str) -> bool {
-    let after_env = strip_std_prefix(arg);
-    let Some(rest) = after_env.strip_prefix("env!") else {
-        return false;
-    };
-    let Some(env_arg) = strip_parens(rest) else {
-        return false;
-    };
-    matches!(env_arg, r#""OUT_DIR""# | r#""CARGO_MANIFEST_DIR""#)
+    strip_std_prefix(arg)
+        .strip_prefix("env!")
+        .and_then(strip_parens)
+        .is_some_and(|env_arg| matches!(env_arg, r#""OUT_DIR""# | r#""CARGO_MANIFEST_DIR""#))
 }
 
 fn parse_plain_string_literal(text: &str) -> Option<&str> {
@@ -182,14 +175,10 @@ fn parse_plain_string_literal(text: &str) -> Option<&str> {
 }
 
 fn is_safe_relative_path(path: &str) -> bool {
-    if path.starts_with('/') {
-        return false;
-    }
-    if matches!(
-        path.as_bytes(),
-        [drive, b':', ..] if drive.is_ascii_alphabetic()
-    ) {
-        return false;
-    }
-    !path.split('/').any(|seg| seg == "..")
+    !path.starts_with('/')
+        && !matches!(
+            path.as_bytes(),
+            [drive, b':', ..] if drive.is_ascii_alphabetic()
+        )
+        && !path.split('/').any(|seg| seg == "..")
 }

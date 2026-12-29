@@ -20,16 +20,19 @@ pub fn check_line_anchors(
     markdown_paths: &[String],
     config: &LineAnchorConfig,
 ) -> Vec<Diagnostic> {
-    if !config.enabled || config.severity == Severity::Off {
-        return Vec::new();
-    }
-    let include = build_set(&config.globs);
-    let ignore = build_set(&config.ignore);
-    let Ok(link_re) = Regex::new(
-        r"\]\(([^)\s]+#L(\d+)(?:-L(\d+))?)\)|^\s*\[[^\]]+\]:\s*([^\s]+#L(\d+)(?:-L(\d+))?)",
-    ) else {
+    let Some(link_re) = (config.enabled && config.severity != Severity::Off)
+        .then(|| {
+            Regex::new(
+                r"\]\(([^)\s]+#L(\d+)(?:-L(\d+))?)\)|^\s*\[[^\]]+\]:\s*([^\s]+#L(\d+)(?:-L(\d+))?)",
+            )
+            .ok()
+        })
+        .flatten()
+    else {
         return Vec::new();
     };
+    let include = build_set(&config.globs);
+    let ignore = build_set(&config.ignore);
 
     let mut diags = Vec::new();
     for rel_md in markdown_paths {

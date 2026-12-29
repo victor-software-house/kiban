@@ -53,23 +53,26 @@ pub fn run_hook_lockfile(
     let refs = parse_pre_push_lines(stdin_text);
 
     if refs.is_empty() {
-        if caller == LockfileCaller::PrePush {
-            return Ok(Vec::new());
-        }
-        let changed = check_tree(repo_root, scratch.config_dir(), KeepGitEnv::Keep)?;
-        if changed.is_empty() {
-            return Ok(Vec::new());
-        }
-        return Ok(vec![file_diag(
-            HOOK_LOCKFILE_RULE,
-            "mise.lock",
-            Severity::Error,
-            format!(
-                "lockfiles differ from HEAD after mise lock ({}); review the change and commit it",
-                changed.join(", ")
-            ),
-            None,
-        )]);
+        return match caller {
+            LockfileCaller::PrePush => Ok(Vec::new()),
+            LockfileCaller::Hand => {
+                let changed = check_tree(repo_root, scratch.config_dir(), KeepGitEnv::Keep)?;
+                Ok(if changed.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![file_diag(
+                        HOOK_LOCKFILE_RULE,
+                        "mise.lock",
+                        Severity::Error,
+                        format!(
+                            "lockfiles differ from HEAD after mise lock ({}); review the change and commit it",
+                            changed.join(", ")
+                        ),
+                        None,
+                    )]
+                })
+            }
+        };
     }
 
     let empty_tree = git_empty_tree_hash(repo_root)?;

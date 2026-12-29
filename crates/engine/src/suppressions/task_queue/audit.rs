@@ -65,6 +65,24 @@ pub struct SuppressionSite {
     pub task: Option<String>,
 }
 
+impl SuppressionSite {
+    pub(crate) const fn new(
+        origin: SuppressionOrigin,
+        path: String,
+        span: Span,
+        targets: Vec<String>,
+        task: Option<String>,
+    ) -> Self {
+        Self {
+            origin,
+            path,
+            span,
+            targets,
+            task,
+        }
+    }
+}
+
 /// Controls unknown-task checks when a Phase-2 hook is blocked in LSP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolverTrustMode {
@@ -244,6 +262,25 @@ fn compile_rule_globs(patterns: &[String]) -> Result<GlobSet, KibanError> {
         .map_err(|err| KibanError::invalid_pattern("require_task_for_rules", "globset", err))
 }
 
+fn site_diagnostic(
+    site: &SuppressionSite,
+    rule_id: &str,
+    severity: Severity,
+    message: String,
+    note: impl Into<String>,
+    related: Vec<RelatedLocation>,
+) -> Diagnostic {
+    Diagnostic::builder()
+        .rule_id(rule_id)
+        .path(site.path.as_str())
+        .span(site.span)
+        .severity(severity)
+        .message(message)
+        .note(note)
+        .related(related)
+        .build()
+}
+
 fn check_missing_task_link(
     site: &SuppressionSite,
     config: &TaskQueueConfig,
@@ -252,55 +289,41 @@ fn check_missing_task_link(
 ) {
     match site.origin {
         SuppressionOrigin::RootIgnore if config.require_task_on_ignore => {
-            out.push(Diagnostic {
-                rule_id: MISSING_TASK_LINK_RULE.to_owned(),
-                path: site.path.clone(),
-                span: site.span,
-                severity: Severity::Error,
-                message: format!("ignore entry {:?} requires an open task link", site.targets),
-                note: Some(
-                    r#"Add `task = "<ID>"` referencing an open item in the task queue."#.to_owned(),
-                ),
-                fix: None,
-                related: Vec::new(),
-            });
+            out.push(site_diagnostic(
+                site,
+                MISSING_TASK_LINK_RULE,
+                Severity::Error,
+                format!("ignore entry {:?} requires an open task link", site.targets),
+                r#"Add `task = "<ID>"` referencing an open item in the task queue."#,
+                Vec::new(),
+            ));
         }
         SuppressionOrigin::NestedIgnore if config.require_task_on_ignore => {
-            out.push(Diagnostic {
-                rule_id: MISSING_TASK_LINK_RULE.to_owned(),
-                path: site.path.clone(),
-                span: site.span,
-                severity: Severity::Error,
-                message: format!(
+            out.push(site_diagnostic(
+                site,
+                MISSING_TASK_LINK_RULE,
+                Severity::Error,
+                format!(
                     "nested ignore pattern {:?} requires an open task link",
                     site.targets
                 ),
-                note: Some(
-                    "Add `# task: <ID>` above this ignore rule referencing an open item in the task queue."
-                        .to_owned(),
-                ),
-                fix: None,
-                related: Vec::new(),
-            });
+                "Add `# task: <ID>` above this ignore rule referencing an open item in the task queue.",
+                Vec::new(),
+            ));
         }
         SuppressionOrigin::InlineDisable => {
             for rule_id in &site.targets {
                 if required_rules.is_match(rule_id) {
-                    out.push(Diagnostic {
-                        rule_id: MISSING_TASK_LINK_RULE.to_owned(),
-                        path: site.path.clone(),
-                        span: site.span,
-                        severity: Severity::Error,
-                        message: format!(
+                    out.push(site_diagnostic(
+                        site,
+                        MISSING_TASK_LINK_RULE,
+                        Severity::Error,
+                        format!(
                             "inline suppression for {rule_id:?} requires an open task link"
                         ),
-                        note: Some(
-                            "Add `task:<ID>` or `task=<ID>` referencing an open item in the task queue."
-                                .to_owned(),
-                        ),
-                        fix: None,
-                        related: Vec::new(),
-                    });
+                        "Add `task:<ID>` or `task=<ID>` referencing an open item in the task queue.",
+                        Vec::new(),
+                    ));
                 }
             }
         }
@@ -309,16 +332,14 @@ fn check_missing_task_link(
 }
 
 fn unknown_task_diag(site: &SuppressionSite, task_id: &str, severity: Severity) -> Diagnostic {
-    Diagnostic {
-        rule_id: UNKNOWN_TASK_RULE.to_owned(),
-        path: site.path.clone(),
-        span: site.span,
+    site_diagnostic(
+        site,
+        UNKNOWN_TASK_RULE,
         severity,
-        message: format!("suppression cites unknown task {task_id:?}"),
-        note: Some("Reference an existing open task ID from the configured task queue.".to_owned()),
-        fix: None,
-        related: Vec::new(),
-    }
+        format!("suppression cites unknown task {task_id:?}"),
+        "Reference an existing open task ID from the configured task queue.",
+        Vec::new(),
+    )
 }
 
 fn closed_task_diag(site: &SuppressionSite, record: &TaskRecord, severity: Severity) -> Diagnostic {
@@ -338,22 +359,20 @@ fn closed_task_diag(site: &SuppressionSite, record: &TaskRecord, severity: Sever
         }]
     });
 
-    Diagnostic {
-        rule_id: CLOSED_TASK_RULE.to_owned(),
-        path: site.path.clone(),
-        span: site.span,
+    site_diagnostic(
+        site,
+        CLOSED_TASK_RULE,
         severity,
-        message: format!(
+        format!(
             "task {:?} is closed (status {:?}); remove this suppression",
             row.id, row.status
         ),
-        note: Some(format!(
+        format!(
             "Task {:?} in {} is closed; drop the expired skip.",
             row.id, row.source_path
-        )),
-        fix: None,
+        ),
         related,
-    }
+    )
 }
 
 fn missing_criteria_diag(
@@ -362,22 +381,20 @@ fn missing_criteria_diag(
     severity: Severity,
 ) -> Diagnostic {
     let row = &record.row;
-    Diagnostic {
-        rule_id: MISSING_REMOVAL_CRITERIA_RULE.to_owned(),
-        path: site.path.clone(),
-        span: site.span,
+    site_diagnostic(
+        site,
+        MISSING_REMOVAL_CRITERIA_RULE,
         severity,
-        message: format!(
+        format!(
             "open task {:?} lacks removal criteria for this suppression",
             row.id
         ),
-        note: Some(format!(
+        format!(
             "Mention the suppressed rule ID, file path, or configured `removal_criteria_pattern` in task {:?} ({}).",
             row.id, row.source_path
-        )),
-        fix: None,
-        related: Vec::new(),
-    }
+        ),
+        Vec::new(),
+    )
 }
 
 fn matches_removal_criteria(
@@ -385,17 +402,18 @@ fn matches_removal_criteria(
     record: &TaskRecord,
     custom_pattern: Option<&Regex>,
 ) -> bool {
-    if let Some(regex) = custom_pattern {
-        return regex.is_match(&record.row.criteria_text);
-    }
     let text = record.row.criteria_text.as_str();
-    if text.trim().is_empty() {
-        return false;
-    }
-    site.targets
-        .iter()
-        .any(|target| !target.is_empty() && text.contains(target.as_str()))
-        || (site.origin != SuppressionOrigin::RootIgnore && text.contains(&site.path))
+    custom_pattern.map_or_else(
+        || {
+            !text.trim().is_empty()
+                && (site
+                    .targets
+                    .iter()
+                    .any(|target| !target.is_empty() && text.contains(target.as_str()))
+                    || (site.origin != SuppressionOrigin::RootIgnore && text.contains(&site.path)))
+        },
+        |regex| regex.is_match(text),
+    )
 }
 
 const fn audit_to_severity(level: AuditLevel) -> Option<Severity> {

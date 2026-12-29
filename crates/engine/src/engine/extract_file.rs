@@ -18,6 +18,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use bok::Builder;
 use kiban_core::{
     error::KibanError,
     plan::{ByteEdit, EditPlan, ExtractToFileConfig, FileEditPlan},
@@ -46,7 +47,7 @@ pub const OFFLINE_EXTRACT_CONFIDENCE: f32 = 0.85;
 pub const LSP_VERIFIED_EXTRACT_CONFIDENCE: f32 = 0.97;
 
 /// Inputs for [`plan_extract_to_file`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Builder)]
 pub struct ExtractFileRequest<'a> {
     /// Repo-relative POSIX path of the source file.
     pub source_path: &'a str,
@@ -485,14 +486,14 @@ fn blocked(reason: impl Into<String>) -> ExtractFilePlanResult {
 fn parse_source(lang: Language, source: &str) -> Result<Tree, KibanError> {
     let grammar = lang
         .try_grammar()
-        .ok_or_else(|| KibanError::grammar(lang.as_key(), "grammar feature not enabled"))?;
+        .ok_or_else(|| KibanError::grammar(lang.as_str(), "grammar feature not enabled"))?;
     let mut parser = Parser::new();
     parser
         .set_language(&grammar)
-        .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
+        .map_err(|err| KibanError::grammar(lang.as_str(), err))?;
     parser
         .parse(source.as_bytes(), None)
-        .ok_or_else(|| KibanError::grammar(lang.as_key(), "parser returned no tree"))
+        .ok_or_else(|| KibanError::grammar(lang.as_str(), "parser returned no tree"))
 }
 
 fn render_moved_decls(

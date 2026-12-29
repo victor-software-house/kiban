@@ -81,28 +81,29 @@ pub fn discover_config_sources(repo_root: &Path) -> Result<Vec<ConfigSource>, Ki
         }
     }
 
-    if active_layouts.len() > 1 {
-        let names: Vec<&str> = active_layouts.iter().map(|(label, _)| *label).collect();
-        return Err(KibanError::config(
-            repo_root,
-            format!(
-                "found multiple configuration layouts ({}); keep only one",
-                names.join(", ")
-            ),
-        ));
-    }
-
-    let Some((_, ordered_paths)) = active_layouts.pop() else {
-        if let Some((label, dir)) = empty_dir {
+    let ordered_paths = match active_layouts.len() {
+        2.. => {
+            let names: Vec<&str> = active_layouts.iter().map(|(label, _)| *label).collect();
             return Err(KibanError::config(
-                &dir,
-                format!("{label} contains no .luau files to load"),
+                repo_root,
+                format!(
+                    "found multiple configuration layouts ({}); keep only one",
+                    names.join(", ")
+                ),
             ));
         }
-        return Err(KibanError::config(
-            repo_root,
-            "no kiban.luau, .kiban/, .config/kiban.luau, or .config/kiban/ configuration found",
-        ));
+        _ => active_layouts
+            .pop()
+            .map(|(_, paths)| paths)
+            .ok_or_else(|| match empty_dir {
+                Some((label, dir)) => {
+                    KibanError::config(&dir, format!("{label} contains no .luau files to load"))
+                }
+                None => KibanError::config(
+                    repo_root,
+                    "no kiban.luau, .kiban/, .config/kiban.luau, or .config/kiban/ configuration found",
+                ),
+            })?,
     };
 
     let mut sources = Vec::with_capacity(ordered_paths.len());

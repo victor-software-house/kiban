@@ -17,7 +17,7 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bok::EnumStr;
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub use self::{
@@ -59,7 +59,7 @@ pub use self::{
         ImportsOverride, MAX_SORT_CONFIDENCE_CEIL, MIN_SORT_CONFIDENCE_FLOOR,
         OrganizeImportsConfig, OrganizeImportsOverride,
     },
-    overlay::{MergeField, MergedMap},
+    overlay::{MergeField, MergedMap, decode_json_override},
     policy::{
         AuditLevel, DEFAULT_DISABLE_PREFIX, DEFAULT_LSP_DEBOUNCE_MS,
         DEFAULT_NESTED_IGNORE_FILENAME, DEFAULT_NESTED_METADATA_KEYS,
@@ -78,9 +78,8 @@ pub use self::{
 use crate::{define_overlay_struct, error::KibanError, pack::STRICT_PACKS};
 
 /// Diagnostic severity for a rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
-#[serde(rename_all = "lowercase")]
-#[bok(rename_all = "lowercase", copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy, serde)]
 pub enum Severity {
     /// Fails `kiban check`.
     Error,
@@ -109,9 +108,8 @@ impl Severity {
 }
 
 /// Operating system filter on a check or profile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumStr)]
-#[serde(rename_all = "lowercase")]
-#[bok(rename_all = "lowercase", copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy, serialize)]
 pub enum TargetOs {
     /// macOS (`darwin`).
     Macos,

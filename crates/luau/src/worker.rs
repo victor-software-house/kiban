@@ -139,21 +139,22 @@ fn run_worker(
 pub(super) fn verify_no_plan_drift(expected: &Plan, actual: &Plan) -> Result<(), KibanError> {
     let expected_checks: Vec<&str> = expected.checks.iter().map(|c| c.id.as_str()).collect();
     let actual_checks: Vec<&str> = actual.checks.iter().map(|c| c.id.as_str()).collect();
-    if expected_checks != actual_checks {
-        return Err(KibanError::operation(
-            "Phase 2 Plan drift detected",
-            format!("check IDs changed from {expected_checks:?} to {actual_checks:?}"),
-        ));
-    }
     let expected_rules: Vec<&str> = expected.rules.iter().map(|r| r.id.as_str()).collect();
     let actual_rules: Vec<&str> = actual.rules.iter().map(|r| r.id.as_str()).collect();
-    if expected_rules != actual_rules {
-        return Err(KibanError::operation(
+    match (
+        expected_checks == actual_checks,
+        expected_rules == actual_rules,
+    ) {
+        (false, _) => Err(KibanError::operation(
+            "Phase 2 Plan drift detected",
+            format!("check IDs changed from {expected_checks:?} to {actual_checks:?}"),
+        )),
+        (true, false) => Err(KibanError::operation(
             "Phase 2 Plan drift detected",
             format!("rule IDs changed from {expected_rules:?} to {actual_rules:?}"),
-        ));
+        )),
+        (true, true) => Ok(()),
     }
-    Ok(())
 }
 
 fn invoke_check_callback(

@@ -1,12 +1,9 @@
 //! Swift string and line-join rules for `@std/swift`.
 
-use kiban_core::{
-    diagnostic::{Diagnostic, TextEdit},
-    plan::Severity,
-};
+use kiban_core::{diagnostic::Diagnostic, plan::Severity};
 use kiban_syntax::{Node, node_span};
 
-use crate::rules::push_error_diag;
+use crate::{checks::text_edit_for_span, rules::push_error_diag};
 
 pub(super) fn check_long_embedded_text(
     path: &str,
@@ -57,11 +54,7 @@ pub(super) fn check_no_escaped_quote(
         message: "Double-quoted Swift string escapes quotes instead of using a raw string"
             .to_owned(),
         note: Some(r##"Use an extended string literal such as #"{"key": "value"}"#."##.to_owned()),
-        fix: Some(TextEdit {
-            byte_start: span.byte_start,
-            byte_end: span.byte_end,
-            replacement,
-        }),
+        fix: Some(text_edit_for_span(span, replacement)),
         related: Vec::new(),
     });
 }

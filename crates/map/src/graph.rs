@@ -98,13 +98,21 @@ impl CsrGraph {
     }
 }
 
-/// One file ranked by Personalized `PageRank`.
+/// Repository file path paired with its Personalized `PageRank` score.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct RankedFile {
+pub struct FileRank {
     /// Repository-relative POSIX path.
     pub path: String,
     /// Personalized `PageRank` score in `[0.0, 1.0]`.
     pub score: f64,
+}
+
+/// One file ranked by Personalized `PageRank`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RankedFile {
+    /// File path and Personalized `PageRank` score.
+    #[serde(flatten)]
+    pub rank: FileRank,
     /// Distinct calling files pointing into symbols defined here.
     pub fan_in: usize,
 }
@@ -316,16 +324,19 @@ impl<'a> ReferenceGraph<'a> {
             .iter()
             .enumerate()
             .map(|(idx, entry)| RankedFile {
-                path: entry.path.clone(),
-                score: scores.get(idx).copied().unwrap_or(0.0),
+                rank: FileRank {
+                    path: entry.path.clone(),
+                    score: scores.get(idx).copied().unwrap_or(0.0),
+                },
                 fan_in: fan_in.get(idx).copied().unwrap_or(0),
             })
             .collect();
         ranked.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
+            b.rank
+                .score
+                .partial_cmp(&a.rank.score)
                 .unwrap_or(Ordering::Equal)
-                .then_with(|| a.path.cmp(&b.path))
+                .then_with(|| a.rank.path.cmp(&b.rank.path))
         });
         ranked
     }

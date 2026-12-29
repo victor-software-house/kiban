@@ -1,0 +1,15 @@
+# Default values for `kiban-stm` template matching and rewrites.
+# Override any field in `.kiban/init.luau` or with CLI flags.
+
+[variadic_bounds]
+min_occurs = 0
+greedy = true
+
+[stm]
+single_sigil = "$"
+variadic_sigil = "$$$"
+max_backtrack_steps = 256
+default_greedy = true
+auto_parenthesize = true
+luau_predicate_timeout_ms = 10
+min_confidence = 0.85

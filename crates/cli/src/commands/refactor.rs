@@ -116,11 +116,8 @@ pub(crate) fn run_refactor_cmd(args: RefactorArgs) -> Result<CliOutput> {
         applied = !apply_res.skipped_low_confidence && apply_res.files_modified > 0;
     }
 
-    Ok(CliOutput::Refactor(Box::new(RefactorCliOutcome {
-        applied,
-        outcomes: outcome.outcomes,
-        edit_plan: outcome.edit_plan,
-    })))
+    outcome.applied = applied;
+    Ok(CliOutput::Refactor(Box::new(outcome)))
 }
 
 /// Computes anti-unification refactor plans across workspace clone clusters
@@ -324,10 +321,11 @@ fn enclosing_block_end(
     byte_start: usize,
     byte_end: usize,
 ) -> usize {
-    if parser.set_language(&lang.grammar()).is_err() {
-        return src.len();
-    }
-    let Some(tree) = parser.parse(src, None) else {
+    let Some(tree) = parser
+        .set_language(&lang.grammar())
+        .ok()
+        .and_then(|()| parser.parse(src, None))
+    else {
         return src.len();
     };
     let mut cursor = tree

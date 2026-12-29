@@ -20,7 +20,7 @@ use kiban_luau::sandbox::evaluate_rule_source;
 use kiban_stm::{MatchResult, StmConfig, compile_template_with_registry, find_matches};
 use kiban_syntax::{
     Node, Parser, TsLanguage,
-    dynamic::{DynamicGrammarRegistry, DynamicLoadPolicy},
+    dynamic::{DynamicGrammarRegistry, DynamicLoadPolicy, LoadedDynamicGrammar},
     lang::{Language, LanguageId},
 };
 use serde::{Serialize, Serializer, ser::SerializeStruct as _};
@@ -336,38 +336,48 @@ fn resolve_rule_lang(
     load_diags: &[Diagnostic],
 ) -> Result<LanguageId> {
     if let Some(key) = explicit {
-        if let Some((lang_id, _)) = registry.resolve_key(key) {
-            return Ok(lang_id);
-        }
-        if let Some(diag) = load_diags.iter().find(|d| {
-            d.message
-                .contains(&format!("`{}`", key.to_ascii_lowercase()))
-        }) {
-            return Err(anyhow!("{}", diag.message));
-        }
-        return Err(usage_error(format!("unknown language {key:?}")));
+        return registry
+            .resolve_key(key)
+            .map(|(lang_id, _)| lang_id)
+            .ok_or_else(|| {
+                load_diags
+                    .iter()
+                    .find(|d| {
+                        d.message
+                            .contains(&format!("`{}`", key.to_ascii_lowercase()))
+                    })
+                    .map_or_else(
+                        || usage_error(format!("unknown language {key:?}")),
+                        |diag| anyhow!("{}", diag.message),
+                    )
+            });
     }
-    if let Some(path) = file_path {
-        if let Some(lang) = Language::from_path(path) {
-            return Ok(LanguageId::Builtin(lang));
-        }
-        if let Some(dynamic) = registry.detect_path(path) {
-            return Ok(dynamic.language_id());
-        }
-    }
-    for rule in rules {
-        if let Some(key) = rule.lang.as_deref()
-            && let Some((lang_id, _)) = registry.resolve_key(key)
-        {
-            return Ok(lang_id);
-        }
-    }
-    if let Some(diag) = load_diags.first() {
-        return Err(anyhow!("{}", diag.message));
-    }
-    Err(usage_error(
-        "cannot infer target language; pass `--lang <lang>` or set `lang` on the rule",
-    ))
+    file_path
+        .and_then(|path| {
+            Language::from_path(path)
+                .map(LanguageId::Builtin)
+                .or_else(|| {
+                    registry
+                        .detect_path(path)
+                        .map(LoadedDynamicGrammar::language_id)
+                })
+        })
+        .or_else(|| {
+            rules
+                .iter()
+                .filter_map(|rule| rule.lang.as_deref())
+                .find_map(|key| registry.resolve_key(key).map(|(lang_id, _)| lang_id))
+        })
+        .ok_or_else(|| {
+            load_diags.first().map_or_else(
+                || {
+                    usage_error(
+                        "cannot infer target language; pass `--lang <lang>` or set `lang` on the rule",
+                    )
+                },
+                |diag| anyhow!("{}", diag.message),
+            )
+        })
 }
 
 fn evaluate_fixture_dir(

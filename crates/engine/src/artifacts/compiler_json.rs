@@ -86,32 +86,32 @@ fn decode_json_records(raw: &str, format: CompilerJsonFormat) -> Result<Vec<Valu
     if trimmed.is_empty() {
         return Ok(Vec::new());
     }
-    if let Ok(parsed) = serde_json::from_str::<Value>(trimmed) {
-        return Ok(match parsed {
-            Value::Array(items) => items,
+    match serde_json::from_str::<Value>(trimmed) {
+        Ok(Value::Array(items)) => Ok(items),
+        Ok(
             other @ (Value::Null
             | Value::Bool(_)
             | Value::Number(_)
             | Value::String(_)
-            | Value::Object(_)) => vec![other],
-        });
+            | Value::Object(_)),
+        ) => Ok(vec![other]),
+        Err(_) => trimmed
+            .lines()
+            .enumerate()
+            .filter_map(|(idx, line)| {
+                let entry = line.trim();
+                (!entry.is_empty()).then_some((idx, entry))
+            })
+            .map(|(idx, entry)| {
+                serde_json::from_str::<Value>(entry).map_err(|err| {
+                    KibanError::parse(
+                        format!("{} compiler JSON line {}", format.as_str(), idx + 1),
+                        err,
+                    )
+                })
+            })
+            .collect(),
     }
-
-    let mut records = Vec::new();
-    for (idx, line) in trimmed.lines().enumerate() {
-        let entry = line.trim();
-        if entry.is_empty() {
-            continue;
-        }
-        let val = serde_json::from_str::<Value>(entry).map_err(|err| {
-            KibanError::parse(
-                format!("{} compiler JSON line {}", format.as_str(), idx + 1),
-                err,
-            )
-        })?;
-        records.push(val);
-    }
-    Ok(records)
 }
 
 fn parse_cargo_record(
@@ -283,18 +283,21 @@ fn parse_go_record(
     severity_map: &BTreeMap<String, Severity>,
     out: &mut Vec<Diagnostic>,
 ) {
-    if let Some(output) = record.get("Output").and_then(Value::as_str) {
-        parse_go_build_output(repo_root, output, severity_map, out);
-    } else if let (Some(raw_path), Some(msg)) = (
-        record
-            .get("file")
-            .or_else(|| record.get("path"))
-            .and_then(Value::as_str),
-        record.get("message").and_then(Value::as_str),
-    ) {
-        parse_go_flat_record(repo_root, record, raw_path, msg, severity_map, out);
-    } else if let Some(pkg_map) = record.as_object() {
-        parse_go_vet_map(repo_root, pkg_map, severity_map, out);
+    let flat_pair = record
+        .get("file")
+        .or_else(|| record.get("path"))
+        .and_then(Value::as_str)
+        .zip(record.get("message").and_then(Value::as_str));
+    match (record.get("Output").and_then(Value::as_str), flat_pair) {
+        (Some(output), _) => parse_go_build_output(repo_root, output, severity_map, out),
+        (None, Some((raw_path, msg))) => {
+            parse_go_flat_record(repo_root, record, raw_path, msg, severity_map, out);
+        }
+        (None, None) => {
+            if let Some(pkg_map) = record.as_object() {
+                parse_go_vet_map(repo_root, pkg_map, severity_map, out);
+            }
+        }
     }
 }
 

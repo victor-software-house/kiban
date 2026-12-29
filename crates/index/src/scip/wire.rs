@@ -61,14 +61,7 @@ impl<'a> StreamCursor<'a> {
             return Ok(None);
         };
         let key = self.finish_varint(first)?;
-        let wire = WireEncoding::from_u64(key & 0x07)?;
-        let field_num = u32::try_from(key >> 3).map_err(|err| {
-            KibanError::parse("SCIP protobuf", format!("field number overflow: {err}"))
-        })?;
-        if field_num == 0 {
-            return Err(KibanError::parse("SCIP protobuf", "zero field number"));
-        }
-        Ok(Some((field_num, wire)))
+        decode_tag_key(key).map(Some)
     }
 
     pub(super) fn read_varint(&mut self) -> Result<u64, KibanError> {
@@ -128,14 +121,16 @@ impl<'a> StreamCursor<'a> {
         for _ in 1..MAX_VARINT_BYTES {
             let byte = self.read_byte()?;
             let part = u64::from(byte & 0x7f);
-            if shift == 63 && part > 1 {
-                return Err(KibanError::parse("SCIP protobuf", "64-bit varint overflow"));
+            match (shift == 63 && part > 1, (byte & 0x80) == 0) {
+                (true, _) => {
+                    return Err(KibanError::parse("SCIP protobuf", "64-bit varint overflow"));
+                }
+                (false, true) => return Ok(value | (part << shift)),
+                (false, false) => {
+                    value |= part << shift;
+                    shift += 7;
+                }
             }
-            value |= part << shift;
-            if (byte & 0x80) == 0 {
-                return Ok(value);
-            }
-            shift += 7;
         }
         Err(KibanError::parse(
             "SCIP protobuf",
@@ -214,14 +209,7 @@ impl<'a> SliceCursor<'a> {
             return Ok(None);
         }
         let key = self.read_varint()?;
-        let wire = WireEncoding::from_u64(key & 0x07)?;
-        let field_num = u32::try_from(key >> 3).map_err(|err| {
-            KibanError::parse("SCIP protobuf", format!("field number overflow: {err}"))
-        })?;
-        if field_num == 0 {
-            return Err(KibanError::parse("SCIP protobuf", "zero field number"));
-        }
-        Ok(Some((field_num, wire)))
+        decode_tag_key(key).map(Some)
     }
 
     pub(super) fn read_varint(&mut self) -> Result<u64, KibanError> {
@@ -230,14 +218,16 @@ impl<'a> SliceCursor<'a> {
         for _ in 0..MAX_VARINT_BYTES {
             let byte = self.read_byte()?;
             let part = u64::from(byte & 0x7f);
-            if shift == 63 && part > 1 {
-                return Err(KibanError::parse("SCIP protobuf", "64-bit varint overflow"));
+            match (shift == 63 && part > 1, (byte & 0x80) == 0) {
+                (true, _) => {
+                    return Err(KibanError::parse("SCIP protobuf", "64-bit varint overflow"));
+                }
+                (false, true) => return Ok(value | (part << shift)),
+                (false, false) => {
+                    value |= part << shift;
+                    shift += 7;
+                }
             }
-            value |= part << shift;
-            if (byte & 0x80) == 0 {
-                return Ok(value);
-            }
-            shift += 7;
         }
         Err(KibanError::parse(
             "SCIP protobuf",
@@ -300,4 +290,15 @@ impl<'a> SliceCursor<'a> {
         self.pos = end;
         Ok(())
     }
+}
+
+fn decode_tag_key(key: u64) -> Result<(u32, WireEncoding), KibanError> {
+    let wire = WireEncoding::from_u64(key & 0x07)?;
+    let field_num = u32::try_from(key >> 3).map_err(|err| {
+        KibanError::parse("SCIP protobuf", format!("field number overflow: {err}"))
+    })?;
+    if field_num == 0 {
+        return Err(KibanError::parse("SCIP protobuf", "zero field number"));
+    }
+    Ok((field_num, wire))
 }

@@ -92,15 +92,13 @@ fn check_warm_cache_lookup_allocates_nothing() -> Result<(), String> {
     );
 
     let (allocs, view) = count_allocs(|| black_box(cache.lookup_full("src/lib.rs", "hash-1")));
-    if view.is_none() {
-        return Err("expected warm EvalCache::lookup_full hit".to_owned());
+    match (view, allocs) {
+        (None, _) => Err("expected warm EvalCache::lookup_full hit".to_owned()),
+        (Some(_), 0) => Ok(()),
+        (Some(_), n) => Err(format!(
+            "warm EvalCache::lookup_full allocated {n} times (expected 0)"
+        )),
     }
-    if allocs != 0 {
-        return Err(format!(
-            "warm EvalCache::lookup_full allocated {allocs} times (expected 0)"
-        ));
-    }
-    Ok(())
 }
 
 fn check_profile_lookup_allocates_nothing() -> Result<(), String> {
@@ -122,13 +120,11 @@ fn check_profile_lookup_allocates_nothing() -> Result<(), String> {
             .filter(|&&lang| black_box(profile_for(lang)).is_some())
             .count()
     });
-    if found != 8 {
-        return Err(format!("expected 8 code language profiles, found {found}"));
+    match (found, allocs) {
+        (n, _) if n != 8 => Err(format!("expected 8 code language profiles, found {n}")),
+        (_, 0) => Ok(()),
+        (_, n) => Err(format!("profile_for allocated {n} times (expected 0)")),
     }
-    if allocs != 0 {
-        return Err(format!("profile_for allocated {allocs} times (expected 0)"));
-    }
-    Ok(())
 }
 
 fn check_duplicate_index_bounded_allocations() -> Result<(), String> {
@@ -167,19 +163,19 @@ fn check_duplicate_index_bounded_allocations() -> Result<(), String> {
         .collect();
 
     let (allocs, diags) = count_allocs(|| detect_duplicates(&borrowed, &config, &baseline));
+    let max_allocs = 64;
     if !diags.is_empty() {
-        return Err(format!(
+        Err(format!(
             "expected 0 diagnostics on unique corpus, got {}",
             diags.len()
-        ));
-    }
-    let max_allocs = 64;
-    if allocs > max_allocs {
-        return Err(format!(
+        ))
+    } else if allocs > max_allocs {
+        Err(format!(
             "detect_duplicates on 200 unique fragments made {allocs} allocations (budget {max_allocs})"
-        ));
+        ))
+    } else {
+        Ok(())
     }
-    Ok(())
 }
 
 type AllocCheck = (&'static str, fn() -> Result<(), String>);
@@ -213,33 +209,33 @@ fn run_harness(checks: &[AllocCheck]) -> ExitCode {
                 .iter()
                 .any(|f| if exact { name == *f } else { name.contains(f) })
     };
-    if list {
-        if !ignored {
+    match (list, ignored) {
+        (true, false) => {
             for (name, _) in checks {
                 if selected(name) {
                     println!("{name}: test");
                 }
             }
+            ExitCode::SUCCESS
         }
-        return ExitCode::SUCCESS;
-    }
-    if ignored {
-        return ExitCode::SUCCESS;
-    }
-    let mut failed = false;
-    for &(name, check) in checks {
-        if !selected(name) {
-            continue;
-        }
-        match check() {
-            Ok(()) => println!("ok {name}"),
-            Err(msg) => {
-                eprintln!("FAIL {name}: {msg}");
-                failed = true;
+        (true | false, true) => ExitCode::SUCCESS,
+        (false, false) => {
+            let mut failed = false;
+            for &(name, check) in checks {
+                if !selected(name) {
+                    continue;
+                }
+                match check() {
+                    Ok(()) => println!("ok {name}"),
+                    Err(msg) => {
+                        eprintln!("FAIL {name}: {msg}");
+                        failed = true;
+                    }
+                }
             }
+            if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
     }
-    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 fn main() -> ExitCode {

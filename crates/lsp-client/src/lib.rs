@@ -4,7 +4,6 @@
 //! lazily spawns installed language servers for candidate-only semantic
 //! enrichment. Never downloads external binaries and uses zero async runtimes.
 
-mod assets;
 pub mod config;
 pub mod encoding;
 pub mod queries;
@@ -156,12 +155,12 @@ impl LspBridge {
         end_line: u32,
     ) -> Vec<InlayTypeHint> {
         let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let Some(client) = self.ensure_client(lang) else {
+        let Some(client) = self
+            .ensure_client(lang)
+            .filter(|client| client.features.type_queries)
+        else {
             return Vec::new();
         };
-        if !client.features.type_queries {
-            return Vec::new();
-        }
         ensure_open(client, &uri, lang, source);
         match queries::query_inlay_hints(&mut client.conn, &uri, start_line, end_line) {
             Ok(hints) => hints,
@@ -185,12 +184,12 @@ impl LspBridge {
         source: &str,
     ) -> Vec<SemanticTokenHit> {
         let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let Some(client) = self.ensure_client(lang) else {
+        let Some(client) = self
+            .ensure_client(lang)
+            .filter(|client| client.features.semantic_tokens)
+        else {
             return Vec::new();
         };
-        if !client.features.semantic_tokens {
-            return Vec::new();
-        }
         ensure_open(client, &uri, lang, source);
         match queries::query_semantic_tokens(&mut client.conn, &uri) {
             Ok(tokens) => tokens,
@@ -216,12 +215,12 @@ impl LspBridge {
     ) -> Vec<LocationHit> {
         let uri = path_to_file_uri(&self.repo_root.join(rel_path));
         let repo_root = self.repo_root.clone();
-        let Some(client) = self.ensure_client(lang) else {
+        let Some(client) = self
+            .ensure_client(lang)
+            .filter(|client| client.features.type_queries)
+        else {
             return Vec::new();
         };
-        if !client.features.type_queries {
-            return Vec::new();
-        }
         ensure_open(client, &uri, lang, source);
         let (line, col) =
             byte_offset_to_position(source, byte_offset, client.conn.offset_encoding());
@@ -320,12 +319,12 @@ impl LspBridge {
         source: &str,
     ) -> Vec<Diagnostic> {
         let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let Some(client) = self.ensure_client(lang) else {
+        let Some(client) = self
+            .ensure_client(lang)
+            .filter(|client| client.features.diagnostics)
+        else {
             return Vec::new();
         };
-        if !client.features.diagnostics {
-            return Vec::new();
-        }
         ensure_open(client, &uri, lang, source);
         match queries::query_pull_diagnostics(&mut client.conn, &uri, rel_path, source) {
             Ok(diags) => diags,

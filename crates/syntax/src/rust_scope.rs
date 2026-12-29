@@ -10,10 +10,7 @@ use crate::path::is_test_path;
 /// Returns true when `path` or any enclosing item is Rust test code.
 #[must_use]
 pub fn is_in_rust_test_code(path: &str, node: Node<'_>, source: &[u8]) -> bool {
-    if is_test_path(path) {
-        return true;
-    }
-    if root_has_cfg_test_inner_attribute(node, source) {
+    if is_test_path(path) || root_has_cfg_test_inner_attribute(node, source) {
         return true;
     }
     let mut current = Some(node);
@@ -116,19 +113,21 @@ fn is_ctl_doc_leaf(name: &str) -> bool {
 fn is_inside_ctl_doc_macro(node: Node<'_>, source: &[u8]) -> bool {
     let mut current = node.parent();
     while let Some(cur) = current {
-        if cur.kind() == "macro_invocation"
-            && let Some(mac) = cur.child_by_field_name("macro")
-            && mac.utf8_text(source).is_ok_and(is_ctl_doc_leaf)
-        {
-            return true;
-        }
-        if cur.kind() == "token_tree"
-            && let Some(bang) = cur.prev_sibling()
-            && bang.utf8_text(source).ok() == Some("!")
-            && let Some(ident) = bang.prev_sibling()
-            && ident.kind() == "identifier"
-            && ident.utf8_text(source).is_ok_and(is_ctl_doc_leaf)
-        {
+        let matched = match cur.kind() {
+            "macro_invocation" => cur
+                .child_by_field_name("macro")
+                .is_some_and(|mac| mac.utf8_text(source).is_ok_and(is_ctl_doc_leaf)),
+            "token_tree" => cur
+                .prev_sibling()
+                .filter(|bang| bang.utf8_text(source).ok() == Some("!"))
+                .and_then(|bang| bang.prev_sibling())
+                .is_some_and(|ident| {
+                    ident.kind() == "identifier"
+                        && ident.utf8_text(source).is_ok_and(is_ctl_doc_leaf)
+                }),
+            _ => false,
+        };
+        if matched {
             return true;
         }
         current = cur.parent();
@@ -175,13 +174,11 @@ pub fn has_test_attribute(item: Node<'_>, source: &[u8]) -> bool {
     let mut sib = item.prev_sibling();
     while let Some(node) = sib {
         if node.kind() == "attribute_item" {
-            if let Ok(text) = node.utf8_text(source) {
-                if is_cfg_test_attribute(text) {
-                    return true;
-                }
-                if item.kind() == "function_item" && is_test_fn_attribute(text) {
-                    return true;
-                }
+            if let Ok(text) = node.utf8_text(source)
+                && (is_cfg_test_attribute(text)
+                    || (item.kind() == "function_item" && is_test_fn_attribute(text)))
+            {
+                return true;
             }
             sib = node.prev_sibling();
             continue;
@@ -356,12 +353,11 @@ pub fn split_top_level_args(input: &str) -> Vec<&str> {
 
     for (idx, &byte) in bytes.iter().enumerate() {
         if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
+            match (escaped, byte) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => in_string = false,
+                (false, _) => {}
             }
             continue;
         }

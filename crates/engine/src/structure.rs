@@ -49,10 +49,14 @@ const DEFAULT_TEST_FAIL_LINES: usize = 800;
 const DEFAULT_WARN_DIR_FILES: usize = 8;
 const DEFAULT_MAX_DIR_FILES: usize = 12;
 
-#[derive(Debug)]
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct AllowEntry {
+    #[serde(default)]
     pub(super) reason: String,
+    #[serde(default, alias = "cap")]
     pub(super) max_lines: Option<usize>,
+    #[serde(default)]
     pub(super) max_files: Option<usize>,
 }
 
@@ -264,17 +268,6 @@ const fn default_true() -> bool {
     true
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AllowEntryOptions {
-    #[serde(default)]
-    reason: String,
-    #[serde(default, alias = "cap")]
-    max_lines: Option<usize>,
-    #[serde(default)]
-    max_files: Option<usize>,
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct StructureOptions {
@@ -291,7 +284,7 @@ struct StructureOptions {
     cargo_parent_paths: CargoParentPathOptions,
     fixture_suffixes: FixtureSuffixOptions,
     musl_allocator: MuslAllocatorOptions,
-    allow: BTreeMap<String, AllowEntryOptions>,
+    allow: BTreeMap<String, AllowEntry>,
 }
 
 impl Default for StructureOptions {
@@ -314,53 +307,45 @@ impl Default for StructureOptions {
 
 fn parse_structure_config(plan: &Plan) -> Result<StructureConfig, KibanError> {
     let mut opts: StructureOptions = parse_rule_config(plan, RUST_STRUCTURE_RULE)?;
-    let lines = ThresholdPair::resolve(ThresholdSpec {
-        rule: RUST_STRUCTURE_RULE,
-        warn_key: "warn_lines",
-        fail_key: "max_lines",
-        warn: opts.warn_lines,
-        fail: opts.max_lines,
-        default_warn: DEFAULT_WARN_LINES,
-        default_fail: DEFAULT_FAIL_LINES,
-        upper_bound: None,
-    })?;
-    let test_lines = ThresholdPair::resolve(ThresholdSpec {
-        rule: RUST_STRUCTURE_RULE,
-        warn_key: "test_warn_lines",
-        fail_key: "test_max_lines",
-        warn: opts.test_warn_lines,
-        fail: opts.test_max_lines,
-        default_warn: DEFAULT_TEST_WARN_LINES,
-        default_fail: DEFAULT_TEST_FAIL_LINES,
-        upper_bound: None,
-    })?;
-    let dirs = ThresholdPair::resolve(ThresholdSpec {
-        rule: RUST_STRUCTURE_RULE,
-        warn_key: "warn_dir_files",
-        fail_key: "max_dir_files",
-        warn: opts.warn_dir_files,
-        fail: opts.max_dir_files,
-        default_warn: DEFAULT_WARN_DIR_FILES,
-        default_fail: DEFAULT_MAX_DIR_FILES,
-        upper_bound: None,
-    })?;
+    let lines = ThresholdPair::resolve(ThresholdSpec::new(
+        RUST_STRUCTURE_RULE,
+        "warn_lines",
+        "max_lines",
+        opts.warn_lines,
+        opts.max_lines,
+        DEFAULT_WARN_LINES,
+        DEFAULT_FAIL_LINES,
+    ))?;
+    let test_lines = ThresholdPair::resolve(ThresholdSpec::new(
+        RUST_STRUCTURE_RULE,
+        "test_warn_lines",
+        "test_max_lines",
+        opts.test_warn_lines,
+        opts.test_max_lines,
+        DEFAULT_TEST_WARN_LINES,
+        DEFAULT_TEST_FAIL_LINES,
+    ))?;
+    let dirs = ThresholdPair::resolve(ThresholdSpec::new(
+        RUST_STRUCTURE_RULE,
+        "warn_dir_files",
+        "max_dir_files",
+        opts.warn_dir_files,
+        opts.max_dir_files,
+        DEFAULT_WARN_DIR_FILES,
+        DEFAULT_MAX_DIR_FILES,
+    ))?;
 
     let mut allow = BTreeMap::new();
     let mut missing_reason_paths = Vec::new();
-    for (path, entry) in mem::take(&mut opts.allow) {
-        let reason = entry.reason.trim();
-        if reason.is_empty() {
+    for (path, mut entry) in mem::take(&mut opts.allow) {
+        let raw_reason = mem::take(&mut entry.reason);
+        let trimmed = raw_reason.trim();
+        if trimmed.is_empty() {
             missing_reason_paths.push(path);
             continue;
         }
-        allow.insert(
-            path,
-            AllowEntry {
-                reason: reason.to_owned(),
-                max_lines: entry.max_lines,
-                max_files: entry.max_files,
-            },
-        );
+        trimmed.clone_into(&mut entry.reason);
+        allow.insert(path, entry);
     }
 
     Ok(StructureConfig {

@@ -395,13 +395,11 @@ fn is_adapter_disabled(plan: &Plan, id: AdapterId) -> bool {
 }
 
 fn resolve_adapter_bin(id: AdapterId, configured: Option<&str>, trust_level: TrustLevel) -> String {
-    let Some(custom) = configured else {
-        return id.default_bin().to_owned();
-    };
-    if trust_level == TrustLevel::Untrusted && custom != id.default_bin() {
-        return id.default_bin().to_owned();
-    }
-    custom.to_owned()
+    let default_bin = id.as_str();
+    configured
+        .filter(|&custom| trust_level != TrustLevel::Untrusted || custom == default_bin)
+        .unwrap_or(default_bin)
+        .to_owned()
 }
 
 fn has_shell_shebang(source: &str) -> bool {

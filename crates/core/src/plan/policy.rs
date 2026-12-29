@@ -91,17 +91,14 @@ pub fn validate_metadata_key(raw: &str) -> Result<String, KibanError> {
 }
 
 /// Audit mode for unused ignores, missing reasons, and unused mutes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
-#[serde(rename_all = "lowercase")]
-#[bok(rename_all = "lowercase", copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "lowercase", copy, serde)]
 pub enum AuditLevel {
     /// Skip this audit check.
-    #[serde(alias = "off")]
     #[bok(alias = "off")]
     Ignore,
     /// Report a warning and keep the check passing.
     #[default]
-    #[serde(alias = "warning")]
     #[bok(alias = "warning")]
     Warn,
     /// Report an error and fail `kiban check`.

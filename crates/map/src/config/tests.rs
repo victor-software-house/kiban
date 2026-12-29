@@ -69,31 +69,9 @@ fn map_config_parses_valid_overrides() {
     );
 }
 
-#[rstest]
-#[case::non_object("[]", "map", "config", "must be a table/object")]
-#[case::damping_non_num(r#"{"damping": "high"}"#, "map", "damping", "must be a finite number")]
-#[case::token_mode_non_str(r#"{"token_mode": 4}"#, "map", "token_mode", "must be a string")]
-#[case::hotspots_limit_neg(
-    r#"{"hotspots_limit": -1}"#,
-    "map",
-    "hotspots_limit",
-    "must be a non-negative integer"
-)]
-#[case::weights_non_object(r#"{"weights": 1}"#, "map", "weights", "must be a table/object")]
-#[case::weights_non_num(
-    r#"{"weights": {"focus": "big"}}"#,
-    "map.weights",
-    "focus",
-    "must be a finite number"
-)]
-fn map_config_rejects_invalid_options(
-    #[case] input: &str,
-    #[case] expected_section: &str,
-    #[case] expected_key: &str,
-    #[case] expected_reason: &str,
-) {
-    let val: JsonValue = serde_json::from_str(input).expect("valid test json");
-    let err = MapConfig::from_json_override(&val).expect_err("invalid map option must fail");
+#[test]
+fn map_config_rejects_non_object_override() {
+    let err = MapConfig::from_json_override(&json!([])).expect_err("non-object map must fail");
     let KibanError::InvalidOption {
         section,
         key,
@@ -102,9 +80,26 @@ fn map_config_rejects_invalid_options(
     else {
         panic!("expected InvalidOption, got {err:?}");
     };
-    assert_eq!(section, expected_section, "section");
-    assert_eq!(key, expected_key, "key");
-    assert_eq!(reason, expected_reason, "reason");
+    assert_eq!(section, "map", "section");
+    assert_eq!(key, "config", "key");
+    assert_eq!(reason, "must be a table/object", "reason");
+}
+
+#[rstest]
+#[case::damping_non_num(r#"{"damping": "high"}"#)]
+#[case::token_mode_non_str(r#"{"token_mode": 4}"#)]
+#[case::token_mode_unknown(r#"{"token_mode": "bpe"}"#)]
+#[case::hotspots_limit_neg(r#"{"hotspots_limit": -1}"#)]
+#[case::weights_non_object(r#"{"weights": 1}"#)]
+#[case::weights_non_num(r#"{"weights": {"focus": "big"}}"#)]
+fn map_config_rejects_malformed_json_options(#[case] input: &str) {
+    let val: JsonValue = serde_json::from_str(input).expect("valid test json");
+    let err = MapConfig::from_json_override(&val).expect_err("invalid map option must fail");
+    let KibanError::Parse { format, detail } = err else {
+        panic!("expected Parse, got {err:?}");
+    };
+    assert_eq!(format, "map override", "parse format");
+    assert!(!detail.is_empty(), "parse detail");
 }
 
 #[rstest]
@@ -156,7 +151,7 @@ fn map_config_rejects_out_of_range_bounds(
 
 #[rstest]
 #[case::top_level(r#"{"unknown_key": 1}"#, "map", "unknown_key")]
-#[case::weights(r#"{"weights": {"nope": 1.0}}"#, "map.weights", "nope")]
+#[case::weights(r#"{"weights": {"nope": 1.0}}"#, "map", "nope")]
 fn map_config_rejects_unknown_options(
     #[case] input: &str,
     #[case] expected_section: &str,
@@ -209,36 +204,45 @@ fn collision_and_preflight_configs_parse_valid_overrides() {
         flat_depth.blast_radius_max_depth, 3,
         "flat max_depth applied"
     );
+
+    let flat_wins = PreflightConfig::from_json_override(&json!({
+        "blast_radius": { "max_depth": 6 },
+        "blast_radius_max_depth": 3
+    }))
+    .expect("flat key takes precedence over nested alias");
+    assert_eq!(
+        flat_wins.blast_radius_max_depth, 3,
+        "flat blast_radius_max_depth must win over nested blast_radius.max_depth"
+    );
+
+    let nested_zero_err = PreflightConfig::from_json_override(&json!({
+        "blast_radius": { "max_depth": 0 },
+        "blast_radius_max_depth": 3
+    }))
+    .expect_err("zero nested max_depth must fail even when flat key is set");
+    let KibanError::OutOfRange {
+        name,
+        actual,
+        constraint,
+    } = nested_zero_err
+    else {
+        panic!("expected OutOfRange, got {nested_zero_err:?}");
+    };
+    assert_eq!(
+        name, "preflight.blast_radius.max_depth",
+        "nested field name"
+    );
+    assert_eq!(actual, "0", "nested field actual");
+    assert_eq!(
+        constraint, "must be a positive integer",
+        "nested field constraint"
+    );
 }
 
-#[rstest]
-#[case::non_object("true", "collisions", "config", "must be a table/object")]
-#[case::include_tests_str(
-    r#"{"include_tests": "yes"}"#,
-    "collisions",
-    "include_tests",
-    "must be a boolean"
-)]
-#[case::allow_number(
-    r#"{"allow": 42}"#,
-    "collisions",
-    "allow",
-    "must be a string or list of strings"
-)]
-#[case::allow_bad_entry(
-    r#"{"allow": ["ok", 7]}"#,
-    "collisions",
-    "allow",
-    "entries must be strings"
-)]
-fn collision_config_rejects_invalid_options(
-    #[case] input: &str,
-    #[case] expected_section: &str,
-    #[case] expected_key: &str,
-    #[case] expected_reason: &str,
-) {
-    let val: JsonValue = serde_json::from_str(input).expect("valid test json");
-    let err = CollisionConfig::from_json_override(&val).expect_err("invalid collision option");
+#[test]
+fn collision_config_rejects_non_object_override() {
+    let err =
+        CollisionConfig::from_json_override(&json!(true)).expect_err("non-object collision option");
     let KibanError::InvalidOption {
         section,
         key,
@@ -247,9 +251,23 @@ fn collision_config_rejects_invalid_options(
     else {
         panic!("expected InvalidOption, got {err:?}");
     };
-    assert_eq!(section, expected_section, "section");
-    assert_eq!(key, expected_key, "key");
-    assert_eq!(reason, expected_reason, "reason");
+    assert_eq!(section, "collisions", "section");
+    assert_eq!(key, "config", "key");
+    assert_eq!(reason, "must be a table/object", "reason");
+}
+
+#[rstest]
+#[case::include_tests_str(r#"{"include_tests": "yes"}"#)]
+#[case::allow_number(r#"{"allow": 42}"#)]
+#[case::allow_bad_entry(r#"{"allow": ["ok", 7]}"#)]
+fn collision_config_rejects_malformed_json_options(#[case] input: &str) {
+    let val: JsonValue = serde_json::from_str(input).expect("valid test json");
+    let err = CollisionConfig::from_json_override(&val).expect_err("invalid collision option");
+    let KibanError::Parse { format, detail } = err else {
+        panic!("expected Parse, got {err:?}");
+    };
+    assert_eq!(format, "collisions override", "parse format");
+    assert!(!detail.is_empty(), "parse detail");
 }
 
 #[test]
@@ -285,31 +303,7 @@ fn collision_config_rejects_out_of_range_and_unknown_options() {
     "blast_radius",
     "must be a table/object"
 )]
-#[case::boundaries_non_list(
-    r#"{"declared_boundaries": {}}"#,
-    "preflight",
-    "declared_boundaries",
-    "must be a list"
-)]
-#[case::boundaries_non_obj_entry(
-    r#"{"declared_boundaries": ["bad"]}"#,
-    "preflight",
-    "declared_boundaries",
-    "each entry must be a table"
-)]
-#[case::boundaries_missing_from(
-    r#"{"declared_boundaries": [{"deny": ["a"]}]}"#,
-    "preflight.declared_boundaries",
-    "from",
-    "requires string `from`"
-)]
-#[case::boundaries_missing_deny(
-    r#"{"declared_boundaries": [{"from": "a"}]}"#,
-    "preflight.declared_boundaries",
-    "deny",
-    "requires `deny` list"
-)]
-fn preflight_config_rejects_invalid_options(
+fn preflight_config_rejects_non_object_options(
     #[case] input: &str,
     #[case] expected_section: &str,
     #[case] expected_key: &str,
@@ -328,6 +322,21 @@ fn preflight_config_rejects_invalid_options(
     assert_eq!(section, expected_section, "section");
     assert_eq!(key, expected_key, "key");
     assert_eq!(reason, expected_reason, "reason");
+}
+
+#[rstest]
+#[case::boundaries_non_list(r#"{"declared_boundaries": {}}"#)]
+#[case::boundaries_non_obj_entry(r#"{"declared_boundaries": ["bad"]}"#)]
+#[case::boundaries_missing_from(r#"{"declared_boundaries": [{"deny": ["a"]}]}"#)]
+#[case::boundaries_missing_deny(r#"{"declared_boundaries": [{"from": "a"}]}"#)]
+fn preflight_config_rejects_malformed_json_options(#[case] input: &str) {
+    let val: JsonValue = serde_json::from_str(input).expect("valid test json");
+    let err = PreflightConfig::from_json_override(&val).expect_err("invalid preflight option");
+    let KibanError::Parse { format, detail } = err else {
+        panic!("expected Parse, got {err:?}");
+    };
+    assert_eq!(format, "preflight override", "parse format");
+    assert!(!detail.is_empty(), "parse detail");
 }
 
 #[rstest]

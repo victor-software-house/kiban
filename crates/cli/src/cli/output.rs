@@ -204,6 +204,17 @@ pub struct FixOutcome {
     pub errors: Vec<String>,
 }
 
+impl FixOutcome {
+    /// Creates a [`FixOutcome`] from the modified count and per-file errors.
+    #[must_use]
+    pub const fn new(files_modified: usize, errors: Vec<String>) -> Self {
+        Self {
+            files_modified,
+            errors,
+        }
+    }
+}
+
 impl Present for FixOutcome {
     fn present(&self) -> Document {
         Document::new()

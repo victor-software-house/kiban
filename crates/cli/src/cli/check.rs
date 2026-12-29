@@ -394,20 +394,21 @@ fn select_luau_checks(
     selectors: &[Selector],
     host_os: Option<TargetOs>,
 ) -> Vec<String> {
-    let mut selected: Option<BTreeSet<&str>> = None;
-    if let Some(name) = profile_name {
-        let Some(spec) = plan.profiles.get(name) else {
-            return Vec::new();
-        };
-        if let (Some(profile_os), Some(current)) = (spec.os, host_os)
-            && profile_os != current
-        {
-            return Vec::new();
+    let selected: Option<BTreeSet<&str>> = match profile_name {
+        Some(name) => {
+            let Some(spec) = plan.profiles.get(name).filter(|spec| {
+                !matches!(
+                    (spec.os, host_os),
+                    (Some(profile_os), Some(current)) if profile_os != current
+                )
+            }) else {
+                return Vec::new();
+            };
+            (!spec.run.iter().any(|entry| entry == "all"))
+                .then(|| spec.run.iter().map(String::as_str).collect())
         }
-        if !spec.run.iter().any(|entry| entry == "all") {
-            selected = Some(spec.run.iter().map(String::as_str).collect());
-        }
-    }
+        None => None,
+    };
 
     plan.active_callback_checks(host_os)
         .filter(|check| {

@@ -44,6 +44,24 @@ pub struct SearchOutcome {
     pub hits: Vec<SearchFileHits>,
 }
 
+impl SearchOutcome {
+    const fn new(
+        lang: String,
+        pattern: String,
+        files_skipped_by_index: usize,
+        files_walked: usize,
+        hits: Vec<SearchFileHits>,
+    ) -> Self {
+        Self {
+            lang,
+            pattern,
+            files_skipped_by_index,
+            files_walked,
+            hits,
+        }
+    }
+}
+
 pub(crate) fn run_search_cmd(args: SearchArgs) -> Result<CliOutput> {
     let repo_root = resolve_root(args.dir)?;
     let plan = load_plan_or_default(&repo_root)?;
@@ -102,13 +120,13 @@ pub(crate) fn run_search_cmd(args: SearchArgs) -> Result<CliOutput> {
         }
     }
 
-    Ok(CliOutput::Search(Box::new(SearchOutcome {
-        lang: args.lang,
-        pattern: args.pattern,
+    Ok(CliOutput::Search(Box::new(SearchOutcome::new(
+        args.lang,
+        args.pattern,
         files_skipped_by_index,
         files_walked,
         hits,
-    })))
+    ))))
 }
 
 pub(crate) fn run_rewrite_cmd(args: RewriteArgs) -> Result<CliOutput> {

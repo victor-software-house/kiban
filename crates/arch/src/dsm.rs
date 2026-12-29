@@ -266,14 +266,15 @@ pub fn render_dsm_html(matrix: &DsmMatrix) -> String {
         if let Some(row) = matrix.cells.get(r) {
             for (c, &val) in row.iter().enumerate() {
                 let col_cycle = matrix.cycle_blocks.get(c).copied().flatten();
-                if r == c {
-                    out.push_str(r#"<td class="diag">.</td>"#);
-                } else if val == 0 {
-                    out.push_str("<td></td>");
-                } else if row_cycle.is_some() && row_cycle == col_cycle {
-                    let _ = write!(out, r#"<td class="cycle">{val}</td>"#);
-                } else {
-                    let _ = write!(out, r#"<td class="dep">{val}</td>"#);
+                match (r == c, val, row_cycle.is_some() && row_cycle == col_cycle) {
+                    (true, _, _) => out.push_str(r#"<td class="diag">.</td>"#),
+                    (false, 0, _) => out.push_str("<td></td>"),
+                    (false, val, true) => {
+                        let _ = write!(out, r#"<td class="cycle">{val}</td>"#);
+                    }
+                    (false, val, false) => {
+                        let _ = write!(out, r#"<td class="dep">{val}</td>"#);
+                    }
                 }
             }
         }

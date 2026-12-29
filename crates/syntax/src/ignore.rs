@@ -356,8 +356,7 @@ pub fn apply_suppressions_with_config(
             } => {
                 for rule_id in &entry.rule_ids {
                     block_intervals.push(BlockInterval {
-                        start_line,
-                        end_line,
+                        lines: (start_line, end_line),
                         max_end: end_line,
                         rule_id: rule_id.as_str(),
                         entry_idx: idx,
@@ -369,10 +368,10 @@ pub fn apply_suppressions_with_config(
 
     // Build augmented sorted interval tree by sorting on start_line and
     // recording running prefix max_end for O(log N + K) pruning.
-    block_intervals.sort_unstable_by_key(|interval| (interval.start_line, interval.end_line));
+    block_intervals.sort_unstable_by_key(|interval| interval.lines);
     let mut running_max = 0usize;
     for interval in &mut block_intervals {
-        running_max = running_max.max(interval.end_line);
+        running_max = running_max.max(interval.lines.1);
         interval.max_end = running_max;
     }
 
@@ -392,12 +391,12 @@ pub fn apply_suppressions_with_config(
         let diag_start = diag.span.line;
         let diag_end = diag.span.end_line.max(diag_start);
         // Binary search the rightmost interval whose start_line <= diag_end.
-        let upper = block_intervals.partition_point(|iv| iv.start_line <= diag_end);
+        let upper = block_intervals.partition_point(|iv| iv.lines.0 <= diag_end);
         for iv in block_intervals.get(..upper).unwrap_or(&[]).iter().rev() {
             if iv.max_end < diag_start {
                 break;
             }
-            if iv.end_line >= diag_start && iv.rule_id == diag.rule_id.as_str() {
+            if iv.lines.1 >= diag_start && iv.rule_id == diag.rule_id.as_str() {
                 matched = true;
                 mark_used(suppressions, iv.entry_idx, &diag.rule_id, &mut used);
             }
@@ -468,10 +467,11 @@ fn maybe_push_missing_reason(
     config: &DisableConfig,
     errors: &mut Vec<Diagnostic>,
 ) {
-    if reason.is_some_and(|text| !text.trim().is_empty()) {
-        return;
-    }
-    let Some(severity) = audit_to_severity(config.on_missing_reason) else {
+    let has_reason = reason.is_some_and(|text| !text.trim().is_empty());
+    let Some(severity) = (!has_reason)
+        .then(|| audit_to_severity(config.on_missing_reason))
+        .flatten()
+    else {
         return;
     };
     errors.push(Diagnostic {
@@ -524,8 +524,7 @@ const fn is_token_glue_byte(byte: u8) -> bool {
 }
 
 struct BlockInterval<'a> {
-    start_line: usize,
-    end_line: usize,
+    lines: (usize, usize),
     max_end: usize,
     rule_id: &'a str,
     entry_idx: usize,
@@ -679,21 +678,22 @@ fn parse_legacy_directive(after: &str) -> Option<ParsedDirective> {
     }
     let rest = after.trim_start();
     if rest.is_empty() {
-        return Some(ParsedDirective::BareLegacy);
-    }
-    let id_list = rest.strip_prefix(':')?;
-    let first_line = id_list.lines().next().unwrap_or("");
-    let cleaned = first_line.trim_end_matches("*/").trim();
-    let ids: Vec<String> = cleaned
-        .split([',', ' ', '\t'])
-        .map(str::trim)
-        .filter(|token| !token.is_empty() && is_rule_id_token(token))
-        .map(ToOwned::to_owned)
-        .collect();
-    if ids.is_empty() {
         Some(ParsedDirective::BareLegacy)
     } else {
-        Some(ParsedDirective::LegacyIds(ids))
+        let id_list = rest.strip_prefix(':')?;
+        let first_line = id_list.lines().next().unwrap_or("");
+        let cleaned = first_line.trim_end_matches("*/").trim();
+        let ids: Vec<String> = cleaned
+            .split([',', ' ', '\t'])
+            .map(str::trim)
+            .filter(|token| !token.is_empty() && is_rule_id_token(token))
+            .map(ToOwned::to_owned)
+            .collect();
+        if ids.is_empty() {
+            Some(ParsedDirective::BareLegacy)
+        } else {
+            Some(ParsedDirective::LegacyIds(ids))
+        }
     }
 }
 

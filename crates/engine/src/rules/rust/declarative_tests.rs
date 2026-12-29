@@ -79,17 +79,18 @@ pub(super) fn compile_contains_chain_assert(
     let opts: ContainsChainOptions = parse_rule_config(plan, NO_CONTAINS_CHAIN_ASSERT_RULE)?;
     let min_asserts = opts.min_asserts.unwrap_or(DEFAULT_MIN_CONTAINS_ASSERTS);
     if min_asserts == 0 {
-        return Err(KibanError::out_of_range(
+        Err(KibanError::out_of_range(
             format!("{NO_CONTAINS_CHAIN_ASSERT_RULE}.min_asserts"),
             min_asserts,
             "must be at least 1",
-        ));
+        ))
+    } else {
+        let excluded_globs = compile_fixture_support_globs(&opts.fixture_support_globs)?;
+        Ok(Some(ContainsChainConfig {
+            min_asserts,
+            excluded_globs,
+        }))
     }
-    let excluded_globs = compile_fixture_support_globs(&opts.fixture_support_globs)?;
-    Ok(Some(ContainsChainConfig {
-        min_asserts,
-        excluded_globs,
-    }))
 }
 
 pub(super) fn compile_fixture_support_globs(configured: &[String]) -> Result<GlobSet, KibanError> {
@@ -206,16 +207,15 @@ fn is_imperative_fs_callee(callee: &str) -> bool {
 }
 
 fn direct_macro_invocation(stmt: Node<'_>) -> Option<Node<'_>> {
-    if stmt.kind() == "macro_invocation" {
-        return Some(stmt);
+    match stmt.kind() {
+        "macro_invocation" => Some(stmt),
+        "expression_statement" => {
+            let mut cursor = stmt.walk();
+            stmt.named_children(&mut cursor)
+                .find(|child| child.kind() == "macro_invocation")
+        }
+        _ => None,
     }
-    if stmt.kind() == "expression_statement" {
-        let mut cursor = stmt.walk();
-        return stmt
-            .named_children(&mut cursor)
-            .find(|child| child.kind() == "macro_invocation");
-    }
-    None
 }
 
 fn is_assert_contains_macro(mac: Node<'_>, source: &[u8]) -> bool {
@@ -242,21 +242,21 @@ fn token_tree_has_contains_call(tree: Node<'_>, source: &[u8]) -> bool {
     let mut cursor = tree.walk();
     let children: Vec<Node<'_>> = tree.children(&mut cursor).collect();
     for (idx, child) in children.iter().enumerate() {
-        if child.kind() == "token_tree" && token_tree_has_contains_call(*child, source) {
-            return true;
-        }
-        if child.kind() == "identifier"
+        let nested_contains =
+            child.kind() == "token_tree" && token_tree_has_contains_call(*child, source);
+        let direct_contains = child.kind() == "identifier"
             && child.utf8_text(source).is_ok_and(|text| text == "contains")
             && idx
                 .checked_sub(1)
                 .and_then(|prev| children.get(prev))
                 .is_some_and(|prev| prev.utf8_text(source).is_ok_and(|text| text == "."))
-            && let Some(args) = children.get(idx + 1)
-            && args.kind() == "token_tree"
-            && args
-                .utf8_text(source)
-                .is_ok_and(|text| text.starts_with('('))
-        {
+            && children.get(idx + 1).is_some_and(|args| {
+                args.kind() == "token_tree"
+                    && args
+                        .utf8_text(source)
+                        .is_ok_and(|text| text.starts_with('('))
+            });
+        if nested_contains || direct_contains {
             return true;
         }
     }

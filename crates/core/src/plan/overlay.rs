@@ -4,8 +4,36 @@ use std::{collections::BTreeMap, fmt, marker::PhantomData};
 
 use serde::{
     Deserialize, Deserializer, Serialize,
-    de::{Error as DeError, IgnoredAny, MapAccess, SeqAccess, Visitor},
+    de::{DeserializeOwned, Error as DeError, IgnoredAny, MapAccess, SeqAccess, Visitor},
 };
+use serde_json::Value;
+
+use crate::error::KibanError;
+
+/// Decodes a JSON override payload into a strict typed patch struct.
+///
+/// Maps `serde(deny_unknown_fields)` unknown-field failures into
+/// [`KibanError::UnknownOption`] and all other decode failures into
+/// [`KibanError::Parse`].
+///
+/// # Errors
+///
+/// Returns [`KibanError::UnknownOption`] on unrecognized keys or
+/// [`KibanError::Parse`] on type and shape mismatches.
+pub fn decode_json_override<T: DeserializeOwned>(
+    section: &str,
+    val: &Value,
+) -> Result<T, KibanError> {
+    serde_json::from_value(val.clone()).map_err(|err| {
+        let msg = err.to_string();
+        if let Some(rest) = msg.strip_prefix("unknown field `")
+            && let Some((key, _)) = rest.split_once('`')
+        {
+            return KibanError::unknown_option(section, key);
+        }
+        KibanError::parse(format!("{section} override"), err)
+    })
+}
 
 /// Reads a JSON array or empty Luau table (`{}`) into a `Vec<T>`.
 ///

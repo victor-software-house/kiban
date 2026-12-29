@@ -1,7 +1,7 @@
 mod parity;
 
 use kiban_core::{
-    diagnostic::{Diagnostic, TextEdit},
+    diagnostic::Diagnostic,
     pack::NIX_PACKS,
     plan::{Plan, Severity},
 };
@@ -12,6 +12,7 @@ use self::parity::{
     check_no_nested_shallow_update, check_no_substitute_all, check_use_import_toml_json,
 };
 use super::{RuleSwitch, pack_enabled, push_error_diag, switch_for};
+use crate::checks::text_edit_for_span;
 
 const SHELL_PHASE_ATTRS: &[&str] = &[
     "preUnpack",
@@ -210,11 +211,9 @@ fn check_no_escaped_quote(path: &str, node: Node<'_>, source: &[u8], out: &mut V
     };
 
     let span = node_span(node);
-    let fix = parts.indented_replacement.map(|replacement| TextEdit {
-        byte_start: span.byte_start,
-        byte_end: span.byte_end,
-        replacement,
-    });
+    let fix = parts
+        .indented_replacement
+        .map(|replacement| text_edit_for_span(span, replacement));
 
     out.push(Diagnostic {
         rule_id: "nix/no-escaped-quote".to_owned(),

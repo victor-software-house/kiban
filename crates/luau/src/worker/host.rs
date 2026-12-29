@@ -294,16 +294,18 @@ fn resolve_confined_path(canonical_root: &Path, rel: &str) -> mlua::Result<PathB
             "a relative path inside repository root",
         )));
     }
-    let joined = canonical_root.join(candidate);
-    let canonical = joined
+    let canonical = canonical_root
+        .join(candidate)
         .canonicalize()
         .map_err(|err| LuaError::external(KibanError::io(rel, err)))?;
-    if !canonical.starts_with(canonical_root) {
-        return Err(LuaError::external(KibanError::invalid_setting(
-            "path",
-            rel,
-            "a path inside repository root",
-        )));
-    }
-    Ok(canonical)
+    canonical
+        .starts_with(canonical_root)
+        .then_some(canonical)
+        .ok_or_else(|| {
+            LuaError::external(KibanError::invalid_setting(
+                "path",
+                rel,
+                "a path inside repository root",
+            ))
+        })
 }

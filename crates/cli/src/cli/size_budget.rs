@@ -157,18 +157,18 @@ pub(super) fn run_check_size_cmd(args: CheckSizeArgs) -> Result<CliOutput> {
 
 fn validate_config(cfg: &SizeBudgetConfig) -> Result<()> {
     if !(1..=9).contains(&cfg.compression_level) {
-        return Err(usage_error(format!(
+        Err(usage_error(format!(
             "invalid --compression-level {}; expected 1 through 9",
             cfg.compression_level
-        )));
-    }
-    if !cfg.warn_ratio.is_finite() || cfg.warn_ratio <= 0.0 || cfg.warn_ratio > 1.0 {
-        return Err(usage_error(format!(
+        )))
+    } else if !cfg.warn_ratio.is_finite() || cfg.warn_ratio <= 0.0 || cfg.warn_ratio > 1.0 {
+        Err(usage_error(format!(
             "invalid --warn-ratio {}; expected a finite number in (0.0, 1.0]",
             cfg.warn_ratio
-        )));
+        )))
+    } else {
+        Ok(())
     }
-    Ok(())
 }
 
 fn resolve_binary_path(root: &Path, explicit: Option<PathBuf>) -> PathBuf {
@@ -216,20 +216,18 @@ fn measure_gzip_bytes(binary_path: &Path, level: u8) -> Result<u64> {
 }
 
 fn probe_top_sections(binary_path: &Path) -> Vec<SectionSize> {
-    let Ok(output) = Command::new("size")
+    Command::new("size")
         .arg("-A")
         .arg(binary_path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .output()
-    else {
-        return Vec::new();
-    };
-    if !output.status.success() {
-        return Vec::new();
-    }
-    parse_size_sections(&String::from_utf8_lossy(&output.stdout))
+        .ok()
+        .filter(|output| output.status.success())
+        .map_or_else(Vec::new, |output| {
+            parse_size_sections(&String::from_utf8_lossy(&output.stdout))
+        })
 }
 
 fn parse_size_sections(raw: &str) -> Vec<SectionSize> {
@@ -269,14 +267,15 @@ fn evaluate_budget(
     unpacked_bytes: u64,
     top_sections: Vec<SectionSize>,
 ) -> SizeBudgetOutcome {
-    let compressed = evaluate_metric(compressed_bytes, cfg.compressed_max_bytes, cfg.warn_ratio);
-    let unpacked = evaluate_metric(unpacked_bytes, cfg.unpacked_max_bytes, cfg.warn_ratio);
+    let warn_ratio = cfg.warn_ratio;
+    let compressed = evaluate_metric(compressed_bytes, cfg.compressed_max_bytes, warn_ratio);
+    let unpacked = evaluate_metric(unpacked_bytes, cfg.unpacked_max_bytes, warn_ratio);
     let mut warnings = Vec::new();
     if compressed.status == BudgetStatus::Warn {
         warnings.push(format!(
             "compressed size {} bytes exceeds {:.0}% of {} byte cap ({} bytes headroom left)",
             compressed.actual_bytes,
-            cfg.warn_ratio * 100.0,
+            warn_ratio * 100.0,
             compressed.max_bytes,
             compressed.max_bytes.saturating_sub(compressed.actual_bytes),
         ));
@@ -285,7 +284,7 @@ fn evaluate_budget(
         warnings.push(format!(
             "unpacked size {} bytes exceeds {:.0}% of {} byte cap ({} bytes headroom left)",
             unpacked.actual_bytes,
-            cfg.warn_ratio * 100.0,
+            warn_ratio * 100.0,
             unpacked.max_bytes,
             unpacked.max_bytes.saturating_sub(unpacked.actual_bytes),
         ));
@@ -294,7 +293,7 @@ fn evaluate_budget(
     SizeBudgetOutcome {
         binary_path: binary_path.to_owned(),
         compression_level: cfg.compression_level,
-        warn_ratio: cfg.warn_ratio,
+        warn_ratio,
         compressed,
         unpacked,
         top_sections,

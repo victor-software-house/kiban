@@ -518,13 +518,14 @@ pub(super) fn lua_table_to_json(
         )));
     }
     let ptr = tbl.to_pointer().addr();
-    if !visited.insert(ptr) {
-        return Err(LuaError::RuntimeError("cyclic table in config".to_owned()));
-    }
-
-    let converted = convert_table_entries(tbl, depth, visited);
-    visited.remove(&ptr);
-    converted
+    visited
+        .insert(ptr)
+        .then(|| {
+            let converted = convert_table_entries(tbl, depth, visited);
+            visited.remove(&ptr);
+            converted
+        })
+        .ok_or_else(|| LuaError::RuntimeError("cyclic table in config".to_owned()))?
 }
 
 fn convert_table_entries(

@@ -300,11 +300,8 @@ pub fn query_call_hierarchy(
         CallDirection::Outgoing => ("callHierarchy/outgoingCalls", "to"),
     };
     let calls = conn.request(method, &json!({ "item": first_item }))?;
-    let Some(arr) = calls.as_array() else {
-        return Ok(Vec::new());
-    };
-    let mut hits = Vec::with_capacity(arr.len());
-    for entry in arr {
+    let mut hits = Vec::new();
+    for entry in calls.as_array().into_iter().flatten() {
         let Some(target) = entry.get(field) else {
             continue;
         };

@@ -156,14 +156,15 @@ pub fn find_clashes_for_query(
     config: &CollisionConfig,
     max_results: usize,
 ) -> Vec<SymbolClashCandidate> {
-    if is_allowed_symbol(query_name, config) {
+    let Some(query_stems) = (!is_allowed_symbol(query_name, config))
+        .then(|| normalized_stems(query_name, config))
+        .filter(|stems| {
+            !stems.is_empty()
+                && (count_non_stop_stems(stems, config) > 0 || query_signature.is_some())
+        })
+    else {
         return Vec::new();
-    }
-    let query_stems = normalized_stems(query_name, config);
-    let query_non_stop = count_non_stop_stems(&query_stems, config);
-    if query_stems.is_empty() || (query_non_stop == 0 && query_signature.is_none()) {
-        return Vec::new();
-    }
+    };
 
     let query_arity = query_signature.map(estimate_arity);
     let idx_cfg = IndexConfig::default();
@@ -430,11 +431,10 @@ fn score_symbol_pair(
 fn bigram_jaccard(a: &str, b: &str) -> f64 {
     let mut a_bi = extract_bigrams(a);
     let mut b_bi = extract_bigrams(b);
-    if a_bi.is_empty() && b_bi.is_empty() {
-        return 1.0;
-    }
-    if a_bi.is_empty() || b_bi.is_empty() {
-        return 0.0;
+    match (a_bi.is_empty(), b_bi.is_empty()) {
+        (true, true) => return 1.0,
+        (true, false) | (false, true) => return 0.0,
+        (false, false) => {}
     }
     a_bi.sort_unstable();
     a_bi.dedup();

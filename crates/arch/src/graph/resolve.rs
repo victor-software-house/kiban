@@ -21,10 +21,9 @@ pub(super) fn discover_cargo_crates_with(
     read_file: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<CrateMeta> {
     let mut out = Vec::new();
-    let Some(text) = read_file("Cargo.toml") else {
-        return out;
-    };
-    let Ok(parsed) = toml::from_str::<TomlValue>(&text) else {
+    let Some(parsed) =
+        read_file("Cargo.toml").and_then(|text| toml::from_str::<TomlValue>(&text).ok())
+    else {
         return out;
     };
     if let Some(pkg) = parsed

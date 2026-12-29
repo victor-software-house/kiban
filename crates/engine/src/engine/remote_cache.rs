@@ -96,17 +96,17 @@ pub(super) fn load_eval_cache(
         |path| EvalCache::load(path, config_digest),
     );
     if !local.is_empty() {
-        return (local, CacheSource::Local);
-    }
-    if let Some(backend) = remote
+        (local, CacheSource::Local)
+    } else if let Some(backend) = remote
         && let Some(secret) = signing_key
         && let Some(bytes) = backend.get(&local.remote_key())
         && let Some(hydrated) = EvalCache::decode_authenticated(&bytes, config_digest, secret)
         && !hydrated.is_empty()
     {
-        return (hydrated, CacheSource::Remote);
+        (hydrated, CacheSource::Remote)
+    } else {
+        (local, CacheSource::Cold)
     }
-    (local, CacheSource::Cold)
 }
 
 pub(super) fn save_cache_if_needed(
@@ -243,14 +243,13 @@ impl RemoteCache for FileRemoteCache {
     }
 
     fn put(&self, key: &str, bytes: &[u8]) {
-        let Some(target) = self.resolve_key(key) else {
+        let Some(target) = self.resolve_key(key).filter(|target| {
+            target
+                .parent()
+                .is_none_or(|parent| fs::create_dir_all(parent).is_ok())
+        }) else {
             return;
         };
-        if let Some(parent) = target.parent()
-            && fs::create_dir_all(parent).is_err()
-        {
-            return;
-        }
         let tmp_name = format!(
             ".{}.tmp.{}",
             target

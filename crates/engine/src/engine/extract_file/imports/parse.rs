@@ -143,50 +143,49 @@ fn split_rust_vis_prefix(trimmed: &str) -> (&str, &str) {
         let tail = trimmed.get(vis_end..).unwrap_or("").trim_start();
         return (vis, tail);
     }
-    if let Some(rest) = trimmed.strip_prefix("pub ") {
-        return ("pub", rest.trim_start());
-    }
-    ("", trimmed)
+    trimmed
+        .strip_prefix("pub ")
+        .map_or(("", trimmed), |rest| ("pub", rest.trim_start()))
 }
 
 fn expand_rust_use_tree(prefix: &str, expr: &str) -> Vec<String> {
     let trimmed = expr.trim();
-    let Some(open) = find_top_level_char(trimmed, '{') else {
-        if trimmed == "self" {
-            return (!prefix.is_empty())
-                .then(|| prefix.to_owned())
-                .into_iter()
-                .collect();
+    match (find_top_level_char(trimmed, '{'), trimmed.rfind('}')) {
+        (None, _) => {
+            if trimmed == "self" {
+                (!prefix.is_empty())
+                    .then(|| prefix.to_owned())
+                    .into_iter()
+                    .collect()
+            } else if prefix.is_empty() {
+                vec![trimmed.to_owned()]
+            } else {
+                vec![format!("{prefix}::{trimmed}")]
+            }
         }
-        let full = if prefix.is_empty() {
-            trimmed.to_owned()
-        } else {
-            format!("{prefix}::{trimmed}")
-        };
-        return vec![full];
-    };
-    let Some(close) = trimmed.rfind('}') else {
-        return vec![trimmed.to_owned()];
-    };
-    let head = trimmed
-        .get(..open)
-        .unwrap_or("")
-        .trim()
-        .trim_end_matches("::");
-    let next_prefix = match (prefix.is_empty(), head.is_empty()) {
-        (true, true) => String::new(),
-        (true, false) => head.to_owned(),
-        (false, true) => prefix.to_owned(),
-        (false, false) => format!("{prefix}::{head}"),
-    };
-    let inner = trimmed.get(open + 1..close).unwrap_or("");
-    let mut out = Vec::new();
-    for part in split_top_level_commas(inner) {
-        if !part.is_empty() {
-            out.extend(expand_rust_use_tree(&next_prefix, part));
+        (Some(_), None) => vec![trimmed.to_owned()],
+        (Some(open), Some(close)) => {
+            let head = trimmed
+                .get(..open)
+                .unwrap_or("")
+                .trim()
+                .trim_end_matches("::");
+            let next_prefix = match (prefix.is_empty(), head.is_empty()) {
+                (true, true) => String::new(),
+                (true, false) => head.to_owned(),
+                (false, true) => prefix.to_owned(),
+                (false, false) => format!("{prefix}::{head}"),
+            };
+            let inner = trimmed.get(open + 1..close).unwrap_or("");
+            let mut out = Vec::new();
+            for part in split_top_level_commas(inner) {
+                if !part.is_empty() {
+                    out.extend(expand_rust_use_tree(&next_prefix, part));
+                }
+            }
+            out
         }
     }
-    out
 }
 
 fn rust_leaf_local_name(path: &str) -> Option<String> {
@@ -218,41 +217,41 @@ fn parse_ts_import_stmt(raw: &str) -> Option<ImportStmtShape> {
     let clause = clause.trim();
 
     if clause.starts_with('{') && clause.ends_with('}') {
-        return Some(ImportStmtShape::TsNamed {
+        Some(ImportStmtShape::TsNamed {
             mode,
             default_binding: None,
             specifier,
             bindings: parse_ts_named_bindings(clause),
-        });
-    }
-
-    if let Some((default_part, named_part)) = clause.split_once(',') {
-        let default_name = default_part.trim();
-        let named = named_part.trim();
-        if !default_name.is_empty()
-            && !default_name.contains('{')
-            && !default_name.contains('*')
-            && named.starts_with('{')
-            && named.ends_with('}')
-        {
-            return Some(ImportStmtShape::TsNamed {
+        })
+    } else {
+        let mixed = clause
+            .split_once(',')
+            .map(|(d, n)| (d.trim(), n.trim()))
+            .filter(|(d, n)| {
+                !d.is_empty()
+                    && !d.contains('{')
+                    && !d.contains('*')
+                    && n.starts_with('{')
+                    && n.ends_with('}')
+            });
+        if let Some((default_name, named)) = mixed {
+            Some(ImportStmtShape::TsNamed {
                 mode,
                 default_binding: Some(default_name.to_owned()),
                 specifier,
                 bindings: parse_ts_named_bindings(named),
-            });
+            })
+        } else {
+            let local_name = clause.strip_prefix("* as ").map_or_else(
+                || (!clause.contains('{') && !clause.contains(',')).then(|| clause.to_owned()),
+                |ns| Some(ns.trim().to_owned()),
+            );
+            Some(ImportStmtShape::TsSingle {
+                local_name,
+                specifier,
+            })
         }
     }
-
-    let local_name = clause.strip_prefix("* as ").map_or_else(
-        || (!clause.contains('{') && !clause.contains(',')).then(|| clause.to_owned()),
-        |ns| Some(ns.trim().to_owned()),
-    );
-
-    Some(ImportStmtShape::TsSingle {
-        local_name,
-        specifier,
-    })
 }
 
 fn parse_ts_named_bindings(braced: &str) -> Vec<TsBinding> {

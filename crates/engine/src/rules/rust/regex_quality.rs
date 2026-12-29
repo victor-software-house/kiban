@@ -43,18 +43,17 @@ enum CallForm {
 }
 
 fn match_regex_constructor(callee: &str) -> Option<CallForm> {
-    let trimmed = callee.trim();
-    if trimmed == "Regex::new"
-        || trimmed.ends_with("::Regex::new")
-        || trimmed == "RegexBuilder::new"
-        || trimmed.ends_with("::RegexBuilder::new")
-    {
-        return Some(CallForm::Single);
+    match callee.trim() {
+        t if t == "Regex::new"
+            || t.ends_with("::Regex::new")
+            || t == "RegexBuilder::new"
+            || t.ends_with("::RegexBuilder::new") =>
+        {
+            Some(CallForm::Single)
+        }
+        t if t == "RegexSet::new" || t.ends_with("::RegexSet::new") => Some(CallForm::Set),
+        _ => None,
     }
-    if trimmed == "RegexSet::new" || trimmed.ends_with("::RegexSet::new") {
-        return Some(CallForm::Set);
-    }
-    None
 }
 
 fn inspect_array_patterns(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
@@ -73,18 +72,10 @@ fn inspect_array_patterns(path: &str, node: Node<'_>, source: &[u8], out: &mut V
 }
 
 fn inspect_pattern_node(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    let Some(lit) = RustString::from_node(node, source) else {
-        return;
-    };
-    let pattern = if lit.is_raw {
-        lit.body
-    } else {
-        let Some(unescaped) = unescape_basic_string(&lit.body) else {
-            return;
-        };
-        unescaped
-    };
-    let Ok(parsed) = AstParser::new().parse(&pattern) else {
+    let Some(parsed) = RustString::from_node(node, source)
+        .and_then(|lit| if lit.is_raw { Some(lit.body) } else { unescape_basic_string(&lit.body) })
+        .and_then(|pattern| AstParser::new().parse(&pattern).ok())
+    else {
         return;
     };
 
@@ -181,12 +172,8 @@ fn check_bracketed_class(class: &ClassBracketed, out: &mut Vec<String>) {
         | ClassSetItem::Bracketed(_) => Some(item),
     };
 
-    let Some(single_item) = single else {
-        return;
-    };
-
     if !class.negated
-        && let ClassSetItem::Literal(lit) = single_item
+        && let Some(ClassSetItem::Literal(lit)) = single
         && lit.kind == LiteralKind::Verbatim
         && !is_regex_meta(lit.c)
     {
@@ -197,7 +184,7 @@ fn check_bracketed_class(class: &ClassBracketed, out: &mut Vec<String>) {
     }
 
     if class.negated
-        && let ClassSetItem::Perl(perl) = single_item
+        && let Some(ClassSetItem::Perl(perl)) = single
         && !perl.negated
     {
         let (raw, short) = match perl.kind {

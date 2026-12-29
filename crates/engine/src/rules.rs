@@ -538,14 +538,13 @@ fn resolve_rule_lang_id(
     plan: &Plan,
     registry: &DynamicGrammarRegistry,
 ) -> Option<LanguageId> {
-    if let Some(builtin) = Language::from_key(lang_key) {
-        return Some(LanguageId::Builtin(builtin));
-    }
-    let normalized = lang_key.trim().to_ascii_lowercase();
-    if registry.get(&normalized).is_some() || plan.grammars.dynamic.contains_key(&normalized) {
-        return Some(LanguageId::Dynamic(normalized));
-    }
-    None
+    Language::parse_str(lang_key)
+        .map(LanguageId::Builtin)
+        .or_else(|| {
+            let normalized = lang_key.trim().to_ascii_lowercase();
+            (registry.get(&normalized).is_some() || plan.grammars.dynamic.contains_key(&normalized))
+                .then_some(LanguageId::Dynamic(normalized))
+        })
 }
 
 const fn is_code_language(lang: Language) -> bool {

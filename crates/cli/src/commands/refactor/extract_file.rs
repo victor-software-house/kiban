@@ -258,14 +258,13 @@ fn query_lsp_references(
     workspace_sources: &mut BTreeMap<String, String>,
     bridge: Option<&mut LspBridge>,
 ) -> (bool, BTreeSet<String>) {
-    let Some(bridge) = bridge.filter(|b| b.mode() != SurfaceMode::Off) else {
-        return (false, BTreeSet::new());
-    };
-    let Some((source_text, lang, items)) =
-        workspace_sources.get(source_path).cloned().and_then(|src| {
+    let Some((bridge, source_text, lang, items)) = bridge
+        .filter(|b| b.mode() != SurfaceMode::Off)
+        .and_then(|bridge| {
+            let src = workspace_sources.get(source_path)?.clone();
             let lang = Language::detect(Path::new(source_path), src.as_bytes())?;
             let decls = list_extractable_decls(lang, &src).ok()?;
-            Some((src, lang, decls))
+            Some((bridge, src, lang, decls))
         })
     else {
         return (false, BTreeSet::new());
@@ -289,7 +288,7 @@ fn query_lsp_references(
         .filter(|item| !item.is_inherent_impl && requested.contains(item.name.as_str()))
     {
         let Some(hits) = bridge.references(
-            lang.as_key(),
+            lang.as_str(),
             source_path,
             &source_text,
             item.name_byte_start,

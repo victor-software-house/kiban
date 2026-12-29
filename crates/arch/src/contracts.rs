@@ -272,23 +272,24 @@ fn evaluate_forbidden_transitive(
                 used_waivers.insert(w_idx);
                 continue;
             }
-            diags.push(Diagnostic {
-                rule_id: "arch/forbidden".to_owned(),
-                severity: rule.severity,
-                path: src.path.clone(),
-                span: line_span(1),
-                message: format!(
-                    "forbidden contract {:?} blocks transitive path {} -> {}",
-                    rule.name, src.path, dst.path
-                ),
-                note: rule.because.clone(),
-                fix: None,
-                related: vec![RelatedLocation {
-                    path: dst.path.clone(),
-                    span: line_span(1),
-                    message: "forbidden transitive target".to_owned(),
-                }],
-            });
+            diags.push(
+                Diagnostic::builder()
+                    .rule_id("arch/forbidden")
+                    .severity(rule.severity)
+                    .path(src.path.as_str())
+                    .span(line_span(1))
+                    .message(format!(
+                        "forbidden contract {:?} blocks transitive path {} -> {}",
+                        rule.name, src.path, dst.path
+                    ))
+                    .maybe_note(rule.because.clone())
+                    .related(vec![RelatedLocation {
+                        path: dst.path.clone(),
+                        span: line_span(1),
+                        message: "forbidden transitive target".to_owned(),
+                    }])
+                    .build(),
+            );
         }
     }
 }
@@ -425,19 +426,19 @@ fn evaluate_required(
             for req in &rule.must_import {
                 let satisfied = targets.iter().any(|t| pattern_matches(req, t));
                 if !satisfied {
-                    diags.push(Diagnostic {
-                        rule_id: "arch/required".to_owned(),
-                        severity: rule.severity,
-                        path: node.path.clone(),
-                        span: line_span(1),
-                        message: format!(
-                            "required contract {:?}: {} must import {req:?}",
-                            rule.name, node.path
-                        ),
-                        note: rule.because.clone(),
-                        fix: None,
-                        related: Vec::new(),
-                    });
+                    diags.push(
+                        Diagnostic::builder()
+                            .rule_id("arch/required")
+                            .severity(rule.severity)
+                            .path(node.path.as_str())
+                            .span(line_span(1))
+                            .message(format!(
+                                "required contract {:?}: {} must import {req:?}",
+                                rule.name, node.path
+                            ))
+                            .maybe_note(rule.because.clone())
+                            .build(),
+                    );
                 }
             }
         }
@@ -575,15 +576,12 @@ fn evaluate_disjoint_packages(graph: &ModuleGraph, diags: &mut Vec<Diagnostic>) 
 }
 
 pub(super) fn layer_edge_violates(spec: &LayerSpec, src: &str, dst: &str) -> bool {
-    let Some(src_rank) = layer_rank(spec, src) else {
-        return false;
-    };
-    let Some(dst_rank) = layer_rank(spec, dst) else {
-        return false;
-    };
     // Rank 0 is highest layer; higher rank is lower foundation layer.
     // Lower layer (larger rank) must not import higher layer (smaller rank).
-    src_rank > dst_rank
+    matches!(
+        (layer_rank(spec, src), layer_rank(spec, dst)),
+        (Some(src_rank), Some(dst_rank)) if src_rank > dst_rank
+    )
 }
 
 fn layer_rank(spec: &LayerSpec, path: &str) -> Option<usize> {
@@ -652,17 +650,10 @@ pub(super) fn independence_violates(
 
 pub(crate) fn protected_violates(rule: &ProtectedRule, src: &str, dst: &str) -> bool {
     let root_dir = format!("{}/", rule.root.trim_end_matches('/'));
-    let dst_inside =
-        pattern_matches(&rule.root, dst) || dst == rule.root || dst.starts_with(&root_dir);
-    if !dst_inside {
-        return false;
-    }
-    let src_inside =
-        pattern_matches(&rule.root, src) || src == rule.root || src.starts_with(&root_dir);
-    if src_inside {
-        return false;
-    }
-    !matches_any_pattern(&rule.facade, dst)
+    let is_inside = |path: &str| {
+        pattern_matches(&rule.root, path) || path == rule.root || path.starts_with(&root_dir)
+    };
+    is_inside(dst) && !is_inside(src) && !matches_any_pattern(&rule.facade, dst)
 }
 
 fn build_prod_adj(graph: &ModuleGraph) -> Vec<Vec<usize>> {
@@ -761,11 +752,10 @@ pub(crate) fn pattern_matches(pattern: &str, text: &str) -> bool {
             .and_then(Option::as_ref)
             .is_some_and(|matcher| matcher.is_match(text))
     });
-    if glob_hit {
-        return true;
+    glob_hit || {
+        let trimmed = pattern.trim_end_matches('/');
+        !trimmed.is_empty() && text.starts_with(&format!("{trimmed}/"))
     }
-    let trimmed = pattern.trim_end_matches('/');
-    !trimmed.is_empty() && text.starts_with(&format!("{trimmed}/"))
 }
 
 fn edge_diag(

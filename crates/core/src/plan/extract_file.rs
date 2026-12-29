@@ -12,9 +12,8 @@ use serde_json::Value;
 use crate::error::KibanError;
 
 /// Controls if moved items are re-exported from the source file.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
-#[serde(rename_all = "snake_case")]
-#[bok(rename_all = "snake_case", copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "snake_case", copy, serde)]
 pub enum ReexportPolicy {
     /// Emit no re-exports in the source file.
     #[default]
@@ -46,9 +45,8 @@ impl ReexportPolicy {
 }
 
 /// Controls access widening for shared private items.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
-#[serde(rename_all = "snake_case")]
-#[bok(rename_all = "snake_case", copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "snake_case", copy, serde)]
 pub enum VisibilityPromotion {
     /// Widen private items as little as needed (`pub(super)`/`pub(crate)` or
     /// `export`).
@@ -75,9 +73,8 @@ impl VisibilityPromotion {
 }
 
 /// Mode when a move breaks a layer rule or adds a cycle.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, EnumStr)]
-#[serde(rename_all = "snake_case")]
-#[bok(rename_all = "snake_case", copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
+#[bok(rename_all = "snake_case", copy, serde)]
 pub enum BoundaryEnforcement {
     /// Block the move and list the broken rules.
     #[default]

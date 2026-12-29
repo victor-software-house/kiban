@@ -48,7 +48,7 @@ pub fn extract_fragments(
         let mut seen_spans = BTreeSet::new();
         let mut ctx = ExtractCtx {
             lang: Some(lang),
-            lang_key: lang.as_key(),
+            lang_key: lang.as_str(),
             profile: &view,
             source,
             config,
@@ -100,13 +100,10 @@ struct ExtractCtx<'a> {
 
 fn walk_node(node: Node<'_>, ctx: &mut ExtractCtx<'_>) {
     let kind = node.kind();
-    if ctx.profile.is_comment(kind) || ctx.profile.is_skipped_subtree(kind) {
-        return;
-    }
-    if ctx.lang == Some(Language::Rust)
+    let skip_rust_test = ctx.lang == Some(Language::Rust)
         && ctx.config.test_scope == TestScope::SkipTests
-        && is_rust_test_block(node, ctx.source)
-    {
+        && is_rust_test_block(node, ctx.source);
+    if ctx.profile.is_comment(kind) || ctx.profile.is_skipped_subtree(kind) || skip_rust_test {
         return;
     }
 
@@ -140,11 +137,8 @@ fn extract_candidate_unit(node: Node<'_>, lines: usize, ctx: &mut ExtractCtx<'_>
         &mut tokens,
     );
     let weight = weighted_token_len(&tokens);
-    if weight < ctx.config.warn_tokens {
-        return;
-    }
     let span = node_span(node);
-    if !ctx.seen_spans.insert((span.byte_start, span.byte_end)) {
+    if weight < ctx.config.warn_tokens || !ctx.seen_spans.insert((span.byte_start, span.byte_end)) {
         return;
     }
     let digest = hash_spst_tokens(
@@ -239,7 +233,11 @@ fn extract_statement_windows_prefix_sum(container: Node<'_>, ctx: &mut ExtractCt
     let scope = enc_bytes.and_then(|b| str::from_utf8(b).ok().map(str::to_owned));
     let meta = ContainerMeta {
         scope: scope.as_deref(),
-        is_exported: is_exported_node(container, ctx.source),
+        visibility: if is_exported_node(container, ctx.source) {
+            ExportVisibility::Exported
+        } else {
+            ExportVisibility::Private
+        },
         ast_shape: compute_ast_shape(container),
     };
 
@@ -248,9 +246,15 @@ fn extract_statement_windows_prefix_sum(container: Node<'_>, ctx: &mut ExtractCt
 }
 
 #[derive(Clone, Copy)]
+enum ExportVisibility {
+    Exported,
+    Private,
+}
+
+#[derive(Clone, Copy)]
 struct ContainerMeta<'a> {
     scope: Option<&'a str>,
-    is_exported: bool,
+    visibility: ExportVisibility,
     ast_shape: u64,
 }
 
@@ -261,26 +265,52 @@ const fn merge_span_range(mut first: Span, last: Span) -> Span {
     first
 }
 
+impl ContainerMeta<'_> {
+    fn push_fragment(
+        self,
+        ctx: &mut ExtractCtx<'_>,
+        span: Span,
+        (tokens, lines): (usize, usize),
+        digest: String,
+        (subtree_hashes, stmt_hashes): (Vec<u64>, Vec<u64>),
+    ) {
+        ctx.out.push(DuplicateFragment {
+            language: ctx.lang_key.to_owned(),
+            digest,
+            span,
+            tokens,
+            lines,
+            tier: 1,
+            scope: self.scope.map(str::to_owned),
+            is_exported: matches!(self.visibility, ExportVisibility::Exported),
+            ast_shape: self.ast_shape,
+            subtree_hashes,
+            stmt_hashes,
+        });
+    }
+}
+
 fn emit_full_container_fragment(
     stmts: &[StatementEntry<'_>],
     prefix_w: &[usize],
     meta: ContainerMeta<'_>,
     ctx: &mut ExtractCtx<'_>,
 ) {
-    let (Some(first), Some(last)) = (stmts.first(), stmts.last()) else {
+    let Some((total_w, total_lines, full_span)) =
+        stmts.first().zip(stmts.last()).and_then(|(first, last)| {
+            let total_w = prefix_w.last().copied().unwrap_or(0);
+            let total_lines = last.span.end_line.saturating_sub(first.span.line) + 1;
+            let full_span = merge_span_range(first.span, last.span);
+            (total_w >= ctx.config.warn_tokens
+                && total_lines >= ctx.config.warn_lines
+                && ctx
+                    .seen_spans
+                    .insert((full_span.byte_start, full_span.byte_end)))
+            .then_some((total_w, total_lines, full_span))
+        })
+    else {
         return;
     };
-    let total_w = prefix_w.last().copied().unwrap_or(0);
-    let total_lines = last.span.end_line.saturating_sub(first.span.line) + 1;
-    let full_span = merge_span_range(first.span, last.span);
-    if total_w < ctx.config.warn_tokens
-        || total_lines < ctx.config.warn_lines
-        || !ctx
-            .seen_spans
-            .insert((full_span.byte_start, full_span.byte_end))
-    {
-        return;
-    }
     let mut all_toks = Vec::with_capacity(total_w);
     for stmt in stmts {
         all_toks.extend_from_slice(&stmt.tokens);
@@ -298,19 +328,13 @@ fn emit_full_container_fragment(
     } else {
         Vec::new()
     };
-    ctx.out.push(DuplicateFragment {
-        language: ctx.lang_key.to_owned(),
+    meta.push_fragment(
+        ctx,
+        full_span,
+        (total_w, total_lines),
         digest,
-        span: full_span,
-        tokens: total_w,
-        lines: total_lines,
-        tier: 1,
-        scope: meta.scope.map(str::to_owned),
-        is_exported: meta.is_exported,
-        ast_shape: meta.ast_shape,
-        subtree_hashes,
-        stmt_hashes,
-    });
+        (subtree_hashes, stmt_hashes),
+    );
 }
 
 fn emit_two_pointer_windows(
@@ -374,19 +398,7 @@ fn emit_two_pointer_windows(
                 ctx.config.identifier_mode,
                 ctx.config.literal_mode,
             );
-            ctx.out.push(DuplicateFragment {
-                language: ctx.lang_key.to_owned(),
-                digest,
-                span,
-                tokens: w,
-                lines,
-                tier: 1,
-                scope: meta.scope.map(str::to_owned),
-                is_exported: meta.is_exported,
-                ast_shape: meta.ast_shape,
-                subtree_hashes: Vec::new(),
-                stmt_hashes,
-            });
+            meta.push_fragment(ctx, span, (w, lines), digest, (Vec::new(), stmt_hashes));
         }
     }
 }

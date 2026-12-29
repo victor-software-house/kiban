@@ -81,12 +81,6 @@ impl AdapterId {
         }
     }
 
-    /// Default executable binary name on `PATH`.
-    #[must_use]
-    pub const fn default_bin(self) -> &'static str {
-        self.as_str()
-    }
-
     /// Default repository-relative file globs handled by this adapter.
     #[must_use]
     pub const fn default_globs(self) -> &'static [&'static str] {

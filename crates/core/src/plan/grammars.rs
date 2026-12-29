@@ -433,13 +433,9 @@ fn parse_dynamic_map(val: &Value) -> Result<BTreeMap<String, DynamicGrammarSpec>
     for (raw_id, entry) in map {
         let normalized = raw_id.trim().to_ascii_lowercase();
         validate_lang_id(&normalized)?;
-        let Some(obj) = entry.as_object() else {
-            return Err(KibanError::invalid_option(
-                "grammars.dynamic",
-                &normalized,
-                "must be a table",
-            ));
-        };
+        let obj = entry.as_object().ok_or_else(|| {
+            KibanError::invalid_option("grammars.dynamic", &normalized, "must be a table")
+        })?;
         let spec = parse_dynamic_spec(&normalized, obj)?;
         if out.insert(normalized.clone(), spec).is_some() {
             return Err(KibanError::duplicate_id("dynamic grammar", normalized));

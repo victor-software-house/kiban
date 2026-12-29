@@ -81,21 +81,12 @@ pub(crate) enum LibraryLoadError {
     },
 }
 
-/// Validated dynamic Tree-sitter grammar returned by [`load_ts_language`].
-#[derive(Debug, Clone)]
-pub(crate) struct ValidatedLanguage {
-    /// Safe owned Tree-sitter language handle backed by a process-retained
-    /// shared library.
-    pub(crate) language: TsLanguage,
-    /// Verified Tree-sitter ABI version number.
-    pub(crate) abi_version: usize,
-}
-
 /// Opens `path`, resolves `symbol`, verifies its non-null `TSLanguage*` and
 /// ABI version, and retains the OS library handle until process exit on
 /// success.
 ///
-/// Any failure drops the OS handle immediately before returning.
+/// Returns `(language, abi_version)`. Any failure drops the OS handle
+/// immediately before returning.
 #[expect(
     unsafe_code,
     reason = "invokes the validated C Tree-sitter entry symbol and wraps its non-null pointer"
@@ -103,7 +94,7 @@ pub(crate) struct ValidatedLanguage {
 pub(crate) fn load_ts_language(
     path: &Path,
     symbol: &str,
-) -> Result<ValidatedLanguage, LibraryLoadError> {
+) -> Result<(TsLanguage, usize), LibraryLoadError> {
     let lib = RawLibrary::open(path)?;
     let raw_sym = lib.symbol(path, symbol)?;
 
@@ -125,24 +116,22 @@ pub(crate) fn load_ts_language(
     // a stable leading `uint32_t abi_version` field.
     let raw_abi = unsafe { ts_language_abi_version(lang_ptr) };
     let abi_version = usize::try_from(raw_abi).unwrap_or(usize::MAX);
-    if !(MIN_COMPATIBLE_LANGUAGE_VERSION..=LANGUAGE_VERSION).contains(&abi_version) {
-        return Err(LibraryLoadError::AbiMismatch {
+    (MIN_COMPATIBLE_LANGUAGE_VERSION..=LANGUAGE_VERSION)
+        .contains(&abi_version)
+        .then_some(())
+        .ok_or_else(|| LibraryLoadError::AbiMismatch {
             path: path.to_path_buf(),
             actual: abi_version,
             min: MIN_COMPATIBLE_LANGUAGE_VERSION,
             max: LANGUAGE_VERSION,
-        });
-    }
+        })?;
 
     retain_library(lib);
 
     // Safety: `lang_ptr` is non-null, its ABI is in range, and its backing
     // library stays in the process pool until exit.
     let language = unsafe { TsLanguage::from_raw(lang_ptr) };
-    Ok(ValidatedLanguage {
-        language,
-        abi_version,
-    })
+    Ok((language, abi_version))
 }
 
 fn retain_library(lib: RawLibrary) {
@@ -299,13 +288,12 @@ mod platform {
             NATIVE_OPEN_ATTEMPTS.fetch_add(1, Ordering::AcqRel);
             // Safety: `wide` is a valid null-terminated UTF-16 path string.
             let handle = unsafe { LoadLibraryW(wide.as_ptr()) };
-            if handle.is_null() {
-                return Err(LibraryLoadError::OpenFailed {
+            (!handle.is_null())
+                .then_some(Self { handle })
+                .ok_or_else(|| LibraryLoadError::OpenFailed {
                     path: path.to_path_buf(),
                     detail: format!("Win32 error {}", last_win32_error()),
-                });
-            }
-            Ok(Self { handle })
+                })
         }
 
         pub(super) fn symbol(

@@ -324,10 +324,11 @@ pub fn cycle_diagnostics(reports: &[CycleReport], severity: Severity) -> Vec<Dia
 /// Checks `Cargo.toml` files for `[features]` loops and prod test features.
 #[must_use]
 pub fn check_cargo_features(repo_root: &Path, config: &CargoFeatureConfig) -> Vec<Diagnostic> {
-    if config.severity == Severity::Off {
-        return Vec::new();
-    }
-    let manifests = collect_workspace_manifests(repo_root);
+    let manifests = if config.severity == Severity::Off {
+        Vec::new()
+    } else {
+        collect_workspace_manifests(repo_root)
+    };
     if manifests.is_empty() {
         return Vec::new();
     }
@@ -494,11 +495,10 @@ fn collect_feature_cycle_diags(
 
 fn collect_workspace_manifests(repo_root: &Path) -> Vec<(String, TomlValue)> {
     let mut out = Vec::new();
-    let root_path = repo_root.join("Cargo.toml");
-    let Ok(root_text) = fs::read_to_string(&root_path) else {
-        return out;
-    };
-    let Ok(root_val) = toml::from_str::<TomlValue>(&root_text) else {
+    let Some(root_val) = fs::read_to_string(repo_root.join("Cargo.toml"))
+        .ok()
+        .and_then(|text| toml::from_str::<TomlValue>(&text).ok())
+    else {
         return out;
     };
     out.push(("Cargo.toml".to_owned(), root_val.clone()));

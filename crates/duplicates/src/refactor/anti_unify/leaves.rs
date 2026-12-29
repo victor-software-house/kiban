@@ -56,25 +56,20 @@ pub(super) fn collect_range_leaves(
 }
 
 pub(super) fn is_parameterizable_at(stream: &[TokenLeaf], pos: usize) -> bool {
-    let Some(tok) = stream.get(pos) else {
-        return false;
-    };
-    let is_literal = matches!(
-        tok.node_name.as_str(),
-        "string_content"
-            | "string_literal"
-            | "raw_string_literal"
-            | "string"
-            | "string_fragment"
-            | "interpreted_string_literal"
-            | "integer_literal"
-            | "float_literal"
-            | "number"
-    );
-    if is_literal {
-        return true;
-    }
-    tok.node_name == "identifier" && is_value_ident_at(stream, pos)
+    stream.get(pos).is_some_and(|tok| {
+        matches!(
+            tok.node_name.as_str(),
+            "string_content"
+                | "string_literal"
+                | "raw_string_literal"
+                | "string"
+                | "string_fragment"
+                | "interpreted_string_literal"
+                | "integer_literal"
+                | "float_literal"
+                | "number"
+        ) || (tok.node_name == "identifier" && is_value_ident_at(stream, pos))
+    })
 }
 
 pub(super) fn is_value_ident_at(stream: &[TokenLeaf], pos: usize) -> bool {
@@ -83,16 +78,10 @@ pub(super) fn is_value_ident_at(stream: &[TokenLeaf], pos: usize) -> bool {
         .and_then(|i| stream.get(i))
         .map(|t| t.text.as_str());
     let next = stream.get(pos + 1).map(|t| t.text.as_str());
-    if matches!(
+    !matches!(
         prev,
         Some("." | "::" | "let" | "mut" | "const" | "var" | "local" | "fn")
-    ) {
-        return false;
-    }
-    if matches!(next, Some("(" | "!" | "::" | ":")) {
-        return false;
-    }
-    true
+    ) && !matches!(next, Some("(" | "!" | "::" | ":"))
 }
 
 pub(super) fn infer_divergence_annotation(

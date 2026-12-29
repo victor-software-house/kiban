@@ -77,13 +77,15 @@ fn sha256_of_file(path: &Path) -> IoResult<String> {
         .args(["-a", "256"])
         .arg(path)
         .output()?;
-    if !out.status.success() {
-        return Err(Error::other("shasum failed"));
-    }
-    String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .next()
-        .map(ToOwned::to_owned)
+    out.status
+        .success()
+        .then(|| {
+            String::from_utf8_lossy(&out.stdout)
+                .split_whitespace()
+                .next()
+                .map(ToOwned::to_owned)
+        })
+        .ok_or_else(|| Error::other("shasum failed"))?
         .ok_or_else(|| Error::other("shasum output empty"))
 }
 

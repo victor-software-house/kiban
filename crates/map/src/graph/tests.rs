@@ -48,11 +48,11 @@ fn pagerank_converges_and_focus_boosts_linked_targets() {
 
     let io_pos = ranked
         .iter()
-        .position(|r| r.path == "crates/core/src/io.rs")
+        .position(|r| r.rank.path == "crates/core/src/io.rs")
         .expect("io ranked");
     let other_pos = ranked
         .iter()
-        .position(|r| r.path == "crates/unrelated/src/other.rs")
+        .position(|r| r.rank.path == "crates/unrelated/src/other.rs")
         .expect("other ranked");
     assert!(
         io_pos < other_pos,

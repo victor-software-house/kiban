@@ -448,16 +448,11 @@ pub fn weighted_dice_lcs(live: &BaselineRow, base: &BaselineRow, config: Tiebrea
 fn dice_lcs_similarity(left: &str, right: &str) -> f64 {
     let a = tokenize_camel_and_delims(left);
     let b = tokenize_camel_and_delims(right);
-    if a.is_empty() && b.is_empty() {
-        return 1.0;
+    match (a.is_empty(), b.is_empty()) {
+        (true, true) => 1.0,
+        (true, false) | (false, true) => 0.0,
+        (false, false) => f64::midpoint(multiset_dice(&a, &b), lcs_ratio(&a, &b)),
     }
-    if a.is_empty() || b.is_empty() {
-        return 0.0;
-    }
-
-    let dice = multiset_dice(&a, &b);
-    let lcs = lcs_ratio(&a, &b);
-    f64::midpoint(dice, lcs)
 }
 
 fn tokenize_camel_and_delims(text: &str) -> Vec<String> {

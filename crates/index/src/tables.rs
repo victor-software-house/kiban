@@ -124,14 +124,15 @@ impl WorkspaceIndex {
 
     /// Removes `path` and drops all its symbol and subtype postings right away.
     pub fn remove_file(&mut self, path: &str) -> bool {
-        let Some(id) = self.path_to_id.remove(path) else {
+        let Some((id, prev)) = self
+            .path_to_id
+            .remove(path)
+            .and_then(|id| self.entries.remove(&id).map(|prev| (id, prev)))
+        else {
             return false;
         };
-        if let Some(prev) = self.entries.remove(&id) {
-            self.remove_postings(id, &prev);
-            return true;
-        }
-        false
+        self.remove_postings(id, &prev);
+        true
     }
 
     /// Returns file paths that declare `symbol_name`.

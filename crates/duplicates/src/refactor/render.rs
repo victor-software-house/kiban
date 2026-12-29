@@ -270,13 +270,10 @@ fn rust_import_line(site_path: &str, target_module: &str, helper_name: &str) -> 
 }
 
 fn split_rust_crate_prefix(path: &str) -> (Option<&str>, &str) {
-    if let Some((prefix, rest)) = path.split_once("/src/") {
-        return (Some(prefix), rest);
-    }
-    if let Some(rest) = path.strip_prefix("src/") {
-        return (None, rest);
-    }
-    (None, path)
+    path.split_once("/src/")
+        .map(|(prefix, rest)| (Some(prefix), rest))
+        .or_else(|| path.strip_prefix("src/").map(|rest| (None, rest)))
+        .unwrap_or((None, path))
 }
 
 fn rust_module_segments(subpath: &str) -> Vec<&str> {

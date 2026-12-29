@@ -281,11 +281,11 @@ fn build_edit_plan_inner(
             request.transform_luau(),
         )?;
         min_conf = min_conf.min(rendered.confidence);
-        edits.push(ByteEdit {
-            start: matched.byte_start,
-            end: matched.byte_end,
-            replacement: rendered.text,
-        });
+        edits.push(ByteEdit::replace(
+            matched.byte_start,
+            matched.byte_end,
+            rendered.text,
+        ));
         cursor = matched.byte_end;
     }
 
@@ -299,13 +299,12 @@ fn build_edit_plan_inner(
         )?]
     };
 
-    Ok(EditPlan {
-        id: request.id().to_owned(),
-        summary: request.summary().to_owned(),
-        confidence: if files.is_empty() { 1.0 } else { min_conf },
+    Ok(EditPlan::new(
+        request.id(),
+        request.summary(),
+        if files.is_empty() { 1.0 } else { min_conf },
         files,
-        evidence: None,
-    })
+    ))
 }
 
 struct Placement {
@@ -383,10 +382,10 @@ fn substitute_with_spans(
 }
 
 fn scan_upper_name(bytes: &[u8], start: usize) -> usize {
-    let Some(&first) = bytes.get(start) else {
-        return 0;
-    };
-    if !(first.is_ascii_uppercase() || first == b'_') {
+    if !bytes
+        .get(start)
+        .is_some_and(|b| b.is_ascii_uppercase() || *b == b'_')
+    {
         return 0;
     }
     let mut len = 1usize;

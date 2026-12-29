@@ -566,7 +566,7 @@ fn run_tool_refactor_template(
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("`kiban_refactor` with pattern/replace requires `lang`"))?;
     let lang =
-        Language::from_key(lang_key).ok_or_else(|| anyhow!("unknown language {lang_key:?}"))?;
+        Language::parse_str(lang_key).ok_or_else(|| anyhow!("unknown language {lang_key:?}"))?;
     let stm_cfg = plan
         .overrides
         .get("stm")
@@ -685,22 +685,25 @@ enum McpTaskRows {
 }
 
 fn resolve_mcp_task_rows(repo_root: &Path, plan: &Plan, trust: TrustLevel) -> McpTaskRows {
-    if !plan.task_queue.is_enabled() || !plan.task_queue.has_resolver {
-        return McpTaskRows::Complete(Vec::new());
+    match (
+        plan.task_queue.is_enabled() && plan.task_queue.has_resolver,
+        trust,
+    ) {
+        (false, _) => McpTaskRows::Complete(Vec::new()),
+        (true, TrustLevel::Untrusted) => McpTaskRows::ResolverBlocked,
+        (true, TrustLevel::Trusted) => {
+            let pack_source = CompositePackSource::for_repo(repo_root);
+            let sources = plan.task_queue.effective_sources();
+            run_task_queue_resolvers(&TaskResolverRequest {
+                repo_root,
+                plan,
+                pack_source: &pack_source,
+                sources: &sources,
+                budget: Phase2Budget::default(),
+            })
+            .map_or(McpTaskRows::ResolverBlocked, McpTaskRows::Complete)
+        }
     }
-    if trust != TrustLevel::Trusted {
-        return McpTaskRows::ResolverBlocked;
-    }
-    let pack_source = CompositePackSource::for_repo(repo_root);
-    let sources = plan.task_queue.effective_sources();
-    run_task_queue_resolvers(&TaskResolverRequest {
-        repo_root,
-        plan,
-        pack_source: &pack_source,
-        sources: &sources,
-        budget: Phase2Budget::default(),
-    })
-    .map_or(McpTaskRows::ResolverBlocked, McpTaskRows::Complete)
 }
 
 fn usize_arg(args: &Value, key: &str) -> Option<usize> {
@@ -710,13 +713,9 @@ fn usize_arg(args: &Value, key: &str) -> Option<usize> {
 }
 
 fn split_symbolic_member(raw: &str) -> (Option<&str>, &str) {
-    if let Some((container, member)) = raw.rsplit_once('.') {
-        return (Some(container), member);
-    }
-    if let Some((container, member)) = raw.rsplit_once("::") {
-        return (Some(container), member);
-    }
-    (None, raw)
+    raw.rsplit_once('.')
+        .or_else(|| raw.rsplit_once("::"))
+        .map_or((None, raw), |(container, member)| (Some(container), member))
 }
 
 fn string_vec_arg(args: &Value, key: &str) -> Vec<String> {

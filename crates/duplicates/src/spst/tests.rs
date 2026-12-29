@@ -19,7 +19,7 @@ fn hash_snippet(lang: Language, src: &str, cfg: &DuplicateConfig) -> String {
     let enc = enclosing_decl_name(target, src.as_bytes());
     let mut toks = Vec::new();
     collect_spst_tokens(target, lang, profile, src.as_bytes(), cfg, enc, &mut toks);
-    hash_spst_tokens(lang.as_key(), &toks, cfg.identifier_mode, cfg.literal_mode)
+    hash_spst_tokens(lang.as_str(), &toks, cfg.identifier_mode, cfg.literal_mode)
 }
 
 #[test]

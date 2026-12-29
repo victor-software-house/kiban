@@ -356,11 +356,8 @@ pub(crate) fn plan_cross_references(
             }
             go_widening_needed |= lang == Language::Go;
             if let Some(prefix) = visibility_prefix_for(lang, source_path, target_path) {
-                plan.kept_visibility_edits.push(ByteEdit {
-                    start: decl.decl_start,
-                    end: decl.decl_start,
-                    replacement: prefix,
-                });
+                plan.kept_visibility_edits
+                    .push(insert_edit(decl.decl_start, prefix));
             }
         }
         target_import_names.push(decl.name.clone());
@@ -628,4 +625,12 @@ fn is_rust_mod_decl_line(trimmed: &str) -> bool {
         },
     );
     rest.starts_with("mod ") && rest.ends_with(';')
+}
+
+const fn insert_edit(offset: usize, replacement: String) -> ByteEdit {
+    ByteEdit {
+        start: offset,
+        end: offset,
+        replacement,
+    }
 }

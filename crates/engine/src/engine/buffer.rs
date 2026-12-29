@@ -424,11 +424,11 @@ fn detect_buffer_language(
 
 fn script_mode_for_path(repo_root: &Path, rel_path: &str, source: &str) -> ScriptMode {
     let full = repo_root.join(rel_path);
-    if is_executable_file(&full) {
-        return ScriptMode::Executable;
+    if is_executable_file(&full)
+        || (rel_path.starts_with("mise-tasks/") && source.starts_with("#!"))
+    {
+        ScriptMode::Executable
+    } else {
+        ScriptMode::NotExecutable
     }
-    if rel_path.starts_with("mise-tasks/") && source.starts_with("#!") {
-        return ScriptMode::Executable;
-    }
-    ScriptMode::NotExecutable
 }

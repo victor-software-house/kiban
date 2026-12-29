@@ -104,7 +104,7 @@ pub fn organize_imports_for_buffer(
     let mut parser = Parser::new();
     parser
         .set_language(&grammar)
-        .map_err(|err| KibanError::grammar(lang.as_key(), err))?;
+        .map_err(|err| KibanError::grammar(lang.as_str(), err))?;
     let tree = parser
         .parse(source.as_bytes(), None)
         .ok_or_else(|| KibanError::operation("tree-sitter parse", rel_path))?;

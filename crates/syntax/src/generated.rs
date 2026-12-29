@@ -133,11 +133,8 @@ pub fn classify_generated(
         }
     }
 
-    if config.minified.enabled && is_minified_bytes(bytes, &config.minified) {
-        return Some(GeneratedReason::Minified);
-    }
-
-    None
+    (config.minified.enabled && is_minified_bytes(bytes, &config.minified))
+        .then_some(GeneratedReason::Minified)
 }
 
 fn is_minified_bytes(bytes: &[u8], cfg: &MinifiedConfig) -> bool {

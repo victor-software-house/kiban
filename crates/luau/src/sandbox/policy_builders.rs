@@ -270,13 +270,9 @@ pub(super) fn apply_configure_ignore_override(
         ignore::NESTED_ON_MISSING_REASON,
         ignore::NESTED_METADATA_KEYS,
     ];
-    let Some(map) = val.as_object() else {
-        return Err(KibanError::invalid_option(
-            "ignore",
-            "config",
-            "expected a table",
-        ));
-    };
+    let map = val
+        .as_object()
+        .ok_or_else(|| KibanError::invalid_option("ignore", "config", "expected a table"))?;
     if let Some(unknown) = map
         .keys()
         .find(|k| !KNOWN_IGNORE_KEYS.contains(&k.as_str()))

@@ -23,7 +23,7 @@ pub(crate) fn extract_leading_headers(
     config: &ExtractToFileConfig,
 ) -> Result<Option<String>, KibanError> {
     let raw_patterns = if config.preserve_headers {
-        config.patterns_for_language(lang.as_key())
+        config.patterns_for_language(lang.as_str())
     } else {
         Vec::new()
     };
@@ -31,8 +31,7 @@ pub(crate) fn extract_leading_headers(
         return Ok(None);
     }
     let regexes = compile_header_regexes(&raw_patterns)?;
-    let blocks = collect_leading_header_blocks(source, lang);
-    let matched: Vec<String> = blocks
+    let matched: Vec<String> = collect_leading_header_blocks(source, lang)
         .into_iter()
         .filter(|block| {
             block
@@ -40,17 +39,16 @@ pub(crate) fn extract_leading_headers(
                 .any(|line| regexes.iter().any(|re| re.is_match(line.trim())))
         })
         .collect();
-    if matched.is_empty() {
-        return Ok(None);
-    }
-    let mut joined = String::new();
-    for block in &matched {
-        if !joined.is_empty() {
-            let _ = writeln!(joined);
+    Ok((!matched.is_empty()).then(|| {
+        let mut joined = String::new();
+        for block in &matched {
+            if !joined.is_empty() {
+                let _ = writeln!(joined);
+            }
+            let _ = writeln!(joined, "{block}");
         }
-        let _ = writeln!(joined, "{block}");
-    }
-    Ok(Some(joined.trim_end().to_owned()))
+        joined.trim_end().to_owned()
+    }))
 }
 
 fn compile_header_regexes(patterns: &[&str]) -> Result<Vec<Regex>, KibanError> {

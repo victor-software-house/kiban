@@ -12,7 +12,7 @@ mod test_loops;
 
 use globset::GlobSet;
 use kiban_core::{
-    diagnostic::{Diagnostic, TextEdit},
+    diagnostic::Diagnostic,
     error::KibanError,
     pack::RUST_PACKS,
     plan::{Plan, Severity},
@@ -51,7 +51,10 @@ use self::{
     },
 };
 use super::{RuleSwitch, pack_enabled, rule_enabled, switch_for};
-use crate::{checks::parse_rule_config, files::compile_glob_set};
+use crate::{
+    checks::{parse_rule_config, text_edit_for_span},
+    files::compile_glob_set,
+};
 
 const PLACEHOLDER_SUFFIXES: &[&str] = &[
     "Kind", "Type", "Info", "Data", "Item", "Value", "Thing", "Helper", "Util", "Manager", "Misc",
@@ -404,11 +407,7 @@ impl RustRules {
                 message: "string literal escapes double quotes instead of using a raw string"
                     .to_owned(),
                 note: Some(r##"Use a raw string literal such as r#"..."#."##.to_owned()),
-                fix: Some(TextEdit {
-                    byte_start: span.byte_start,
-                    byte_end: span.byte_end,
-                    replacement,
-                }),
+                fix: Some(text_edit_for_span(span, replacement)),
                 related: Vec::new(),
             });
         }

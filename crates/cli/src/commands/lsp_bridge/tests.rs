@@ -22,14 +22,14 @@ use crate::commands::refactor::RefactorCliOutcome;
 
 fn spawn_hint_server(listener: UnixListener) -> JoinHandle<()> {
     thread::spawn(move || {
-        let Ok((stream, _)) = listener.accept() else {
-            return;
-        };
-        let Ok(cloned) = stream.try_clone() else {
+        let Some((mut writer, cloned)) = listener
+            .accept()
+            .ok()
+            .and_then(|(stream, _)| stream.try_clone().ok().map(|cloned| (stream, cloned)))
+        else {
             return;
         };
         let mut reader = BufReader::new(cloned);
-        let mut writer = stream;
         let mut hover_calls = 0usize;
         while let Ok(Some(msg)) = read_framed_json(&mut reader) {
             let method = msg.get("method").and_then(Value::as_str).unwrap_or("");

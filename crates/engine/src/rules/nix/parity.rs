@@ -29,13 +29,10 @@ pub(super) fn check_no_bare_dot_src(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(attrpath) = node.child_by_field_name("attrpath") else {
-        return;
-    };
-    let Some(expr) = node.child_by_field_name("expression") else {
-        return;
-    };
-    if attrpath.utf8_text(source).ok() == Some("src")
+    if let (Some(attrpath), Some(expr)) = (
+        node.child_by_field_name("attrpath"),
+        node.child_by_field_name("expression"),
+    ) && attrpath.utf8_text(source).ok() == Some("src")
         && expr.kind() == "path_expression"
         && expr.utf8_text(source).ok() == Some("./.")
     {
@@ -105,13 +102,10 @@ pub(super) fn check_no_inline_derivation_in_list(
     source: &[u8],
     out: &mut Vec<Diagnostic>,
 ) {
-    if node.parent().is_none_or(|p| p.kind() != "list_expression") {
-        return;
-    }
-    let Some(expr) = node.child_by_field_name("expression") else {
-        return;
-    };
-    if is_derivation_builder_call(expr, source) {
+    if node.parent().is_some_and(|p| p.kind() == "list_expression")
+        && let Some(expr) = node.child_by_field_name("expression")
+        && is_derivation_builder_call(expr, source)
+    {
         push_error_diag(
             path,
             node,
@@ -205,10 +199,9 @@ pub(super) fn check_use_import_toml_json(
 
 fn is_derivation_builder_call(node: Node<'_>, source: &[u8]) -> bool {
     let mut cur = node;
-    while cur.kind() == "apply_expression" {
-        let Some(func) = cur.child_by_field_name("function") else {
-            return false;
-        };
+    while cur.kind() == "apply_expression"
+        && let Some(func) = cur.child_by_field_name("function")
+    {
         if matches!(func.kind(), "select_expression" | "variable_expression")
             && let Ok(text) = func.utf8_text(source)
             && DERIVATION_BUILDERS

@@ -184,10 +184,12 @@ impl LspTaskQueueState {
         if trust_mode == ResolverTrustMode::ResolverBlocked
             && self.config.effective_sources().is_empty()
         {
-            return Vec::new();
+            Vec::new()
+        } else {
+            let loaded = self.load_index(repo_root, plan, pack_source, trust);
+            audit_suppression_sites(&self.config, &loaded.index, sites, trust_mode)
+                .unwrap_or_default()
         }
-        let loaded = self.load_index(repo_root, plan, pack_source, trust);
-        audit_suppression_sites(&self.config, &loaded.index, sites, trust_mode).unwrap_or_default()
     }
 
     fn load_index(
@@ -220,20 +222,17 @@ impl LspTaskQueueState {
     ) {
         if !self.config.has_resolver || trust != TrustLevel::Trusted {
             self.resolver_state = ResolverState::Pending;
-            return;
+        } else if matches!(self.resolver_state, ResolverState::Pending) {
+            let sources = self.config.effective_sources();
+            self.resolver_state = run_task_queue_resolvers(&TaskResolverRequest {
+                repo_root,
+                plan,
+                pack_source,
+                sources: &sources,
+                budget: Phase2Budget::default(),
+            })
+            .map_or(ResolverState::Failed, ResolverState::Loaded);
         }
-        if !matches!(self.resolver_state, ResolverState::Pending) {
-            return;
-        }
-        let sources = self.config.effective_sources();
-        self.resolver_state = run_task_queue_resolvers(&TaskResolverRequest {
-            repo_root,
-            plan,
-            pack_source,
-            sources: &sources,
-            budget: Phase2Budget::default(),
-        })
-        .map_or(ResolverState::Failed, ResolverState::Loaded);
     }
 
     const fn resolver_trust_mode(&self, trust: TrustLevel) -> ResolverTrustMode {

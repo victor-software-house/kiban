@@ -31,6 +31,24 @@ struct ProtectedSlice {
     source: String,
 }
 
+impl ProtectedSlice {
+    const fn new(
+        path: String,
+        lang: Language,
+        symbol_name: String,
+        line: usize,
+        source: String,
+    ) -> Self {
+        Self {
+            path,
+            lang,
+            symbol_name,
+            line,
+            source,
+        }
+    }
+}
+
 struct PreparedSlice<'a> {
     slice: &'a ProtectedSlice,
     virtual_path: String,
@@ -85,52 +103,52 @@ fn evaluate_one_rule(
 ) {
     let idle_severity = rule.on_idle.unwrap_or(default_on_idle);
     let slices = resolve_protected_slices(repo_root, entries, &rule.code);
-    if slices.is_empty() {
+    let candidates: Vec<&FileIndexEntry> = if slices.is_empty() {
+        Vec::new()
+    } else {
+        entries
+            .iter()
+            .filter(|entry| {
+                let in_not_in = rule
+                    .not_in
+                    .iter()
+                    .any(|pat| pattern_matches(pat, &entry.path));
+                let in_allow = rule
+                    .allow
+                    .iter()
+                    .any(|pat| pattern_matches(pat, &entry.path));
+                in_not_in && !in_allow
+            })
+            .collect()
+    };
+    let idle_reason = if slices.is_empty() {
+        Some((
+            format!(
+                "containment rule {:?} code target {:?} matched zero symbols",
+                rule.name, rule.code
+            ),
+            "update the code target or adjust on_idle",
+        ))
+    } else if candidates.is_empty() {
+        Some((
+            format!(
+                "containment rule {:?} not_in globs matched zero files",
+                rule.name
+            ),
+            "check not_in globs or adjust on_idle",
+        ))
+    } else {
+        None
+    };
+    if let Some((message, note)) = idle_reason {
         if idle_severity != Severity::Off {
             diags.push(Diagnostic {
                 rule_id: "arch/containment-idle".to_owned(),
                 severity: idle_severity,
                 path: ".kiban/init.luau".to_owned(),
                 span: line_span(1),
-                message: format!(
-                    "containment rule {:?} code target {:?} matched zero symbols",
-                    rule.name, rule.code
-                ),
-                note: Some("update the code target or adjust on_idle".to_owned()),
-                fix: None,
-                related: Vec::new(),
-            });
-        }
-        return;
-    }
-
-    let candidates: Vec<&FileIndexEntry> = entries
-        .iter()
-        .filter(|entry| {
-            let in_not_in = rule
-                .not_in
-                .iter()
-                .any(|pat| pattern_matches(pat, &entry.path));
-            let in_allow = rule
-                .allow
-                .iter()
-                .any(|pat| pattern_matches(pat, &entry.path));
-            in_not_in && !in_allow
-        })
-        .collect();
-
-    if candidates.is_empty() {
-        if idle_severity != Severity::Off {
-            diags.push(Diagnostic {
-                rule_id: "arch/containment-idle".to_owned(),
-                severity: idle_severity,
-                path: ".kiban/init.luau".to_owned(),
-                span: line_span(1),
-                message: format!(
-                    "containment rule {:?} not_in globs matched zero files",
-                    rule.name
-                ),
-                note: Some("check not_in globs or adjust on_idle".to_owned()),
+                message,
+                note: Some(note.to_owned()),
                 fix: None,
                 related: Vec::new(),
             });
@@ -249,29 +267,30 @@ fn resolve_protected_slices(
                 if matcher.is_match(&sym.name)
                     && let Some(text) = src.get(sym.byte_start..sym.byte_end)
                 {
-                    slices.push(ProtectedSlice {
-                        path: entry.path.clone(),
-                        lang: builtin,
-                        symbol_name: sym.name.clone(),
-                        line: sym.line,
-                        source: text.to_owned(),
-                    });
+                    slices.push(ProtectedSlice::new(
+                        entry.path.clone(),
+                        builtin,
+                        sym.name.clone(),
+                        sym.line,
+                        text.to_owned(),
+                    ));
                 }
             }
         } else {
-            slices.push(ProtectedSlice {
-                path: entry.path.clone(),
-                lang: builtin,
-                symbol_name: "*".to_owned(),
-                line: 1,
-                source: src,
-            });
+            slices.push(ProtectedSlice::new(
+                entry.path.clone(),
+                builtin,
+                "*".to_owned(),
+                1,
+                src,
+            ));
         }
     }
     slices
 }
 
 fn build_duplicate_config(rule: &ContainmentRule) -> DuplicateConfig {
+    let min_similarity = rule.min_similarity;
     DuplicateConfig {
         warn_tokens: 12,
         error_tokens: 12,
@@ -279,9 +298,9 @@ fn build_duplicate_config(rule: &ContainmentRule) -> DuplicateConfig {
         error_lines: 3,
         test_scope: TestScope::IncludeTests,
         max_gap_stmts: if rule.tiers.contains(&2) { 2 } else { 0 },
-        min_gap_similarity: rule.min_similarity,
+        min_gap_similarity: min_similarity,
         tier3_enabled: rule.tiers.contains(&3),
-        tier3_min_sim: rule.min_similarity,
+        tier3_min_sim: min_similarity,
         ..DuplicateConfig::default()
     }
 }
@@ -301,11 +320,16 @@ fn match_slice_against_candidate(
         ];
         let diags = detect_duplicates(&files, dup_cfg, &BTreeMap::new());
         for diag in diags {
-            if diag.path == cand_path {
-                return Some(diag.span.line);
-            }
-            if let Some(rel) = diag.related.iter().find(|loc| loc.path == cand_path) {
-                return Some(rel.span.line);
+            if let Some(line) = (diag.path == cand_path)
+                .then_some(diag.span.line)
+                .or_else(|| {
+                    diag.related
+                        .iter()
+                        .find(|loc| loc.path == cand_path)
+                        .map(|rel| rel.span.line)
+                })
+            {
+                return Some(line);
             }
         }
     }
@@ -314,18 +338,12 @@ fn match_slice_against_candidate(
     if slice.raw_tokens.len() < 12 || cand.raw_tokens.len() < 12 {
         return None;
     }
-
-    if rule.tiers.contains(&1) && contains_subslice(&cand.raw_tokens, &slice.raw_tokens) {
-        return Some(1);
-    }
-
-    if rule.tiers.contains(&2) || rule.tiers.contains(&3) {
-        let sim = token_multiset_jaccard(&slice.norm_tokens, &cand.norm_tokens);
-        if sim >= rule.min_similarity {
-            return Some(1);
-        }
-    }
-    None
+    let matched = (rule.tiers.contains(&1)
+        && contains_subslice(&cand.raw_tokens, &slice.raw_tokens))
+        || ((rule.tiers.contains(&2) || rule.tiers.contains(&3))
+            && token_multiset_jaccard(&slice.norm_tokens, &cand.norm_tokens)
+                >= rule.min_similarity);
+    matched.then_some(1)
 }
 
 fn raw_tokens(src: &str) -> Vec<String> {

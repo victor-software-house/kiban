@@ -236,10 +236,11 @@ pub(super) fn evaluate_musl_allocator(
     opts: &MuslAllocatorOptions,
     out: &mut Vec<Diagnostic>,
 ) -> Result<(), KibanError> {
-    if !opts.required {
-        return Ok(());
-    }
-    let Some(ver_rel) = find_ver_musl_config(repo_root) else {
+    let Some(ver_rel) = opts
+        .required
+        .then(|| find_ver_musl_config(repo_root))
+        .flatten()
+    else {
         return Ok(());
     };
 
@@ -472,10 +473,10 @@ fn iter_manifest_dep_tables(doc: &TomlValue) -> Vec<&toml::Table> {
 }
 
 fn root_workspace_excludes(repo_root: &Path) -> Vec<String> {
-    let Ok(raw) = fs::read_to_string(repo_root.join("Cargo.toml")) else {
-        return Vec::new();
-    };
-    let Ok(doc) = toml::from_str::<TomlValue>(&raw) else {
+    let Some(doc) = fs::read_to_string(repo_root.join("Cargo.toml"))
+        .ok()
+        .and_then(|raw| toml::from_str::<TomlValue>(&raw).ok())
+    else {
         return Vec::new();
     };
     doc.get("workspace")

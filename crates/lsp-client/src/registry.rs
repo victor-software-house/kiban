@@ -13,15 +13,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+use bok::Defaults;
 use kiban_core::trust::TrustLevel;
 use serde::Deserialize;
 
-use crate::{
-    assets::BUILTIN_SERVERS_TOML,
-    config::{
-        DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STARTUP_TIMEOUT_MS, LspBridgeConfig, ServerOverlay,
-        ServerSpec,
-    },
+use crate::config::{
+    DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STARTUP_TIMEOUT_MS, LspBridgeConfig, ServerOverlay,
+    ServerSpec,
 };
 
 /// Resolved executable location and how it was discovered.
@@ -44,6 +42,45 @@ pub enum BinaryOrigin {
     SystemPath,
 }
 
+/// Compile-time validated built-in server entry loaded from
+/// `builtin_servers.toml`.
+#[derive(Debug, Clone)]
+struct BuiltinServerDefaults {
+    languages: Vec<String>,
+    cmd: String,
+    args: Vec<String>,
+    root_markers: Vec<String>,
+}
+
+impl From<BuiltinServerDefaults> for ServerOverlay {
+    fn from(
+        BuiltinServerDefaults {
+            languages,
+            cmd,
+            args,
+            root_markers,
+        }: BuiltinServerDefaults,
+    ) -> Self {
+        Self {
+            languages: Some(languages),
+            cmd: Some(cmd),
+            args: Some(args),
+            root_markers: Some(root_markers),
+            ..Self::default()
+        }
+    }
+}
+
+/// Compile-time validated built-in server registry loaded from
+/// `builtin_servers.toml`.
+#[derive(Debug, Clone, Defaults)]
+#[bok(defaults(file = "src/builtin_servers.toml"))]
+struct BuiltinRegistryDefaults {
+    languages: BTreeMap<String, Vec<String>>,
+    #[bok(inline)]
+    servers: BTreeMap<String, BuiltinServerDefaults>,
+}
+
 /// TOML file loaded from `builtin_servers.toml` or a user `registry_file`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -56,7 +93,16 @@ pub struct RegistryFile {
 
 fn builtin_registry() -> &'static RegistryFile {
     static CACHE: OnceLock<RegistryFile> = OnceLock::new();
-    CACHE.get_or_init(|| toml::from_str::<RegistryFile>(BUILTIN_SERVERS_TOML).unwrap_or_default())
+    CACHE.get_or_init(|| {
+        let BuiltinRegistryDefaults { languages, servers } = BuiltinRegistryDefaults::default();
+        RegistryFile {
+            languages,
+            servers: servers
+                .into_iter()
+                .map(|(id, entry)| (id, ServerOverlay::from(entry)))
+                .collect(),
+        }
+    })
 }
 
 /// Returns the built-in server specifications parsed from
@@ -125,25 +171,24 @@ pub fn resolve_language_server_ids(
                 resolved.push(def.clone());
             }
         }
-        return resolved;
-    }
-
-    for entry in entries {
-        match entry.as_str() {
-            s if s.starts_with('!') => {}
-            "..." => {
-                for def in defaults {
-                    if !disabled.contains(def.as_str())
-                        && !explicit_named.contains(def.as_str())
-                        && seen.insert(def.clone())
-                    {
-                        resolved.push(def.clone());
+    } else {
+        for entry in entries {
+            match entry.as_str() {
+                s if s.starts_with('!') => {}
+                "..." => {
+                    for def in defaults {
+                        if !disabled.contains(def.as_str())
+                            && !explicit_named.contains(def.as_str())
+                            && seen.insert(def.clone())
+                        {
+                            resolved.push(def.clone());
+                        }
                     }
                 }
-            }
-            id => {
-                if !disabled.contains(id) && seen.insert(id.to_owned()) {
-                    resolved.push(id.to_owned());
+                id => {
+                    if !disabled.contains(id) && seen.insert(id.to_owned()) {
+                        resolved.push(id.to_owned());
+                    }
                 }
             }
         }
@@ -246,23 +291,21 @@ pub fn discover_server_binary_with_trust(
         );
     }
 
-    if let Some(local) = lookup_toolchain_or_local(spec, repo_root, trust_level)
-        && is_executable_file(&local)
-        && probe_binary(&local, timeout)
-    {
-        return Some(ResolvedBinary {
-            path: local,
-            source: BinaryOrigin::ToolchainOrLocal,
-        });
-    }
-
-    let path_env = env::var_os("PATH")?;
-    env::split_paths(&path_env)
-        .map(|dir| dir.join(&spec.cmd))
-        .find(|candidate| is_executable_file(candidate) && probe_binary(candidate, timeout))
+    lookup_toolchain_or_local(spec, repo_root, trust_level)
+        .filter(|local| is_executable_file(local) && probe_binary(local, timeout))
         .map(|path| ResolvedBinary {
             path,
-            source: BinaryOrigin::SystemPath,
+            source: BinaryOrigin::ToolchainOrLocal,
+        })
+        .or_else(|| {
+            let path_env = env::var_os("PATH")?;
+            env::split_paths(&path_env)
+                .map(|dir| dir.join(&spec.cmd))
+                .find(|candidate| is_executable_file(candidate) && probe_binary(candidate, timeout))
+                .map(|path| ResolvedBinary {
+                    path,
+                    source: BinaryOrigin::SystemPath,
+                })
         })
 }
 

@@ -47,14 +47,13 @@ pub(super) fn load_optional_plan(
 }
 
 pub(super) fn run_commit_msg_cmd(args: CommitMsgArgs) -> Result<CliOutput> {
-    let source = if args.stdin {
-        CommitMsgSource::Stdin
-    } else if let Some(rev) = args.rev {
-        CommitMsgSource::Rev(rev)
-    } else if let Some(file) = args.file {
-        CommitMsgSource::File(file)
-    } else {
-        return Err(usage_error("provide a message file, --stdin, or --rev"));
+    let source = match (args.stdin, args.rev, args.file) {
+        (true, _, _) => CommitMsgSource::Stdin,
+        (false, Some(rev), _) => CommitMsgSource::Rev(rev),
+        (false, None, Some(file)) => CommitMsgSource::File(file),
+        (false, None, None) => {
+            return Err(usage_error("provide a message file, --stdin, or --rev"));
+        }
     };
 
     let repo_root = resolve_root(args.dir)?;

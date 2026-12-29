@@ -213,7 +213,7 @@ impl LspConnection {
         let root_uri = path_to_file_uri(repo_root);
         let preferred: Vec<&str> = spec.offset_encoding.map_or_else(
             || vec!["utf-8", "utf-16", "utf-32"],
-            |enc| vec![enc.as_wire(), "utf-16"],
+            |enc| vec![enc.as_str(), "utf-16"],
         );
         let params = json!({
             "processId": process::id(),
@@ -244,7 +244,7 @@ impl LspConnection {
             .get("capabilities")
             .and_then(|c| c.get("positionEncoding"))
             .and_then(Value::as_str)
-            && let Some(parsed) = OffsetEncoding::parse(enc_str)
+            && let Some(parsed) = OffsetEncoding::parse_str(enc_str)
         {
             self.encoding = parsed;
         } else if let Some(configured) = spec.offset_encoding {
@@ -565,11 +565,10 @@ pub fn file_uri_to_rel_path(uri: &str, repo_root: &Path) -> String {
     let canon_root = repo_root
         .canonicalize()
         .unwrap_or_else(|_| repo_root.to_path_buf());
-    if let Ok(rel) = path.strip_prefix(&canon_root) {
-        return rel.to_string_lossy().into_owned();
-    }
-    if let Ok(rel) = path.strip_prefix(repo_root) {
-        return rel.to_string_lossy().into_owned();
-    }
-    decoded
+    let relative = path
+        .strip_prefix(&canon_root)
+        .or_else(|_| path.strip_prefix(repo_root))
+        .ok()
+        .map(|rel| rel.to_string_lossy().into_owned());
+    relative.unwrap_or(decoded)
 }

@@ -169,13 +169,12 @@ fn is_inline_adhoc_sign_arg(arg: &str) -> bool {
 }
 
 fn check_inline_mise_env(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    let Some(name_node) = node.child_by_field_name("name") else {
-        return;
-    };
-    if name_node.kind() != "variable_name" {
-        return;
-    }
-    if name_node.utf8_text(source).ok() == Some("MISE_ENV") {
+    if node
+        .child_by_field_name("name")
+        .filter(|name_node| name_node.kind() == "variable_name")
+        .and_then(|name_node| name_node.utf8_text(source).ok())
+        == Some("MISE_ENV")
+    {
         out.push(Diagnostic {
             rule_id: "shell/mise-task-no-inline-mise-env".to_owned(),
             path: path.to_owned(),
@@ -198,15 +197,12 @@ fn check_usage_expansion(path: &str, node: Node<'_>, source: &[u8], out: &mut Ve
     }
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        if child.kind() == "variable_name" && child.utf8_text(source).is_ok_and(is_positional_index)
-        {
-            push_usage_diag(path, node, out);
-            return;
-        }
-        if node.kind() == "simple_expansion"
+        let is_positional = child.kind() == "variable_name"
+            && child.utf8_text(source).is_ok_and(is_positional_index);
+        let is_arg_count = node.kind() == "simple_expansion"
             && child.kind() == "special_variable_name"
-            && child.utf8_text(source).ok() == Some("#")
-        {
+            && child.utf8_text(source).ok() == Some("#");
+        if is_positional || is_arg_count {
             push_usage_diag(path, node, out);
             return;
         }
@@ -229,13 +225,9 @@ fn check_usage_command(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<
 }
 
 fn check_usage_string(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    let Ok(text) = node.utf8_text(source) else {
-        return;
-    };
-    if !contains_usage_dollar_zero(text) {
-        return;
-    }
-    if string_has_zero_expansion(node, source) {
+    if node.utf8_text(source).is_ok_and(contains_usage_dollar_zero)
+        && string_has_zero_expansion(node, source)
+    {
         push_usage_diag(path, node, out);
     }
 }

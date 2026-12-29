@@ -585,13 +585,13 @@ impl IgnoreStack {
             byte_end: 0,
         };
         for root_entry in &self.root_entries {
-            sites.push(SuppressionSite {
-                origin: SuppressionOrigin::RootIgnore,
-                path: root_config_path.to_owned(),
-                span: root_span,
-                targets: root_entry.entry.paths.clone(),
-                task: root_entry.entry.task.clone(),
-            });
+            sites.push(SuppressionSite::new(
+                SuppressionOrigin::RootIgnore,
+                root_config_path.to_owned(),
+                root_span,
+                root_entry.entry.paths.clone(),
+                root_entry.entry.task.clone(),
+            ));
         }
         if self.config.nested_enabled {
             for folder in self.cache.folder_paths() {
@@ -659,25 +659,24 @@ impl IgnoreStack {
             }
         }
 
-        if !self.config.nested_enabled {
-            return ignored;
-        }
-
-        let mut ancestors = ancestor_folders(dir_rel);
-        let _ = ancestors.pop();
-        for ancestor in ancestors {
-            if !self.depth_allowed(&ancestor) {
-                break;
-            }
-            let Some(Some(frame)) = self.cache.get_by_folder(&ancestor).map(|c| &c.frame) else {
-                continue;
-            };
-            let Some(local_dir) = local_path_in_folder(dir_rel, &ancestor) else {
-                continue;
-            };
-            for compiled_rule in &frame.rules {
-                if compiled_rule.dir_matcher.is_match(local_dir) {
-                    ignored = !compiled_rule.rule.negated;
+        if self.config.nested_enabled {
+            let mut ancestors = ancestor_folders(dir_rel);
+            let _ = ancestors.pop();
+            for ancestor in ancestors {
+                if !self.depth_allowed(&ancestor) {
+                    break;
+                }
+                let Some(Some(frame)) = self.cache.get_by_folder(&ancestor).map(|c| &c.frame)
+                else {
+                    continue;
+                };
+                let Some(local_dir) = local_path_in_folder(dir_rel, &ancestor) else {
+                    continue;
+                };
+                for compiled_rule in &frame.rules {
+                    if compiled_rule.dir_matcher.is_match(local_dir) {
+                        ignored = !compiled_rule.rule.negated;
+                    }
                 }
             }
         }
@@ -689,17 +688,20 @@ impl IgnoreStack {
         repo_root: &Path,
         folder: &str,
     ) -> Result<Option<Vec<u8>>, KibanError> {
-        if let Some(override_val) = self.live_overrides.get(folder) {
-            return Ok(override_val.as_ref().map(|s| s.as_bytes().to_vec()));
-        }
-        let rel = nested_file_rel_path(folder, &self.config.nested_filename);
-        let full = repo_root.join(&rel);
-        if !full.is_file() {
-            return Ok(None);
-        }
-        fs::read(&full)
-            .map(Some)
-            .map_err(|err| KibanError::io(&full, err))
+        self.live_overrides.get(folder).map_or_else(
+            || {
+                let rel = nested_file_rel_path(folder, &self.config.nested_filename);
+                let full = repo_root.join(&rel);
+                if full.is_file() {
+                    fs::read(&full)
+                        .map(Some)
+                        .map_err(|err| KibanError::io(&full, err))
+                } else {
+                    Ok(None)
+                }
+            },
+            |override_val| Ok(override_val.as_ref().map(|s| s.as_bytes().to_vec())),
+        )
     }
 
     fn depth_allowed(&self, folder: &str) -> bool {

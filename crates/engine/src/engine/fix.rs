@@ -177,15 +177,16 @@ fn apply_file_edits(
         return Ok(FileFixOutcome::SkippedOutsideRepo);
     };
     let original = fs::read(&resolved).map_err(|err| KibanError::io(path, err))?;
-    let Some((updated, count)) = String::from_utf8(original)
+    match String::from_utf8(original)
         .ok()
         .and_then(|text| apply_text_edits_counted(&text, edits))
-    else {
-        return Ok(FileFixOutcome::Applied(0));
-    };
-
-    write_atomic(&resolved, updated.as_bytes())?;
-    Ok(FileFixOutcome::Applied(count))
+    {
+        Some((updated, count)) => {
+            write_atomic(&resolved, updated.as_bytes())?;
+            Ok(FileFixOutcome::Applied(count))
+        }
+        None => Ok(FileFixOutcome::Applied(0)),
+    }
 }
 
 /// Applies non-overlapping [`TextEdit`] replacements to `source` in memory.
@@ -342,10 +343,7 @@ fn apply_text_edits_counted(source: &str, edits: &[&TextEdit]) -> Option<(String
     }
 
     let updated_str = String::from_utf8(updated).ok()?;
-    if updated_str == source {
-        return None;
-    }
-    Some((updated_str, selected.len()))
+    (updated_str != source).then_some((updated_str, selected.len()))
 }
 
 fn resolve_confined_target(
