@@ -1,0 +1,4 @@
+---
+source: crates/cli/tests/it/rust_bok_parity.rs
+---
+rust/no-manual-with-setter-ladder.prefix: must be a non-empty method prefix

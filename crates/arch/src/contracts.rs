@@ -467,6 +467,8 @@ fn evaluate_coupling_and_sdp(
                 note: Some("split shared responsibilities or adjust max_fan_in".to_owned()),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
         let effective_fan_out = config
@@ -488,6 +490,8 @@ fn evaluate_coupling_and_sdp(
                 ),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
     }
@@ -570,6 +574,8 @@ fn evaluate_disjoint_packages(graph: &ModuleGraph, diags: &mut Vec<Diagnostic>) 
                 ),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
     }
@@ -718,6 +724,8 @@ fn emit_stale_waivers(
                 note: Some("remove the stale waiver or adjust on_stale_waiver".to_owned()),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
     }
@@ -780,5 +788,7 @@ fn edge_diag(
             span: line_span(1),
             message: format!("imported via {:?}", edge.raw_specifier),
         }],
+        rich_message: None,
+        rich_note: None,
     }
 }

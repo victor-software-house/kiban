@@ -18,7 +18,14 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 anyhow.workspace = true
 blake3.workspace = true
 clap.workspace = true
-ctl-core.workspace = true
+ctl-core = { workspace = true, features = [
+  "app",
+  "completion",
+  "describe",
+  "mcp",
+  "skill",
+  "usage",
+] }
 kiban-arch.workspace = true
 kiban-core = { workspace = true, features = ["yaml"] }
 kiban-duplicates.workspace = true

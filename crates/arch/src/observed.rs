@@ -68,6 +68,8 @@ pub fn diff_observed_boundaries(
                         span: line_span(1),
                         message: format!("new target via {:?}", edge.raw_specifier),
                     }],
+                    rich_message: None,
+                    rich_note: None,
                 });
             }
         }
@@ -90,6 +92,8 @@ pub fn diff_observed_boundaries(
                         span: line_span(1),
                         message: format!("target owner {}", dst.owner),
                     }],
+                    rich_message: None,
+                    rich_note: None,
                 });
             }
         }
@@ -156,6 +160,8 @@ pub fn scan_unified_diff_regressions(
                     note: Some("resolve the underlying rule or justify in review".to_owned()),
                     fix: None,
                     related: Vec::new(),
+                    rich_message: None,
+                    rich_note: None,
                 });
             }
 
@@ -173,6 +179,8 @@ pub fn scan_unified_diff_regressions(
                     note: Some("keep tests active instead of skipping them".to_owned()),
                     fix: None,
                     related: Vec::new(),
+                    rich_message: None,
+                    rich_note: None,
                 });
             }
 
@@ -189,6 +197,8 @@ pub fn scan_unified_diff_regressions(
                     note: Some("verify intentional severity downgrade".to_owned()),
                     fix: None,
                     related: Vec::new(),
+                    rich_message: None,
+                    rich_note: None,
                 });
             }
         } else {

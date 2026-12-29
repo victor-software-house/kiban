@@ -14,7 +14,7 @@ use crate::files::compile_glob_set;
 fn bucketed_dispatch_and_dir_cache_match_oracle() {
     let src = r#"fn main() { let _ = "a"; let _ = "b"; }"#;
     let mut parser = Parser::new();
-    let grammar = Language::Rust.grammar();
+    let grammar = Language::Rust.try_grammar().expect("rust grammar");
     parser.set_language(&grammar).expect("rust grammar");
     let tree = parser.parse(src, None).expect("parse rust");
     let file_node_ids = collect_tree_node_ids(&tree);
@@ -60,9 +60,8 @@ fn bucketed_dispatch_and_dir_cache_match_oracle() {
 fn sanity_breaker_halts_runaway_hits_on_syntax_error_file() {
     let broken = "fn broken( { let x = ;;;";
     let mut parser = Parser::new();
-    parser
-        .set_language(&Language::Rust.grammar())
-        .expect("rust grammar");
+    let grammar = Language::Rust.try_grammar().expect("rust grammar");
+    parser.set_language(&grammar).expect("rust grammar");
     let tree = parser.parse(broken, None).expect("parse broken");
     assert!(
         tree.root_node().has_error(),
@@ -86,6 +85,8 @@ fn sanity_breaker_halts_runaway_hits_on_syntax_error_file() {
             note: None,
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         })
         .collect();
 

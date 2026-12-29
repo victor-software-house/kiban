@@ -8,3 +8,5 @@
 # single crate.
 set -euo pipefail
 cargo check --locked --workspace --all-targets --no-default-features
+cargo check --locked -p kiban-engine --all-targets --no-default-features --features rust
+cargo check --locked -p kiban-engine --all-targets --no-default-features --features rust-bok

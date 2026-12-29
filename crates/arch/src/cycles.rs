@@ -316,6 +316,8 @@ pub fn cycle_diagnostics(reports: &[CycleReport], severity: Severity) -> Vec<Dia
             note: Some(format!("minimum-cut breaker edge(s): {breakers_text}")),
             fix: None,
             related,
+            rich_message: None,
+            rich_note: None,
         });
     }
     diags
@@ -372,21 +374,19 @@ fn collect_prod_test_feature_diags(
                     continue;
                 };
                 if test_globs.is_match(feat_str) {
-                    diags.push(Diagnostic {
-                        rule_id: "arch/cargo-test-feature".to_owned(),
-                        severity,
-                        path: rel_path.to_owned(),
-                        span: line_span(1),
-                        message: format!(
-                            "prod crate {pkg_name:?} enables test feature {feat_str:?} on {dep_name:?}"
-                        ),
-                        note: Some(
-                            "move this feature to [dev-dependencies] or adjust test_feature_patterns"
-                                .to_owned(),
-                        ),
-                        fix: None,
-                        related: Vec::new(),
-                    });
+                    diags.push(Diagnostic { rule_id: "arch/cargo-test-feature".to_owned(),
+                    severity,
+                    path: rel_path.to_owned(),
+                    span: line_span(1),
+                    message: format!(
+                        "prod crate {pkg_name:?} enables test feature {feat_str:?} on {dep_name:?}"
+                    ),
+                    note: Some(
+                        "move this feature to [dev-dependencies] or adjust test_feature_patterns"
+                            .to_owned(),
+                    ),
+                    fix: None,
+                    related: Vec::new(), rich_message: None, rich_note: None });
                 }
             }
         }
@@ -489,6 +489,8 @@ fn collect_feature_cycle_diags(
             note: Some("break the feature activation loop across crates".to_owned()),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }

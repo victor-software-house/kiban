@@ -145,6 +145,8 @@ pub fn organize_imports_diagnostic(
         note,
         fix: Some(outcome.fix.clone()),
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }
 

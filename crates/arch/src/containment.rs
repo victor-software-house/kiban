@@ -153,6 +153,8 @@ fn evaluate_one_rule(
                 note: Some(note.to_owned()),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
         return;
@@ -192,6 +194,8 @@ fn evaluate_one_rule(
                         span: line_span(slice.line.max(1)),
                         message: format!("protected source {}", slice.symbol_name),
                     }],
+                    rich_message: None,
+                    rich_note: None,
                 });
             }
         }

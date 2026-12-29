@@ -24,7 +24,7 @@ pub const FIXED_ROOT_CONFIGS: &[&str] = &[
 /// Supported Tier 3 external tool adapters invoked with hashed `--config`
 /// files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
+#[bok(rename_all = "lowercase")]
 pub enum AdapterId {
     /// Spelling checker (`typos`).
     Typos,

@@ -1,4 +1,8 @@
-//! Diagnostic spans, text edits, and output formatters.
+//! Diagnostic spans, text edits, semantic documents, and output formatters.
+
+mod rich_text;
+#[cfg(test)]
+mod tests;
 
 use std::{
     collections::BTreeSet,
@@ -7,8 +11,10 @@ use std::{
 };
 
 use bok::{Builder, EnumStr};
+use ctl_core::document::{Document, ListEntry, Text, doc, text};
 use serde::{Deserialize, Serialize};
 
+pub use self::rich_text::{RichText, TextRole, TextSpan};
 use crate::{VERSION, error::KibanError, plan::Severity};
 
 /// One 1-indexed source range with exact UTF-8 byte offsets.
@@ -37,6 +43,24 @@ pub struct TextEdit {
     pub byte_end: usize,
     /// Replacement UTF-8 text.
     pub replacement: String,
+}
+
+impl TextEdit {
+    /// Builds a replacement edit for an explicit byte range.
+    #[must_use]
+    pub fn new(byte_start: usize, byte_end: usize, replacement: impl Into<String>) -> Self {
+        Self {
+            byte_start,
+            byte_end,
+            replacement: replacement.into(),
+        }
+    }
+
+    /// Builds a replacement edit covering the byte range of `span`.
+    #[must_use]
+    pub fn for_span(span: Span, replacement: impl Into<String>) -> Self {
+        Self::new(span.byte_start, span.byte_end, replacement)
+    }
 }
 
 /// Secondary source location linked from a [`Diagnostic`] (for example a
@@ -73,6 +97,152 @@ pub struct Diagnostic {
     #[bok(default)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<RelatedLocation>,
+    /// Optional structured semantic spans for [`Self::message`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rich_message: Option<RichText>,
+    /// Optional structured semantic spans for [`Self::note`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rich_note: Option<RichText>,
+}
+
+impl Diagnostic {
+    /// Returns [`Self::message`] as semantic [`Text`], preserving inline
+    /// roles when [`Self::rich_message`] is set.
+    #[must_use]
+    pub fn message_text(&self) -> Text {
+        self.rich_message
+            .as_ref()
+            .map_or_else(|| Text::plain(&self.message), |rich| rich.as_text().clone())
+    }
+
+    /// Returns [`Self::note`] as semantic [`Text`] when present, preserving
+    /// inline roles when [`Self::rich_note`] is set.
+    #[must_use]
+    pub fn note_text(&self) -> Option<Text> {
+        self.rich_note
+            .as_ref()
+            .map(|rich| rich.as_text().clone())
+            .or_else(|| self.note.as_deref().map(Text::plain))
+    }
+
+    /// Sets [`Self::rich_message`] and synchronizes plain [`Self::message`].
+    #[must_use]
+    pub fn with_rich_message(mut self, text: impl Into<Text>) -> Self {
+        let rich = RichText::new(text.into());
+        self.message = rich.plain_text();
+        self.rich_message = Some(rich);
+        self
+    }
+
+    /// Sets [`Self::rich_note`] and synchronizes plain [`Self::note`].
+    #[must_use]
+    pub fn with_rich_note(mut self, text: impl Into<Text>) -> Self {
+        let rich = RichText::new(text.into());
+        self.note = Some(rich.plain_text());
+        self.rich_note = Some(rich);
+        self
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ActiveSeverity {
+    Error,
+    Warn,
+}
+
+impl ActiveSeverity {
+    const fn from_severity(severity: Severity) -> Option<Self> {
+        match severity {
+            Severity::Error => Some(Self::Error),
+            Severity::Warn => Some(Self::Warn),
+            Severity::Off => None,
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warning",
+        }
+    }
+}
+
+fn active_diagnostics(diagnostics: &[Diagnostic]) -> Vec<(ActiveSeverity, &Diagnostic)> {
+    diagnostics
+        .iter()
+        .filter_map(|diag| {
+            ActiveSeverity::from_severity(diag.severity).map(|severity| (severity, diag))
+        })
+        .collect()
+}
+
+/// Projects `diagnostics` into a semantic [`Document`] suitable for terminal
+/// output (ANSI-styled on TTYs or `--color always`, plain unwrapped lines when
+/// piped).
+#[must_use]
+pub fn diagnostics_to_terminal_document(diagnostics: &[Diagnostic]) -> Document {
+    let active = active_diagnostics(diagnostics);
+    doc! {
+        @if !active.is_empty() {
+            p {
+                @for (idx, (severity, diag)) in active.iter().enumerate() {
+                    @if idx > 0 { br }
+                    muted { #(diag.path) ":" #(diag.span.line) ":" #(diag.span.column) }
+                    ": "
+                    @match severity {
+                        ActiveSeverity::Error => { error(severity.label()) }
+                        ActiveSeverity::Warn => { warning(severity.label()) }
+                    }
+                    " [" id(&diag.rule_id) "]: " (diag.message_text())
+                }
+            }
+        }
+    }
+}
+
+/// Projects `diagnostics` into a semantic [`Document`] suitable for GFM
+/// Markdown rendering via [`Document::to_markdown`].
+#[must_use]
+pub fn diagnostics_to_markdown_document(diagnostics: &[Diagnostic]) -> Document {
+    let active = active_diagnostics(diagnostics);
+    doc! {
+        @if !active.is_empty() {
+            ul {
+                @for (severity, diag) in active {
+                    (diagnostic_markdown_entry(severity, diag))
+                }
+            }
+        }
+    }
+}
+
+fn diagnostic_markdown_entry(severity: ActiveSeverity, diag: &Diagnostic) -> ListEntry {
+    let head = text! {
+        strong(severity.label())
+        " [" code(&diag.rule_id) "] "
+        code { #(diag.path) ":" #(diag.span.line) ":" #(diag.span.column) }
+        ": "
+        (diag.message_text())
+    };
+    let note = diag.note_text();
+    let has_details = note.is_some() || !diag.related.is_empty();
+    let details = doc! {
+        @if has_details {
+            ul {
+                @if let Some(note) = note {
+                    li { strong("note") ": " (note) }
+                }
+                @for rel in &diag.related {
+                    li {
+                        code { #(rel.path) ":" #(rel.span.line) ":" #(rel.span.column) }
+                        ": "
+                        (rel.message.as_str())
+                    }
+                }
+            }
+        }
+    };
+    ListEntry::new(head).nested(details)
 }
 
 /// Sorts diagnostics stably by path, start line, start column, and rule ID.
@@ -88,7 +258,7 @@ pub fn sort_diagnostics(diagnostics: &mut [Diagnostic]) {
 
 /// Output format for `kiban check`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, EnumStr)]
-#[bok(rename_all = "lowercase", copy)]
+#[bok(rename_all = "lowercase")]
 pub enum OutputFormat {
     /// Plain `path:line:col: severity [rule]: message` lines.
     #[default]
@@ -99,13 +269,16 @@ pub enum OutputFormat {
     Json,
     /// Static Analysis Results Interchange Format (SARIF) 2.1.0 JSON.
     Sarif,
+    /// GitHub Flavored Markdown with semantic inline roles and notes.
+    Markdown,
 }
 
 impl OutputFormat {
     /// Accepted Luau string literals for `OutputFormat`.
     pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
-    /// Parses a format flag (`terminal`, `github`, `json`, or `sarif`).
+    /// Parses a format flag (`terminal`, `github`, `json`, `sarif`, or
+    /// `markdown`).
     ///
     /// # Errors
     ///
@@ -116,13 +289,14 @@ impl OutputFormat {
             KibanError::invalid_setting(
                 "format",
                 raw,
-                r#""terminal", "github", "json", or "sarif""#,
+                r#""terminal", "github", "json", "sarif", or "markdown""#,
             )
         })
     }
 }
 
-/// Writes diagnostics in terminal, GitHub Actions, or JSON format.
+/// Writes diagnostics in terminal, GitHub Actions, JSON, SARIF, or Markdown
+/// format.
 ///
 /// # Errors
 ///
@@ -178,6 +352,10 @@ pub fn write_diagnostics(
             let rendered =
                 render_sarif(diagnostics).map_err(|err| Error::other(err.to_string()))?;
             writeln!(out, "{rendered}")
+        }
+        OutputFormat::Markdown => {
+            let rendered = diagnostics_to_markdown_document(diagnostics).to_markdown();
+            out.write_all(rendered.as_bytes())
         }
     }
 }

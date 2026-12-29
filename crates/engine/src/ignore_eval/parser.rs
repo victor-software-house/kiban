@@ -305,5 +305,7 @@ fn tag_diagnostic(
         note: Some(note.to_owned()),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }

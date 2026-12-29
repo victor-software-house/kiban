@@ -474,5 +474,7 @@ fn breaker_notice(path: &str, message: String) -> Diagnostic {
         ),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }

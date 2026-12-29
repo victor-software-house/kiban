@@ -305,6 +305,8 @@ fn build_callback_context(
                 note,
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
             Ok(())
         })

@@ -7,7 +7,7 @@ expression: api_out
 export type Severity = "error" | "warn" | "warning" | "off"
 export type AuditLevel = "ignore" | "warn" | "warning" | "error"
 export type TargetOs = "macos" | "linux"
-export type OutputFormat = "terminal" | "github" | "json" | "sarif"
+export type OutputFormat = "terminal" | "github" | "json" | "sarif" | "markdown"
 export type CompilerJsonFormat = "cargo" | "tsc" | "go" | "custom"
 export type ReexportPolicy = "never" | "public_only" | "always"
 export type VisibilityPromotion = "minimal" | "none"

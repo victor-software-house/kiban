@@ -1,0 +1,39 @@
+# Default limits, names, and lists for native `@std/rust` `bok` rules.
+# Override any field per rule in `.kiban/init.luau` with `configure`.
+
+[duplicate_serde_bok]
+exempt_derives = ["JsonSchema", "schemars"]
+enum_serde_keys = ["rename_all", "rename", "alias", "try_from", "into"]
+variant_serde_keys = ["rename", "alias"]
+
+[bok_passthrough_method]
+forwarded_methods = ["as_str", "parse_str"]
+exempt_methods = []
+
+[repeated_bok_default]
+min_fields = 4
+
+[manual_enum_str_match]
+min_variants = 3
+as_str_methods = ["as_str", "as_wire", "as_key", "as_name", "to_str", "wire_name"]
+parse_methods = [
+  "parse",
+  "parse_str",
+  "from_str",
+  "from_wire",
+  "from_key",
+  "from_name",
+  "try_from_str"
+]
+
+[manual_with_setter_ladder]
+min_methods = 3
+prefix = "with_"
+
+[static_toml_lazylock]
+embed_parse_fns = [
+  "toml::from_str",
+  "serde_yaml::from_str",
+  "serde_saphyr::from_str",
+  "saphyr::from_str",
+]

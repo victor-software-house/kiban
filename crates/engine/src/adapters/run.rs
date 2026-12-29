@@ -141,6 +141,8 @@ fn format_mismatch_diag(
             replacement: formatted,
         }),
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }]
 }
 

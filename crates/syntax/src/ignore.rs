@@ -226,6 +226,8 @@ impl CollectorState<'_> {
                 note: Some("Write `kiban-ignore: <rule-id>` for each suppressed rule.".to_owned()),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             }),
             ParsedDirective::BareStructured => self.out.errors.push(Diagnostic {
                 rule_id: NO_BARE_IGNORE_RULE.to_owned(),
@@ -239,6 +241,8 @@ impl CollectorState<'_> {
                 )),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             }),
             ParsedDirective::LegacyIds(rule_ids) => {
                 let inline = line_has_code_before(self.source, node.start_byte());
@@ -436,6 +440,8 @@ pub fn apply_suppressions_with_config(
                         None
                     },
                     related: Vec::new(),
+                    rich_message: None,
+                    rich_note: None,
                 });
             }
         }
@@ -483,6 +489,8 @@ fn maybe_push_missing_reason(
         note: Some("Add `-- <reason>` explaining why this rule is disabled here.".to_owned()),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     });
 }
 

@@ -68,6 +68,8 @@ fn push_serde_diag(path: &str, attr_node: Node<'_>, out: &mut Vec<Diagnostic>) {
         note: Some("Use an externally tagged enum or a nested struct instead.".to_owned()),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     });
 }
 

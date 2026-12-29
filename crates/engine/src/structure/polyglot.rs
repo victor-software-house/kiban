@@ -299,5 +299,7 @@ fn polyglot_diag(path: &str, severity: Severity, message: String) -> Diagnostic 
         note: Some(r#"Split cohesive modules or adjust configure "code/structure"."#.to_owned()),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }

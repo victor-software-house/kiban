@@ -50,6 +50,8 @@ impl LuauRules {
                 note: Some("Declare an alias in .luaurc and require('@alias/...').".to_owned()),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
     }

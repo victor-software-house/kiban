@@ -59,6 +59,7 @@ fn cli_rejects_invalid_arguments_with_usage_exit_code(#[case] args: &[&str]) {
 
 #[rstest]
 #[case::terminal("terminal")]
+#[case::markdown("markdown")]
 #[case::github("github")]
 #[case::ai("ai")]
 #[case::sarif("sarif")]
@@ -91,6 +92,16 @@ fn cli_check_renders_all_output_formats(#[case] format: &str) {
                     .as_array()
                     .is_some_and(|arr| !arr.is_empty()),
                 "SARIF output must carry results"
+            );
+        }
+        "markdown" => {
+            assert!(
+                !stdout.contains('\x1b')
+                    && stdout
+                        .lines()
+                        .any(|line| line.starts_with("- **error** [`rust/")
+                            || line.starts_with("- **warning** [`rust/")),
+                "expected GFM Markdown diagnostic bullet without ANSI, got: {stdout}"
             );
         }
         "github" => assert!(

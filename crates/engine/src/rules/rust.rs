@@ -1,3 +1,5 @@
+#[cfg(feature = "rust-bok")]
+pub mod bok;
 mod cargo_comments;
 mod control_flow;
 mod declarative_tests;
@@ -26,6 +28,8 @@ use kiban_syntax::{
 };
 use serde::Deserialize;
 
+#[cfg(feature = "rust-bok")]
+use self::bok::BokRules;
 pub(super) use self::cargo_comments::CargoCommentRules;
 pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
 use self::{
@@ -51,6 +55,8 @@ use self::{
     },
 };
 use super::{RuleSwitch, pack_enabled, rule_enabled, switch_for};
+#[cfg(feature = "rust-bok")]
+use crate::rules::context::RuleContext;
 use crate::{
     checks::{parse_rule_config, text_edit_for_span},
     files::compile_glob_set,
@@ -104,6 +110,8 @@ pub(super) struct RustRules {
     no_stuttering_call: RuleSwitch,
     no_test_case_loop: Option<GlobSet>,
     no_tuple_clone_fanout: RuleSwitch,
+    #[cfg(feature = "rust-bok")]
+    bok: BokRules,
     hygiene: HygieneRules,
     ladders: LadderRules,
     projection: ProjectionRules,
@@ -146,6 +154,8 @@ impl RustRules {
         let no_raw_manifest_dir_in_tests =
             compile_fixture_support_rule(plan, "rust/no-raw-manifest-dir-in-tests")?;
         let no_test_case_loop = compile_fixture_support_rule(plan, "rust/no-test-case-loop")?;
+        #[cfg(feature = "rust-bok")]
+        let bok = BokRules::from_plan(plan)?;
         let hygiene = HygieneRules::from_plan(plan)?;
         let ladders = LadderRules::from_plan(plan)?;
         let projection = ProjectionRules::from_plan(plan)?;
@@ -179,6 +189,8 @@ impl RustRules {
             no_stuttering_call: switch_for(plan, "rust/no-stuttering-call"),
             no_test_case_loop,
             no_tuple_clone_fanout: switch_for(plan, "rust/no-tuple-clone-fanout"),
+            #[cfg(feature = "rust-bok")]
+            bok,
             hygiene,
             ladders,
             projection,
@@ -214,6 +226,17 @@ impl RustRules {
             || self.hygiene.is_active()
             || self.ladders.is_active()
             || self.projection.is_active()
+            || self.bok_is_active()
+    }
+
+    #[cfg(feature = "rust-bok")]
+    const fn bok_is_active(&self) -> bool {
+        self.bok.is_active()
+    }
+
+    #[cfg(not(feature = "rust-bok"))]
+    const fn bok_is_active(&self) -> bool {
+        false
     }
 
     pub(super) fn check_node(
@@ -223,6 +246,11 @@ impl RustRules {
         source: &[u8],
         out: &mut Vec<Diagnostic>,
     ) {
+        #[cfg(feature = "rust-bok")]
+        {
+            let mut ctx = RuleContext::new(path, source, out);
+            self.bok.check_node(node, &mut ctx);
+        }
         self.hygiene.check_node(path, node, source, out);
         self.ladders.check_node(path, node, source, out);
         self.projection.check_node(path, node, source, out);
@@ -378,6 +406,8 @@ impl RustRules {
             no_stuttering_call: RuleSwitch::Off,
             no_test_case_loop: None,
             no_tuple_clone_fanout: RuleSwitch::Off,
+            #[cfg(feature = "rust-bok")]
+            bok: BokRules::default(),
             hygiene: HygieneRules::disabled(),
             ladders: LadderRules::disabled(),
             projection: ProjectionRules::disabled(),
@@ -399,30 +429,30 @@ impl RustRules {
         if matches!(self.no_escaped_quote, RuleSwitch::On)
             && let Some(replacement) = lit.raw_quote_replacement()
         {
-            out.push(Diagnostic {
-                rule_id: "rust/no-escaped-quote".to_owned(),
-                path: path.to_owned(),
-                span,
-                severity: Severity::Error,
-                message: "string literal escapes double quotes instead of using a raw string"
-                    .to_owned(),
-                note: Some(r##"Use a raw string literal such as r#"..."#."##.to_owned()),
-                fix: Some(text_edit_for_span(span, replacement)),
-                related: Vec::new(),
-            });
+            out.push(
+                Diagnostic::builder()
+                    .rule_id("rust/no-escaped-quote")
+                    .path(path)
+                    .span(span)
+                    .severity(Severity::Error)
+                    .message("string literal escapes double quotes instead of using a raw string")
+                    .note(r##"Use a raw string literal such as r#"..."#."##)
+                    .fix(text_edit_for_span(span, replacement))
+                    .build(),
+            );
         }
 
         if matches!(self.no_escaped_newline, RuleSwitch::On) && lit.has_escaped_newline() {
-            out.push(Diagnostic {
-                rule_id: "rust/no-escaped-newline".to_owned(),
-                path: path.to_owned(),
-                span,
-                severity: Severity::Error,
-                message: "multiline string uses escaped \\n instead of readable lines".to_owned(),
-                note: Some("Move fixtures to tests/fixtures/ or indent inside indoc!.".to_owned()),
-                fix: None,
-                related: Vec::new(),
-            });
+            out.push(
+                Diagnostic::builder()
+                    .rule_id("rust/no-escaped-newline")
+                    .path(path)
+                    .span(span)
+                    .severity(Severity::Error)
+                    .message("multiline string uses escaped \\n instead of readable lines")
+                    .note("Move fixtures to tests/fixtures/ or indent inside indoc!.")
+                    .build(),
+            );
         }
 
         let is_snapshot = is_insta_inline_snapshot(node, source);
@@ -432,21 +462,20 @@ impl RustRules {
         {
             let in_dedent = is_inside_dedent_macro(node, source);
             if !in_dedent || lit.has_column0_content_line() {
-                out.push(Diagnostic {
-                    rule_id: "rust/no-bare-multiline-string".to_owned(),
-                    path: path.to_owned(),
-                    span,
-                    severity: Severity::Error,
-                    message:
-                        "multiline string must be indented in indoc!/dedent! or in a fixture file"
-                            .to_owned(),
-                    note: Some(
-                        "Move test data into tests/fixtures/ or indent inside indoc!/dedent!."
-                            .to_owned(),
-                    ),
-                    fix: None,
-                    related: Vec::new(),
-                });
+                out.push(
+                    Diagnostic::builder()
+                        .rule_id("rust/no-bare-multiline-string")
+                        .path(path)
+                        .span(span)
+                        .severity(Severity::Error)
+                        .message(
+                            "multiline string must be indented in indoc!/dedent! or in a fixture file",
+                        )
+                        .note(
+                            "Move test data into tests/fixtures/ or indent inside indoc!/dedent!.",
+                        )
+                        .build(),
+                );
             }
         }
 
@@ -454,16 +483,16 @@ impl RustRules {
             && !is_snapshot
             && lit.content_line_count() > limit
         {
-            out.push(Diagnostic {
-                rule_id: "rust/long-embedded-text".to_owned(),
-                path: path.to_owned(),
-                span,
-                severity: Severity::Error,
-                message: format!("embedded string literal exceeds {limit} lines"),
-                note: Some("Move long text into src/assets/ or tests/fixtures/.".to_owned()),
-                fix: None,
-                related: Vec::new(),
-            });
+            out.push(
+                Diagnostic::builder()
+                    .rule_id("rust/long-embedded-text")
+                    .path(path)
+                    .span(span)
+                    .severity(Severity::Error)
+                    .message(format!("embedded string literal exceeds {limit} lines"))
+                    .note("Move long text into src/assets/ or tests/fixtures/.")
+                    .build(),
+            );
         }
 
         if let Some(limit) = self.long_inline_snapshot
@@ -481,6 +510,8 @@ impl RustRules {
                 ),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
     }
@@ -503,6 +534,8 @@ fn check_placeholder_name(path: &str, node: Node<'_>, source: &[u8], out: &mut V
             note: Some("Name the type for what it represents in the domain.".to_owned()),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }
@@ -528,6 +561,8 @@ fn check_inline_test_module(
             note: Some("Move the module into a sibling tests.rs file.".to_owned()),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }
@@ -551,6 +586,8 @@ fn check_concat_macro(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<D
             note: Some("Replace concat! with indoc!, formatdoc!, or a fixture file.".to_owned()),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }

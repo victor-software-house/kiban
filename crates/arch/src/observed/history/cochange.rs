@@ -243,22 +243,20 @@ pub fn evaluate_cochange(
         if config.on_shallow_history != AuditLevel::Ignore {
             let reason_prefix =
                 if map.is_shallow { "shallow git clone" } else { "short git history" };
-            diagnostics.push(Diagnostic {
-                rule_id: SHALLOW_HISTORY_RULE_ID.to_owned(),
-                path: ".git".to_owned(),
-                span: line_span(1),
-                severity: config.on_shallow_history.to_severity(),
-                message: format!(
-                    "{reason_prefix} ({} commit(s) observed, required={required_commits}); co-change coverage is degraded",
-                    map.total_commits_seen
-                ),
-                note: Some(
-                    "fetch full history (for example `git fetch --unshallow`) or tune history.co_change.min_history_commits"
-                        .to_owned(),
-                ),
-                fix: None,
-                related: Vec::new(),
-            });
+            diagnostics.push(Diagnostic { rule_id: SHALLOW_HISTORY_RULE_ID.to_owned(),
+            path: ".git".to_owned(),
+            span: line_span(1),
+            severity: config.on_shallow_history.to_severity(),
+            message: format!(
+                "{reason_prefix} ({} commit(s) observed, required={required_commits}); co-change coverage is degraded",
+                map.total_commits_seen
+            ),
+            note: Some(
+                "fetch full history (for example `git fetch --unshallow`) or tune history.co_change.min_history_commits"
+                    .to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(), rich_message: None, rich_note: None });
         }
         EvidenceStatus::DegradedHistory
     } else {
@@ -456,28 +454,26 @@ fn find_missing_partners(
             } else {
                 pair.sample_commits.join(", ")
             };
-            diagnostics.push(Diagnostic {
-                rule_id: CO_CHANGE_RULE_ID.to_owned(),
-                path: edited.clone(),
+            diagnostics.push(Diagnostic { rule_id: CO_CHANGE_RULE_ID.to_owned(),
+            path: edited.clone(),
+            span: line_span(1),
+            severity: config.severity.to_severity(),
+            message: format!(
+                "edited `{edited}` without co-change partner `{partner}` ({}/{} commits, {pct:.0}%)",
+                pair.count, file_stat.count
+            ),
+            note: Some(format!(
+                "sample commits: {samples}; add to history.co_change.allow_pairs if unrelated"
+            )),
+            fix: None,
+            related: vec![RelatedLocation {
+                path: partner.to_owned(),
                 span: line_span(1),
-                severity: config.severity.to_severity(),
                 message: format!(
-                    "edited `{edited}` without co-change partner `{partner}` ({}/{} commits, {pct:.0}%)",
+                    "co-changed in {}/{} commits ({pct:.0}%)",
                     pair.count, file_stat.count
                 ),
-                note: Some(format!(
-                    "sample commits: {samples}; add to history.co_change.allow_pairs if unrelated"
-                )),
-                fix: None,
-                related: vec![RelatedLocation {
-                    path: partner.to_owned(),
-                    span: line_span(1),
-                    message: format!(
-                        "co-changed in {}/{} commits ({pct:.0}%)",
-                        pair.count, file_stat.count
-                    ),
-                }],
-            });
+            }], rich_message: None, rich_note: None });
         }
     }
 

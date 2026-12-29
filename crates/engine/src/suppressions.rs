@@ -386,6 +386,8 @@ fn apply_check_ratchet(
                         ),
                         fix: None,
                         related: Vec::new(),
+                        rich_message: None,
+                        rich_note: None,
                     });
                 }
             }

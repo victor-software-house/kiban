@@ -1,12 +1,12 @@
 //! Output formats registered on `kiban`'s [`ctl_core::App`]: `terminal`,
-//! `github`, `ai`, `sarif`, and `json`.
+//! `markdown`, `github`, `ai`, `sarif`, and `json`.
 
 use std::{
     fmt::Write as _,
     io::{self, Write as _},
 };
 
-use ctl_core::format::{Format, FormatName, Formats, Output, Sink};
+use ctl_core::format::{Format, FormatName, Formats, MARKDOWN, Output, Sink};
 use kiban_core::{
     diagnostic::{Diagnostic, OutputFormat, write_diagnostics},
     plan::Severity,
@@ -42,7 +42,7 @@ impl Format for TerminalFormat {
     }
 
     fn about(&self) -> &'static str {
-        "Plain diagnostics and human text"
+        "Diagnostics and human text, optionally coloured"
     }
 
     fn machine(&self) -> bool {
@@ -50,8 +50,33 @@ impl Format for TerminalFormat {
     }
 
     fn write(&self, output: &Output<'_>, sink: &mut Sink<'_>) -> io::Result<()> {
-        let text = sink.render(output.document());
+        let text = sink.render_error(output.document());
         sink.write_all(text.as_bytes())
+    }
+}
+
+/// GitHub Flavored Markdown format preserving semantic diagnostic roles and
+/// notes without ANSI escapes.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct MarkdownDiagFormat;
+
+/// Static instance of [`MarkdownDiagFormat`].
+pub(crate) static MARKDOWN_DIAG: MarkdownDiagFormat = MarkdownDiagFormat;
+
+impl Format for MarkdownDiagFormat {
+    fn name(&self) -> FormatName {
+        FormatName::MARKDOWN
+    }
+
+    fn about(&self) -> &'static str {
+        "GitHub Flavored Markdown with semantic inline roles and notes. Never contains ANSI"
+    }
+
+    fn write(&self, output: &Output<'_>, sink: &mut Sink<'_>) -> io::Result<()> {
+        if let Some(diagnostics) = extract_diagnostics(output) {
+            return write_diagnostics(&diagnostics, OutputFormat::Markdown, sink);
+        }
+        MARKDOWN.write(output, sink)
     }
 }
 
@@ -208,8 +233,8 @@ impl Format for SarifFormat {
     }
 }
 
-/// Builds the format registry for `kiban` (`terminal`, `github`, `ai`,
-/// `sarif`, `json`).
+/// Builds the format registry for `kiban` (`terminal`, `markdown`, `github`,
+/// `ai`, `sarif`, `json`).
 #[must_use]
 pub(crate) fn kiban_formats() -> Formats {
     Formats::builtin()
@@ -218,6 +243,7 @@ pub(crate) fn kiban_formats() -> Formats {
         .remove(FormatName::CSV)
         .remove(FormatName::MARKDOWN)
         .add(&TERMINAL)
+        .add(&MARKDOWN_DIAG)
         .add(&GITHUB)
         .add(&AI)
         .add(&SARIF)

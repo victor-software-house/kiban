@@ -87,6 +87,8 @@ impl LspIgnoreState {
                 note: Some("fix the bad glob pattern in this ignore file".to_owned()),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             }],
         };
         (folder, diags)

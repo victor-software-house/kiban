@@ -209,6 +209,8 @@ pub fn file_diag(
         note,
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }
 

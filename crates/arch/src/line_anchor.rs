@@ -133,6 +133,8 @@ pub fn check_markdown_content(
                     note: Some("fix the relative path or remove the stale anchor".to_owned()),
                     fix: None,
                     related: Vec::new(),
+                    rich_message: None,
+                    rich_note: None,
                 });
                 continue;
             };
@@ -150,6 +152,8 @@ pub fn check_markdown_content(
                     note: Some(format!("use a range within 1..={line_count}")),
                     fix: None,
                     related: Vec::new(),
+                    rich_message: None,
+                    rich_note: None,
                 });
             }
         }

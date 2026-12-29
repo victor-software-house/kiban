@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/it/rust_bok_parity.rs
+expression: out_plain
+---
+src/assets.rs:1:1: warning [rust/no-static-toml-lazylock]: Use #[derive(bok::Defaults)] instead of LazyLock parsing embedded TOML/YAML at runtime
+src/lib.rs:3:1: error [rust/no-duplicate-serde-bok]: Use #[bok(serde)] instead of duplicating serde derive or attributes on an EnumStr enum

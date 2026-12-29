@@ -62,33 +62,11 @@ dependencies = [
 
 [[package]]
 name = "bok"
-version = "0.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6dc29593e8acfe4a888344cc4942595810bc2c1ddbfea8716ac9aeb45e73ed6c"
-dependencies = [
- "bok-macros 0.0.4",
-]
-
-[[package]]
-name = "bok"
 version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "43f6a8cebeb49239aa4ad8acea3aa0b9668b432d09d060427162f067897520fc"
 dependencies = [
- "bok-macros 0.0.5",
-]
-
-[[package]]
-name = "bok-macros"
-version = "0.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "586060b52505d65b8944c844f29d35851db38a8d7414ad01e9d8b5109832da99"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn",
- "thiserror",
- "toml_edit",
+ "bok-macros",
 ]
 
 [[package]]
@@ -236,18 +214,18 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "ctl-agents"
-version = "0.9.0-rc.22"
+version = "0.9.0-rc.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14b7f1e7801a2faaa87ab0ff9aa51451140249ec5d5e351decbfcb889e264c7d"
+checksum = "6c03a8e7278c87b902cb924c7dab761bd9f74c5dda5cf56bd7040538cf9cb73c"
 
 [[package]]
 name = "ctl-core"
-version = "0.9.0-rc.22"
+version = "0.9.0-rc.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9f5a264f42c6befebf986701d612971c5087d3d27cbd5e08673e8b2ef33d0e5"
+checksum = "dc63dc5efad6bd250105317b2341ac3416d02879e0c581f299522b771550a342"
 dependencies = [
  "anyhow",
- "bok 0.0.4",
+ "bok",
  "clap",
  "clap_complete",
  "ctl-agents",
@@ -267,22 +245,22 @@ dependencies = [
 
 [[package]]
 name = "ctl-fixture"
-version = "0.9.0-rc.22"
+version = "0.9.0-rc.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dab8ba92b31dc29b9b39baf7e04d336edfeb4baa1f75aacea152df68ba3d4084"
+checksum = "ca39f4a8b0e445862a0c550860a10bcdcad85673dfe06f22a3ca6c43f7b972a1"
 dependencies = [
- "bok 0.0.4",
+ "bok",
  "ctl-agents",
  "tempfile",
 ]
 
 [[package]]
 name = "ctl-input"
-version = "0.9.0-rc.22"
+version = "0.9.0-rc.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5b0eacf7a17cc43009c7fd3215e15f15350650a6f077998b1d933c69ee2f40c"
+checksum = "f4768a45b84f204bf96fc828c60389a084fc320e1095da6a7463949e2c64ac52"
 dependencies = [
- "bok 0.0.4",
+ "bok",
  "document-features",
  "rustix",
  "serde",
@@ -290,31 +268,32 @@ dependencies = [
 
 [[package]]
 name = "ctl-layout"
-version = "0.9.0-rc.22"
+version = "0.9.0-rc.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59cbefe19950e127519966079a8ba48cf41bce600f6ff9bea385bf6ac6e39c19"
+checksum = "0280ab9d67339d8f1c4dd500dae2fa73b575a811b1c418925b21c78aeba1d8a2"
 dependencies = [
- "bok 0.0.4",
+ "bok",
  "ctl-text",
 ]
 
 [[package]]
 name = "ctl-macros"
-version = "0.9.0-rc.22"
+version = "0.9.0-rc.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2e63af2c6537ea702a973b3a99f1bc066a0524a2aef8b634dceea32cd32e90e"
+checksum = "fcb33fa97b3c624b11a38ea89a3f72942702bf4b69ffad5aa7ce4220a9b4090c"
 dependencies = [
  "litrs",
  "proc-macro2",
  "quote",
+ "syn",
  "unindent",
 ]
 
 [[package]]
 name = "ctl-term"
-version = "0.9.0-rc.22"
+version = "0.9.0-rc.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2542050735c3e89564477c083668ce0e08082ff5ea82bf942248e0eec1a3e29"
+checksum = "8a092338d2304bbbac0bce72586ed27242599a32c6977fd06e51354fdb4ad1bb"
 dependencies = [
  "anstyle",
  "ctl-text",
@@ -323,9 +302,9 @@ dependencies = [
 
 [[package]]
 name = "ctl-text"
-version = "0.9.0-rc.22"
+version = "0.9.0-rc.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0364bcc37b240dc118069bc6b6944075ceb2af0c05c28f16cf690b45f42faf3"
+checksum = "c2dcfeae181deb28babf57bce89206d6818ed7e35a8220015de9ab407ba99d51"
 dependencies = [
  "anstyle",
  "unicode-bidi",
@@ -553,7 +532,7 @@ name = "kiban-arch"
 version = "0.1.0-rc.8"
 dependencies = [
  "blake3",
- "bok 0.0.5",
+ "bok",
  "globset",
  "indoc",
  "insta",
@@ -573,7 +552,8 @@ name = "kiban-core"
 version = "0.1.0-rc.8"
 dependencies = [
  "blake3",
- "bok 0.0.5",
+ "bok",
+ "ctl-core",
  "insta",
  "rstest",
  "saphyr",
@@ -588,7 +568,7 @@ name = "kiban-duplicates"
 version = "0.1.0-rc.8"
 dependencies = [
  "blake3",
- "bok 0.0.5",
+ "bok",
  "indoc",
  "insta",
  "kiban-core",
@@ -603,7 +583,8 @@ name = "kiban-engine"
 version = "0.1.0-rc.8"
 dependencies = [
  "blake3",
- "bok 0.0.5",
+ "bok",
+ "ctl-core",
  "globset",
  "ignore",
  "indoc",
@@ -640,7 +621,7 @@ dependencies = [
 name = "kiban-lsp-client"
 version = "0.1.0-rc.8"
 dependencies = [
- "bok 0.0.5",
+ "bok",
  "ctl-core",
  "indoc",
  "kiban-core",
@@ -669,7 +650,7 @@ dependencies = [
 name = "kiban-map"
 version = "0.1.0-rc.8"
 dependencies = [
- "bok 0.0.5",
+ "bok",
  "indoc",
  "kiban-core",
  "kiban-index",
@@ -683,7 +664,7 @@ dependencies = [
 name = "kiban-stm"
 version = "0.1.0-rc.8"
 dependencies = [
- "bok 0.0.5",
+ "bok",
  "indoc",
  "kiban-core",
  "kiban-index",
@@ -698,7 +679,7 @@ dependencies = [
 name = "kiban-syntax"
 version = "0.1.0-rc.8"
 dependencies = [
- "bok 0.0.5",
+ "bok",
  "indoc",
  "kiban-core",
  "rstest",

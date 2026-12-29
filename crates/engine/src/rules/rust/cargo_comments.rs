@@ -172,6 +172,8 @@ fn check_blocks(
                 ),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         } else if let Some(warn_limit) = limits.warn
             && block_len > warn_limit.get()
@@ -191,6 +193,8 @@ fn check_blocks(
                 ),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
     }
@@ -234,21 +238,19 @@ fn check_percent(
     if let Some(fail_limit) = cfg.percent.fail
         && comment_count * 100 > fail_limit.get() * non_blank
     {
-        out.push(Diagnostic {
-            rule_id: RUST_CARGO_COMMENTS_RULE.to_owned(),
-            path: path.to_owned(),
-            span: first_span,
-            severity: Severity::Error,
-            message: format!(
-                "{path}: {percent}% comment lines ({comment_count}/{non_blank}) exceeds max {fail_limit}%"
-            ),
-            note: Some(
-                "Keep Cargo.toml concise and move historical notes out of the manifest."
-                    .to_owned(),
-            ),
-            fix: None,
-            related: Vec::new(),
-        });
+        out.push(Diagnostic { rule_id: RUST_CARGO_COMMENTS_RULE.to_owned(),
+        path: path.to_owned(),
+        span: first_span,
+        severity: Severity::Error,
+        message: format!(
+            "{path}: {percent}% comment lines ({comment_count}/{non_blank}) exceeds max {fail_limit}%"
+        ),
+        note: Some(
+            "Keep Cargo.toml concise and move historical notes out of the manifest."
+                .to_owned(),
+        ),
+        fix: None,
+        related: Vec::new(), rich_message: None, rich_note: None });
     } else if let Some(warn_limit) = cfg.percent.warn
         && comment_count * 100 > warn_limit.get() * non_blank
     {
@@ -267,6 +269,8 @@ fn check_percent(
             note: None,
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }
