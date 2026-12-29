@@ -471,7 +471,7 @@ expression: __ctl_rendered
           "value_names": [
             "APPLY"
           ],
-          "help": "Write generated `EditPlan` changes atomically to disk",
+          "help": "Write generated edit plan changes atomically to disk",
           "env": "KIBAN_APPLY",
           "default_values": [
             "false"
@@ -5407,7 +5407,7 @@ expression: __ctl_rendered
       "path": [
         "map"
       ],
-      "about": "Render a token-capped Personalized `PageRank` map and utility hotspots",
+      "about": "Render a token-capped Personalized PageRank map and utility hotspots",
       "hidden": false,
       "aliases": [],
       "arguments": [
@@ -5443,7 +5443,7 @@ expression: __ctl_rendered
           "value_names": [
             "PATH"
           ],
-          "help": "Focused file paths boosted in Personalized `PageRank`",
+          "help": "Focused file paths boosted in Personalized PageRank",
           "env": "KIBAN_FOCUS",
           "requirement": "optional",
           "scope": "local",
@@ -5746,7 +5746,7 @@ expression: __ctl_rendered
             "x-ctl-flag": "--file-context"
           },
           "focus": {
-            "description": "Focused file paths boosted in Personalized `PageRank`",
+            "description": "Focused file paths boosted in Personalized PageRank",
             "items": {
               "type": "string"
             },
@@ -6636,7 +6636,7 @@ expression: __ctl_rendered
       "path": [
         "rewrite"
       ],
-      "about": "Rewrite matched syntax templates with safe auto-parens and `EditPlan`",
+      "about": "Rewrite matched syntax templates with safe auto-parens and edit plans",
       "hidden": false,
       "aliases": [],
       "arguments": [
@@ -7283,7 +7283,7 @@ expression: __ctl_rendered
           "value_names": [
             "APPLY"
           ],
-          "help": "Write generated `EditPlan` changes atomically to disk",
+          "help": "Write generated edit plan changes atomically to disk",
           "env": "KIBAN_APPLY",
           "default_values": [
             "false"
@@ -7507,7 +7507,7 @@ expression: __ctl_rendered
           },
           "apply": {
             "default": false,
-            "description": "Write generated `EditPlan` changes atomically to disk",
+            "description": "Write generated edit plan changes atomically to disk",
             "type": "boolean",
             "x-ctl-flag": "--apply"
           },

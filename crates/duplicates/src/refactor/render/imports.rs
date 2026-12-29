@@ -105,6 +105,39 @@ pub(in crate::refactor) fn import_insert_offset(lang: Language, source: &str) ->
     offset
 }
 
+/// Returns an extra trailing newline after an inserted import when the text
+/// right after `insert_at` is a non-blank, non-import declaration.
+pub(in crate::refactor) fn import_trailing_separator(
+    lang: Language,
+    source: &str,
+    insert_at: usize,
+) -> &'static str {
+    let Some(trimmed) = source
+        .get(insert_at..)
+        .and_then(|rest| rest.lines().next())
+        .map(str::trim_start)
+        .filter(|line| !line.is_empty())
+    else {
+        return "";
+    };
+    let next_is_import = match lang {
+        Language::Rust => {
+            trimmed.starts_with("use ")
+                || trimmed.starts_with("pub use ")
+                || (trimmed.starts_with("pub(") && trimmed.contains(") use "))
+        }
+        Language::TypeScript | Language::Tsx => trimmed.starts_with("import "),
+        Language::Go
+        | Language::Luau
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => false,
+    };
+    if next_is_import { "" } else { "\n" }
+}
+
 fn rust_import_line(site_path: &str, target_module: &str, helper_name: &str) -> String {
     let (site_crate, _) = split_rust_crate_prefix(site_path);
     let (target_crate, target_subpath) = split_rust_crate_prefix(target_module);

@@ -63,7 +63,7 @@ fn push_serde_diag(path: &str, attr_node: Node<'_>, out: &mut Vec<Diagnostic>) {
         path: path.to_owned(),
         span: node_span(attr_node),
         severity: Severity::Error,
-        message: "Deserialize type uses serde buffering (untagged, enum tag, or flatten)"
+        message: "serde Deserialize type uses buffering (untagged, enum tag, or flatten)"
             .to_owned(),
         note: Some("Use an externally tagged enum or a nested struct instead.".to_owned()),
         fix: None,

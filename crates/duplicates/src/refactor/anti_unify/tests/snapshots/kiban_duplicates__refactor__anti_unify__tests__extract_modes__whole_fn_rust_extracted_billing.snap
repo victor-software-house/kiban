@@ -1,0 +1,19 @@
+---
+source: crates/duplicates/src/refactor/anti_unify/tests/extract_modes.rs
+expression: billing_updated
+---
+pub fn price_order(items: &[(i64, i64)], rate: i64, discount: i64) -> i64 {
+    extracted_shared_helper(items, rate, discount)
+}
+
+pub fn extracted_shared_helper(items: &[(i64, i64)], rate: i64, discount: i64) -> i64 {
+    let mut subtotal = 0;
+    for &(price, qty) in items {
+        if qty <= 0 {
+            continue;
+        }
+        subtotal += price * qty;
+    }
+    let discounted = (subtotal - discount).max(0);
+    discounted + (discounted * rate) / 10_000
+}

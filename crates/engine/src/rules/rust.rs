@@ -504,7 +504,7 @@ impl RustRules {
                 path: path.to_owned(),
                 span,
                 severity: Severity::Error,
-                message: format!("Inline snapshot exceeds {limit} lines"),
+                message: format!("inline snapshot exceeds {limit} lines"),
                 note: Some(
                     "Accept a file snapshot under snapshots/ instead of inline @.".to_owned(),
                 ),

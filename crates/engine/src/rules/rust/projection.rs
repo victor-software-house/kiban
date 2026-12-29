@@ -349,7 +349,7 @@ fn emit_projection_diag(
             NO_MANUAL_FIELD_PROJECTION_RULE,
             severity,
             format!(
-                "Struct manually projects {projected_count} fields from one source (limit {fail_limit}) instead of composing a shared type"
+                "struct manually projects {projected_count} fields from one source (limit {fail_limit}) instead of composing a shared type"
             ),
             PROJECTION_NOTE,
             out,
@@ -364,7 +364,7 @@ fn emit_projection_diag(
             NO_MANUAL_FIELD_PROJECTION_RULE,
             severity,
             format!(
-                "Struct manually projects {projected_count} fields from one source (warns at {warn_limit}); consider composing a shared type"
+                "struct manually projects {projected_count} fields from one source (warns at {warn_limit}); consider composing a shared type"
             ),
             PROJECTION_NOTE,
             out,

@@ -60,7 +60,7 @@ pub(super) fn check_no_stringly_error_format(
             node,
             NO_STRINGLY_ERROR_FORMAT_RULE,
             severity,
-            "Error tuple variant built with format!(...); declare a structured thiserror variant with named fields instead",
+            "error tuple variant built with format!(...); declare a structured thiserror variant with named fields instead",
             r#"Declare a dedicated thiserror variant with named fields and keep formatting inside #[error("...")]."#,
             out,
         );
@@ -99,7 +99,7 @@ pub(super) fn check_no_passthrough_wrapper(
             NO_PASSTHROUGH_WRAPPER_RULE,
             severity,
             format!(
-                "Re-export `{fn_name}` with `pub use` instead of writing a pass-through wrapper function"
+                "re-export `{fn_name}` with `pub use` instead of writing a pass-through wrapper function"
             ),
             "Replace a pass-through wrapper with `pub use` (or `#[doc(inline)] pub use`) to avoid duplicating signatures and docs.",
             out,

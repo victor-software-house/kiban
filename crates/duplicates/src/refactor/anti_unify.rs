@@ -30,7 +30,7 @@ use self::{
 use super::{
     config::RefactorConfig,
     dataflow::{ExitPlan, OutputPresence, synthesize_exits},
-    render::supports_helper_synthesis,
+    render::{leading_line_indent, supports_helper_synthesis, synthesize_body_source},
     scope::resolve_free_input_annotations,
 };
 
@@ -184,8 +184,14 @@ fn try_plan_extract_refactor(
         },
         None => resolve_output_binding(lang, effective_sites, &parsed, config)?,
     };
+    let canonical_slice = parsed.slices.first().copied().unwrap_or("");
+    let canonical_indent = effective_sites.first().map_or("", |site| {
+        leading_line_indent(&site.source, site.byte_start)
+    });
     let unified = anti_unify_leaves(
         lang,
+        canonical_slice,
+        canonical_indent,
         &parsed.leaf_streams,
         &parsed.declared_per_site,
         whole_fn.as_ref(),
@@ -254,11 +260,13 @@ pub(super) struct AntiUnifyResult {
     pub(super) param_tuples: Vec<Vec<String>>,
     pub(super) param_annotations: Vec<String>,
     pub(super) bound_positions: BTreeSet<usize>,
-    pub(super) body_tokens: Vec<String>,
+    pub(super) body_source: String,
 }
 
 fn anti_unify_leaves(
     lang: Language,
+    canonical_slice: &str,
+    canonical_indent: &str,
     leaf_streams: &[Vec<TokenLeaf>],
     declared_per_site: &[BTreeSet<String>],
     whole_fn: Option<&WholeFnMatch>,
@@ -275,12 +283,9 @@ fn anti_unify_leaves(
     let mut param_annotations: Vec<String> = Vec::new();
     let mut bound_positions: BTreeSet<usize> = BTreeSet::new();
     let mut tuple_to_param: BTreeMap<Vec<String>, String> = BTreeMap::new();
-    let mut body_tokens: Vec<String> = Vec::with_capacity(base_leaves.len());
+    let mut replacements: Vec<(usize, usize, String)> = Vec::new();
 
-    for pos in 0..base_leaves.len() {
-        let Some(first_tok) = base_leaves.get(pos) else {
-            continue;
-        };
+    for (pos, first_tok) in base_leaves.iter().enumerate() {
         let param_lookup = whole_fn.map_or(PositionalParamLookup::NotParam, |wf| {
             wf.lookup_positional_param(leaf_streams, declared_per_site, pos)
         });
@@ -288,7 +293,9 @@ fn anti_unify_leaves(
             && let Some(canon) = whole_fn.and_then(|wf| wf.canonical_params.get(slot))
         {
             bound_positions.insert(pos);
-            body_tokens.push(canon.name.clone());
+            if canon.name != first_tok.text {
+                replacements.push((first_tok.byte_start, first_tok.byte_end, canon.name.clone()));
+            }
             continue;
         }
         let texts: Vec<String> = leaf_streams
@@ -298,7 +305,6 @@ fn anti_unify_leaves(
         if param_lookup == PositionalParamLookup::NotParam
             && texts.iter().all(|t| t == &first_tok.text)
         {
-            body_tokens.push(first_tok.text.clone());
             continue;
         }
         let is_internal_local = texts.iter().enumerate().all(|(site_idx, name)| {
@@ -307,7 +313,6 @@ fn anti_unify_leaves(
                 .is_some_and(|set| set.contains(name))
         });
         if is_internal_local {
-            body_tokens.push(first_tok.text.clone());
             continue;
         }
         let inferred_ty = resolve_divergence_leaf(lang, leaf_streams, first_tok, pos)?;
@@ -321,14 +326,17 @@ fn anti_unify_leaves(
                 name
             })
             .clone();
-        body_tokens.push(param_name);
+        if param_name != first_tok.text {
+            replacements.push((first_tok.byte_start, first_tok.byte_end, param_name));
+        }
     }
 
+    let body_source = synthesize_body_source(canonical_slice, canonical_indent, &replacements);
     Ok(AntiUnifyResult {
         param_tuples,
         param_annotations,
         bound_positions,
-        body_tokens,
+        body_source,
     })
 }
 

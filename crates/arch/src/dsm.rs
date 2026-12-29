@@ -11,6 +11,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    assets::DSM_HTML_HEAD,
     contracts::pattern_matches,
     cycles::kosaraju_scc,
     graph::{ModuleGraph, ModuleRole},
@@ -223,18 +224,19 @@ pub fn render_dsm_ascii(matrix: &DsmMatrix) -> String {
             .copied()
             .flatten()
             .map_or(" ", |_| "*");
-        let _ = write!(out, "{label:>width$}{tag}|");
+        let mut line = format!("{label:>width$}{tag}|");
         if let Some(row) = matrix.cells.get(r) {
             for (c, &val) in row.iter().enumerate() {
                 if r == c {
-                    out.push_str("  .");
+                    line.push_str("  .");
                 } else if val == 0 {
-                    out.push_str("   ");
+                    line.push_str("   ");
                 } else {
-                    let _ = write!(out, " {val:>2}");
+                    let _ = write!(line, " {val:>2}");
                 }
             }
         }
+        out.push_str(line.trim_end_matches(' '));
         out.push('\n');
     }
     out
@@ -243,23 +245,23 @@ pub fn render_dsm_ascii(matrix: &DsmMatrix) -> String {
 /// Formats a [`DsmMatrix`] as one offline HTML page.
 #[must_use]
 pub fn render_dsm_html(matrix: &DsmMatrix) -> String {
-    let mut out = String::from(
-        r#"<!DOCTYPE html><html><head><meta charset="utf-8"><title>kiban DSM</title><style>body{font-family:monospace;padding:16px}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px 6px;text-align:center}td.diag{background:#eee}td.cycle{background:#fde2e2;font-weight:bold}td.dep{background:#e2f0fd}</style></head><body><h1>Dependency Structure Matrix</h1><table><thead><tr><th>Module</th>"#,
-    );
+    let mut out = String::from(DSM_HTML_HEAD);
     for (idx, label) in matrix.labels.iter().enumerate() {
-        let _ = write!(
+        let _ = writeln!(
             out,
-            r#"<th title="{}">{}</th>"#,
+            r#"        <th title="{}">{}</th>"#,
             html_escape(label),
             idx + 1
         );
     }
-    out.push_str("</tr></thead><tbody>");
+    let _ = writeln!(out, "      </tr>");
+    let _ = writeln!(out, "    </thead>");
+    let _ = writeln!(out, "    <tbody>");
     for (r, label) in matrix.labels.iter().enumerate() {
         let row_cycle = matrix.cycle_blocks.get(r).copied().flatten();
         let _ = write!(
             out,
-            r#"<tr><th style="text-align:left">{} ({})</th>"#,
+            r#"      <tr><th class="mod">{} ({})</th>"#,
             html_escape(label),
             r + 1
         );
@@ -278,9 +280,12 @@ pub fn render_dsm_html(matrix: &DsmMatrix) -> String {
                 }
             }
         }
-        out.push_str("</tr>");
+        let _ = writeln!(out, "</tr>");
     }
-    out.push_str("</tbody></table></body></html>\n");
+    let _ = writeln!(out, "    </tbody>");
+    let _ = writeln!(out, "  </table>");
+    let _ = writeln!(out, "</body>");
+    let _ = writeln!(out, "</html>");
     out
 }
 

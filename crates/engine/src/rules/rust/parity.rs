@@ -54,7 +54,7 @@ pub(super) fn check_no_chained_unwrap(
             path,
             node,
             "rust/no-chained-unwrap",
-            "Chained .unwrap().unwrap() hides which layer failed",
+            "chained .unwrap().unwrap() hides which layer failed",
             "Propagate with `??`, wrap a task handle, or name both layers with `.expect(...)`.",
             out,
         );
@@ -92,7 +92,7 @@ pub(super) fn check_no_discarded_test_error(
             path,
             node,
             "rust/no-discarded-test-error",
-            "Test discards .unwrap_err() or .expect_err() without checking the error",
+            "test discards .unwrap_err() or .expect_err() without checking the error",
             "Bind the error and assert its variant or snapshot it with insta::assert_snapshot!.",
             out,
         );
@@ -122,7 +122,7 @@ pub(super) fn check_no_literal_line_join_call(
             path,
             node,
             "rust/no-literal-line-join",
-            "String literal assembled with .join() or .concat() instead of a literal or indoc!",
+            "string literal assembled with .join() or .concat() instead of a literal or indoc!",
             "Write one literal string, indoc!/formatdoc!, or a fixture under tests/fixtures/.",
             out,
         );
@@ -151,7 +151,7 @@ pub(super) fn check_no_literal_line_join_binary(
             path,
             node,
             "rust/no-literal-line-join",
-            "String literal assembled with literal + instead of a plain literal or indoc!",
+            "string literal assembled with literal + instead of a plain literal or indoc!",
             "Write one literal string, indoc!/formatdoc!, or a fixture under tests/fixtures/.",
             out,
         );
@@ -173,7 +173,7 @@ pub(super) fn check_no_raw_manifest_dir_in_it(
             path,
             node,
             "rust/no-raw-manifest-dir-in-it",
-            "Integration test resolves CARGO_MANIFEST_DIR by hand instead of fixture helpers",
+            "integration test resolves CARGO_MANIFEST_DIR by hand instead of fixture helpers",
             r#"Load committed fixtures via ctl-fixture or rstest #[files("tests/fixtures/...")]."#,
             out,
         );
@@ -198,7 +198,7 @@ pub(super) fn check_no_raw_manifest_dir_in_tests(
             path,
             node,
             "rust/no-raw-manifest-dir-in-tests",
-            "Test resolves CARGO_MANIFEST_DIR by hand instead of declarative fixture helpers",
+            "test resolves CARGO_MANIFEST_DIR by hand instead of declarative fixture helpers",
             r#"Load committed fixtures via ctl-fixture or rstest #[files("tests/fixtures/...")]."#,
             out,
         );
@@ -236,7 +236,7 @@ pub(super) fn check_no_stuttering_call(
             path,
             func,
             "rust/no-stuttering-call",
-            &format!("Import stuttering `{mod_name}::{fn_name}(...)` call with `use`"),
+            &format!("import stuttering `{mod_name}::{fn_name}(...)` call with `use`"),
             "Add `use foo::foo;` at the top of the file and call `foo(...)` directly.",
             out,
         );
@@ -260,7 +260,7 @@ pub(super) fn check_no_tuple_clone_fanout(
                     path,
                     node,
                     "rust/no-tuple-clone-fanout",
-                    "Tuple fans out three or more identical .clone() copies of one value",
+                    "tuple fans out three or more identical .clone() copies of one value",
                     "Share a reference or helper closure instead of cloning one value repeatedly.",
                     out,
                 );

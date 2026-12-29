@@ -2,4 +2,4 @@
 source: crates/cli/tests/it/rust_structure.rs
 expression: render_diagnostics(&flat_fail.diagnostics)
 ---
-src/flat:1:1 [error] rust/structure: src/flat: 13 source files exceeds limit 12
+src/flat:1:1 [error] rust/structure: 13 source files exceeds limit 12

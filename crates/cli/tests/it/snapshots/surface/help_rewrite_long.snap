@@ -5,7 +5,7 @@ expression: __ctl_rendered
 Usage: kiban rewrite [OPTIONS] --lang <LANG> --pattern <PATTERN> --replace
 <TEMPLATE>
 
-Rewrite matched syntax templates with safe auto-parens and `EditPlan`
+Rewrite matched syntax templates with safe auto-parens and edit plans
 
 Options
 ┌──┬───────────────────────┬──────────┬────────────────────────────────────────┐

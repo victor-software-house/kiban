@@ -206,7 +206,7 @@ fn check_if_else_enum_chain(path: &str, node: Node<'_>, source: &[u8], out: &mut
             path,
             node,
             "swift/if-else-enum-chain",
-            "Replace if/else-if chain over enum cases with a switch statement",
+            "replace if/else-if chain over enum cases with a switch statement",
             "Rewrite as an exhaustive `switch` so the compiler flags missing enum cases.",
             out,
         );
@@ -248,7 +248,7 @@ fn check_no_fatal_error(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec
             path,
             node,
             "swift/no-fatal-error",
-            "Avoid fatalError or preconditionFailure in production Swift code",
+            "avoid fatalError or preconditionFailure in production Swift code",
             "Throw a typed error, return Optional, or encode the invariant in the type system.",
             out,
         );
@@ -263,7 +263,7 @@ fn check_no_force_cast(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<
             path,
             node,
             "swift/no-force-cast",
-            "Avoid force cast (as!); handle the type check safely",
+            "avoid force cast (as!); handle the type check safely",
             "Replace `value as! Target` with `guard let target = value as? Target else`.",
             out,
         );
@@ -279,7 +279,7 @@ fn check_no_legacy_lock(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec
             path,
             node,
             "swift/no-legacy-lock",
-            "Prefer Synchronization.Mutex or an actor over NSLock or os_unfair_lock",
+            "prefer Synchronization.Mutex or an actor over NSLock or os_unfair_lock",
             "Use Swift 6 `Synchronization.Mutex` or an `actor` for isolation.",
             out,
         );
@@ -303,7 +303,7 @@ fn check_placeholder_name(
             path,
             node,
             "swift/placeholder-name",
-            &format!("Declared Swift name {name:?} uses a placeholder word"),
+            &format!("declared Swift name {name:?} uses a placeholder word"),
             "Name the type, property, enum case, or function after its domain role.",
             out,
         );
@@ -416,7 +416,7 @@ fn check_switch_case_if_else(path: &str, node: Node<'_>, source: &[u8], out: &mu
             path,
             node,
             "swift/switch-case-if-else",
-            "Flatten top-level if/else inside an unguarded switch case into a where guard",
+            "flatten top-level if/else inside an unguarded switch case into a where guard",
             "Write `case .foo where cond: ... case .foo: ...` instead of nesting if/else.",
             out,
         );

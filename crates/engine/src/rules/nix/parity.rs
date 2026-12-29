@@ -40,7 +40,7 @@ pub(super) fn check_no_bare_dot_src(
             path,
             node,
             "nix/no-bare-dot-src",
-            "Avoid bare `src = ./.` which depends on the checkout folder name",
+            "avoid bare `src = ./.` which depends on the checkout folder name",
             r#"Use `lib.fileset.toSource` or `builtins.path { name = "..."; path = ./.; }`."#,
             out,
         );
@@ -89,7 +89,7 @@ pub(super) fn check_no_impure_nixpkgs_import(
             path,
             node,
             "nix/no-impure-nixpkgs-import",
-            "Set `config` and `overlays` explicitly when importing Nixpkgs",
+            "set `config` and `overlays` explicitly when importing Nixpkgs",
             "Prefer `nixpkgs.legacyPackages.${system}` or pass `config = { }; overlays = [ ];`.",
             out,
         );
@@ -110,7 +110,7 @@ pub(super) fn check_no_inline_derivation_in_list(
             path,
             node,
             "nix/no-inline-derivation-in-list",
-            "Bind custom derivations in `let` instead of building them inside a list",
+            "bind custom derivations in `let` instead of building them inside a list",
             "Define a named binding in `let` and reference its name in the list.",
             out,
         );
@@ -136,7 +136,7 @@ pub(super) fn check_no_nested_shallow_update(
             path,
             node,
             "nix/no-nested-shallow-update",
-            "Shallow `//` update replaces an entire nested attribute set",
+            "shallow `//` update replaces an entire nested attribute set",
             "Use `lib.recursiveUpdate` when updating nested attribute sets.",
             out,
         );
@@ -160,7 +160,7 @@ pub(super) fn check_no_substitute_all(
             path,
             node,
             "nix/no-substitute-all",
-            "Avoid deprecated `substituteAll`; use `pkgs.replaceVars` instead",
+            "avoid deprecated `substituteAll`; use `pkgs.replaceVars` instead",
             "Replace `substituteAll` with `pkgs.replaceVars`, which checks placeholder names.",
             out,
         );
@@ -190,7 +190,7 @@ pub(super) fn check_use_import_toml_json(
             path,
             node,
             "nix/use-import-toml-json",
-            "Use `lib.importTOML` or `lib.importJSON` instead of composing `readFile`",
+            "use `lib.importTOML` or `lib.importJSON` instead of composing `readFile`",
             "Replace `builtins.fromTOML (builtins.readFile p)` with `lib.importTOML p`.",
             out,
         );

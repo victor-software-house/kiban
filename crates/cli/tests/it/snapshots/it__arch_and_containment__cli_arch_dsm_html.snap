@@ -2,4 +2,46 @@
 source: crates/cli/tests/it/arch_and_containment.rs
 expression: stdout
 ---
-<!DOCTYPE html><html><head><meta charset="utf-8"><title>kiban DSM</title><style>body{font-family:monospace;padding:16px}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px 6px;text-align:center}td.diag{background:#eee}td.cycle{background:#fde2e2;font-weight:bold}td.dep{background:#e2f0fd}</style></head><body><h1>Dependency Structure Matrix</h1><table><thead><tr><th>Module</th><th title="src/leaf">1</th><th title="src/alpha">2</th><th title="src/beta">3</th></tr></thead><tbody><tr><th style="text-align:left">src/leaf (1)</th><td class="diag">.</td><td></td><td></td></tr><tr><th style="text-align:left">src/alpha (2)</th><td></td><td class="diag">.</td><td class="cycle">1</td></tr><tr><th style="text-align:left">src/beta (3)</th><td></td><td class="cycle">1</td><td class="diag">.</td></tr></tbody></table></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>kiban DSM</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #fff; --fg: #111; --border: #ccc; --diag: #eee; --cycle: #fde2e2; --dep: #e2f0fd; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #141414; --fg: #eee; --border: #444; --diag: #262626; --cycle: #5c1f24; --dep: #1a3a5c; } }
+    body { font-family: ui-monospace, monospace; padding: 16px; background: var(--bg); color: var(--fg); }
+    table { border-collapse: collapse; }
+    th, td { border: 1px solid var(--border); padding: 4px 6px; text-align: center; }
+    th.mod { text-align: left; }
+    td.diag { background: var(--diag); }
+    td.cycle { background: var(--cycle); font-weight: bold; }
+    td.dep { background: var(--dep); }
+    .legend { display: flex; gap: 12px; margin: 0 0 12px; font-size: 12px; }
+    .swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--border); vertical-align: -2px; margin-right: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Dependency Structure Matrix</h1>
+  <div class="legend">
+    <span><i class="swatch" style="background:var(--diag)"></i>self</span>
+    <span><i class="swatch" style="background:var(--dep)"></i>dependency</span>
+    <span><i class="swatch" style="background:var(--cycle)"></i>cycle</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th class="mod">Module</th>
+        <th title="src/leaf">1</th>
+        <th title="src/alpha">2</th>
+        <th title="src/beta">3</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><th class="mod">src/leaf (1)</th><td class="diag">.</td><td></td><td></td></tr>
+      <tr><th class="mod">src/alpha (2)</th><td></td><td class="diag">.</td><td class="cycle">1</td></tr>
+      <tr><th class="mod">src/beta (3)</th><td></td><td class="cycle">1</td><td class="diag">.</td></tr>
+    </tbody>
+  </table>
+</body>
+</html>

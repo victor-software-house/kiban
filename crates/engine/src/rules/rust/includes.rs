@@ -26,7 +26,7 @@ pub(super) fn check_include_placement(
             path: path.to_owned(),
             span: node_span(node),
             severity: Severity::Error,
-            message: "File embed macro used outside an asset module or test code".to_owned(),
+            message: "file embed macro used outside an asset module or test code".to_owned(),
             note: Some("Move static embeds into src/assets.rs as named constants.".to_owned()),
             fix: None,
             related: Vec::new(),
@@ -51,7 +51,7 @@ pub(super) fn check_include_parent_path(
             path: path.to_owned(),
             span: node_span(node),
             severity: Severity::Error,
-            message: "Include path climbs with .., uses backslashes, is absolute, or is computed"
+            message: "include path climbs with .., uses backslashes, is absolute, or is computed"
                 .to_owned(),
             note: Some(
                 r#"Pass a relative forward-slash literal or concat!(env!("OUT_DIR"), "...")."#

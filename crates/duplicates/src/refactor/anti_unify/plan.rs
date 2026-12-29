@@ -20,7 +20,7 @@ use crate::refactor::{
     dataflow::ExitPlan,
     render::{
         CallSiteBinding, ExtractedReturn, cross_file_import_line, import_insert_offset,
-        render_call_site, render_shared_fn,
+        import_trailing_separator, render_call_site, render_shared_fn,
     },
 };
 
@@ -45,7 +45,7 @@ pub(super) fn build_refactor_edit_plan(
         inputs.lang,
         inputs.helper_name,
         &all_params,
-        &inputs.unified.body_tokens,
+        &inputs.unified.body_source,
         inputs.exit_plan,
         &return_spec,
     );
@@ -134,10 +134,11 @@ fn append_site_edits(
         )?
     {
         let insert_at = import_insert_offset(inputs.lang, &site.source).min(site.byte_start);
+        let sep = import_trailing_separator(inputs.lang, &site.source, insert_at);
         entry.1.push(ByteEdit {
             start: insert_at,
             end: insert_at,
-            replacement: import_stmt,
+            replacement: format!("{import_stmt}{sep}"),
         });
     }
     entry.1.push(ByteEdit::replace(

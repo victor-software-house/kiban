@@ -165,7 +165,7 @@ fn check_blocks(
                 path: path.to_owned(),
                 span: first_span,
                 severity: Severity::Error,
-                message: format!("{path}: comment block is {block_len} lines (max {fail_limit})"),
+                message: format!("comment block is {block_len} lines (max {fail_limit})"),
                 note: Some(
                     "Keep Cargo.toml notes concise and move history or rationale to Git or docs."
                         .to_owned(),
@@ -187,7 +187,7 @@ fn check_blocks(
                 path: path.to_owned(),
                 span: first_span,
                 severity: Severity::Warn,
-                message: format!("{path}: comment block is {block_len} lines ({suffix})"),
+                message: format!("comment block is {block_len} lines ({suffix})"),
                 note: Some(
                     "Trim consecutive comment lines or move background notes to docs.".to_owned(),
                 ),
@@ -238,19 +238,22 @@ fn check_percent(
     if let Some(fail_limit) = cfg.percent.fail
         && comment_count * 100 > fail_limit.get() * non_blank
     {
-        out.push(Diagnostic { rule_id: RUST_CARGO_COMMENTS_RULE.to_owned(),
-        path: path.to_owned(),
-        span: first_span,
-        severity: Severity::Error,
-        message: format!(
-            "{path}: {percent}% comment lines ({comment_count}/{non_blank}) exceeds max {fail_limit}%"
-        ),
-        note: Some(
-            "Keep Cargo.toml concise and move historical notes out of the manifest."
-                .to_owned(),
-        ),
-        fix: None,
-        related: Vec::new(), rich_message: None, rich_note: None });
+        out.push(Diagnostic {
+            rule_id: RUST_CARGO_COMMENTS_RULE.to_owned(),
+            path: path.to_owned(),
+            span: first_span,
+            severity: Severity::Error,
+            message: format!(
+                "{percent}% comment lines ({comment_count}/{non_blank}) exceeds max {fail_limit}%"
+            ),
+            note: Some(
+                "Keep Cargo.toml concise and move historical notes out of the manifest.".to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
+        });
     } else if let Some(warn_limit) = cfg.percent.warn
         && comment_count * 100 > warn_limit.get() * non_blank
     {
@@ -263,9 +266,7 @@ fn check_percent(
             path: path.to_owned(),
             span: first_span,
             severity: Severity::Warn,
-            message: format!(
-                "{path}: {percent}% comment lines ({comment_count}/{non_blank}, {suffix})"
-            ),
+            message: format!("{percent}% comment lines ({comment_count}/{non_blank}, {suffix})"),
             note: None,
             fix: None,
             related: Vec::new(),

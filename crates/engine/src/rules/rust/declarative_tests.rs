@@ -116,18 +116,22 @@ pub(super) fn check_no_imperative_test_fs(
         && call_callee_path(node, source).is_some_and(|callee| is_imperative_fs_callee(&callee))
         && is_in_rust_test_code(path, node, source)
     {
-        out.push(Diagnostic { rule_id: NO_IMPERATIVE_TEST_FS_RULE.to_owned(),
-        path: path.to_owned(),
-        span: node_span(node),
-        severity: Severity::Error,
-        message: "Imperative test filesystem setup belongs in a declarative fixture directory or builder"
-            .to_owned(),
-        note: Some(
-            "Put test trees in fixture files under tests/fixtures/ or build them inside a shared test-support fixture module."
+        out.push(Diagnostic {
+            rule_id: NO_IMPERATIVE_TEST_FS_RULE.to_owned(),
+            path: path.to_owned(),
+            span: node_span(node),
+            severity: Severity::Error,
+            message: "imperative test filesystem setup belongs in a declarative fixture directory or builder"
                 .to_owned(),
-        ),
-        fix: None,
-        related: Vec::new(), rich_message: None, rich_note: None });
+            note: Some(
+                "Put test trees in fixture files under tests/fixtures/ or build them inside a shared test-support fixture module."
+                    .to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
+        });
     }
 }
 
@@ -157,19 +161,23 @@ pub(super) fn check_no_contains_chain_assert(
     }
 
     if count >= config.min_asserts {
-        out.push(Diagnostic { rule_id: NO_CONTAINS_CHAIN_ASSERT_RULE.to_owned(),
-        path: path.to_owned(),
-        span: node_span(node),
-        severity: Severity::Error,
-        message: format!(
-            "Test function has {count} assert!(...contains(...)) checks instead of a snapshot or full-output assertion"
-        ),
-        note: Some(
-            "Assert the full structured output with insta or assert_eq! instead of chaining substring checks."
-                .to_owned(),
-        ),
-        fix: None,
-        related: Vec::new(), rich_message: None, rich_note: None });
+        out.push(Diagnostic {
+            rule_id: NO_CONTAINS_CHAIN_ASSERT_RULE.to_owned(),
+            path: path.to_owned(),
+            span: node_span(node),
+            severity: Severity::Error,
+            message: format!(
+                "test function has {count} assert!(...contains(...)) checks instead of a snapshot or full-output assertion"
+            ),
+            note: Some(
+                "Assert the full structured output with insta or assert_eq! instead of chaining substring checks."
+                    .to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
+        });
     }
 }
 

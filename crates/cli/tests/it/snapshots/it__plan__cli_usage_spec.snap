@@ -326,14 +326,14 @@ cmd check-size display_order=15 args_override_self=#false help="Check stripped r
     complete path type=dir
     complete binary type=path
 }
-cmd map display_order=16 args_override_self=#false help="Render a token-capped Personalized `PageRank` map and utility hotspots" unknown_flags=error {
+cmd map display_order=16 args_override_self=#false help="Render a token-capped Personalized PageRank map and utility hotspots" unknown_flags=error {
     flag --dir help="Repo root path (defaults to current dir)" {
         arg <PATH>
     }
     flag --tokens help="Maximum token budget for the rendered skeleton" {
         arg <N>
     }
-    flag --focus help="Focused file paths boosted in Personalized `PageRank`" var=#true {
+    flag --focus help="Focused file paths boosted in Personalized PageRank" var=#true {
         arg <PATH>… var=#true
     }
     flag --mention help="Symbol names boosted in graph edge weighting" var=#true {
@@ -417,7 +417,7 @@ cmd search display_order=18 args_override_self=#false help="Search workspace fil
     complete path type=dir
     complete dir type=dir
 }
-cmd rewrite display_order=19 args_override_self=#false help="Rewrite matched syntax templates with safe auto-parens and `EditPlan`" unknown_flags=error {
+cmd rewrite display_order=19 args_override_self=#false help="Rewrite matched syntax templates with safe auto-parens and edit plans" unknown_flags=error {
     flag --dir help="Repo root path (defaults to current dir)" {
         arg <PATH>
     }
@@ -456,7 +456,7 @@ cmd refactor display_order=20 args_override_self=#false help="Extract shared hel
         arg <PATH>
     }
     flag --dry-run help="Preview unified diffs without writing files to disk (default)"
-    flag --apply help="Write generated `EditPlan` changes atomically to disk" conflicts=--dry-run
+    flag --apply help="Write generated edit plan changes atomically to disk" conflicts=--dry-run
     flag --helper-name help="Name for the extracted shared helper function" {
         arg <NAME>
     }
@@ -517,7 +517,7 @@ cmd refactor display_order=20 args_override_self=#false help="Extract shared hel
         flag --allow-existing-target help="Allow moving items into an existing target file" conflicts=--no-allow-existing-target
         flag --no-allow-existing-target help="Refuse moves into an existing target file" conflicts=--allow-existing-target
         flag --dry-run help="Preview unified diffs without writing files to disk (default)"
-        flag --apply help="Write generated `EditPlan` changes atomically to disk" conflicts=--dry-run
+        flag --apply help="Write generated edit plan changes atomically to disk" conflicts=--dry-run
         flag --min-confidence help="Minimum confidence in `[0.0, 1.0]` required before `--apply` writes" {
             arg <SCORE>
         }

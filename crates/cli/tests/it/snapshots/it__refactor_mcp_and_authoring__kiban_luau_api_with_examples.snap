@@ -18,259 +18,259 @@ export type ImportComparator = "lex_sensitive" | "lex_insensitive" | "natural" |
 export type StringOrList = string | { string }
 
 export type RepoSpec = {
-        default_branch: string?,
-        generated: { string }?,
-        strict: boolean?,
+  default_branch: string?,
+  generated: { string }?,
+  strict: boolean?,
 }
 
 export type RuleSpec = {
-        lang: string?,
-        files: StringOrList?,
-        on: string?,
-        pattern: string?,
-        severity: Severity?,
-        message: string?,
-        allow: StringOrList?,
-        match: ((node: SyntaxNode, report: (diag: DiagnosticInput) -> ()) -> ())?,
+  lang: string?,
+  files: StringOrList?,
+  on: string?,
+  pattern: string?,
+  severity: Severity?,
+  message: string?,
+  allow: StringOrList?,
+  match: ((node: SyntaxNode, report: (diag: DiagnosticInput) -> ()) -> ())?,
 }
 
 export type DiagnosticInput = {
-        path: string,
-        message: string,
-        line: number?,
-        col: number?,
-        end_line: number?,
-        end_col: number?,
-        severity: Severity?,
-        rule_id: string?,
-        note: string?,
+  path: string,
+  message: string,
+  line: number?,
+  col: number?,
+  end_line: number?,
+  end_col: number?,
+  severity: Severity?,
+  rule_id: string?,
+  note: string?,
 }
 
 export type CheckContext = {
-        root: string,
-        check_id: string,
-        files: { string },
-        report: (diag: DiagnosticInput) -> (),
+  root: string,
+  check_id: string,
+  files: { string },
+  report: (diag: DiagnosticInput) -> (),
 }
 
 export type CheckSpec = {
-        os: TargetOs?,
-        globs: StringOrList?,
-        tools: StringOrList?,
-        cmd: StringOrList?,
-        run: ((ctx: CheckContext) -> ())?,
-        fix: ((ctx: CheckContext) -> ())?,
+  os: TargetOs?,
+  globs: StringOrList?,
+  tools: StringOrList?,
+  cmd: StringOrList?,
+  run: ((ctx: CheckContext) -> ())?,
+  fix: ((ctx: CheckContext) -> ())?,
 }
 
 export type ToolAdapterSpec = {
-        bin: string?,
-        globs: StringOrList?,
+  bin: string?,
+  globs: StringOrList?,
 }
 
 export type ComponentSpec = {
-        path: string,
-        use: StringOrList?,
+  path: string,
+  use: StringOrList?,
 }
 
 export type ProfileSpec = {
-        os: TargetOs?,
-        format: OutputFormat?,
-        run: StringOrList?,
+  os: TargetOs?,
+  format: OutputFormat?,
+  run: StringOrList?,
 }
 
 export type OverlaySpec = {
-        disable: StringOrList?,
-        run: StringOrList?,
+  disable: StringOrList?,
+  run: StringOrList?,
 }
 
 export type SizeBudgetSpec = {
-        compressed_max_bytes: number?,
-        unpacked_max_bytes: number?,
-        compression_level: number?,
-        warn_ratio: number?,
+  compressed_max_bytes: number?,
+  unpacked_max_bytes: number?,
+  compression_level: number?,
+  warn_ratio: number?,
 }
 
 export type IgnoreSpec = {
-        paths: StringOrList,
-        reason: string?,
-        task: string?,
-        on_unused: AuditLevel?,
+  paths: StringOrList,
+  reason: string?,
+  task: string?,
+  on_unused: AuditLevel?,
 }
 
 export type IgnoreOptions = {
-        on_unused_ignore: AuditLevel?,
-        on_missing_reason: AuditLevel?,
-        nested_enabled: boolean?,
-        nested_filename: string?,
-        max_nested_depth: number?,
-        nested_on_unused: AuditLevel?,
-        nested_on_missing_reason: AuditLevel?,
-        nested_metadata_keys: { string }?,
+  on_unused_ignore: AuditLevel?,
+  on_missing_reason: AuditLevel?,
+  nested_enabled: boolean?,
+  nested_filename: string?,
+  max_nested_depth: number?,
+  nested_on_unused: AuditLevel?,
+  nested_on_missing_reason: AuditLevel?,
+  nested_metadata_keys: { string }?,
 }
 
 export type SanitySpec = {
-        max_per_rule_per_file: number?,
-        max_total_per_file: number?,
+  max_per_rule_per_file: number?,
+  max_total_per_file: number?,
 }
 
 export type CompilerJsonMapping = {
-        path: string,
-        line: string?,
-        col: string?,
-        code: string?,
-        severity: string?,
-        message: string,
+  path: string,
+  line: string?,
+  col: string?,
+  code: string?,
+  severity: string?,
+  message: string,
 }
 
 export type CompilerJsonSpec = {
-        path: string,
-        format: CompilerJsonFormat,
-        mapping: CompilerJsonMapping?,
-        severity_map: { [string]: Severity }?,
+  path: string,
+  format: CompilerJsonFormat,
+  mapping: CompilerJsonMapping?,
+  severity_map: { [string]: Severity }?,
 }
 
 export type ArtifactsSpec = {
-        scip: StringOrList?,
-        lookup_tables: StringOrList?,
-        compiler_json: { CompilerJsonSpec }?,
-        on_stale: AuditLevel?,
-        on_missing: AuditLevel?,
-        max_artifact_bytes: number?,
-        trust_unverified_hashes: boolean?,
+  scip: StringOrList?,
+  lookup_tables: StringOrList?,
+  compiler_json: { CompilerJsonSpec }?,
+  on_stale: AuditLevel?,
+  on_missing: AuditLevel?,
+  max_artifact_bytes: number?,
+  trust_unverified_hashes: boolean?,
 }
 
 export type AutoImportSpec = {
-        prefer_direct_over_barrel: boolean?,
-        avoid_scc_cycles: boolean?,
-        rank_weights: { [string]: number }?,
-        preferred_paths: { string }?,
-        avoided_paths: { string }?,
+  prefer_direct_over_barrel: boolean?,
+  avoid_scc_cycles: boolean?,
+  rank_weights: { [string]: number }?,
+  preferred_paths: { string }?,
+  avoided_paths: { string }?,
 }
 
 export type OrganizeImportsSpec = {
-        enabled: boolean?,
-        group_strategy: ImportGroupStrategy?,
-        groups: { any }?,
-        sort_mode: ImportSortMode?,
-        default_sort_mode: ImportComparator?,
-        min_sort_confidence: number?,
-        auto_sort_tiebreak: { ImportComparator }?,
-        side_effect_boundary: boolean?,
-        merge_duplicates: boolean?,
-        remove_unused: boolean?,
-        auto_import: AutoImportSpec?,
+  enabled: boolean?,
+  group_strategy: ImportGroupStrategy?,
+  groups: { any }?,
+  sort_mode: ImportSortMode?,
+  default_sort_mode: ImportComparator?,
+  min_sort_confidence: number?,
+  auto_sort_tiebreak: { ImportComparator }?,
+  side_effect_boundary: boolean?,
+  merge_duplicates: boolean?,
+  remove_unused: boolean?,
+  auto_import: AutoImportSpec?,
 }
 
 export type TaskQueueSchemaSpec = {
-        items_path: string?,
-        id_field: string?,
-        status_field: string?,
-        criteria_field: string?,
-        open_statuses: { string }?,
-        closed_statuses: { string }?,
+  items_path: string?,
+  id_field: string?,
+  status_field: string?,
+  criteria_field: string?,
+  open_statuses: { string }?,
+  closed_statuses: { string }?,
 }
 
 export type TaskResolverContext = {
-        root: string,
-        sources: { string },
+  root: string,
+  sources: { string },
 }
 
 export type TaskRow = {
-        id: string,
-        status: string,
-        criteria: StringOrList?,
-        source: string?,
-        line: number?,
+  id: string,
+  status: string,
+  criteria: StringOrList?,
+  source: string?,
+  line: number?,
 }
 
 export type TaskQueueSpec = {
-        enabled: boolean?,
-        sources: StringOrList?,
-        schema: TaskQueueSchemaSpec?,
-        items_path: string?,
-        id_field: string?,
-        status_field: string?,
-        criteria_field: string?,
-        open_statuses: { string }?,
-        closed_statuses: { string }?,
-        on_unknown_task: AuditLevel?,
-        on_closed_task: AuditLevel?,
-        on_missing_removal_criteria: AuditLevel?,
-        removal_criteria_pattern: string?,
-        require_task_for_rules: StringOrList?,
-        require_task_on_ignore: boolean?,
-        on_missing_source: AuditLevel?,
-        resolve: ((ctx: TaskResolverContext) -> { TaskRow })?,
+  enabled: boolean?,
+  sources: StringOrList?,
+  schema: TaskQueueSchemaSpec?,
+  items_path: string?,
+  id_field: string?,
+  status_field: string?,
+  criteria_field: string?,
+  open_statuses: { string }?,
+  closed_statuses: { string }?,
+  on_unknown_task: AuditLevel?,
+  on_closed_task: AuditLevel?,
+  on_missing_removal_criteria: AuditLevel?,
+  removal_criteria_pattern: string?,
+  require_task_for_rules: StringOrList?,
+  require_task_on_ignore: boolean?,
+  on_missing_source: AuditLevel?,
+  resolve: ((ctx: TaskResolverContext) -> { TaskRow })?,
 }
 
 export type DynamicGrammarSpec = {
-        library: string | { [string]: string },
-        symbol: string?,
-        extensions: { string }?,
-        filenames: { string }?,
-        sha256: string?,
-        statement_containers: { string }?,
-        comment_prefixes: { string }?,
-        delimiter_kinds: { string }?,
-        ignore_node_kinds: { string }?,
-        skip_node_kinds: { string }?,
+  library: string | { [string]: string },
+  symbol: string?,
+  extensions: { string }?,
+  filenames: { string }?,
+  sha256: string?,
+  statement_containers: { string }?,
+  comment_prefixes: { string }?,
+  delimiter_kinds: { string }?,
+  ignore_node_kinds: { string }?,
+  skip_node_kinds: { string }?,
 }
 
 export type GrammarsSpec = {
-        search_paths: { string }?,
-        dynamic: { [string]: DynamicGrammarSpec }?,
-        on_missing: AuditLevel?,
-        on_abi_mismatch: AuditLevel?,
-        disable_dynamic: boolean?,
+  search_paths: { string }?,
+  dynamic: { [string]: DynamicGrammarSpec }?,
+  on_missing: AuditLevel?,
+  on_abi_mismatch: AuditLevel?,
+  disable_dynamic: boolean?,
 }
 
 export type SyntaxNode = {
-        text: (self: SyntaxNode) -> string,
-        line_count: (self: SyntaxNode) -> number,
-        in_test_code: (self: SyntaxNode) -> boolean,
-        as_rust_string: (self: SyntaxNode) -> string?,
-        to_raw_string: (self: SyntaxNode) -> string?,
+  text: (self: SyntaxNode) -> string,
+  line_count: (self: SyntaxNode) -> number,
+  in_test_code: (self: SyntaxNode) -> boolean,
+  as_rust_string: (self: SyntaxNode) -> string?,
+  to_raw_string: (self: SyntaxNode) -> string?,
 }
 
 export type ProcResult = {
-        code: number,
-        ok: boolean,
-        stdout: string,
-        stderr: string,
+  code: number,
+  ok: boolean,
+  stdout: string,
+  stderr: string,
 }
 
 export type GitApi = {
-        run: (args: { string }) -> ProcResult,
+  run: (args: { string }) -> ProcResult,
 }
 
 export type FsApi = {
-        read: (path: string) -> string,
-        exists: (path: string) -> boolean,
+  read: (path: string) -> string,
+  exists: (path: string) -> boolean,
 }
 
 export type ProcApi = {
-        run: (argv: { string }) -> ProcResult,
+  run: (argv: { string }) -> ProcResult,
 }
 
 export type CargoApi = {
-        run: (args: { string }) -> ProcResult,
+  run: (args: { string }) -> ProcResult,
 }
 
 export type TomlApi = {
-        parse: (input: string) -> any,
+  parse: (input: string) -> any,
 }
 
 export type YamlApi = {
-        parse: (input: string) -> any,
+  parse: (input: string) -> any,
 }
 
 export type JsonApi = {
-        parse: (input: string) -> any,
-        stringify: (input: any) -> string,
+  parse: (input: string) -> any,
+  stringify: (input: any) -> string,
 }
 
 export type EnvApi = {
-        get: (name: string) -> string?,
+  get: (name: string) -> string?,
 }
 
 declare function repo(spec: RepoSpec): ()

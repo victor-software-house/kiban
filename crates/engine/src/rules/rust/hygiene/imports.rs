@@ -10,7 +10,7 @@ use super::{emit_diag, first_code_child};
 pub(super) const NO_REPEATED_USE_PREFIX_RULE: &str = "rust/no-repeated-use-prefix";
 
 const REPEATED_USE_MSG: &str =
-    "Merge sibling `use` paths sharing a common prefix into nested `{...}` imports";
+    "merge sibling `use` paths sharing a common prefix into nested `{...}` imports";
 const REPEATED_USE_NOTE: &str = r#"Nest shared prefixes with curly braces (matching `imports_granularity = "Crate"`) or run `cargo +nightly fmt`."#;
 
 enum UseListEntry<'a> {

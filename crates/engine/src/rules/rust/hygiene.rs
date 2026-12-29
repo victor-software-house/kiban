@@ -350,7 +350,7 @@ fn check_max_path_segments(
             MAX_PATH_SEGMENTS_RULE,
             cfg.severity,
             format!(
-                "Rust path has {segments} segments (max {}); import or alias the parent module or type with `use`",
+                "path has {segments} segments (max {}); import or alias the parent module or type with `use`",
                 cfg.max_segments
             ),
             "Keep qualified references outside `use` declarations within the segment limit; import deeper types or enums at the top of the module.",
@@ -433,7 +433,7 @@ fn check_no_super_super(
             node,
             NO_SUPER_SUPER_RULE,
             severity,
-            "Avoid `super::super::` relative climbs; import from `crate::` instead",
+            "avoid `super::super::` relative climbs; import from `crate::` instead",
             "Use single-hop `super::` for an immediate parent or sibling, or import ancestor items directly via `crate::`.",
             out,
         );

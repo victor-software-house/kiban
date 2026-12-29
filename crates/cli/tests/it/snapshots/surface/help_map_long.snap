@@ -4,7 +4,7 @@ expression: __ctl_rendered
 ---
 Usage: kiban map [OPTIONS]
 
-Render a token-capped Personalized `PageRank` map and utility hotspots
+Render a token-capped Personalized PageRank map and utility hotspots
 
 Options
 ┌──┬───────────────────────────┬────────┬──────────────────────────────────────┐
@@ -14,7 +14,7 @@ Options
 │  ┆                           ┆        ┆ rendered skeleton [env:              │
 │  ┆                           ┆        ┆ KIBAN_TOKENS]                        │
 │  ┆ --focus                   ┆ PATH   ┆ Focused file paths boosted in        │
-│  ┆                           ┆        ┆ Personalized `PageRank` [env:        │
+│  ┆                           ┆        ┆ Personalized PageRank [env:          │
 │  ┆                           ┆        ┆ KIBAN_FOCUS]                         │
 │  ┆ --mention                 ┆ SYMBOL ┆ Symbol names boosted in graph edge   │
 │  ┆                           ┆        ┆ weighting [env: KIBAN_MENTION]       │
