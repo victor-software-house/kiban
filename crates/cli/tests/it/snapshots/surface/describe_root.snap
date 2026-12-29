@@ -19,6 +19,7 @@ expression: __ctl_rendered
       "possible_values": [
         "json",
         "terminal",
+        "markdown",
         "github",
         "ai",
         "sarif"
@@ -161,6 +162,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -303,6 +305,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -643,6 +646,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -973,6 +977,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -1793,6 +1798,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -2481,6 +2487,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -2812,6 +2819,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -3047,6 +3055,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -3262,6 +3271,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -3484,6 +3494,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -3690,6 +3701,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -4060,6 +4072,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -4356,6 +4369,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -4615,6 +4629,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -4888,6 +4903,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -5188,6 +5204,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -5587,6 +5604,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -6042,6 +6060,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -6406,6 +6425,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -6797,6 +6817,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -7346,6 +7367,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -7756,6 +7778,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -8063,6 +8086,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -8396,6 +8420,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -8650,6 +8675,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"
@@ -8861,6 +8887,7 @@ expression: __ctl_rendered
           "possible_values": [
             "json",
             "terminal",
+            "markdown",
             "github",
             "ai",
             "sarif"

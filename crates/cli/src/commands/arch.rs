@@ -479,6 +479,8 @@ fn build_evidence_diagnostic(arch_report: &ArchitectureReport) -> Diagnostic {
         ),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }
 

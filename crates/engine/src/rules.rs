@@ -1,6 +1,8 @@
 //! Native rules run over parsed Tree-sitter syntax trees.
 
 mod comments;
+#[cfg(feature = "rust-bok")]
+pub mod context;
 pub(crate) mod dispatch;
 #[cfg(feature = "luau")]
 mod luau;
@@ -29,6 +31,9 @@ use kiban_syntax::{
 };
 use serde_json::Value;
 
+#[cfg(feature = "rust-bok")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rust-bok")))]
+pub use self::context::{RuleContext, RuleFinding};
 #[cfg(feature = "luau")]
 use self::luau::LuauRules;
 #[cfg(feature = "nix")]
@@ -36,6 +41,9 @@ use self::nix::NixRules;
 #[cfg(feature = "rust")]
 #[cfg_attr(docsrs, doc(cfg(feature = "rust")))]
 pub use self::rust::RUST_CARGO_COMMENTS_RULE;
+#[cfg(feature = "rust-bok")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rust-bok")))]
+pub use self::rust::bok;
 #[cfg(feature = "rust")]
 use self::rust::{CargoCommentRules, RustRules};
 #[cfg(feature = "shell")]

@@ -410,6 +410,8 @@ fn emit_group_occurrences(
             note,
             fix: None,
             related,
+            rich_message: None,
+            rich_note: None,
         });
     }
 }
@@ -431,5 +433,7 @@ fn baseline_diag(message: String) -> Diagnostic {
         note: Some("Update or remove the entry in .kiban/baseline.toml.".to_owned()),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }

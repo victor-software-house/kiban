@@ -160,6 +160,8 @@ pub(super) fn run_typos(
             note: None,
             fix,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
     out
@@ -211,6 +213,8 @@ pub(super) fn run_rumdl_check(
                 note: None,
                 fix,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             }
         })
         .collect()
@@ -267,6 +271,8 @@ pub(super) fn run_hakkiri(
                 note: None,
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             }
         })
         .collect()
@@ -315,6 +321,8 @@ pub(super) fn run_shellcheck(
                 note: None,
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             }
         })
         .collect()
@@ -377,6 +385,8 @@ pub(super) fn run_arbitre(
                 note: None,
                 fix,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             }
         })
         .collect()

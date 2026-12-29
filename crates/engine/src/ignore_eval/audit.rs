@@ -233,6 +233,8 @@ pub(super) fn collect_frame_missing_reason_diags(
                 note: Some("Add `# reason: <why>` immediately above the rule block.".to_owned()),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
     }
@@ -253,19 +255,17 @@ pub(super) fn collect_frame_unused_diags(
             .on_unused
             .unwrap_or_else(|| config.effective_nested_on_unused());
         if let Some(severity) = audit_to_severity(level) {
-            out.push(Diagnostic {
-                rule_id: UNUSED_IGNORE_RULE.to_owned(),
-                path: frame.file_path.clone(),
-                span: compiled_rule.rule.span,
-                severity,
-                message: format!("unused ignore pattern {:?}", compiled_rule.rule.raw_pattern),
-                note: Some(
-                    "Remove dead ignore patterns or add `# on-unused: ignore` above the rule block."
-                        .to_owned(),
-                ),
-                fix: None,
-                related: Vec::new(),
-            });
+            out.push(Diagnostic { rule_id: UNUSED_IGNORE_RULE.to_owned(),
+            path: frame.file_path.clone(),
+            span: compiled_rule.rule.span,
+            severity,
+            message: format!("unused ignore pattern {:?}", compiled_rule.rule.raw_pattern),
+            note: Some(
+                "Remove dead ignore patterns or add `# on-unused: ignore` above the rule block."
+                    .to_owned(),
+            ),
+            fix: None,
+            related: Vec::new(), rich_message: None, rich_note: None });
         }
     }
 }
@@ -336,5 +336,7 @@ pub(super) fn root_config_diag(
         note: Some(note.to_owned()),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }

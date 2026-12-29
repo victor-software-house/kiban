@@ -29,20 +29,18 @@ pub(super) fn check_if_else_enum_chain(
         return;
     };
     if head_kind == next_kind && head_target == next_target {
-        out.push(Diagnostic {
-            rule_id: "rust/if-else-enum-chain".to_owned(),
-            path: path.to_owned(),
-            span: node_span(node),
-            severity: Severity::Error,
-            message: "Replace if/else-if chain over enum variants with a match expression"
+        out.push(Diagnostic { rule_id: "rust/if-else-enum-chain".to_owned(),
+        path: path.to_owned(),
+        span: node_span(node),
+        severity: Severity::Error,
+        message: "Replace if/else-if chain over enum variants with a match expression"
+            .to_owned(),
+        note: Some(
+            "Rewrite enum variant if/else chains as `match` for exhaustiveness and jump-table lowering."
                 .to_owned(),
-            note: Some(
-                "Rewrite enum variant if/else chains as `match` for exhaustiveness and jump-table lowering."
-                    .to_owned(),
-            ),
-            fix: None,
-            related: Vec::new(),
-        });
+        ),
+        fix: None,
+        related: Vec::new(), rich_message: None, rich_note: None });
     }
 }
 
@@ -77,20 +75,18 @@ pub(super) fn check_match_arm_if_else(path: &str, node: Node<'_>, out: &mut Vec<
         && single_code_child(alt_block).is_some()
         && !has_descendant_node(value, "attribute_item")
     {
-        out.push(Diagnostic {
-            rule_id: "rust/match-arm-if-else".to_owned(),
-            path: path.to_owned(),
-            span: node_span(node),
-            severity: Severity::Error,
-            message: "Flatten braced if/else inside an unguarded match arm into a match guard"
+        out.push(Diagnostic { rule_id: "rust/match-arm-if-else".to_owned(),
+        path: path.to_owned(),
+        span: node_span(node),
+        severity: Severity::Error,
+        message: "Flatten braced if/else inside an unguarded match arm into a match guard"
+            .to_owned(),
+        note: Some(
+            "Write `Pat if cond => a, Pat => b` or drop the outer braces for a single-line if/else."
                 .to_owned(),
-            note: Some(
-                "Write `Pat if cond => a, Pat => b` or drop the outer braces for a single-line if/else."
-                    .to_owned(),
-            ),
-            fix: None,
-            related: Vec::new(),
-        });
+        ),
+        fix: None,
+        related: Vec::new(), rich_message: None, rich_note: None });
     }
 }
 

@@ -16,6 +16,7 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 [dependencies]
 blake3.workspace = true
 bok = { workspace = true, features = ["builder", "defaults-toml", "enum-str"] }
+ctl-core = { workspace = true, features = ["document"], optional = true }
 globset.workspace = true
 ignore.workspace = true
 kiban-core = { workspace = true, features = ["yaml"] }
@@ -33,6 +34,7 @@ toml.workspace = true
 [features]
 default = []
 rust = ["kiban-syntax/rust", "kiban-syntax/toml"]
+rust-bok = ["rust", "dep:ctl-core"]
 shell = ["kiban-syntax/bash"]
 nix = ["kiban-syntax/nix"]
 swift = ["kiban-syntax/swift"]
@@ -40,6 +42,7 @@ luau = ["kiban-syntax/luau"]
 duplicates = ["dep:kiban-duplicates"]
 full = [
   "rust",
+  "rust-bok",
   "shell",
   "nix",
   "swift",

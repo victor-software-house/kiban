@@ -227,6 +227,8 @@ fn check_no_escaped_quote(path: &str, node: Node<'_>, source: &[u8], out: &mut V
         ),
         fix,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     });
 }
 
@@ -373,6 +375,8 @@ fn push_inline_shell_diag(path: &str, node: Node<'_>, out: &mut Vec<Diagnostic>)
         ),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     });
 }
 
@@ -390,6 +394,8 @@ fn check_no_parent_path(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec
             note: Some("Anchor paths from repoRoot = ./. in flake.nix instead of ../.".to_owned()),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }

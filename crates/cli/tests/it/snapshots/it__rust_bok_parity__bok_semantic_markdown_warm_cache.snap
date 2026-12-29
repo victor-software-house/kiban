@@ -1,0 +1,8 @@
+---
+source: crates/cli/tests/it/rust_bok_parity.rs
+expression: out_md
+---
+- **warning** [`rust/no-static-toml-lazylock`] `src/assets.rs:1:1`: Use `#[derive(bok::Defaults)]` instead of `LazyLock` parsing embedded TOML/YAML at runtime
+  - **note**: Use `#[derive(bok::Defaults)]` with `#[bok(defaults(file = "..."))]` to embed typed defaults at compile time.
+- **error** [`rust/no-duplicate-serde-bok`] `src/lib.rs:3:1`: Use `#[bok(serde)]` instead of duplicating `serde` derive or attributes on an `EnumStr` enum
+  - **note**: `bok::EnumStr` emits `Serialize` and zero-allocation `Deserialize` directly from one set of canonical names, aliases, trim, and case rules via `#[bok(serde)]`, `#[bok(serialize)]`, `#[bok(deserialize)]`. Enums deriving an exempt trait are skipped.

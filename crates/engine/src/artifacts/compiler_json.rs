@@ -187,6 +187,8 @@ fn parse_cargo_record(
         note,
         fix: None,
         related,
+        rich_message: None,
+        rich_note: None,
     })
 }
 
@@ -260,6 +262,8 @@ fn parse_tsc_record(
         note: None,
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     })
 }
 
@@ -321,6 +325,8 @@ fn parse_go_build_output(
                 note: None,
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
     }
@@ -362,6 +368,8 @@ fn parse_go_flat_record(
         note: None,
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     });
 }
 
@@ -397,6 +405,8 @@ fn parse_go_vet_map(
                         note: None,
                         fix: None,
                         related: Vec::new(),
+                        rich_message: None,
+                        rich_note: None,
                     });
                 }
             }
@@ -452,6 +462,8 @@ fn parse_custom_record(
         note: None,
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     })
 }
 

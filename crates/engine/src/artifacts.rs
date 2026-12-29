@@ -235,6 +235,8 @@ fn finalize_overlay_notices(
                 note: Some("Regenerate the artifact or adjust `artifacts.on_stale`.".to_owned()),
                 fix: None,
                 related: Vec::new(),
+                rich_message: None,
+                rich_note: None,
             });
         }
     }
@@ -263,38 +265,36 @@ fn emit_missing_notice(missing: &str, level: AuditLevel, out: &mut Vec<Diagnosti
             ),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }
 
 fn append_evidence_errors(outcome: &mut ArtifactLoadOutcome) {
     for missing in &outcome.summary.missing_artifacts {
-        outcome.diagnostics.push(Diagnostic {
-            rule_id: ARTIFACT_EVIDENCE_RULE.to_owned(),
-            path: missing.clone(),
-            span: first_line_span(),
-            severity: Severity::Error,
-            message: format!(
-                "evidence coverage gap: configured artifact `{missing}` is missing under --require-evidence"
-            ),
-            note: Some("Generate all configured offline artifacts before running strict CI.".to_owned()),
-            fix: None,
-            related: Vec::new(),
-        });
+        outcome.diagnostics.push(Diagnostic { rule_id: ARTIFACT_EVIDENCE_RULE.to_owned(),
+        path: missing.clone(),
+        span: first_line_span(),
+        severity: Severity::Error,
+        message: format!(
+            "evidence coverage gap: configured artifact `{missing}` is missing under --require-evidence"
+        ),
+        note: Some("Generate all configured offline artifacts before running strict CI.".to_owned()),
+        fix: None,
+        related: Vec::new(), rich_message: None, rich_note: None });
     }
     for stale in &outcome.summary.stale_artifacts {
-        outcome.diagnostics.push(Diagnostic {
-            rule_id: ARTIFACT_EVIDENCE_RULE.to_owned(),
-            path: stale.clone(),
-            span: first_line_span(),
-            severity: Severity::Error,
-            message: format!(
-                "evidence coverage gap: configured artifact `{stale}` is stale against disk under --require-evidence"
-            ),
-            note: Some("Rebuild the artifact against current source files.".to_owned()),
-            fix: None,
-            related: Vec::new(),
-        });
+        outcome.diagnostics.push(Diagnostic { rule_id: ARTIFACT_EVIDENCE_RULE.to_owned(),
+        path: stale.clone(),
+        span: first_line_span(),
+        severity: Severity::Error,
+        message: format!(
+            "evidence coverage gap: configured artifact `{stale}` is stale against disk under --require-evidence"
+        ),
+        note: Some("Rebuild the artifact against current source files.".to_owned()),
+        fix: None,
+        related: Vec::new(), rich_message: None, rich_note: None });
     }
 }
 

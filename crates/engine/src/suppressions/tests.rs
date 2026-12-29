@@ -33,6 +33,8 @@ fn sample_diag(path: &str, rule_id: &str, line: usize) -> Diagnostic {
         note: None,
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }
 

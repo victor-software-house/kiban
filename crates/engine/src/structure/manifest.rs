@@ -347,5 +347,7 @@ fn manifest_error(path: &str, message: String, note: String) -> Diagnostic {
         note: Some(note),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }

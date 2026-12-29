@@ -5,7 +5,10 @@ use std::fmt::Write as _;
 
 use ctl_core::{document::Document, shell::Script, view::Present};
 use kiban_core::{
-    diagnostic::{Diagnostic, OutputFormat, write_diagnostics},
+    diagnostic::{
+        Diagnostic, OutputFormat, diagnostics_to_markdown_document,
+        diagnostics_to_terminal_document, write_diagnostics,
+    },
     plan::{EditPlan, Plan, Severity},
 };
 use kiban_engine::{engine::CheckReport, ide::IdeSetupReport};
@@ -154,7 +157,10 @@ impl Present for CheckOutcome {
         match self.fallback_format {
             OutputFormat::Json => serde_json::to_string_pretty(&self.report)
                 .map_or_else(|_| Document::new(), |json| verbatim_lines(&json)),
-            OutputFormat::Terminal | OutputFormat::Github | OutputFormat::Sarif => {
+            OutputFormat::Terminal
+            | OutputFormat::Markdown
+            | OutputFormat::Github
+            | OutputFormat::Sarif => {
                 present_diagnostics(&self.report.diagnostics, self.fallback_format)
             }
         }
@@ -303,13 +309,19 @@ fn present_ide_setup(report: &IdeSetupReport) -> Document {
 }
 
 fn present_diagnostics(diagnostics: &[Diagnostic], format: OutputFormat) -> Document {
-    let mut buf = Vec::new();
-    let _ = write_diagnostics(diagnostics, format, &mut buf);
-    if buf.is_empty() {
-        return Document::new();
+    match format {
+        OutputFormat::Terminal => diagnostics_to_terminal_document(diagnostics),
+        OutputFormat::Markdown => diagnostics_to_markdown_document(diagnostics),
+        OutputFormat::Github | OutputFormat::Json | OutputFormat::Sarif => {
+            let mut buf = Vec::new();
+            let _ = write_diagnostics(diagnostics, format, &mut buf);
+            if buf.is_empty() {
+                return Document::new();
+            }
+            let rendered = String::from_utf8_lossy(&buf);
+            verbatim_lines(&rendered)
+        }
     }
-    let rendered = String::from_utf8_lossy(&buf);
-    verbatim_lines(&rendered)
 }
 
 fn present_lines(lines: &[String]) -> Document {

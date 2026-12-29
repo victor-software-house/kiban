@@ -161,6 +161,8 @@ impl CommentHistoryRules {
             ),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }

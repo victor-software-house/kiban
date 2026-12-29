@@ -56,6 +56,8 @@ pub(super) fn check_no_escaped_quote(
         note: Some(r##"Use an extended string literal such as #"{"key": "value"}"#."##.to_owned()),
         fix: Some(text_edit_for_span(span, replacement)),
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     });
 }
 

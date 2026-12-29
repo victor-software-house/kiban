@@ -15,7 +15,8 @@ flag "-f --format" help="Output representation" global=#true help_heading=Output
     arg <FORMAT> {
         choices {
             choice json help="Machine JSON. Never contains ANSI"
-            choice terminal help="Plain diagnostics and human text"
+            choice terminal help="Diagnostics and human text, optionally coloured"
+            choice markdown help="GitHub Flavored Markdown with semantic inline roles and notes. Never contains ANSI"
             choice github help="GitHub Actions workflow annotations. Never contains ANSI"
             choice ai help="Concise token-bounded agent summary with relative paths and next steps"
             choice sarif help="Static Analysis Results Interchange Format (SARIF) 2.1.0 JSON"

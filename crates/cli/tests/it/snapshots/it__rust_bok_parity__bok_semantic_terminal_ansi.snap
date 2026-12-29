@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/it/rust_bok_parity.rs
+expression: visible_ansi
+---
+<ESC>[90msrc/assets.rs:1:1<ESC>[0m: <ESC>[1m<ESC>[33mwarning<ESC>[0m [<ESC>[1mrust/no-static-toml-lazylock<ESC>[0m]: Use <ESC>[1m<ESC>[32m#[derive(bok::Defaults)]<ESC>[0m instead of <ESC>[1m<ESC>[32mLazyLock<ESC>[0m parsing embedded TOML/YAML at runtime
+<ESC>[90msrc/lib.rs:3:1<ESC>[0m: <ESC>[1m<ESC>[31merror<ESC>[0m [<ESC>[1mrust/no-duplicate-serde-bok<ESC>[0m]: Use <ESC>[1m<ESC>[32m#[bok(serde)]<ESC>[0m instead of duplicating <ESC>[1m<ESC>[32mserde<ESC>[0m derive or attributes on an <ESC>[1m<ESC>[32mEnumStr<ESC>[0m enum

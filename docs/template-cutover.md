@@ -37,6 +37,28 @@ configure "rust/no-long-if-else-chain" { min_branches = 3, severity = "warn" }
 configure "rust/no-collection-push-ladder" { min_calls = 4, severity = "warn" }
 configure "rust/no-early-return-ladder" { warn_guards = 2, min_guards = 3 }
 configure "rust/no-manual-field-projection" { warn_fields = 2, min_fields = 3 }
+configure "rust/no-duplicate-serde-bok" {
+  severity = "error",
+  exempt_derives = { "JsonSchema", "schemars" },
+  enum_serde_keys = { "rename_all", "rename", "alias", "try_from", "into" },
+  variant_serde_keys = { "rename", "alias" },
+}
+configure "rust/no-bok-passthrough-method" {
+  severity = "error",
+  forwarded_methods = { "as_str", "parse_str" },
+  exempt_methods = {},
+}
+configure "rust/no-repeated-bok-default" { min_fields = 4, severity = "warn" }
+configure "rust/no-manual-enum-str-match" {
+  min_variants = 3,
+  as_str_methods = { "as_str", "as_wire", "as_key", "as_name", "to_str", "wire_name" },
+  parse_methods = { "parse", "parse_str", "from_str", "from_wire", "from_key", "from_name", "try_from_str" },
+}
+configure "rust/no-manual-with-setter-ladder" { min_methods = 3, prefix = "with_" }
+configure "rust/no-static-toml-lazylock" {
+  severity = "warn",
+  embed_parse_fns = { "toml::from_str", "serde_yaml::from_str", "serde_saphyr::from_str", "saphyr::from_str" },
+}
 ```
 
 Set `warn_guards = 0` or `warn_fields = 0` to keep only the error tier.

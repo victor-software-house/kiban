@@ -1,0 +1,4 @@
+---
+source: crates/cli/tests/it/rust_bok_parity.rs
+---
+rust/no-manual-enum-str-match.min_variants `0` out of range: must be at least 1

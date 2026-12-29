@@ -127,20 +127,18 @@ fn check_adhoc_codesign(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec
     }
 
     if found_adhoc {
-        out.push(Diagnostic {
-            rule_id: "shell/no-adhoc-codesign".to_owned(),
-            path: path.to_owned(),
-            span: node_span(name_node),
-            severity: Severity::Error,
-            message: "Ad-hoc codesign identity '-' is forbidden; use Developer ID signing"
+        out.push(Diagnostic { rule_id: "shell/no-adhoc-codesign".to_owned(),
+        path: path.to_owned(),
+        span: node_span(name_node),
+        severity: Severity::Error,
+        message: "Ad-hoc codesign identity '-' is forbidden; use Developer ID signing"
+            .to_owned(),
+        note: Some(
+            "Sign macOS binaries with a Developer ID Application identity and --options runtime."
                 .to_owned(),
-            note: Some(
-                "Sign macOS binaries with a Developer ID Application identity and --options runtime."
-                    .to_owned(),
-            ),
-            fix: None,
-            related: Vec::new(),
-        });
+        ),
+        fix: None,
+        related: Vec::new(), rich_message: None, rich_note: None });
     }
 }
 
@@ -187,6 +185,8 @@ fn check_inline_mise_env(path: &str, node: Node<'_>, source: &[u8], out: &mut Ve
             ),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }
@@ -244,6 +244,8 @@ fn push_usage_diag(path: &str, node: Node<'_>, out: &mut Vec<Diagnostic>) {
         ),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     });
 }
 
@@ -277,6 +279,8 @@ fn check_code_heredoc(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<D
             ),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }
@@ -308,6 +312,8 @@ fn check_embedded_language(path: &str, node: Node<'_>, source: &[u8], out: &mut 
             ),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }

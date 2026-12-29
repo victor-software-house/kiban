@@ -30,14 +30,7 @@ clap = { version = "4.6.10", default-features = false, features = [
   "std",
   "derive",
 ] }
-ctl-core = { version = "=0.9.0-rc.22", default-features = false, features = [
-  "app",
-  "completion",
-  "describe",
-  "skill",
-  "usage",
-  "mcp",
-] }
+ctl-core = { version = "=0.9.0-rc.26", default-features = false }
 globset = { version = "0.4.22", default-features = false }
 ignore = { version = "0.4.35", default-features = false }
 indoc = { version = "2.0.9", default-features = false }

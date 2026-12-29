@@ -30,6 +30,8 @@ pub(super) fn check_include_placement(
             note: Some("Move static embeds into src/assets.rs as named constants.".to_owned()),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }
@@ -57,6 +59,8 @@ pub(super) fn check_include_parent_path(
             ),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }
@@ -84,6 +88,8 @@ pub(super) fn check_concat_manifest_dir(
             ),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }

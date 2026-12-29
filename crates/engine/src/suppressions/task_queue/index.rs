@@ -519,26 +519,24 @@ const fn audit_to_severity(level: AuditLevel) -> Option<Severity> {
 }
 
 fn missing_source_diag(source: &str, severity: Severity) -> Diagnostic {
-    Diagnostic {
-        rule_id: MISSING_TASK_SOURCE_RULE.to_owned(),
-        path: source.to_owned(),
-        span: Span {
-            line: 1,
-            column: 1,
-            end_line: 1,
-            end_column: 1,
-            byte_start: 0,
-            byte_end: 0,
-        },
-        severity,
-        message: format!("task queue manifest {source:?} does not exist"),
-        note: Some(
-            r#"Create the task manifest, point `task_queue.sources` / `--task-source` at an existing file, or set `on_missing_source = "ignore"`."#
-                .to_owned(),
-        ),
-        fix: None,
-        related: Vec::new(),
-    }
+    Diagnostic { rule_id: MISSING_TASK_SOURCE_RULE.to_owned(),
+    path: source.to_owned(),
+    span: Span {
+        line: 1,
+        column: 1,
+        end_line: 1,
+        end_column: 1,
+        byte_start: 0,
+        byte_end: 0,
+    },
+    severity,
+    message: format!("task queue manifest {source:?} does not exist"),
+    note: Some(
+        r#"Create the task manifest, point `task_queue.sources` / `--task-source` at an existing file, or set `on_missing_source = "ignore"`."#
+            .to_owned(),
+    ),
+    fix: None,
+    related: Vec::new(), rich_message: None, rich_note: None }
 }
 
 fn manifest_error_diag(source: &str, err: &KibanError) -> Diagnostic {
@@ -561,5 +559,7 @@ fn manifest_error_diag(source: &str, err: &KibanError) -> Diagnostic {
         ),
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }

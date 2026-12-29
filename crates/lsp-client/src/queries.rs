@@ -381,6 +381,8 @@ pub fn query_pull_diagnostics(
             note: Some(format!("source: {server_id}")),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
     Ok(out)

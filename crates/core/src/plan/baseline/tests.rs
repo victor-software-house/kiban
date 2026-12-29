@@ -24,6 +24,8 @@ fn diag(path: &str, line: usize, col: usize) -> Diagnostic {
         note: None,
         fix: None,
         related: Vec::new(),
+        rich_message: None,
+        rich_note: None,
     }
 }
 

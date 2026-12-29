@@ -376,6 +376,8 @@ fn check_one_budget_file(
             ),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 
@@ -403,6 +405,8 @@ fn flush_note(
             ),
             fix: None,
             related: Vec::new(),
+            rich_message: None,
+            rich_note: None,
         });
     }
 }

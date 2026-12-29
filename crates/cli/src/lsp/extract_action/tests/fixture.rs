@@ -6,7 +6,6 @@ pub(super) struct ExtractFixture {
     suite: FixtureSuite,
 }
 
-#[expect(clippy::expect_used, reason = "unit test fixture helper")]
 impl ExtractFixture {
     pub(super) fn new(name: &str) -> Self {
         Self {

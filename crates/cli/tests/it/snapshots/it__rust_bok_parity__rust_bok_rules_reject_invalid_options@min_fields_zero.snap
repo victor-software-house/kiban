@@ -1,0 +1,4 @@
+---
+source: crates/cli/tests/it/rust_bok_parity.rs
+---
+rust/no-repeated-bok-default.min_fields `0` out of range: must be at least 1
