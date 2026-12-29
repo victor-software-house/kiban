@@ -315,28 +315,73 @@ fn classify_rust_token_tree(tt: Node<'_>, bytes: &[u8], var_name: &str) -> Mutat
             };
             best = best.max(shape);
         }
-        let prev_is_member = idx
+        let prev_text = idx
             .checked_sub(1)
             .and_then(|p| children.get(p))
-            .is_some_and(|n| {
-                n.utf8_text(bytes)
-                    .is_ok_and(|t| matches!(t.trim(), "." | "::"))
-            });
-        if !prev_is_member
-            && ident_matches(*child, bytes, var_name)
-            && children.get(idx + 1).is_some_and(|n| {
-                n.utf8_text(bytes).is_ok_and(|t| {
-                    matches!(
-                        t.trim(),
-                        "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>="
-                    )
-                })
-            })
-        {
-            return MutationShape::DirectAssign;
+            .and_then(|n| n.utf8_text(bytes).ok())
+            .map(str::trim);
+        let prev_is_member = matches!(prev_text, Some("." | "::"));
+        if !prev_is_member && ident_matches(*child, bytes, var_name) {
+            let next_text = children
+                .get(idx + 1)
+                .and_then(|n| n.utf8_text(bytes).ok())
+                .map(str::trim);
+            let is_named_arg_eq = next_text == Some("=") && matches!(prev_text, Some("(" | ","));
+            let is_assign = matches!(
+                next_text,
+                Some("=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=")
+            ) && !is_named_arg_eq;
+            if is_assign {
+                return MutationShape::DirectAssign;
+            }
+            if next_text == Some(".") && token_tree_calls_mut_method(&children, idx + 2, bytes) {
+                best = best.max(MutationShape::MethodOrIndex);
+            }
         }
     }
     best
+}
+
+fn token_tree_calls_mut_method(children: &[Node<'_>], method_idx: usize, bytes: &[u8]) -> bool {
+    let is_mut_method = children
+        .get(method_idx)
+        .filter(|node| node.kind() == "identifier")
+        .and_then(|node| node.utf8_text(bytes).ok())
+        .is_some_and(|name| !READ_ONLY_RUST_METHODS.contains(&name.trim()));
+    if !is_mut_method {
+        return false;
+    }
+    let mut after = method_idx + 1;
+    if children
+        .get(after)
+        .is_some_and(|n| n.utf8_text(bytes).is_ok_and(|t| t.trim() == "::"))
+        && children
+            .get(after + 1)
+            .is_some_and(|n| n.utf8_text(bytes).is_ok_and(|t| t.trim() == "<"))
+    {
+        let mut depth = 0usize;
+        after += 1;
+        while let Some(tok) = children.get(after) {
+            match tok.utf8_text(bytes).ok().map(str::trim) {
+                Some("<") => depth += 1,
+                Some(">") => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        after += 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            after += 1;
+        }
+    }
+    children.get(after).is_some_and(|call_tt| {
+        call_tt.kind() == "token_tree"
+            && call_tt
+                .utf8_text(bytes)
+                .is_ok_and(|t| t.trim_start().starts_with('('))
+    })
 }
 
 fn classify_go_node(node: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {

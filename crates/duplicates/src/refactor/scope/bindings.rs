@@ -239,7 +239,12 @@ fn shadow_enclosing_header_bindings(
                 .is_some_and(|val| before_byte >= val.start_byte())
                 && let Some(pat) = node.child_by_field_name("pattern")
             {
-                clear_pattern_bindings(pat, bytes, scope);
+                let binding_pat = if pat.kind() == "match_pattern" {
+                    pat.named_child(0).unwrap_or(pat)
+                } else {
+                    pat
+                };
+                clear_pattern_bindings(binding_pat, bytes, scope);
             }
         }
         (Language::Rust, "closure_expression") => {
@@ -260,12 +265,50 @@ fn shadow_enclosing_header_bindings(
                 clear_pattern_bindings(left, bytes, scope);
             }
         }
-        (Language::Go, "for_statement") => {
+        (Language::Go, "for_statement")
+            if node
+                .child_by_field_name("body")
+                .is_some_and(|body| before_byte >= body.start_byte()) =>
+        {
+            clear_go_for_header_bindings(node, bytes, scope);
+        }
+        (Language::Go, "type_switch_statement") => {
+            if let Some(init) = node.child_by_field_name("initializer")
+                && init.kind() == "short_var_declaration"
+                && before_byte >= init.end_byte()
+                && let Some(left) = init.child_by_field_name("left")
+            {
+                clear_pattern_bindings(left, bytes, scope);
+            }
+            if let Some(alias) = node.child_by_field_name("alias")
+                && node
+                    .child_by_field_name("value")
+                    .is_some_and(|val| before_byte >= val.end_byte())
+            {
+                clear_pattern_bindings(alias, bytes, scope);
+            }
+        }
+        (Language::Go, "communication_case") => {
+            if let Some(comm) = node.child_by_field_name("communication")
+                && comm.kind() == "receive_statement"
+                && before_byte >= comm.end_byte()
+            {
+                let mut rc_walk = comm.walk();
+                let is_short_decl = comm
+                    .children(&mut rc_walk)
+                    .any(|tok| !tok.is_named() && tok.utf8_text(bytes).is_ok_and(|t| t == ":="));
+                if is_short_decl && let Some(left) = comm.child_by_field_name("left") {
+                    clear_pattern_bindings(left, bytes, scope);
+                }
+            }
+        }
+        (Language::Go, "func_literal") => {
             if node
                 .child_by_field_name("body")
                 .is_some_and(|body| before_byte >= body.start_byte())
+                && let Some(params) = node.child_by_field_name("parameters")
             {
-                clear_go_for_header_bindings(node, bytes, scope);
+                clear_pattern_bindings(params, bytes, scope);
             }
         }
         _ => {}

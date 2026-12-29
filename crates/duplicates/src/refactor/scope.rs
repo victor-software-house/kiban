@@ -138,6 +138,17 @@ pub(super) fn resolve_free_input_annotations(
     }
 }
 
+/// Returns `true` when `ty` carries reference semantics in `lang` so mutating
+/// methods or place writes on a value parameter propagate back to the caller.
+pub(super) fn is_reference_like_annotation(lang: Language, ty: &str) -> bool {
+    match lang {
+        Language::Rust => ty.starts_with('&'),
+        Language::Go => ty.starts_with('*') || ty.starts_with("[]") || ty.starts_with("map["),
+        Language::TypeScript | Language::Tsx | Language::Luau => true,
+        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => false,
+    }
+}
+
 fn promote_mut_capture_if_needed(
     lang: Language,
     name: &str,
@@ -152,19 +163,7 @@ fn promote_mut_capture_if_needed(
             annotation: base_ty,
             call_arg: name.to_owned(),
         }),
-        MutationShape::MethodOrIndex if lang == Language::Rust && base_ty.starts_with('&') => {
-            Ok(ResolvedFreeInput {
-                name: name.to_owned(),
-                annotation: base_ty,
-                call_arg: name.to_owned(),
-            })
-        }
-        MutationShape::MethodOrIndex
-            if lang == Language::Go
-                && (base_ty.starts_with('*')
-                    || base_ty.starts_with("[]")
-                    || base_ty.starts_with("map[")) =>
-        {
+        MutationShape::MethodOrIndex if is_reference_like_annotation(lang, &base_ty) => {
             Ok(ResolvedFreeInput {
                 name: name.to_owned(),
                 annotation: base_ty,

@@ -30,12 +30,14 @@ use self::{
 use super::{
     config::RefactorConfig,
     dataflow::{ExitPlan, OutputPresence, synthesize_exits},
-    mutation::is_mutated_in_code,
+    mutation::{MutationShape, classify_var_mutation},
     oracle::{TypeOracle, query_shared_oracle_annotation},
     render::{
         RenderedBody, leading_line_indent, supports_helper_synthesis, synthesize_body_source,
     },
-    scope::{any_site_in_generic_context, resolve_free_input_annotations},
+    scope::{
+        any_site_in_generic_context, is_reference_like_annotation, resolve_free_input_annotations,
+    },
 };
 
 /// One clone site fed into [`plan_extract_refactor`].
@@ -448,44 +450,21 @@ fn resolve_divergence_leaf(
     pos: usize,
     oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<String, Box<RefactorOutcome>> {
-    let all_param = leaf_streams
+    if !leaf_streams
         .iter()
-        .all(|stream| is_parameterizable_at(stream, pos));
-    let mutated_divergent = sites.iter().zip(leaf_streams).any(|(site, stream)| {
-        stream.get(pos).is_some_and(|tok| {
-            tok.node_name == "identifier"
-                && site
-                    .source
-                    .get(site.byte_range())
-                    .is_some_and(|slice| is_mutated_in_code(lang, &tok.text, slice))
-        })
-    });
-    match (all_param, mutated_divergent) {
-        (false, _) => {
-            return Err(reject(
-                NotApplicableReason::IncompatibleStructure,
-                format!(
-                    "incompatible syntax token {:?} at leaf position {pos}",
-                    first_tok.text
-                ),
-                0,
-                0,
-            ));
-        }
-        (true, true) => {
-            return Err(reject(
-                NotApplicableReason::IncompatibleStructure,
-                format!(
-                    "divergent identifier {:?} is mutated and cannot be passed by value",
-                    first_tok.text
-                ),
-                0,
-                0,
-            ));
-        }
-        (true, false) => {}
+        .all(|stream| is_parameterizable_at(stream, pos))
+    {
+        return Err(reject(
+            NotApplicableReason::IncompatibleStructure,
+            format!(
+                "incompatible syntax token {:?} at leaf position {pos}",
+                first_tok.text
+            ),
+            0,
+            0,
+        ));
     }
-    infer_divergence_annotation(lang, leaf_streams, pos)
+    let annotation = infer_divergence_annotation(lang, leaf_streams, pos)
         .or_else(|| {
             let offsets: Option<Vec<usize>> = sites
                 .iter()
@@ -504,7 +483,36 @@ fn resolve_divergence_leaf(
                 0,
                 0,
             )
+        })?;
+    let worst_mutation = sites
+        .iter()
+        .zip(leaf_streams)
+        .filter_map(|(site, stream)| {
+            let tok = stream.get(pos)?;
+            if tok.node_name != "identifier" {
+                return None;
+            }
+            let slice = site.source.get(site.byte_range())?;
+            Some(classify_var_mutation(lang, &tok.text, slice))
         })
+        .fold(MutationShape::ReadOnly, Ord::max);
+    let rejects_mutation = match worst_mutation {
+        MutationShape::ReadOnly => false,
+        MutationShape::MethodOrIndex => !is_reference_like_annotation(lang, &annotation),
+        MutationShape::MutRefBorrow | MutationShape::DirectAssign => true,
+    };
+    if rejects_mutation {
+        return Err(reject(
+            NotApplicableReason::IncompatibleStructure,
+            format!(
+                "divergent identifier {:?} is mutated and cannot be passed by value",
+                first_tok.text
+            ),
+            0,
+            0,
+        ));
+    }
+    Ok(annotation)
 }
 
 fn check_caps_and_roi(

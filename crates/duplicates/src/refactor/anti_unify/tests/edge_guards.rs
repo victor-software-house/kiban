@@ -352,3 +352,185 @@ fn generic_result_error_type_blocks_try_wrapper_extraction() {
         outcome.message
     );
 }
+
+#[test]
+fn macro_named_args_stay_readonly_while_macro_mut_method_and_go_type_switch_guard() {
+    let named_a = indoc! {r#"
+        pub fn fmt_a(total: i64) -> String {
+            let s = format!("{total}", total = total);
+            log_tag("a");
+            s
+        }
+    "#};
+    let named_b = indoc! {r#"
+        pub fn fmt_b(total: i64) -> String {
+            let s = format!("{total}", total = total);
+            log_tag("b");
+            s
+        }
+    "#};
+    let named_sites = vec![
+        CloneSite {
+            path: "src/a.rs".to_owned(),
+            lang: Language::Rust,
+            source: named_a.to_owned(),
+            byte_start: 0,
+            byte_end: named_a.len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "src/b.rs".to_owned(),
+            lang: Language::Rust,
+            source: named_b.to_owned(),
+            byte_start: 0,
+            byte_end: named_b.len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let named_outcome =
+        plan_extract_refactor("fmt_total", &named_sites, &[], &RefactorConfig::default())
+            .expect("plan named macro arg");
+    assert!(
+        named_outcome.applicable,
+        "named macro arg `total = total` must stay extractable: {}",
+        named_outcome.message
+    );
+
+    let pop_a = indoc! {r#"
+        pub fn pop_a(mut items: Vec<i64>) {
+            assert!(items.pop().is_some());
+            log_tag("a");
+        }
+    "#};
+    let pop_b = indoc! {r#"
+        pub fn pop_b(mut items: Vec<i64>) {
+            assert!(items.pop().is_some());
+            log_tag("b");
+        }
+    "#};
+    let pop_sites = vec![
+        CloneSite {
+            path: "src/a.rs".to_owned(),
+            lang: Language::Rust,
+            source: pop_a.to_owned(),
+            byte_start: pop_a.find("assert!").expect("start a"),
+            byte_end: pop_a.rfind('}').expect("end a"),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "src/b.rs".to_owned(),
+            lang: Language::Rust,
+            source: pop_b.to_owned(),
+            byte_start: pop_b.find("assert!").expect("start b"),
+            byte_end: pop_b.rfind('}').expect("end b"),
+            post_region_source: String::new(),
+        },
+    ];
+    let pop_outcome =
+        plan_extract_refactor("check_pop", &pop_sites, &[], &RefactorConfig::default())
+            .expect("plan macro mut method");
+    assert!(
+        !pop_outcome.applicable && pop_outcome.message.contains("mutated"),
+        "assert!(items.pop().is_some()) must detect mutating method inside macro: {}",
+        pop_outcome.message
+    );
+
+    let tsw_a = indoc! {r#"
+        package p
+        func runA(x any) {
+            switch x := x.(type) {
+            case *Config:
+                logName(x.Name)
+                logTag("a")
+            }
+        }
+    "#};
+    let tsw_b = indoc! {r#"
+        package p
+        func runB(x any) {
+            switch x := x.(type) {
+            case *Config:
+                logName(x.Name)
+                logTag("b")
+            }
+        }
+    "#};
+    let tsw_tag_a = r#"logTag("a")"#;
+    let tsw_tag_b = r#"logTag("b")"#;
+    let tsw_sites = vec![
+        CloneSite {
+            path: "a.go".to_owned(),
+            lang: Language::Go,
+            source: tsw_a.to_owned(),
+            byte_start: tsw_a.find("logName").expect("start a"),
+            byte_end: tsw_a.find(tsw_tag_a).expect("end a") + tsw_tag_a.len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "b.go".to_owned(),
+            lang: Language::Go,
+            source: tsw_b.to_owned(),
+            byte_start: tsw_b.find("logName").expect("start b"),
+            byte_end: tsw_b.find(tsw_tag_b).expect("end b") + tsw_tag_b.len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let tsw_outcome = plan_extract_refactor("logCfg", &tsw_sites, &[], &RefactorConfig::default())
+        .expect("plan go type switch");
+    assert!(
+        !tsw_outcome.applicable,
+        "Go type switch alias must clear outer `x any`: {}",
+        tsw_outcome.message
+    );
+
+    let arm_a = indoc! {r#"
+        pub fn check_a(val: Option<i64>, limit: i64) {
+            match val {
+                Some(v) if v > limit => {
+                    log_num(limit);
+                    log_tag("a");
+                }
+                _ => {}
+            }
+        }
+    "#};
+    let arm_b = indoc! {r#"
+        pub fn check_b(val: Option<i64>, limit: i64) {
+            match val {
+                Some(v) if v > limit => {
+                    log_num(limit);
+                    log_tag("b");
+                }
+                _ => {}
+            }
+        }
+    "#};
+    let arm_tag_a = r#"log_tag("a");"#;
+    let arm_tag_b = r#"log_tag("b");"#;
+    let arm_sites = vec![
+        CloneSite {
+            path: "src/a.rs".to_owned(),
+            lang: Language::Rust,
+            source: arm_a.to_owned(),
+            byte_start: arm_a.find("log_num").expect("start a"),
+            byte_end: arm_a.find(arm_tag_a).expect("end a") + arm_tag_a.len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "src/b.rs".to_owned(),
+            lang: Language::Rust,
+            source: arm_b.to_owned(),
+            byte_start: arm_b.find("log_num").expect("start b"),
+            byte_end: arm_b.find(arm_tag_b).expect("end b") + arm_tag_b.len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let arm_outcome =
+        plan_extract_refactor("log_limit", &arm_sites, &[], &RefactorConfig::default())
+            .expect("plan match arm guard capture");
+    assert!(
+        arm_outcome.applicable,
+        "match arm guard `if v > limit` must preserve outer `limit: i64`: {}",
+        arm_outcome.message
+    );
+}
