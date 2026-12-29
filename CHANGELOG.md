@@ -1,5 +1,25 @@
 # Changelog
 
+## kiban [0.1.0-rc.10](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.9...v0.1.0-rc.10) - 2026-12-29
+
+- Add `kiban_extract_file`, `kiban_organize_imports`, and `kiban_rename` MCP tools plus `lsp`/`scip`/`compiler_json` tool flags.
+  Add `pyright`, `ruff`, and `swiftc` compiler JSON presets and an LSP code action to extract shared helpers from duplicate diagnostics ([`daf54eb`](https://github.com/victor-software-house/kiban/commit/daf54eb4f6b5beec34cb459252c8ac61f8cdda70)).
+- Share guard tags across 1 to 2 call hops during intent-drift checks.
+  Add `arch/drift/impl-symmetry` for trait and interface impl peers and `arch/drift/error-cleanup` for error-path rollback and cleanup symmetry ([`bcfac1a`](https://github.com/victor-software-house/kiban/commit/bcfac1afdca5a8b5bef2742ee2e79fe366240a8d)).
+- Add lazy LSP type fallback for clone extraction.
+  Support `&mut` captures, tuple returns, `?` forwarding with outputs, and LSP rename queries ([`a1e3d7a`](https://github.com/victor-software-house/kiban/commit/a1e3d7af24cda7d4c4b55f3c3abccf5f885d8bb1)).
+- Add built-in Python support via `Language::Python` and the `python` Cargo feature.
+  This covers parsing, clone checks, module graphs, `__init__.py` exports, `pytest` tests, and drift checks ([`613ced4`](https://github.com/victor-software-house/kiban/commit/613ced4a21f9f95d961623e44ebd88b521e4180b)).
+- Clean up output across refactor patches, matrices, Luau stubs, help text, and native lint rules ([`03d5d98`](https://github.com/victor-software-house/kiban/commit/03d5d98a905b4b2ae978f228148aa5efbb4bd225)):
+
+  - Keep original line breaks and indent in helper bodies made by `kiban refactor`.
+  - Add a blank line after an inserted cross-file import when non-import code follows.
+  - Drop repeated file and folder paths from `rust/structure`, `code/structure`, and `rust/cargo-comments` messages.
+  - Stop repeating the module path twice in `kiban arch --explain`.
+  - Start native Rust, Nix, Shell, and Swift lint messages with lowercase text.
+  - Trim trailing spaces in ASCII matrix rows and indent HTML matrix output with dark mode and a legend.
+  - Indent `std.d.luau` fields with two spaces and strip stray backticks from CLI help lines.
+
 ## kiban [0.1.0-rc.9](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.8...v0.1.0-rc.9) - 2026-12-29
 
 - Add the additive `rust-bok` feature with six native `rust/no-*` rules backed by declarative `bok::Defaults` defaults.
