@@ -12,6 +12,7 @@ use std::{
 };
 
 use kiban_core::{cache::DuplicateFragment, diagnostic::Diagnostic as KibanDiagnostic, plan::Plan};
+use kiban_duplicates::{CloneCluster, detect_clone_clusters};
 use kiban_engine::{
     duplicates::DuplicateRunner, files::FileScope, ignore_eval::discover_and_filter_files,
 };
@@ -24,10 +25,13 @@ use kiban_syntax::{
     lang::{Language, LanguageId},
 };
 
+use crate::commands::refactor::resolve_duplicate_config;
+
 /// Completed background warmup snapshot of workspace index and clone fragments.
 pub(super) struct WarmupSnapshot {
     pub(super) index: WorkspaceIndex,
     pub(super) fragments: BTreeMap<String, Vec<DuplicateFragment>>,
+    pub(super) markdown_paths: Vec<String>,
 }
 
 /// Result of indexing one in-memory document buffer for peer checks.
@@ -43,6 +47,8 @@ pub(super) struct BufferIndexOutcome {
 pub(super) struct WorkspacePool {
     index: WorkspaceIndex,
     fragments: BTreeMap<String, Vec<DuplicateFragment>>,
+    indexed_sources: BTreeMap<String, String>,
+    markdown_paths: BTreeSet<String>,
     warmed: bool,
 }
 
@@ -51,6 +57,8 @@ impl WorkspacePool {
         Self {
             index: WorkspaceIndex::new(),
             fragments: BTreeMap::new(),
+            indexed_sources: BTreeMap::new(),
+            markdown_paths: BTreeSet::new(),
             warmed: false,
         }
     }
@@ -63,9 +71,20 @@ impl WorkspacePool {
         &self.index
     }
 
+    /// Returns cached workspace Markdown paths collected during warmup.
+    pub(super) fn markdown_paths(&self) -> Vec<String> {
+        self.markdown_paths.iter().cloned().collect()
+    }
+
+    /// Returns the last cleanly indexed source text for an open buffer.
+    pub(super) fn indexed_source(&self, rel_path: &str) -> Option<&str> {
+        self.indexed_sources.get(rel_path).map(String::as_str)
+    }
+
     /// Merges a warmup snapshot while keeping open-buffer edits intact.
     pub(super) fn apply_warmup(&mut self, snapshot: WarmupSnapshot, open_paths: &BTreeSet<String>) {
         self.warmed = true;
+        self.markdown_paths = snapshot.markdown_paths.into_iter().collect();
         for entry in snapshot.index.entries() {
             if !open_paths.contains(&entry.path) {
                 self.index.upsert_entry(entry.clone());
@@ -93,6 +112,7 @@ impl WorkspacePool {
         if classify_generated(rel_path, bytes, &GeneratedFilterConfig::default()).is_some() {
             self.index.remove_file(rel_path);
             self.fragments.remove(rel_path);
+            self.indexed_sources.remove(rel_path);
             return None;
         }
         let lang = detect_language(rel_path, bytes, dynamic_grammars)?;
@@ -143,6 +163,8 @@ impl WorkspacePool {
             } else {
                 self.fragments.remove(rel_path);
             }
+            self.indexed_sources
+                .insert(rel_path.to_owned(), text.to_owned());
             Some(BufferIndexOutcome {
                 has_syntax_error,
                 delta,
@@ -154,6 +176,7 @@ impl WorkspacePool {
     pub(super) fn remove_file(&mut self, rel_path: &str) {
         self.index.remove_file(rel_path);
         self.fragments.remove(rel_path);
+        self.indexed_sources.remove(rel_path);
     }
 
     /// Restores a closed buffer from its on-disk bytes, or removes it if gone.
@@ -165,6 +188,7 @@ impl WorkspacePool {
         dynamic_grammars: &DynamicGrammarRegistry,
         rel_path: &str,
     ) {
+        self.indexed_sources.remove(rel_path);
         let full = repo_root.join(rel_path);
         let Ok(text) = fs::read_to_string(&full) else {
             self.index.remove_file(rel_path);
@@ -179,6 +203,20 @@ impl WorkspacePool {
             &text,
             SyntaxErrorPolicy::IncludePeers,
         );
+        self.indexed_sources.remove(rel_path);
+    }
+
+    /// Computes structured three-tier clone clusters across all indexed files.
+    pub(super) fn detect_clone_clusters(&self, plan: &Plan) -> Vec<CloneCluster> {
+        let Ok(dup_cfg) = resolve_duplicate_config(plan) else {
+            return Vec::new();
+        };
+        let file_refs: Vec<(&str, &[DuplicateFragment])> = self
+            .fragments
+            .iter()
+            .map(|(path, frags)| (path.as_str(), frags.as_slice()))
+            .collect();
+        detect_clone_clusters(&file_refs, &dup_cfg)
     }
 
     /// Computes workspace-wide clone diagnostics grouped by repository-relative
@@ -229,6 +267,7 @@ fn build_warmup_snapshot(
 ) -> WarmupSnapshot {
     let mut index = WorkspaceIndex::new();
     let mut fragments = BTreeMap::new();
+    let mut markdown_paths = Vec::new();
     let runner = DuplicateRunner::from_plan(plan, &[]).ok().flatten();
     let Ok((discovered, _audit)) = discover_and_filter_files(
         repo_root,
@@ -236,13 +275,23 @@ fn build_warmup_snapshot(
         &plan.ignore,
         &FileScope::All,
     ) else {
-        return WarmupSnapshot { index, fragments };
+        return WarmupSnapshot {
+            index,
+            fragments,
+            markdown_paths,
+        };
     };
     let generated_cfg = GeneratedFilterConfig::default();
     let index_cfg = IndexConfig::from_dynamic_registry(dynamic_grammars);
     let mut parser = Parser::new();
 
     for file in discovered {
+        if Path::new(&file.display_path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        {
+            markdown_paths.push(file.display_path.clone());
+        }
         let Ok(bytes) = fs::read(&file.path) else {
             continue;
         };
@@ -294,7 +343,11 @@ fn build_warmup_snapshot(
         }
     }
 
-    WarmupSnapshot { index, fragments }
+    WarmupSnapshot {
+        index,
+        fragments,
+        markdown_paths,
+    }
 }
 
 fn detect_language(

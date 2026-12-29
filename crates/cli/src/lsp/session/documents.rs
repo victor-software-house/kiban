@@ -12,7 +12,10 @@ use lsp_server::Connection;
 use super::{DocumentRole, EvalMode, LspSession, OpenDocument};
 use crate::lsp::{
     convert::{rel_path_for_uri, to_lsp_diagnostic},
-    proto::{DidChangeWatchedFilesParams, DidCloseTextDocumentParams, LspDiagnostic, Uri},
+    proto::{
+        DidChangeWatchedFilesParams, DidCloseTextDocumentParams, LspDiagnostic, Uri,
+        WorkspaceStateTopic,
+    },
     trust::{is_kiban_config_path, publish_diagnostics},
 };
 
@@ -154,6 +157,8 @@ impl LspSession {
             }
         }
         publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
+        self.pending_arch_notify = false;
+        self.notify_state_changed(connection, WorkspaceStateTopic::Architecture)?;
         if self.duplicate_runner.is_some() {
             let delay = Duration::from_millis(self.lsp_policy.debounce_ms);
             self.pending_peer_deadline = Some(Instant::now() + delay);
@@ -197,7 +202,10 @@ impl LspSession {
 
         if reload_plan {
             self.reload_plan();
-            return self.refresh_all_open_documents(connection);
+            self.refresh_all_open_documents(connection)?;
+            self.notify_state_changed(connection, WorkspaceStateTopic::Duplicates)?;
+            self.notify_state_changed(connection, WorkspaceStateTopic::Architecture)?;
+            return self.notify_state_changed(connection, WorkspaceStateTopic::Trust);
         }
         let mut refreshed_keys = BTreeSet::new();
         if refresh_task_docs {

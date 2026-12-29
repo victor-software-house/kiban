@@ -19,6 +19,7 @@ mod hooks_and_rust;
 mod index_and_ignore;
 mod lsp_and_ide;
 mod lsp_client_bridge;
+mod lsp_workspace_views;
 mod luau_workers;
 mod map_and_preflight;
 mod mcp_refactoring_and_compiler;

@@ -13,7 +13,10 @@ use kiban_luau::sandbox::evaluate_plan;
 use kiban_syntax::dynamic::{DynamicGrammarRegistry, DynamicLoadPolicy, DynamicLoadReport};
 use lsp_server::{Connection, Message, Notification};
 
-use super::proto::{LspDiagnostic, METHOD_PUBLISH_DIAGNOSTICS, PublishDiagnosticsParams, Uri};
+use super::proto::{
+    LspDiagnostic, METHOD_PUBLISH_DIAGNOSTICS, METHOD_WORKSPACE_STATE_CHANGED,
+    PublishDiagnosticsParams, Uri, WorkspaceStateChangedParams, WorkspaceStateTopic,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TrustStamp {
@@ -84,6 +87,21 @@ pub(super) fn publish_diagnostics(
     let encoded = serde_json::to_value(params)
         .map_err(|err| KibanError::serialization("publishDiagnostics", err))?;
     let note = Notification::new(METHOD_PUBLISH_DIAGNOSTICS.to_owned(), encoded);
+    connection
+        .sender
+        .send(Message::Notification(note))
+        .map_err(|err| KibanError::lsp("notify", err))
+}
+
+pub(super) fn publish_workspace_state_changed(
+    connection: &Connection,
+    topic: WorkspaceStateTopic,
+    revision: u64,
+) -> Result<(), KibanError> {
+    let params = WorkspaceStateChangedParams { topic, revision };
+    let encoded = serde_json::to_value(params)
+        .map_err(|err| KibanError::serialization("workspaceStateChanged", err))?;
+    let note = Notification::new(METHOD_WORKSPACE_STATE_CHANGED.to_owned(), encoded);
     connection
         .sender
         .send(Message::Notification(note))

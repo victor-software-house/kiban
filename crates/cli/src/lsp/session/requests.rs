@@ -9,8 +9,13 @@ use crate::lsp::{
     convert::full_document_edit,
     extract_action::{handle_code_action_request, handle_code_action_resolve_request},
     proto::{
-        DocumentFormattingParams, LspTextEdit, METHOD_CODE_ACTION, METHOD_CODE_ACTION_RESOLVE,
-        METHOD_FORMATTING,
+        DocumentFormattingParams, LspTextEdit, METHOD_ARCHITECTURE_OVERVIEW,
+        METHOD_CLUSTER_COMPARE, METHOD_CODE_ACTION, METHOD_CODE_ACTION_RESOLVE, METHOD_FORMATTING,
+        METHOD_TRUST_STATUS, METHOD_WORKSPACE_DUPLICATES,
+    },
+    views::{
+        ViewContext, handle_architecture_overview_request, handle_cluster_compare_request,
+        handle_trust_status_request, handle_workspace_duplicates_request,
     },
 };
 
@@ -37,11 +42,36 @@ impl LspSession {
                 req,
             ),
             METHOD_FORMATTING => self.handle_formatting(req),
+            METHOD_WORKSPACE_DUPLICATES => {
+                let ctx = self.view_context();
+                handle_workspace_duplicates_request(&ctx, req)
+            }
+            METHOD_CLUSTER_COMPARE => {
+                let ctx = self.view_context();
+                handle_cluster_compare_request(&ctx, req)
+            }
+            METHOD_ARCHITECTURE_OVERVIEW => {
+                let ctx = self.view_context();
+                handle_architecture_overview_request(&ctx, req)
+            }
+            METHOD_TRUST_STATUS => {
+                let trust = self.trust_level();
+                handle_trust_status_request(&self.plan, &self.options.grammars, trust, req)
+            }
             other => Response::new_err(
                 req.id,
                 METHOD_NOT_FOUND,
                 format!("unsupported LSP request {other}"),
             ),
+        }
+    }
+
+    fn view_context(&self) -> ViewContext<'_> {
+        ViewContext {
+            repo_root: &self.repo_root,
+            plan: &self.plan,
+            pool: &self.pool,
+            duplicates_enabled: self.duplicate_runner.is_some(),
         }
     }
 

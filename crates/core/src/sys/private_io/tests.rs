@@ -56,7 +56,7 @@ fn maps_unixd_path_and_lock_errors() {
 #[test]
 fn trusted_unix_socket_connect_verifies_peer_uid() {
     let target = Path::new("/tmp/trusted-peer-check.sock");
-    assert!(verify_trusted_peer_uid(target, current_uid()).is_ok());
+    verify_trusted_peer_uid(target, current_uid()).expect("own uid must be trusted");
     let foreign_uid = if current_uid() == u32::MAX - 1 { u32::MAX - 2 } else { u32::MAX - 1 };
     let rejected = verify_trusted_peer_uid(target, foreign_uid)
         .expect_err("foreign peer uid must be rejected");
@@ -74,8 +74,5 @@ fn trusted_unix_socket_connect_verifies_peer_uid() {
     let connected = connect_trusted_unix_socket(&sock_path, Some(Duration::from_secs(2)));
     let _ = fs::remove_file(&sock_path);
     let _ = server.join();
-    assert!(
-        connected.is_ok(),
-        "own-uid unix listener must connect cleanly: {connected:?}"
-    );
+    let _stream = connected.expect("own-uid unix listener must connect cleanly");
 }

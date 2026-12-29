@@ -29,6 +29,17 @@ pub(super) const METHOD_CODE_ACTION: &str = "textDocument/codeAction";
 pub(super) const METHOD_CODE_ACTION_RESOLVE: &str = "codeAction/resolve";
 /// LSP method for full-document formatting requests.
 pub(super) const METHOD_FORMATTING: &str = "textDocument/formatting";
+/// Custom LSP request returning workspace duplicate clusters.
+pub(super) const METHOD_WORKSPACE_DUPLICATES: &str = "kiban/workspaceDuplicates";
+/// Custom LSP request returning side-by-side compare data for one cluster.
+pub(super) const METHOD_CLUSTER_COMPARE: &str = "kiban/clusterCompare";
+/// Custom LSP request returning architecture audit, dependency matrix, and
+/// hotspots.
+pub(super) const METHOD_ARCHITECTURE_OVERVIEW: &str = "kiban/architectureOverview";
+/// Custom LSP request returning workspace trust and pending callback status.
+pub(super) const METHOD_TRUST_STATUS: &str = "kiban/trustStatus";
+/// Custom LSP notification sent when workspace views should refresh.
+pub(super) const METHOD_WORKSPACE_STATE_CHANGED: &str = "kiban/workspaceStateChanged";
 
 /// LSP `TextDocumentSyncKind.Full` (`1`).
 pub(super) const SYNC_KIND_FULL: u8 = 1;
@@ -432,4 +443,22 @@ pub(super) struct CodeActionParams {
 #[serde(rename_all = "camelCase")]
 pub(super) struct DocumentFormattingParams {
     pub(super) text_document: TextDocumentIdentifier,
+}
+
+/// Workspace view slice that changed inside `kiban lsp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum WorkspaceStateTopic {
+    Duplicates,
+    Architecture,
+    Trust,
+}
+
+/// Payload for `kiban/workspaceStateChanged` notifications.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct WorkspaceStateChangedParams {
+    #[serde(rename = "kind")]
+    pub(super) topic: WorkspaceStateTopic,
+    pub(super) revision: u64,
 }
