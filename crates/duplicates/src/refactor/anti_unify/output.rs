@@ -19,7 +19,7 @@ use crate::refactor::{
 const MAX_TUPLE_OUTPUTS: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BindingMutability {
+pub(in crate::refactor) enum BindingMutability {
     Immutable,
     Mutable,
 }
@@ -52,7 +52,7 @@ pub(super) fn resolve_output_binding(
     sites: &[CloneSite],
     parsed: &ParsedSites<'_>,
     config: &RefactorConfig,
-    oracle: Option<&mut dyn TypeOracle>,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<OutputBinding, Box<RefactorOutcome>> {
     let surviving_per_site = collect_ordered_surviving_locals(sites, parsed, config);
     if surviving_per_site.iter().all(Vec::is_empty) {
@@ -73,7 +73,7 @@ fn try_build_output_binding(
     sites: &[CloneSite],
     parsed: &ParsedSites<'_>,
     surviving_per_site: Vec<Vec<String>>,
-    mut oracle: Option<&mut dyn TypeOracle>,
+    mut oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Option<OutputBinding> {
     let output_count = surviving_per_site.first().map_or(0, Vec::len);
     let uniform_count = (1..=MAX_TUPLE_OUTPUTS).contains(&output_count)
@@ -84,25 +84,25 @@ fn try_build_output_binding(
         .then(|| resolve_output_exit_wrap(lang, sites, &parsed.slices))
         .flatten()?;
 
-    let annotations = (0..output_count)
-        .map(|slot_idx| {
-            let names_at_slot: Vec<String> = surviving_per_site
-                .iter()
-                .filter_map(|list| list.get(slot_idx).cloned())
-                .collect();
-            has_consistent_local_slot(&parsed.leaf_streams, &names_at_slot)
-                .then(|| {
-                    resolve_shared_local_annotation(
-                        lang,
-                        sites,
-                        parsed,
-                        &names_at_slot,
-                        oracle.as_deref_mut(),
-                    )
-                })
-                .flatten()
-        })
-        .collect::<Option<Vec<String>>>()?;
+    let mut annotations = Vec::with_capacity(output_count);
+    for slot_idx in 0..output_count {
+        let names_at_slot: Vec<String> = surviving_per_site
+            .iter()
+            .filter_map(|list| list.get(slot_idx).cloned())
+            .collect();
+        let ty = has_consistent_local_slot(&parsed.leaf_streams, &names_at_slot)
+            .then(|| {
+                resolve_shared_local_annotation(
+                    lang,
+                    sites,
+                    parsed,
+                    &names_at_slot,
+                    oracle.as_deref_mut(),
+                )
+            })
+            .flatten()?;
+        annotations.push(ty);
+    }
     let canonical_names = surviving_per_site.first().cloned()?;
 
     if output_count == 1 {
@@ -246,7 +246,7 @@ fn resolve_shared_local_annotation(
     sites: &[CloneSite],
     parsed: &ParsedSites<'_>,
     site_names: &[String],
-    oracle: Option<&mut dyn TypeOracle>,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Option<String> {
     match lang {
         Language::TypeScript | Language::Tsx | Language::Luau => Some(String::new()),

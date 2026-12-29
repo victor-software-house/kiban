@@ -10,7 +10,7 @@ pub(super) use self::{
     imports::{cross_file_import_line, import_insert_offset, import_trailing_separator},
 };
 use super::{
-    anti_unify::output::BindingMutability,
+    anti_unify::BindingMutability,
     dataflow::{ExitPlan, RustReturnShape},
     scope::OutputExitWrap,
 };

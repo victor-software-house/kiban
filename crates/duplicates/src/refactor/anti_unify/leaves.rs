@@ -4,11 +4,11 @@ use std::collections::BTreeSet;
 
 use kiban_syntax::{Node, lang::Language};
 
-pub(super) struct TokenLeaf {
-    pub(super) node_name: String,
-    pub(super) text: String,
-    pub(super) byte_start: usize,
-    pub(super) byte_end: usize,
+pub(in crate::refactor) struct TokenLeaf {
+    pub(in crate::refactor) node_name: String,
+    pub(in crate::refactor) text: String,
+    pub(in crate::refactor) byte_start: usize,
+    pub(in crate::refactor) byte_end: usize,
 }
 
 fn is_string_literal_node(node_name: &str) -> bool {

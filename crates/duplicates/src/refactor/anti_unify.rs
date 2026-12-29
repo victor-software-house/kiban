@@ -17,7 +17,7 @@ use kiban_core::{error::KibanError, plan::EditPlan};
 use kiban_syntax::lang::Language;
 use serde::{Deserialize, Serialize};
 
-pub(super) use self::leaves::TokenLeaf;
+pub(super) use self::{leaves::TokenLeaf, output::BindingMutability};
 use self::{
     leaves::{
         collect_free_inputs, infer_divergence_annotation, is_parameterizable_at, usize_to_f64,
@@ -157,7 +157,7 @@ pub fn plan_extract_refactor_with_oracle(
     sites: &[CloneSite],
     placements: &[PlacementCandidate],
     config: &RefactorConfig,
-    oracle: Option<&mut dyn TypeOracle>,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<RefactorOutcome, KibanError> {
     match try_plan_extract_refactor(helper_name, sites, placements, config, oracle) {
         Ok(outcome) => Ok(outcome),
@@ -189,7 +189,7 @@ fn try_plan_extract_refactor(
     sites: &[CloneSite],
     placements: &[PlacementCandidate],
     config: &RefactorConfig,
-    mut oracle: Option<&mut dyn TypeOracle>,
+    mut oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<RefactorOutcome, ExtractFailure> {
     let lang = validate_sites_lang(sites)?;
     let whole_fn = detect_whole_fn_sites(lang, sites);
@@ -312,7 +312,7 @@ fn anti_unify_leaves(
     declared_per_site: &[BTreeSet<String>],
     multiline_literals: &[(usize, usize)],
     whole_fn: Option<&WholeFnMatch>,
-    mut oracle: Option<&mut dyn TypeOracle>,
+    mut oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<AntiUnifyResult, Box<RefactorOutcome>> {
     let base_leaves = leaf_streams.first().ok_or_else(|| {
         reject(
@@ -415,7 +415,7 @@ fn resolve_divergence_leaf(
     leaf_streams: &[Vec<TokenLeaf>],
     first_tok: &TokenLeaf,
     pos: usize,
-    oracle: Option<&mut dyn TypeOracle>,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<String, Box<RefactorOutcome>> {
     if !leaf_streams
         .iter()

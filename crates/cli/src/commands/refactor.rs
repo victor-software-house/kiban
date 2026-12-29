@@ -141,7 +141,7 @@ pub(crate) fn run_clone_refactor(
     cached_index: Option<&WorkspaceIndex>,
     helper_name: &str,
     cfg: &RefactorConfig,
-    mut oracle: Option<&mut dyn TypeOracle>,
+    mut oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<RefactorCliOutcome> {
     let dup_cfg = resolve_duplicate_config(plan);
     let owned_index;

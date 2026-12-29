@@ -281,6 +281,52 @@ fn ts_interpolated_template_string_keeps_internal_locals_and_multiline_indent() 
     assert_eq!(updated_a, expected_a);
 }
 
+#[test]
+fn ts_interpolated_template_with_differing_static_text_refuses_extraction() {
+    let src_a = indoc! {"
+        export function runA() {
+          const a = load();
+          log(`v ${a}`);
+        }
+    "};
+    let src_b = indoc! {"
+        export function runB() {
+          const b = load();
+          log(`w ${b}`);
+        }
+    "};
+    let start_a = src_a.find("const a").expect("start a");
+    let end_a = src_a.rfind('}').expect("end a");
+    let start_b = src_b.find("const b").expect("start b");
+    let end_b = src_b.rfind('}').expect("end b");
+    let sites = vec![
+        CloneSite {
+            path: "src/a.ts".to_owned(),
+            lang: Language::TypeScript,
+            source: src_a.to_owned(),
+            byte_start: start_a,
+            byte_end: end_a,
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "src/b.ts".to_owned(),
+            lang: Language::TypeScript,
+            source: src_b.to_owned(),
+            byte_start: start_b,
+            byte_end: end_b,
+            post_region_source: String::new(),
+        },
+    ];
+
+    let outcome = plan_extract_refactor("logLoaded", &sites, &[], &RefactorConfig::default())
+        .expect("plan differing ts template");
+    assert!(
+        !outcome.applicable,
+        "differing static text inside interpolated template must not lift raw fragment: {:?}",
+        outcome.edit_plan
+    );
+}
+
 #[rstest]
 #[case::rust_tuple(
     Language::Rust,

@@ -73,7 +73,7 @@ pub(super) fn resolve_free_input_annotations(
     leaf_streams: &[Vec<TokenLeaf>],
     slices: &[&str],
     free_inputs: &[String],
-    mut oracle: Option<&mut dyn TypeOracle>,
+    mut oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<Vec<ResolvedFreeInput>, String> {
     if free_inputs.is_empty() {
         return Ok(Vec::new());
@@ -179,7 +179,7 @@ fn resolve_shared_binding_annotation(
     sites: &[CloneSite],
     leaf_streams: &[Vec<TokenLeaf>],
     scopes: &[EnclosingScope],
-    oracle: Option<&mut dyn TypeOracle>,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<String, String> {
     let syntax_types: Option<Vec<&str>> = scopes
         .iter()
@@ -208,7 +208,8 @@ fn resolve_shared_binding_annotation(
         })
         .collect();
     offsets
-        .and_then(|pos| query_shared_oracle_annotation(oracle, lang, sites, &pos))
+        .as_deref()
+        .and_then(|pos| query_shared_oracle_annotation(oracle, lang, sites, pos))
         .ok_or_else(|| {
             format!("cannot prove parameter annotation for free input {name:?} in {lang:?}")
         })
@@ -335,28 +336,27 @@ fn extract_enclosing_scope(
         annotations: BTreeMap::new(),
         mutable_bindings: BTreeSet::new(),
     };
-    let Some(fn_node) = parser.parse(source, None).and_then(|tree| {
-        find_enclosing_fn(
+    if let Some(tree) = parser.parse(source, None)
+        && let Some(fn_node) = find_enclosing_fn(
             tree.root_node()
                 .descendant_for_byte_range(byte_start, byte_end),
         )
-    }) else {
-        return scope;
-    };
-    let has_enclosing_generics = has_generic_context(fn_node);
-    let bytes = source.as_bytes();
-    if let Some(params) = fn_node.child_by_field_name("parameters") {
-        collect_enclosing_params(lang, params, bytes, has_enclosing_generics, &mut scope);
-    }
-    if let Some(body) = fn_node.child_by_field_name("body") {
-        collect_preceding_locals(
-            lang,
-            body,
-            bytes,
-            byte_start,
-            has_enclosing_generics,
-            &mut scope,
-        );
+    {
+        let has_enclosing_generics = has_generic_context(fn_node);
+        let bytes = source.as_bytes();
+        if let Some(params) = fn_node.child_by_field_name("parameters") {
+            collect_enclosing_params(lang, params, bytes, has_enclosing_generics, &mut scope);
+        }
+        if let Some(body) = fn_node.child_by_field_name("body") {
+            collect_preceding_locals(
+                lang,
+                body,
+                bytes,
+                byte_start,
+                has_enclosing_generics,
+                &mut scope,
+            );
+        }
     }
     scope
 }

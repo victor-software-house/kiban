@@ -18,7 +18,7 @@ pub trait TypeOracle {
 
 /// Queries `oracle` at each site offset and returns the shared type.
 pub(super) fn query_shared_oracle_annotation(
-    oracle: Option<&mut dyn TypeOracle>,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
     lang: Language,
     sites: &[CloneSite],
     byte_offsets: &[usize],
