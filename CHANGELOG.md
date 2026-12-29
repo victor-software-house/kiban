@@ -1,5 +1,10 @@
 # Changelog
 
+## kiban [0.1.0-rc.7](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.6...v0.1.0-rc.7) - 2026-12-29
+
+- Upgrade `bok` to `0.0.5` and clear pattern lint warnings across all crates.
+  Move built-in LSP and adapter defaults to compile-time TOML, and parse config overrides with `serde` and `bok::Partial` ([`ae2f82a`](https://github.com/victor-software-house/kiban/commit/ae2f82aa1327ba872b3512c6d0a52ae679b839db)).
+
 ## kiban [0.1.0-rc.6](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.5...v0.1.0-rc.6) - 2026-12-28
 
 - Derive `bok::EnumStr` for ten string enums and `bok::Defaults` for TOML config defaults.
