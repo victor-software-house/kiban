@@ -295,26 +295,14 @@ impl WorkspacePool {
                 continue;
             };
             self.edge_cache.invalidate(&rel_path);
-            let outcome = self.update_buffer(
+            self.apply_disk_text(
                 plan,
                 runner,
                 dynamic_grammars,
                 &rel_path,
                 &text,
-                SyntaxErrorPolicy::IncludePeers,
+                Some(stamp),
             );
-            self.indexed_sources.remove(&rel_path);
-            match outcome {
-                Some(_) => {
-                    self.disk_stamps.insert(rel_path.clone(), stamp);
-                    self.missing_paths.remove(&rel_path);
-                }
-                None => {
-                    self.remove_file(&rel_path);
-                    self.disk_stamps.insert(rel_path.clone(), stamp);
-                    self.missing_paths.insert(rel_path);
-                }
-            }
         }
     }
 
@@ -335,29 +323,38 @@ impl WorkspacePool {
             self.missing_paths.insert(rel_path.to_owned());
             return;
         };
+        self.apply_disk_text(plan, runner, dynamic_grammars, rel_path, &text, stamp);
+    }
+
+    fn apply_disk_text(
+        &mut self,
+        plan: &Plan,
+        runner: Option<&DuplicateRunner>,
+        dynamic_grammars: &DynamicGrammarRegistry,
+        rel_path: &str,
+        text: &str,
+        stamp: Option<DiskStamp>,
+    ) {
         let outcome = self.update_buffer(
             plan,
             runner,
             dynamic_grammars,
             rel_path,
-            &text,
+            text,
             SyntaxErrorPolicy::IncludePeers,
         );
         self.indexed_sources.remove(rel_path);
         match outcome {
             Some(_) => {
-                if let Some(meta) = stamp {
-                    self.disk_stamps.insert(rel_path.to_owned(), meta);
-                }
                 self.missing_paths.remove(rel_path);
             }
             None => {
                 self.remove_file(rel_path);
-                if let Some(meta) = stamp {
-                    self.disk_stamps.insert(rel_path.to_owned(), meta);
-                }
                 self.missing_paths.insert(rel_path.to_owned());
             }
+        }
+        if let Some(meta) = stamp {
+            self.disk_stamps.insert(rel_path.to_owned(), meta);
         }
     }
 

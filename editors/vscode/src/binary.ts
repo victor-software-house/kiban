@@ -119,13 +119,6 @@ export function computeSha256Hex(bytes: Uint8Array): string {
 	return createHash('sha256').update(bytes).digest('hex');
 }
 
-const PackslipBundleSchema = z.object({
-	dsseEnvelope: z.object({
-		payloadType: z.literal('application/vnd.in-toto+json'),
-		payload: z.string().min(1),
-	}),
-});
-
 const PackslipStatementSchema = z.object({
 	_type: z.literal('https://in-toto.io/Statement/v1'),
 	subject: z.array(
@@ -138,30 +131,40 @@ const PackslipStatementSchema = z.object({
 	),
 });
 
+function parseJsonOrNever(raw: string, ctx: z.RefinementCtx): unknown {
+	try {
+		return JSON.parse(raw);
+	} catch {
+		ctx.addIssue({ code: 'custom', message: 'invalid JSON' });
+		return z.NEVER;
+	}
+}
+
+const PackslipBundleSchema = z
+	.string()
+	.transform(parseJsonOrNever)
+	.pipe(
+		z.object({
+			dsseEnvelope: z.object({
+				payloadType: z.literal('application/vnd.in-toto+json'),
+				payload: z
+					.string()
+					.min(1)
+					.transform((encoded, ctx) =>
+						parseJsonOrNever(Buffer.from(encoded, 'base64').toString('utf8'), ctx),
+					)
+					.pipe(PackslipStatementSchema),
+			}),
+		}),
+	);
+
 /** Reads the SHA-256 hex digest for `assetName` from `packslip.sigstore.json`. */
 export function findExpectedSha256InPackslip(bundleText: string, assetName: string): string | null {
-	let rawBundle: unknown;
-	try {
-		rawBundle = JSON.parse(bundleText);
-	} catch {
+	const parsed = PackslipBundleSchema.safeParse(bundleText);
+	if (!parsed.success) {
 		return null;
 	}
-	const bundle = PackslipBundleSchema.safeParse(rawBundle);
-	if (!bundle.success) {
-		return null;
-	}
-	let rawStatement: unknown;
-	try {
-		const decoded = Buffer.from(bundle.data.dsseEnvelope.payload, 'base64').toString('utf8');
-		rawStatement = JSON.parse(decoded);
-	} catch {
-		return null;
-	}
-	const statement = PackslipStatementSchema.safeParse(rawStatement);
-	if (!statement.success) {
-		return null;
-	}
-	const entry = statement.data.subject.find((item) => item.name === assetName);
+	const entry = parsed.data.dsseEnvelope.payload.subject.find((item) => item.name === assetName);
 	return entry ? entry.digest.sha256.toLowerCase() : null;
 }
 
