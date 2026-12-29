@@ -108,11 +108,45 @@ struct ShfmtConfig {
     language_dialect: Option<String>,
 }
 
+impl ShfmtConfig {
+    fn from_defaults() -> Self {
+        let defaults = ShfmtDefaults::default();
+        Self {
+            indent: Some(defaults.indent),
+            case_indent: Some(defaults.case_indent),
+            ..Self::default()
+        }
+    }
+
+    fn apply_layer(&mut self, layer: Self) {
+        let Self {
+            indent,
+            binary_next_line,
+            case_indent,
+            space_redirects,
+            simplify,
+            language_dialect,
+        } = layer;
+        self.indent = indent.or(self.indent);
+        self.binary_next_line = binary_next_line.or(self.binary_next_line);
+        self.case_indent = case_indent.or(self.case_indent);
+        self.space_redirects = space_redirects.or(self.space_redirects);
+        self.simplify = simplify.or(self.simplify);
+        self.language_dialect = language_dialect.or_else(|| self.language_dialect.take());
+    }
+}
+
 /// Extracts `shfmt` CLI formatting flags from `configure "shfmt" { ... }`.
 #[must_use]
 pub(super) fn shfmt_args(plan: &Plan) -> Vec<String> {
-    let cfg: ShfmtConfig =
-        serde_json::from_value(merged_config(AdapterId::Shfmt, plan)).unwrap_or_default();
+    let mut cfg = ShfmtConfig::from_defaults();
+    for key in AdapterId::Shfmt.config_keys().iter().rev() {
+        if let Some(override_val) = lookup_override(plan, key)
+            && let Ok(layer) = serde_json::from_value::<ShfmtConfig>(override_val.clone())
+        {
+            cfg.apply_layer(layer);
+        }
+    }
     let mut args = Vec::new();
     if let Some(indent) = cfg.indent {
         args.extend(["-i".to_owned(), indent.to_string()]);
