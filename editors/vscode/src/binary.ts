@@ -4,12 +4,14 @@ import { accessSync, chmodSync, constants, mkdirSync, rmSync, writeFileSync } fr
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
+import * as z from 'zod';
 import type { AutoDownloadPolicy } from '@/config';
 
 const execFileAsync = promisify(execFile);
 
 export const GITHUB_RELEASES_BASE =
 	'https://github.com/victor-software-house/kiban/releases/download';
+const PACKSLIP_EXPECTED_REPO = 'https://github.com/victor-software-house/kiban';
 
 export type BinarySource = 'setting' | 'mise' | 'path' | 'managed';
 
@@ -118,24 +120,73 @@ export function computeSha256Hex(bytes: Uint8Array): string {
 	return createHash('sha256').update(bytes).digest('hex');
 }
 
-/** Parses a `sha256sum`-format checksum manifest (`<hex>  <filename>`). */
-export function findExpectedSha256(checksumText: string, assetName: string): string | null {
-	for (const rawLine of checksumText.split(/\r?\n/)) {
-		const trimmed = rawLine.trim();
-		if (trimmed.length === 0) {
-			continue;
-		}
-		const match = /^([0-9a-fA-F]{64})\s+\*?(.+)$/.exec(trimmed);
-		if (!match) {
-			continue;
-		}
-		const digest = match[1];
-		const name = match[2]?.trim();
-		if (digest && name === assetName) {
-			return digest.toLowerCase();
-		}
+const PackslipStatementSchema = z.object({
+	_type: z.literal('https://in-toto.io/Statement/v1'),
+	predicateType: z.literal('https://packslip.dev/release/v1'),
+	predicate: z.object({
+		source: z.object({
+			repo: z.literal(PACKSLIP_EXPECTED_REPO),
+			tag: z.string().min(1),
+		}),
+	}),
+	subject: z.array(
+		z.object({
+			name: z.string().min(1),
+			digest: z.object({
+				sha256: z.string().regex(/^[0-9a-fA-F]{64}$/),
+			}),
+		}),
+	),
+});
+
+function parseJsonOrNever(raw: string, ctx: z.RefinementCtx): unknown {
+	try {
+		return JSON.parse(raw);
+	} catch {
+		ctx.addIssue({ code: 'custom', message: 'invalid JSON' });
+		return z.NEVER;
 	}
-	return null;
+}
+
+const PackslipBundleSchema = z
+	.string()
+	.transform(parseJsonOrNever)
+	.pipe(
+		z.object({
+			dsseEnvelope: z.object({
+				payloadType: z.literal('application/vnd.in-toto+json'),
+				payload: z
+					.string()
+					.min(1)
+					.transform((encoded, ctx) =>
+						parseJsonOrNever(Buffer.from(encoded, 'base64').toString('utf8'), ctx),
+					)
+					.pipe(PackslipStatementSchema),
+			}),
+		}),
+	);
+
+/**
+ * Reads the SHA-256 digest for `assetName` from `packslip.sigstore.json`.
+ *
+ * Checks the repo URL and release tag in the in-toto payload over HTTPS.
+ * Use `mise` or `packslip` when you want full Sigstore signature checks.
+ */
+export function findExpectedSha256InPackslip(
+	bundleText: string,
+	assetName: string,
+	expectedTag: string,
+): string | null {
+	const parsed = PackslipBundleSchema.safeParse(bundleText);
+	if (!parsed.success) {
+		return null;
+	}
+	const statement = parsed.data.dsseEnvelope.payload;
+	if (statement.predicate.source.tag !== expectedTag) {
+		return null;
+	}
+	const entry = statement.subject.find((item) => item.name === assetName);
+	return entry ? entry.digest.sha256.toLowerCase() : null;
 }
 
 function findOnSearchDirs(
@@ -195,6 +246,12 @@ export function normalizeVersionTag(version: string): string {
 	return version.startsWith('v') ? version : `v${version}`;
 }
 
+/** Formats the release archive filename for `version` and `target`. */
+export function releaseAssetName(version: string, target: string): string {
+	const rawVersion = version.startsWith('v') ? version.slice(1) : version;
+	return `kiban_${rawVersion}_${target}.tar.gz`;
+}
+
 /** Downloads and SHA-256 checks a `kiban` release into a versioned folder. */
 export async function downloadVerifiedBinary(
 	version: string,
@@ -206,18 +263,18 @@ export async function downloadVerifiedBinary(
 		throw new Error(`no prebuilt kiban release for ${deps.platform}/${deps.arch}`);
 	}
 	const tag = normalizeVersionTag(version);
-	const assetName = `kiban_${tag}_${target}.tar.gz`;
+	const assetName = releaseAssetName(version, target);
 	const archiveUrl = `${GITHUB_RELEASES_BASE}/${tag}/${assetName}`;
-	const checksumUrl = `${GITHUB_RELEASES_BASE}/${tag}/checksums.txt`;
+	const manifestUrl = `${GITHUB_RELEASES_BASE}/${tag}/packslip.sigstore.json`;
 
-	const [archiveBytes, checksumBytes] = await Promise.all([
+	const [archiveBytes, manifestBytes] = await Promise.all([
 		deps.fetchBytes(archiveUrl),
-		deps.fetchBytes(checksumUrl),
+		deps.fetchBytes(manifestUrl),
 	]);
-	const checksumText = new TextDecoder().decode(checksumBytes);
-	const expectedHex = findExpectedSha256(checksumText, assetName);
+	const bundleText = new TextDecoder().decode(manifestBytes);
+	const expectedHex = findExpectedSha256InPackslip(bundleText, assetName, tag);
 	if (!expectedHex) {
-		throw new Error(`checksums.txt did not contain an entry for ${assetName}`);
+		throw new Error(`packslip.sigstore.json did not contain a valid ${tag} entry for ${assetName}`);
 	}
 	const actualHex = computeSha256Hex(archiveBytes);
 	if (actualHex !== expectedHex) {

@@ -2,31 +2,29 @@
 
 #[cfg(test)]
 mod tests;
+mod warmup;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::{Path, PathBuf},
-    sync::mpsc::{Receiver, sync_channel},
-    thread::Builder,
+    path::Path,
     time::SystemTime,
 };
 
 use kiban_arch::StubEdgeCache;
 use kiban_core::{cache::DuplicateFragment, diagnostic::Diagnostic as KibanDiagnostic, plan::Plan};
 use kiban_duplicates::{CloneCluster, detect_clone_clusters};
-use kiban_engine::{
-    duplicates::DuplicateRunner, files::FileScope, ignore_eval::discover_and_filter_files,
-};
+use kiban_engine::duplicates::DuplicateRunner;
 use kiban_index::{IndexConfig, UpsertDelta, WorkspaceIndex, extract_file_entry};
 use kiban_syntax::{
-    Parser,
+    Parser, Tree,
     dynamic::{DynamicGrammarRegistry, LoadedDynamicGrammar},
     generated::{GeneratedFilterConfig, classify_generated},
     ignore::collect_suppressions_with_syntax,
     lang::{Language, LanguageId},
 };
 
+pub(super) use self::warmup::{WarmupSnapshot, spawn_warmup};
 use crate::commands::refactor::resolve_duplicate_config;
 
 /// Cached file time and byte length for closed files.
@@ -42,14 +40,6 @@ fn read_disk_stamp(path: &Path) -> Option<DiskStamp> {
         modified: meta.modified().ok(),
         len: meta.len(),
     })
-}
-
-/// Completed background warmup snapshot of workspace index and clone fragments.
-pub(super) struct WarmupSnapshot {
-    pub(super) index: WorkspaceIndex,
-    pub(super) fragments: BTreeMap<String, Vec<DuplicateFragment>>,
-    pub(super) markdown_paths: Vec<String>,
-    pub(super) disk_stamps: BTreeMap<String, DiskStamp>,
 }
 
 /// Result of indexing one in-memory document buffer for peer checks.
@@ -153,9 +143,19 @@ impl WorkspacePool {
                 self.fragments.insert(path, frags);
             }
         }
-        for (path, stamp) in snapshot.disk_stamps {
+        for (path, stamp) in &snapshot.disk_stamps {
+            if !open_paths.contains(path) {
+                self.disk_stamps.insert(path.clone(), *stamp);
+            }
+        }
+        for path in snapshot.skipped_paths {
             if !open_paths.contains(&path) {
-                self.disk_stamps.insert(path, stamp);
+                let stamp = snapshot.disk_stamps.get(&path).copied();
+                self.remove_file(&path);
+                if let Some(meta) = stamp {
+                    self.disk_stamps.insert(path.clone(), meta);
+                }
+                self.missing_paths.insert(path);
             }
         }
     }
@@ -178,11 +178,8 @@ impl WorkspacePool {
             self.indexed_sources.remove(rel_path);
             return None;
         }
-        let lang = detect_language(rel_path, bytes, dynamic_grammars)?;
-        let grammar = dynamic_grammars.language_for_id(&lang)?;
         let mut parser = Parser::new();
-        parser.set_language(&grammar).ok()?;
-        let tree = parser.parse(bytes, None)?;
+        let (lang, tree) = parse_source(rel_path, bytes, dynamic_grammars, &mut parser)?;
         let has_syntax_error = tree.root_node().has_error();
         if has_syntax_error && skip_on_error == SyntaxErrorPolicy::SkipPeers {
             Some(BufferIndexOutcome {
@@ -198,30 +195,15 @@ impl WorkspacePool {
             let entry = extract_file_entry(rel_path, lang.clone(), &tree, bytes, &idx_cfg);
             let delta = self.index.upsert_entry(entry);
             if let Some(dup_runner) = runner {
-                let syntax = dynamic_grammars.comment_syntax_for(&lang);
-                let suppressions = collect_suppressions_with_syntax(
+                let frags = extract_duplicate_fragments(
                     rel_path,
+                    &lang,
                     &tree,
                     bytes,
-                    &plan.disable_config,
-                    syntax,
+                    plan,
+                    dup_runner,
+                    dynamic_grammars,
                 );
-                let frags = match &lang {
-                    LanguageId::Builtin(builtin) => {
-                        dup_runner.extract(rel_path, *builtin, &tree, bytes, &suppressions)
-                    }
-                    LanguageId::Dynamic(name) => {
-                        dynamic_grammars.get(name).map_or_else(Vec::new, |loaded| {
-                            dup_runner.extract_dynamic(
-                                rel_path,
-                                loaded,
-                                &tree,
-                                bytes,
-                                &suppressions,
-                            )
-                        })
-                    }
-                };
                 self.fragments.insert(rel_path.to_owned(), frags);
             } else {
                 self.fragments.remove(rel_path);
@@ -244,6 +226,14 @@ impl WorkspacePool {
         self.disk_stamps.remove(rel_path);
         self.missing_paths.remove(rel_path);
         self.edge_cache.invalidate(rel_path);
+    }
+
+    /// Drops cached disk stamps for skipped paths so grammar updates re-check
+    /// them.
+    pub(super) fn retry_skipped_files(&mut self) {
+        for path in &self.missing_paths {
+            self.disk_stamps.remove(path);
+        }
     }
 
     /// Refreshes closed files whose disk stamp changed.
@@ -275,7 +265,7 @@ impl WorkspacePool {
                 self.missing_paths.insert(rel_path);
                 continue;
             };
-            if cached_hash.is_some() && self.disk_stamps.get(&rel_path) == Some(&stamp) {
+            if self.disk_stamps.get(&rel_path) == Some(&stamp) {
                 continue;
             }
             let Ok(bytes) = fs::read(&full) else {
@@ -283,25 +273,26 @@ impl WorkspacePool {
                 self.missing_paths.insert(rel_path);
                 continue;
             };
-            self.disk_stamps.insert(rel_path.clone(), stamp);
-            self.missing_paths.remove(&rel_path);
             if cached_hash.is_some_and(|hash| blake3::hash(&bytes).as_bytes() == &hash) {
+                self.disk_stamps.insert(rel_path.clone(), stamp);
+                self.missing_paths.remove(&rel_path);
                 continue;
             }
             let Ok(text) = String::from_utf8(bytes) else {
                 self.remove_file(&rel_path);
+                self.disk_stamps.insert(rel_path.clone(), stamp);
+                self.missing_paths.insert(rel_path);
                 continue;
             };
             self.edge_cache.invalidate(&rel_path);
-            let _ = self.update_buffer(
+            self.apply_disk_text(
                 plan,
                 runner,
                 dynamic_grammars,
                 &rel_path,
                 &text,
-                SyntaxErrorPolicy::IncludePeers,
+                Some(stamp),
             );
-            self.indexed_sources.remove(&rel_path);
         }
     }
 
@@ -319,20 +310,39 @@ impl WorkspacePool {
         let stamp = read_disk_stamp(&full);
         let Ok(text) = fs::read_to_string(&full) else {
             self.remove_file(rel_path);
+            self.missing_paths.insert(rel_path.to_owned());
             return;
         };
-        if let Some(meta) = stamp {
-            self.disk_stamps.insert(rel_path.to_owned(), meta);
-        }
-        let _ = self.update_buffer(
+        self.apply_disk_text(plan, runner, dynamic_grammars, rel_path, &text, stamp);
+    }
+
+    fn apply_disk_text(
+        &mut self,
+        plan: &Plan,
+        runner: Option<&DuplicateRunner>,
+        dynamic_grammars: &DynamicGrammarRegistry,
+        rel_path: &str,
+        text: &str,
+        stamp: Option<DiskStamp>,
+    ) {
+        let outcome = self.update_buffer(
             plan,
             runner,
             dynamic_grammars,
             rel_path,
-            &text,
+            text,
             SyntaxErrorPolicy::IncludePeers,
         );
         self.indexed_sources.remove(rel_path);
+        if outcome.is_some() {
+            self.missing_paths.remove(rel_path);
+        } else {
+            self.remove_file(rel_path);
+            self.missing_paths.insert(rel_path.to_owned());
+        }
+        if let Some(meta) = stamp {
+            self.disk_stamps.insert(rel_path.to_owned(), meta);
+        }
     }
 
     /// Computes structured three-tier clone clusters across all indexed files.
@@ -372,117 +382,38 @@ pub(super) enum SyntaxErrorPolicy {
     IncludePeers,
 }
 
-/// Spawns a background warmup thread that scans the workspace into a
-/// [`WarmupSnapshot`] without blocking LSP `initialize`.
-pub(super) fn spawn_warmup(
-    repo_root: PathBuf,
-    plan: Plan,
-    dynamic_grammars: DynamicGrammarRegistry,
-) -> Receiver<WarmupSnapshot> {
-    let (tx, rx) = sync_channel(1);
-    let _ = Builder::new()
-        .name("kiban-lsp-warmup".to_owned())
-        .spawn(move || {
-            let snapshot = build_warmup_snapshot(&repo_root, &plan, &dynamic_grammars);
-            let _ = tx.send(snapshot);
-        });
-    rx
+fn parse_source(
+    rel_path: &str,
+    bytes: &[u8],
+    dynamic_grammars: &DynamicGrammarRegistry,
+    parser: &mut Parser,
+) -> Option<(LanguageId, Tree)> {
+    let lang = detect_language(rel_path, bytes, dynamic_grammars)?;
+    let grammar = dynamic_grammars.language_for_id(&lang)?;
+    parser.set_language(&grammar).ok()?;
+    let tree = parser.parse(bytes, None)?;
+    Some((lang, tree))
 }
 
-fn build_warmup_snapshot(
-    repo_root: &Path,
+fn extract_duplicate_fragments(
+    rel_path: &str,
+    lang: &LanguageId,
+    tree: &Tree,
+    bytes: &[u8],
     plan: &Plan,
+    dup_runner: &DuplicateRunner,
     dynamic_grammars: &DynamicGrammarRegistry,
-) -> WarmupSnapshot {
-    let mut index = WorkspaceIndex::new();
-    let mut fragments = BTreeMap::new();
-    let mut markdown_paths = Vec::new();
-    let mut disk_stamps = BTreeMap::new();
-    let runner = DuplicateRunner::from_plan(plan, &[]).ok().flatten();
-    let Ok((discovered, _audit)) = discover_and_filter_files(
-        repo_root,
-        &plan.repo.generated,
-        &plan.ignore,
-        &FileScope::All,
-    ) else {
-        return WarmupSnapshot {
-            index,
-            fragments,
-            markdown_paths,
-            disk_stamps,
-        };
-    };
-    let generated_cfg = GeneratedFilterConfig::default();
-    let index_cfg = IndexConfig::from_dynamic_registry(dynamic_grammars);
-    let mut parser = Parser::new();
-
-    for file in discovered {
-        if Path::new(&file.display_path)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
-        {
-            markdown_paths.push(file.display_path.clone());
+) -> Vec<DuplicateFragment> {
+    let syntax = dynamic_grammars.comment_syntax_for(lang);
+    let suppressions =
+        collect_suppressions_with_syntax(rel_path, tree, bytes, &plan.disable_config, syntax);
+    match lang {
+        LanguageId::Builtin(builtin) => {
+            dup_runner.extract(rel_path, *builtin, tree, bytes, &suppressions)
         }
-        let stamp = read_disk_stamp(&file.path);
-        let Ok(bytes) = fs::read(&file.path) else {
-            continue;
-        };
-        if classify_generated(&file.display_path, &bytes, &generated_cfg).is_some() {
-            continue;
-        }
-        let Some(lang) = detect_language(&file.display_path, &bytes, dynamic_grammars) else {
-            continue;
-        };
-        let Some(grammar) = dynamic_grammars.language_for_id(&lang) else {
-            continue;
-        };
-        if parser.set_language(&grammar).is_err() {
-            continue;
-        }
-        let Some(tree) = parser.parse(&bytes, None) else {
-            continue;
-        };
-        if let Some(meta) = stamp {
-            disk_stamps.insert(file.display_path.clone(), meta);
-        }
-        let entry = extract_file_entry(&file.display_path, lang.clone(), &tree, &bytes, &index_cfg);
-        index.upsert_entry(entry);
-        if let Some(dup_runner) = runner.as_ref() {
-            let syntax = dynamic_grammars.comment_syntax_for(&lang);
-            let suppressions = collect_suppressions_with_syntax(
-                &file.display_path,
-                &tree,
-                &bytes,
-                &plan.disable_config,
-                syntax,
-            );
-            let frags = match &lang {
-                LanguageId::Builtin(builtin) => {
-                    dup_runner.extract(&file.display_path, *builtin, &tree, &bytes, &suppressions)
-                }
-                LanguageId::Dynamic(name) => {
-                    dynamic_grammars.get(name).map_or_else(Vec::new, |loaded| {
-                        dup_runner.extract_dynamic(
-                            &file.display_path,
-                            loaded,
-                            &tree,
-                            &bytes,
-                            &suppressions,
-                        )
-                    })
-                }
-            };
-            if !frags.is_empty() {
-                fragments.insert(file.display_path, frags);
-            }
-        }
-    }
-
-    WarmupSnapshot {
-        index,
-        fragments,
-        markdown_paths,
-        disk_stamps,
+        LanguageId::Dynamic(name) => dynamic_grammars.get(name).map_or_else(Vec::new, |loaded| {
+            dup_runner.extract_dynamic(rel_path, loaded, tree, bytes, &suppressions)
+        }),
     }
 }
 

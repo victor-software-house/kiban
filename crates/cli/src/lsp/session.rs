@@ -302,7 +302,7 @@ impl LspSession {
                     .then_some(false),
             );
             self.pack_source = pack_source;
-            self.plan = plan.clone();
+            self.plan = plan;
             self.ignore.rebuild(&self.plan);
             self.task_queue.rebuild(&self.plan);
             self.dynamic = dynamic;
@@ -310,27 +310,17 @@ impl LspSession {
             self.rules = rules;
             self.pool = WorkspacePool::new();
             self.pending_arch_notify = false;
-            for doc in self.documents.values() {
-                if self.ignore.is_nested_ignore_path(&doc.rel_path)
-                    || self.ignore.is_ignored(&self.repo_root, &doc.rel_path)
-                {
-                    continue;
-                }
-                let _ = self.pool.update_buffer(
-                    &self.plan,
-                    self.duplicate_runner.as_ref(),
-                    self.dynamic.registry(),
-                    &doc.rel_path,
-                    &doc.text,
-                    SyntaxErrorPolicy::IncludePeers,
-                );
-            }
-            self.warmup_rx = Some(spawn_warmup(
-                self.repo_root.clone(),
-                plan,
-                self.dynamic.registry().clone(),
-            ));
+            self.reindex_open_documents();
+            self.schedule_warmup();
         }
+    }
+
+    fn schedule_warmup(&mut self) {
+        self.warmup_rx = Some(spawn_warmup(
+            self.repo_root.clone(),
+            self.plan.clone(),
+            self.dynamic.registry().clone(),
+        ));
     }
 
     fn sync_dynamic_trust(&mut self) -> bool {
@@ -344,6 +334,9 @@ impl LspSession {
             self.rules = rules;
         }
         self.dynamic = dynamic;
+        self.pool.retry_skipped_files();
+        self.reindex_open_documents();
+        self.schedule_warmup();
         true
     }
 
