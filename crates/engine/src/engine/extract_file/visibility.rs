@@ -395,7 +395,8 @@ pub(crate) fn plan_cross_references(
                 ));
             }
         }
-        Language::Bash
+        Language::Python
+        | Language::Bash
         | Language::Nix
         | Language::Toml
         | Language::Yaml
@@ -420,7 +421,8 @@ fn kept_decl_needs_widening(
         Language::TypeScript | Language::Tsx | Language::Go => {
             decl.visibility == DeclVisibility::Private
         }
-        Language::Bash
+        Language::Python
+        | Language::Bash
         | Language::Nix
         | Language::Toml
         | Language::Yaml
@@ -458,6 +460,7 @@ fn visibility_prefix_for(lang: Language, source_path: &str, target_path: &str) -
         )),
         Language::TypeScript | Language::Tsx => Some("export ".to_owned()),
         Language::Go
+        | Language::Python
         | Language::Bash
         | Language::Nix
         | Language::Toml

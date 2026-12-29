@@ -285,8 +285,10 @@ pub(super) fn run_tool_organize_imports(
             Err(err) if explicit_paths => return Err(err),
             Err(_) => continue,
         };
-        let Ok(source) = fs::read_to_string(&resolved) else {
-            continue;
+        let source = match fs::read_to_string(&resolved) {
+            Ok(text) => text,
+            Err(err) if explicit_paths => return Err(anyhow!("cannot read `{rel}`: {err}")),
+            Err(_) => continue,
         };
         if let Some(outcome) = organize_imports_for_buffer(&rel, &source, &cfg)? {
             file_plans.push(outcome.file_plan);

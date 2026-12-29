@@ -19,7 +19,7 @@ pub use self::{
     },
     outliers::{
         CallSiteBag, OutlierFinding, compute_idf_weights, detect_call_site_outliers,
-        extract_call_site_bags,
+        extract_call_site_bags, extract_call_site_bags_for_config,
     },
     symmetry::{
         RULE_ERROR_CLEANUP, RULE_IMPL_SYMMETRY, check_axis_coverage, check_cache_symmetry,
@@ -49,7 +49,7 @@ pub fn analyze_intent_drift(
     if !config.enabled {
         return DriftReport::default();
     }
-    let bags = outliers::extract_call_site_bags_for_config(repo_root, entries, config);
+    let bags = extract_call_site_bags_for_config(repo_root, entries, config);
     let outliers = detect_call_site_outliers(&bags, config);
 
     let footprints = extract_resource_footprints(repo_root, entries, config);

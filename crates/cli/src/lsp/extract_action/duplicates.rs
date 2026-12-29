@@ -157,7 +157,7 @@ fn detect_fresh_cluster(
     diag_span: Span,
     peer_paths: &BTreeSet<String>,
 ) -> Option<CloneCluster> {
-    let dup_cfg = resolve_duplicate_config(plan);
+    let dup_cfg = resolve_duplicate_config(plan).ok()?;
     let mut parser = Parser::new();
     parser.set_language(&lang.grammar()).ok()?;
     let mut owned_frags: Vec<(&str, Vec<DuplicateFragment>)> = Vec::with_capacity(sources.len());

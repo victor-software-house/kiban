@@ -273,6 +273,81 @@ fn build_from_sources_resolves_workspace_crates_super_barrels_go_and_swift() {
 }
 
 #[test]
+fn python_imports_and_init_reexports_build_module_graph_and_exports() {
+    use super::exports::CanonicalExportIndex;
+
+    let sources = BTreeMap::from([
+        (
+            "pkg/__init__.py".to_owned(),
+            "from .billing import compute_tax\n".to_owned(),
+        ),
+        (
+            "pkg/billing.py".to_owned(),
+            indoc! {"
+                import os
+                from .common import clamp
+
+                def compute_tax(amount: int) -> int:
+                    return clamp(amount)
+            "}
+            .to_owned(),
+        ),
+        (
+            "pkg/common.py".to_owned(),
+            indoc! {"
+                def clamp(value: int) -> int:
+                    return max(0, value)
+            "}
+            .to_owned(),
+        ),
+        (
+            "pkg/api/routes.py".to_owned(),
+            indoc! {"
+                from ..billing import compute_tax
+                import pkg.common
+            "}
+            .to_owned(),
+        ),
+    ]);
+    let entries: Vec<_> = sources
+        .iter()
+        .map(|(path, src)| index_entry(Language::Python, path, src))
+        .collect();
+    let mut cache = StubEdgeCache::default();
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut cache);
+    let edges: BTreeSet<(&str, &str)> = graph
+        .edges
+        .iter()
+        .map(|e| {
+            (
+                graph.nodes[e.from].path.as_str(),
+                graph.nodes[e.to].path.as_str(),
+            )
+        })
+        .collect();
+    let expected = BTreeSet::from([
+        ("pkg/__init__.py", "pkg/billing.py"),
+        ("pkg/billing.py", "pkg/common.py"),
+        ("pkg/billing.py", "ext:os"),
+        ("pkg/api/routes.py", "pkg/billing.py"),
+        ("pkg/api/routes.py", "pkg/common.py"),
+    ]);
+    assert!(
+        expected.is_subset(&edges),
+        "missing Python edges {expected:?} in {edges:?}"
+    );
+
+    let exports = CanonicalExportIndex::build_from_sources(&sources, &entries, &graph);
+    let cands = exports.candidates_for_symbol("compute_tax");
+    assert!(
+        cands
+            .iter()
+            .any(|c| c.module_path == "pkg/__init__.py" && c.is_barrel),
+        "expected __init__.py barrel export for compute_tax in {cands:?}"
+    );
+}
+
+#[test]
 fn stub_hash_cache_reuses_raw_imports_and_tracks_external_nodes() {
     let a = index_entry(
         Language::Rust,
@@ -453,5 +528,163 @@ fn multiline_typescript_import_resolves_module_graph_edge() {
     assert!(
         resolved.contains(&("web/main.ts", "web/handlers.ts")),
         "expected multiline TS import edge in {resolved:?}"
+    );
+}
+
+#[test]
+fn python_imports_resolve_submodules_relative_parents_and_dynamic() {
+    let sources = BTreeMap::from([
+        (
+            "pkg/__init__.py".to_owned(),
+            indoc! {"
+                VERSION = '1.0'
+                def helper_fn():
+                    return 1
+            "}
+            .to_owned(),
+        ),
+        (
+            "pkg/submod.py".to_owned(),
+            indoc! {"
+                from . import VERSION, sibling as sib
+                from . import missing_attr
+                def run():
+                    return sib.work(VERSION)
+            "}
+            .to_owned(),
+        ),
+        (
+            "pkg/sibling.py".to_owned(),
+            indoc! {"
+                def work(v):
+                    return v
+            "}
+            .to_owned(),
+        ),
+        (
+            "pkg/nested/deep.py".to_owned(),
+            "from .. import *\n".to_owned(),
+        ),
+        (
+            "app.py".to_owned(),
+            indoc! {r#"
+                import importlib
+                import pkg.submod as sm
+                from pkg import submod, helper_fn
+                def load(name):
+                    m1 = importlib.import_module("pkg.sibling")
+                    m3 = __import__(name)
+                    return (sm, submod, helper_fn, m1, m3)
+            "#}
+            .to_owned(),
+        ),
+        (
+            "fstring.py".to_owned(),
+            indoc! {r#"
+                import importlib
+                def load_plugin(name):
+                    return importlib.import_module(f"plugins.{name}")
+            "#}
+            .to_owned(),
+        ),
+    ]);
+    let entries: Vec<_> = sources
+        .iter()
+        .map(|(path, src)| index_entry(Language::Python, path, src))
+        .collect();
+    let mut cache = StubEdgeCache::default();
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut cache);
+    let resolved: BTreeSet<(&str, &str)> = graph
+        .edges
+        .iter()
+        .map(|edge| {
+            (
+                graph.nodes[edge.from].path.as_str(),
+                graph.nodes[edge.to].path.as_str(),
+            )
+        })
+        .collect();
+    let expected = BTreeSet::from([
+        ("app.py", "pkg/submod.py"),
+        ("app.py", "pkg/__init__.py"),
+        ("app.py", "pkg/sibling.py"),
+        ("pkg/submod.py", "pkg/__init__.py"),
+        ("pkg/submod.py", "pkg/sibling.py"),
+        ("pkg/nested/deep.py", "pkg/__init__.py"),
+    ]);
+    assert!(
+        expected.is_subset(&resolved),
+        "missing expected edges; expected={expected:?} resolved={resolved:?}"
+    );
+    assert!(
+        !resolved.iter().any(|(_, to)| to.starts_with("ext:.")),
+        "relative Python imports must never produce bogus ext:. nodes: {resolved:?}"
+    );
+    let dynamic_files: BTreeSet<&str> = graph
+        .evidence
+        .unresolved_dynamic_imports
+        .iter()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        dynamic_files,
+        BTreeSet::from(["app.py", "fstring.py"]),
+        "expected both f-string and variable dynamic imports in evidence"
+    );
+}
+
+#[test]
+fn external_package_names_truncate_dots_only_for_python() {
+    let sources = BTreeMap::from([
+        (
+            "app.py".to_owned(),
+            "from requests.auth import HTTPBasicAuth\n".to_owned(),
+        ),
+        (
+            "web/client.ts".to_owned(),
+            indoc! {r#"
+                import io from "socket.io";
+                import debounce from "lodash.debounce";
+                export const used = [io, debounce];
+            "#}
+            .to_owned(),
+        ),
+    ]);
+    let entries = vec![
+        index_entry(Language::Python, "app.py", &sources["app.py"]),
+        index_entry(
+            Language::TypeScript,
+            "web/client.ts",
+            &sources["web/client.ts"],
+        ),
+    ];
+    let mut cache = StubEdgeCache::default();
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut cache);
+    let resolved: BTreeSet<(&str, &str)> = graph
+        .edges
+        .iter()
+        .map(|edge| {
+            (
+                graph.nodes[edge.from].path.as_str(),
+                graph.nodes[edge.to].path.as_str(),
+            )
+        })
+        .collect();
+    let expected = BTreeSet::from([
+        ("app.py", "ext:requests"),
+        ("web/client.ts", "ext:socket.io"),
+        ("web/client.ts", "ext:lodash.debounce"),
+    ]);
+    assert!(
+        expected.is_subset(&resolved),
+        "expected={expected:?} resolved={resolved:?}"
+    );
+    let forbidden = BTreeSet::from([
+        ("web/client.ts", "ext:socket"),
+        ("web/client.ts", "ext:lodash"),
+    ]);
+    assert!(
+        resolved.is_disjoint(&forbidden),
+        "non-Python dotted npm packages must not be truncated: {resolved:?}"
     );
 }

@@ -52,6 +52,7 @@ pub(super) fn wrap_for_parse(lang: Language, slice: &str) -> WrappedSnippet {
         }
         Language::Swift
         | Language::Luau
+        | Language::Python
         | Language::Nix
         | Language::Bash
         | Language::Toml
@@ -118,9 +119,12 @@ pub(super) fn render_shared_fn(
         }
         Language::Go => render_go_shared_fn(name, params, body, return_spec),
         Language::Luau => render_luau_shared_fn(name, params, body, return_spec),
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
-            String::new()
-        }
+        Language::Python
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => String::new(),
     }
 }
 
@@ -371,6 +375,7 @@ pub(super) fn render_call_site(
             Language::Go
             | Language::Swift
             | Language::Luau
+            | Language::Python
             | Language::Nix
             | Language::Bash
             | Language::Toml
@@ -380,7 +385,12 @@ pub(super) fn render_call_site(
             Language::Rust => format!("{name}({joined})"),
             Language::TypeScript | Language::Tsx => format!("return {name}({joined});"),
             Language::Go | Language::Luau => format!("return {name}({joined})"),
-            Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
+            Language::Python
+            | Language::Swift
+            | Language::Nix
+            | Language::Bash
+            | Language::Toml
+            | Language::Yaml => {
                 format!("{name}({joined})")
             }
         },
@@ -389,6 +399,7 @@ pub(super) fn render_call_site(
             Language::Go
             | Language::Swift
             | Language::Luau
+            | Language::Python
             | Language::Nix
             | Language::Bash
             | Language::Toml
@@ -436,7 +447,15 @@ fn render_bind_single(
         }
         (Language::Go, _) => format!("{var} := {name}({joined})"),
         (Language::Luau, _) => format!("local {var} = {name}({joined})"),
-        (Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml, _) => {
+        (
+            Language::Python
+            | Language::Swift
+            | Language::Nix
+            | Language::Bash
+            | Language::Toml
+            | Language::Yaml,
+            _,
+        ) => {
             format!("{name}({joined})")
         }
     }
@@ -475,7 +494,12 @@ fn render_bind_tuple(
         }
         Language::Go => format!("{} := {name}({joined})", vars.join(", ")),
         Language::Luau => format!("local {} = {name}({joined})", vars.join(", ")),
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
+        Language::Python
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => {
             format!("{name}({joined})")
         }
     }

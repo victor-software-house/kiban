@@ -151,6 +151,7 @@ fn parse_single_whole_fn(
         | Language::Tsx
         | Language::Luau
         | Language::Swift
+        | Language::Python
         | Language::Nix
         | Language::Bash
         | Language::Toml
@@ -231,6 +232,7 @@ fn extract_whole_fn_params(
         Language::Go => extract_go_params(params_node, source)?,
         Language::Luau
         | Language::Swift
+        | Language::Python
         | Language::Nix
         | Language::Bash
         | Language::Toml
@@ -428,6 +430,7 @@ fn extract_whole_fn_return(lang: Language, fn_node: Node<'_>, source: &[u8]) -> 
             }),
         Language::Luau
         | Language::Swift
+        | Language::Python
         | Language::Nix
         | Language::Bash
         | Language::Toml

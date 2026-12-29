@@ -127,7 +127,9 @@ fn is_header_candidate_line(trimmed: &str, line_idx: usize, lang: Language) -> b
         }
         Language::Luau => trimmed.starts_with("--"),
         Language::Bash => trimmed.starts_with('#') || trimmed.starts_with("set -"),
-        Language::Nix | Language::Toml | Language::Yaml => trimmed.starts_with('#'),
+        Language::Python | Language::Nix | Language::Toml | Language::Yaml => {
+            trimmed.starts_with('#')
+        }
     }
 }
 
@@ -156,7 +158,8 @@ fn is_attached_decl_comment(block: &[&str], lang: Language) -> bool {
                 && !first.to_ascii_lowercase().contains("copyright")
                 && !first.to_ascii_lowercase().contains("license")
         }
-        Language::Bash
+        Language::Python
+        | Language::Bash
         | Language::Nix
         | Language::Toml
         | Language::Yaml

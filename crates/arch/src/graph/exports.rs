@@ -10,7 +10,10 @@ use kiban_index::FileIndexEntry;
 use kiban_syntax::lang::Language;
 use serde::{Deserialize, Serialize};
 
-use super::ModuleGraph;
+use super::{
+    ModuleGraph,
+    imports::{parse_ts_tree, slice_node_text},
+};
 
 /// One module that exports a symbol directly or via re-export.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -290,6 +293,7 @@ fn extract_reexports(
             extract_ts_reexports(module_path, source, graph, direct_edges)
         }
         Language::Rust => extract_rust_reexports(module_path, source, graph, direct_edges),
+        Language::Python => extract_python_reexports(module_path, source, graph, direct_edges),
         Language::Bash
         | Language::Nix
         | Language::Toml
@@ -297,6 +301,94 @@ fn extract_reexports(
         | Language::Luau
         | Language::Swift
         | Language::Go => Vec::new(),
+    }
+}
+
+fn extract_python_reexports(
+    module_path: &str,
+    source: &str,
+    graph: &ModuleGraph,
+    direct_edges: &DirectEdgeMap<'_>,
+) -> Vec<ReexportLink> {
+    let Some(tree) = (module_path.ends_with("/__init__.py") || module_path == "__init__.py")
+        .then(|| parse_ts_tree(source, Language::Python))
+        .flatten()
+    else {
+        return Vec::new();
+    };
+    let bytes = source.as_bytes();
+    let mut links = Vec::new();
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        if node.kind() == "import_from_statement"
+            && let Some(raw_mod) = node
+                .child_by_field_name("module_name")
+                .and_then(|mod_node| slice_node_text(mod_node, bytes))
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+        {
+            let mut wc = node.walk();
+            let is_wildcard = node
+                .named_children(&mut wc)
+                .any(|child| child.kind() == "wildcard_import");
+            if is_wildcard {
+                if let Some(target_path) =
+                    resolve_reexport_target(module_path, raw_mod, graph, direct_edges)
+                {
+                    links.push(ReexportLink::Wildcard { target_path });
+                }
+            } else {
+                let dots_only = raw_mod.chars().all(|ch| ch == '.');
+                let mut nc = node.walk();
+                for imported in node.children_by_field_name("name", &mut nc) {
+                    let (orig_node, alias_node) = if imported.kind() == "aliased_import" {
+                        (
+                            imported.child_by_field_name("name").unwrap_or(imported),
+                            imported.child_by_field_name("alias"),
+                        )
+                    } else {
+                        (imported, None)
+                    };
+                    let Some(imported_name) = slice_node_text(orig_node, bytes)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    else {
+                        continue;
+                    };
+                    let exported_name = alias_node
+                        .and_then(|a| slice_node_text(a, bytes))
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(imported_name);
+                    let item_spec = if dots_only {
+                        format!("{raw_mod}{imported_name}")
+                    } else {
+                        format!("{raw_mod}.{imported_name}")
+                    };
+                    let target_path =
+                        resolve_reexport_target(module_path, &item_spec, graph, direct_edges)
+                            .or_else(|| {
+                                resolve_reexport_target(module_path, raw_mod, graph, direct_edges)
+                            });
+                    if let Some(target_path) = target_path {
+                        links.push(ReexportLink::Named {
+                            target_path,
+                            imported_name: imported_name.to_owned(),
+                            exported_name: exported_name.to_owned(),
+                        });
+                    }
+                }
+            }
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return links;
+            }
+        }
     }
 }
 
@@ -421,12 +513,23 @@ fn resolve_reexport_target(
         && let Some(edges) = direct_edges.get(&src_id)
     {
         let scoped_prefix = format!("{specifier}::");
-        for &(raw_specifier, target_id) in edges {
-            if (raw_specifier == specifier || raw_specifier.starts_with(&scoped_prefix))
-                && let Some(dst) = graph.nodes.get(target_id)
-            {
-                return Some(dst.path.clone());
-            }
+        let py_prefix = (!specifier.ends_with('.')).then(|| format!("{specifier}."));
+        let matched = edges
+            .iter()
+            .find(|&&(raw_specifier, _)| raw_specifier == specifier)
+            .or_else(|| {
+                edges.iter().find(|&&(raw_specifier, _)| {
+                    raw_specifier.starts_with(&scoped_prefix)
+                        || py_prefix
+                            .as_deref()
+                            .is_some_and(|prefix| raw_specifier.starts_with(prefix))
+                })
+            });
+        if let Some(path) = matched
+            .and_then(|&(_, target_id)| graph.nodes.get(target_id))
+            .map(|dst| dst.path.clone())
+        {
+            return Some(path);
         }
     }
     let dir = module_path.rsplit_once('/').map_or("", |(d, _)| d);

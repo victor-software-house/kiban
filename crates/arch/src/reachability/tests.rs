@@ -670,3 +670,69 @@ fn ts_class_heritage_detects_implements_with_inline_generics(
         .map(|node| node.penalties.as_slice());
     assert_eq!(actual, Some(expected));
 }
+
+#[rstest]
+#[case::shebang_script(
+    Language::Python,
+    "scripts/tool.py",
+    indoc! {"
+        #!/usr/bin/env python3
+        def run():
+            return 1
+    "},
+    true
+)]
+#[case::main_guard_script(
+    Language::Python,
+    "scripts/cli.py",
+    indoc! {r#"
+        def run():
+            return 1
+
+        if __name__ == "__main__":
+            run()
+    "#},
+    true
+)]
+#[case::setup_py(
+    Language::Python,
+    "setup.py",
+    indoc! {"
+        def configure():
+            return 1
+    "},
+    true
+)]
+#[case::plain_library_module(
+    Language::Python,
+    "pkg/orphan.py",
+    indoc! {"
+        def helper():
+            return 1
+    "},
+    false
+)]
+#[case::rust_inner_attribute_not_shebang(
+    Language::Rust,
+    "src/orphan.rs",
+    indoc! {"
+        #![allow(dead_code)]
+        fn helper() -> i32 { 1 }
+    "},
+    false
+)]
+fn python_script_entry_points_register_as_root_modules(
+    #[case] lang: Language,
+    #[case] rel_path: &str,
+    #[case] src: &str,
+    #[case] expected_root: bool,
+) {
+    let sources = BTreeMap::from([(rel_path.to_owned(), src.to_owned())]);
+    let entries = vec![parse_file_entry(lang, rel_path, src)];
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
+    let sym_graph = SymbolGraph::build(&sources, &entries, &graph, None, None);
+    assert_eq!(
+        sym_graph.root_module_paths.contains(rel_path),
+        expected_root
+    );
+}

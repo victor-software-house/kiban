@@ -326,6 +326,8 @@ const ARCH_CHECK_RULE_IDS: &[&str] = &[
     "arch/drift/sibling-omission",
     "arch/drift/paired-writes",
     "arch/drift/cache-symmetry",
+    "arch/drift/impl-symmetry",
+    "arch/drift/error-cleanup",
     "arch/reachability/unused",
     "arch/reachability/used-only-by-tests",
     "arch/reachability/orphaned-module",

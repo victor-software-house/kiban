@@ -48,6 +48,7 @@ pub(crate) fn plan_caller_updates(
                 moved_symbols,
             ),
             Language::Go
+            | Language::Python
             | Language::Bash
             | Language::Nix
             | Language::Toml

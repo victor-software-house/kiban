@@ -123,6 +123,7 @@ fn collect_enclosing_params(
             | Language::Tsx
             | Language::Luau
             | Language::Swift
+            | Language::Python
             | Language::Nix
             | Language::Bash
             | Language::Toml
@@ -213,6 +214,7 @@ fn shadow_enclosing_header_bindings(
         | Language::Tsx
         | Language::Luau
         | Language::Swift
+        | Language::Python
         | Language::Nix
         | Language::Bash
         | Language::Toml

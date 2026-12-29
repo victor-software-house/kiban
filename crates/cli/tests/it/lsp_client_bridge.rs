@@ -110,11 +110,13 @@ fn check_attaches_to_warm_unix_socket_and_never_cold_spawns_by_default() {
 #[test]
 fn manual_cli_arch_with_lsp_runs_without_trust_and_updates_reachability() {
     let suite = Suite::new("s8-stdio-bridge").expect("suite");
-    let repo = suite.scenario("repo").expect("scenario");
-    repo.copy_fixture_dir("lsp-bridge")
+    let mock_dir = suite.scenario("mock-lsp").expect("mock dir");
+    mock_dir
+        .copy_fixture_dir("lsp-bridge")
         .expect("copy mock-lsp fixture");
-    let mock_script = repo.path().join("mock-lsp.py");
+    let mock_script = mock_dir.path().join("mock-lsp.py");
     fs::set_permissions(&mock_script, Permissions::from_mode(0o755)).expect("chmod");
+    let repo = suite.scenario("repo").expect("scenario");
 
     let script_path = mock_script.display().to_string();
     repo.file(
@@ -172,11 +174,13 @@ fn manual_cli_arch_with_lsp_runs_without_trust_and_updates_reachability() {
 #[test]
 fn refactor_with_lsp_enriches_clone_parameter_types() {
     let suite = Suite::new("s8-refactor-lsp").expect("suite");
-    let repo = suite.scenario("repo").expect("scenario");
-    repo.copy_fixture_dir("lsp-bridge")
+    let mock_dir = suite.scenario("mock-lsp").expect("mock dir");
+    mock_dir
+        .copy_fixture_dir("lsp-bridge")
         .expect("copy mock-lsp fixture");
-    let mock_script = repo.path().join("mock-lsp.py");
+    let mock_script = mock_dir.path().join("mock-lsp.py");
     fs::set_permissions(&mock_script, Permissions::from_mode(0o755)).expect("chmod");
+    let repo = suite.scenario("repo").expect("scenario");
 
     let script_path = mock_script.display().to_string();
     repo.file(

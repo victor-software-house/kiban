@@ -1,3 +1,4 @@
+use indoc::indoc;
 use kiban_syntax::{Parser, lang::Language};
 
 use super::{
@@ -106,4 +107,48 @@ fn swift_guards_skip_stored_props_and_keep_distinct_external_labels() {
         hash_snippet(Language::Swift, f2, &exact_cfg),
         "exact mode keeps names distinct"
     );
+}
+
+#[test]
+fn python_docstrings_and_init_constructors_normalize_in_spst() {
+    let with_doc = indoc! {r#"
+        def compute(client, amount):
+            """Compute scaled billing total."""
+            total = client.scale(amount)
+            return total + 1
+    "#};
+    let without_doc = indoc! {"
+        def calc(svc, value):
+            result = svc.scale(value)
+            return result + 1
+    "};
+    let cfg = DuplicateConfig::default();
+    assert_eq!(
+        hash_snippet(Language::Python, with_doc, &cfg),
+        hash_snippet(Language::Python, without_doc, &cfg),
+        "leading Python docstrings must not alter SPST clone hash"
+    );
+
+    let ctor_src = indoc! {"
+        class Boxed:
+            def __init__(self, item):
+                self.item = item
+    "};
+    let mut parser = Parser::new();
+    parser
+        .set_language(&Language::Python.grammar())
+        .expect("python grammar");
+    let tree = parser.parse(ctor_src, None).expect("parse python");
+    let profile = profile_for(Language::Python).expect("python profile");
+    let mut toks = Vec::new();
+    collect_spst_tokens(
+        tree.root_node(),
+        Language::Python,
+        profile,
+        ctor_src.as_bytes(),
+        &cfg,
+        None,
+        &mut toks,
+    );
+    assert_ne!(toks.len(), 0, "python class tokens must be collected");
 }

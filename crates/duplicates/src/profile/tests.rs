@@ -69,4 +69,9 @@ fn rust_profile_includes_let_declaration_candidate() {
         profile.is_candidate_subtree("let_declaration"),
         "long Rust let_declaration iterator chains must be candidate subtrees"
     );
+
+    let py = profile_for(Language::Python).expect("python profile");
+    assert!(py.is_skipped_subtree("import_from_statement"));
+    assert!(py.is_candidate_subtree("function_definition"));
+    assert!(py.is_statement_container("block"));
 }

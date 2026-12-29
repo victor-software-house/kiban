@@ -1,11 +1,16 @@
 //! Schema definitions and symbolic dispatch for the ten `kiban mcp` tools.
 
-use std::{fs, path::Path, result::Result as StdResult};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+    result::Result as StdResult,
+};
 
 use anyhow::{Result, anyhow};
 use kiban_arch::{
     ArchConfig, AuditDiffContext, DsmOptions, EvidencePolicy, ModuleGraph, StubEdgeCache,
-    build_dsm, detect_call_site_outliers, extract_call_site_bags, render_dsm_ascii,
+    build_dsm, detect_call_site_outliers, extract_call_site_bags_for_config, render_dsm_ascii,
     run_architecture_audit,
 };
 use kiban_core::{
@@ -23,7 +28,7 @@ use kiban_engine::{
     files::{FileScope, discover_files},
     task_queue::UNKNOWN_TASK_RULE,
 };
-use kiban_index::{IndexConfig, IndexedSymbol, WorkspaceIndex};
+use kiban_index::{FileIndexEntry, IndexConfig, IndexedSymbol, WorkspaceIndex};
 use kiban_lsp_client::ExecutionSurface;
 use kiban_luau::worker::{Phase2Budget, TaskResolverRequest, run_task_queue_resolvers};
 use kiban_map::{
@@ -445,15 +450,13 @@ fn run_tool_callers(
 
     let drift_cfg = ArchConfig::from_plan(plan).map_or_default(|c| c.drift);
     let outliers = if drift_cfg.enabled {
-        let relevant_entries: Vec<_> = index
-            .entries()
-            .filter(|entry| entry.references.iter().any(|r| r == member_name))
-            .cloned()
-            .collect();
-        let bags: Vec<_> = extract_call_site_bags(repo_root, &relevant_entries)
-            .into_iter()
-            .filter(|bag| bag.symbol == member_name)
-            .collect();
+        let relevant_entries =
+            collect_drift_neighborhood_entries(index, member_name, drift_cfg.transitive_guard_hops);
+        let bags: Vec<_> =
+            extract_call_site_bags_for_config(repo_root, &relevant_entries, &drift_cfg)
+                .into_iter()
+                .filter(|bag| bag.symbol == member_name)
+                .collect();
         detect_call_site_outliers(&bags, &drift_cfg)
     } else {
         Vec::new()
@@ -478,6 +481,54 @@ fn run_tool_callers(
         "next_cursor": next_cursor
     });
     Ok((text, structured))
+}
+
+fn collect_drift_neighborhood_entries(
+    index: &WorkspaceIndex,
+    member_name: &str,
+    max_hops: usize,
+) -> Vec<FileIndexEntry> {
+    let entries: Vec<&FileIndexEntry> = index.entries().collect();
+    let mut definers_by_symbol: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    let mut visited = BTreeSet::new();
+    let mut frontier = Vec::new();
+    for (idx, entry) in entries.iter().enumerate() {
+        for sym in &entry.symbols {
+            definers_by_symbol
+                .entry(sym.name.as_str())
+                .or_default()
+                .push(idx);
+        }
+        if entry.references.iter().any(|r| r == member_name) && visited.insert(idx) {
+            frontier.push(idx);
+        }
+    }
+    for _ in 0..max_hops {
+        if frontier.is_empty() {
+            break;
+        }
+        let mut next_frontier = Vec::new();
+        for idx in frontier {
+            let Some(entry) = entries.get(idx) else {
+                continue;
+            };
+            for callee in &entry.references {
+                let Some(def_indices) = definers_by_symbol.get(callee.as_str()) else {
+                    continue;
+                };
+                for &def_idx in def_indices {
+                    if visited.insert(def_idx) {
+                        next_frontier.push(def_idx);
+                    }
+                }
+            }
+        }
+        frontier = next_frontier;
+    }
+    visited
+        .into_iter()
+        .filter_map(|idx| entries.get(idx).copied().cloned())
+        .collect()
 }
 
 fn run_tool_architecture(

@@ -340,6 +340,21 @@ fn generic_result_error_type_blocks_try_wrapper_extraction() {
     "#},
     "dbg!",
 )]
+#[case::macro_dbg_field_assign(
+    indoc! {r#"
+        pub fn dbg_a(mut user: User) {
+            dbg!(user.id = 5);
+            log_tag("a");
+        }
+    "#},
+    indoc! {r#"
+        pub fn dbg_b(mut user: User) {
+            dbg!(user.id = 5);
+            log_tag("b");
+        }
+    "#},
+    "dbg!",
+)]
 #[case::macro_index_assign(
     indoc! {r#"
         pub fn idx_a(mut items: Vec<i64>) {
@@ -617,6 +632,92 @@ fn rust_match_arm_guards_preserve_outer_captures(#[case] src_a: &str, #[case] sr
     assert!(
         outcome.applicable,
         "match arm guard must preserve outer `limit: i64`: {}",
+        outcome.message
+    );
+}
+
+#[rstest]
+#[case::dbg_plain_assign(
+    indoc! {r#"
+        pub fn f_a(mut total: i32) -> i32 {
+            dbg!(total = 5);
+            emit_tag("a");
+            total
+        }
+    "#},
+    indoc! {r#"
+        pub fn f_b(mut total: i32) -> i32 {
+            dbg!(total = 5);
+            emit_tag("b");
+            total
+        }
+    "#},
+    "dbg!(total = 5);",
+    true
+)]
+#[case::nested_println_assign(
+    indoc! {r#"
+        pub fn f_a(mut total: i32) -> i32 {
+            println!("v", (total = 5));
+            emit_tag("a");
+            total
+        }
+    "#},
+    indoc! {r#"
+        pub fn f_b(mut total: i32) -> i32 {
+            println!("v", (total = 5));
+            emit_tag("b");
+            total
+        }
+    "#},
+    r#"println!("v", (total = 5));"#,
+    true
+)]
+#[case::println_named_format_arg(
+    indoc! {r#"
+        pub fn f_a(total: i32) -> i32 {
+            println!("{total}", total = 5);
+            emit_tag("a");
+            total
+        }
+    "#},
+    indoc! {r#"
+        pub fn f_b(total: i32) -> i32 {
+            println!("{total}", total = 5);
+            emit_tag("b");
+            total
+        }
+    "#},
+    r#"println!("{total}", total = 5);"#,
+    false
+)]
+fn rust_macro_plain_named_args_distinguish_format_from_assignments(
+    #[case] src_a: &str,
+    #[case] src_b: &str,
+    #[case] start_pat: &str,
+    #[case] expects_rejected: bool,
+) {
+    let sites = vec![
+        span_inclusive(
+            Language::Rust,
+            "src/a.rs",
+            src_a,
+            start_pat,
+            r#"emit_tag("a");"#,
+        ),
+        span_inclusive(
+            Language::Rust,
+            "src/b.rs",
+            src_b,
+            start_pat,
+            r#"emit_tag("b");"#,
+        ),
+    ];
+    let outcome = plan_extract_refactor("run_macro", &sites, &[], &RefactorConfig::default())
+        .expect("plan macro");
+    assert_eq!(
+        !outcome.applicable, expects_rejected,
+        "msg={}",
         outcome.message
     );
 }

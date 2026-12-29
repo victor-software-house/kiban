@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kiban_core::error::KibanError;
+use kiban_core::{error::KibanError, fs_path::percent_decode};
 use serde_json::{Value, json};
 
 use crate::{config::ServerSpec, encoding::OffsetEncoding};
@@ -556,11 +556,7 @@ pub fn path_to_file_uri(path: &Path) -> String {
 #[must_use]
 pub fn file_uri_to_rel_path(uri: &str, repo_root: &Path) -> String {
     let stripped = uri.strip_prefix("file://").unwrap_or(uri);
-    let decoded = stripped
-        .replace("%20", " ")
-        .replace("%23", "#")
-        .replace("%3F", "?")
-        .replace("%25", "%");
+    let decoded = percent_decode(stripped).unwrap_or_else(|| stripped.to_owned());
     let path = Path::new(&decoded);
     let canon_root = repo_root
         .canonicalize()

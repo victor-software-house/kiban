@@ -45,9 +45,12 @@ pub(in crate::refactor) fn cross_file_import_line(
                 ))
             }
         }
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
-            Err(format!("cross-file import unsupported for {lang:?}"))
-        }
+        Language::Python
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => Err(format!("cross-file import unsupported for {lang:?}")),
     }
 }
 
@@ -130,6 +133,7 @@ pub(in crate::refactor) fn import_trailing_separator(
         Language::Go
         | Language::Luau
         | Language::Swift
+        | Language::Python
         | Language::Nix
         | Language::Bash
         | Language::Toml

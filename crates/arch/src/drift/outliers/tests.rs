@@ -300,3 +300,42 @@ fn transitive_wrapper_propagation_suppresses_false_outlier_call_for_helper_wrapp
         "transitive_guard_hops=0 must flag h5 missing WRAP:auth"
     );
 }
+
+#[test]
+fn non_auth_names_and_helper_local_error_checks_do_not_propagate_false_guards() {
+    let src = indoc! {"
+        fn parse_author() {
+            // authorize in comment must not propagate
+            format_name();
+        }
+        fn h1() { authorize(); write_db(); }
+        fn h2() { authorize(); write_db(); }
+        fn h3() { authorize(); write_db(); }
+        fn h4() { authorize(); write_db(); }
+        fn h5() { parse_author(); write_db(); }
+    "};
+    let cfg = DriftConfig::default();
+    let bags = extract_call_site_bags_from_sources(&[("src/svc.rs", Language::Rust, src)], &cfg);
+    let outliers = detect_call_site_outliers(&bags, &cfg);
+    assert_eq!(
+        outliers.len(),
+        1,
+        "helper named parse_author must not propagate WRAP:auth: {outliers:?}"
+    );
+
+    let auth_words = indoc! {"
+        fn h1() { check_authorization(); write_db(); }
+        fn h2() { requireAuthentication(); write_db(); }
+        fn h3() { check_authorization(); write_db(); }
+        fn h4() { requireAuthentication(); write_db(); }
+        fn h5() { write_db(); }
+    "};
+    let word_bags =
+        extract_call_site_bags_from_sources(&[("src/auth.rs", Language::Rust, auth_words)], &cfg);
+    let word_outliers = detect_call_site_outliers(&word_bags, &cfg);
+    assert_eq!(
+        word_outliers.len(),
+        1,
+        "authorization/authentication guards must establish WRAP:auth consensus: {word_outliers:?}"
+    );
+}

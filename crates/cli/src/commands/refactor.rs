@@ -28,7 +28,6 @@ use kiban_index::WorkspaceIndex;
 use kiban_lsp_client::{ExecutionSurface, SurfaceMode};
 use kiban_syntax::{Parser, lang::Language};
 use serde::Serialize;
-use serde_json::Value;
 
 pub(crate) use self::extract_file::{ExtractFileCliOutcome, run_extract_file_cmd};
 use crate::{
@@ -143,7 +142,7 @@ pub(crate) fn run_clone_refactor(
     cfg: &RefactorConfig,
     mut oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<RefactorCliOutcome> {
-    let dup_cfg = resolve_duplicate_config(plan);
+    let dup_cfg = resolve_duplicate_config(plan)?;
     let owned_index;
     let index_ref = if let Some(idx) = cached_index {
         idx
@@ -376,30 +375,12 @@ pub(crate) fn resolve_refactor_config(plan: &Plan) -> Result<RefactorConfig> {
     Ok(RefactorConfig::from_plan(plan)?)
 }
 
-pub(crate) fn resolve_duplicate_config(plan: &Plan) -> DuplicateConfig {
-    let raw = plan
-        .overrides
+pub(crate) fn resolve_duplicate_config(plan: &Plan) -> Result<DuplicateConfig> {
+    plan.overrides
         .get(DUPLICATES_RULE)
-        .or_else(|| plan.overrides.get("duplicates"));
-    let Some(obj) = raw.and_then(Value::as_object) else {
-        return DuplicateConfig::default();
-    };
-    let mut cfg = DuplicateConfig::default();
-    if let Some(v) = obj
-        .get("warn_tokens")
-        .or_else(|| obj.get("min_tokens"))
-        .and_then(Value::as_u64)
-        .and_then(|n| usize::try_from(n).ok())
-    {
-        cfg.warn_tokens = v;
-    }
-    if let Some(v) = obj
-        .get("warn_lines")
-        .or_else(|| obj.get("min_lines"))
-        .and_then(Value::as_u64)
-        .and_then(|n| usize::try_from(n).ok())
-    {
-        cfg.warn_lines = v;
-    }
-    cfg
+        .or_else(|| plan.overrides.get("duplicates"))
+        .map(DuplicateConfig::from_json_override)
+        .transpose()
+        .map(Option::unwrap_or_default)
+        .map_err(Into::into)
 }

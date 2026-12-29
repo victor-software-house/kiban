@@ -284,6 +284,7 @@ fn extract_symbol(
         | "trait_item"
         | "type_item"
         | "class_declaration"
+        | "class_definition"
         | "interface_declaration"
         | "type_alias_declaration"
         | "type_spec"
@@ -317,7 +318,13 @@ fn extract_symbol(
     }
 
     // Record base classes / interfaces / protocols when present.
-    for field in ["extends", "implements", "supertype", "inheritance"] {
+    for field in [
+        "extends",
+        "implements",
+        "supertype",
+        "superclasses",
+        "inheritance",
+    ] {
         if let Some(child) = node.child_by_field_name(field)
             && let Ok(text) = child.utf8_text(source)
         {
@@ -451,9 +458,13 @@ fn normalize_signature_bytes(raw: &[u8]) -> Vec<u8> {
 
 fn detect_visibility(node: Node<'_>, sig_bytes: &[u8], name: &str) -> bool {
     let sig = str::from_utf8(sig_bytes).unwrap_or("");
+    let is_python_public = matches!(node.kind(), "function_definition" | "class_definition")
+        && (sig.starts_with("def ") || sig.starts_with("async def ") || sig.starts_with("class "))
+        && !name.starts_with('_');
     sig.starts_with("pub ")
         || sig.starts_with("pub(")
         || sig.contains("export ")
+        || is_python_public
         || node
             .parent()
             .is_some_and(|parent| parent.kind() == "export_statement")
@@ -471,6 +482,7 @@ fn enclosing_container(node: Node<'_>, source: &[u8]) -> Option<String> {
                 | "trait_item"
                 | "mod_item"
                 | "class_declaration"
+                | "class_definition"
                 | "interface_declaration"
                 | "module"
         ) {
@@ -514,7 +526,12 @@ fn is_comment_syntax(kind: &str) -> bool {
 fn is_import_syntax(kind: &str) -> bool {
     matches!(
         kind,
-        "use_declaration" | "import_statement" | "import_declaration" | "extern_crate_declaration"
+        "use_declaration"
+            | "import_statement"
+            | "import_from_statement"
+            | "future_import_statement"
+            | "import_declaration"
+            | "extern_crate_declaration"
     )
 }
 

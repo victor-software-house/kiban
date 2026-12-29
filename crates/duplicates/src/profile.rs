@@ -388,6 +388,38 @@ const LUAU_PROFILE: LanguageProfile = LanguageProfile {
     ],
 };
 
+const PYTHON_PROFILE: LanguageProfile = LanguageProfile {
+    comments: &["comment"],
+    skipped_subtrees: &[
+        "import_statement",
+        "import_from_statement",
+        "future_import_statement",
+    ],
+    identifiers: &["identifier"],
+    literals: &[
+        "string",
+        "concatenated_string",
+        "integer",
+        "float",
+        "true",
+        "false",
+        "none",
+    ],
+    statement_containers: Language::Python.default_statement_containers(),
+    candidate_subtrees: &[
+        "function_definition",
+        "decorated_definition",
+        "class_definition",
+        "block",
+        "if_statement",
+        "for_statement",
+        "while_statement",
+        "with_statement",
+        "try_statement",
+        "match_statement",
+    ],
+};
+
 /// Returns the duplicate-detection profile for `lang`, or `None` for data
 /// formats (`toml`, `yaml`).
 #[must_use]
@@ -396,6 +428,7 @@ pub const fn profile_for(lang: Language) -> Option<&'static LanguageProfile> {
         Language::Rust => Some(&RUST_PROFILE),
         Language::TypeScript | Language::Tsx => Some(&TYPESCRIPT_PROFILE),
         Language::Go => Some(&GO_PROFILE),
+        Language::Python => Some(&PYTHON_PROFILE),
         Language::Swift => Some(&SWIFT_PROFILE),
         Language::Bash => Some(&BASH_PROFILE),
         Language::Nix => Some(&NIX_PROFILE),

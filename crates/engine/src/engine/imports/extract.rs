@@ -239,7 +239,7 @@ pub(super) fn extract_import_region(
             is_luau_require,
             is_no_prelude,
         ),
-        Language::Bash | Language::Nix | Language::Toml | Language::Yaml => None,
+        Language::Python | Language::Bash | Language::Nix | Language::Toml | Language::Yaml => None,
     }
 }
 

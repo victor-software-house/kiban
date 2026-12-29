@@ -91,6 +91,7 @@ pub fn enclosing_decl_name<'a>(node: Node<'_>, source: &'a [u8]) -> Option<&'a [
                 | "local_function_declaration"
                 | "struct_item"
                 | "class_declaration"
+                | "class_definition"
                 | "impl_item"
         ) {
             if let Some(name_node) = n
@@ -138,6 +139,9 @@ fn node_shape_traits(kind: &str) -> ShapeTraits {
             | "table_constructor"
             | "attrset_expression"
             | "list_expression"
+            | "list"
+            | "dictionary"
+            | "set"
     ) {
         bits |= ShapeTraits::COLLECTION_LITERAL;
     }
@@ -149,6 +153,7 @@ fn node_shape_traits(kind: &str) -> ShapeTraits {
             | "expression_case"
             | "type_case"
             | "case_item"
+            | "case_clause"
     ) {
         bits |= ShapeTraits::CASE_BRANCH;
     }
@@ -158,6 +163,7 @@ fn node_shape_traits(kind: &str) -> ShapeTraits {
             | "enum_item"
             | "trait_item"
             | "class_declaration"
+            | "class_definition"
             | "interface_declaration"
             | "protocol_declaration"
             | "type_spec"
@@ -234,9 +240,11 @@ pub(super) fn is_member_syntax(node: Node<'_>, kind: &str) -> bool {
                     | "member_expression"
                     | "selector_expression"
                     | "navigation_suffix"
+                    | "attribute"
             ) && parent
                 .child_by_field_name("field")
                 .or_else(|| parent.child_by_field_name("property"))
+                .or_else(|| parent.child_by_field_name("attribute"))
                 .is_some_and(|field| field.id() == node.id())
         })
 }
@@ -257,10 +265,11 @@ pub(super) fn is_callee_position(node: Node<'_>) -> bool {
             .child_by_field_name("function")
             .or_else(|| parent.child(0))
             .is_some_and(|func| func.id() == node.id()),
-        "field_expression" | "member_expression" | "selector_expression" => {
+        "field_expression" | "member_expression" | "selector_expression" | "attribute" => {
             parent
                 .child_by_field_name("field")
                 .or_else(|| parent.child_by_field_name("property"))
+                .or_else(|| parent.child_by_field_name("attribute"))
                 .is_some_and(|field| field.id() == node.id())
                 && is_indirect_call_target(parent)
         }
@@ -319,7 +328,7 @@ pub(super) fn is_swift_bodyless_property(node: Node<'_>) -> bool {
 pub(super) fn is_constructor_node(node: Node<'_>, source: &[u8]) -> bool {
     match node.kind() {
         "init_declaration" => true,
-        "method_definition" | "function_item" | "function_declaration" => {
+        "method_definition" | "function_item" | "function_declaration" | "function_definition" => {
             node.child_by_field_name("name").is_some_and(|name| {
                 matches!(
                     node_bytes(name, source),
@@ -332,12 +341,23 @@ pub(super) fn is_constructor_node(node: Node<'_>, source: &[u8]) -> bool {
 }
 
 pub(super) fn is_docstring_node(node: Node<'_>, source: &[u8]) -> bool {
-    let kind = node.kind();
-    if matches!(kind, "line_comment" | "block_comment") {
-        let raw = node_bytes(node, source);
-        return raw.starts_with(b"///") || raw.starts_with(b"//!") || raw.starts_with(b"/**");
+    match node.kind() {
+        "line_comment" | "block_comment" => {
+            let raw = node_bytes(node, source);
+            raw.starts_with(b"///") || raw.starts_with(b"//!") || raw.starts_with(b"/**")
+        }
+        "expression_statement" => {
+            node.named_child_count() == 1
+                && node
+                    .named_child(0)
+                    .is_some_and(|child| child.kind() == "string")
+                && node.prev_named_sibling().is_none()
+                && node
+                    .parent()
+                    .is_some_and(|parent| matches!(parent.kind(), "block" | "module"))
+        }
+        _ => false,
     }
-    false
 }
 
 pub(super) fn node_bytes<'a>(node: Node<'_>, source: &'a [u8]) -> &'a [u8] {
