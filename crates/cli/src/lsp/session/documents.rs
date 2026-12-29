@@ -157,6 +157,8 @@ impl LspSession {
             }
         }
         publish_diagnostics(connection, params.text_document.uri, None, Vec::new())?;
+        self.pending_arch_notify = false;
+        self.notify_state_changed(connection, WorkspaceStateTopic::Architecture)?;
         if self.duplicate_runner.is_some() {
             let delay = Duration::from_millis(self.lsp_policy.debounce_ms);
             self.pending_peer_deadline = Some(Instant::now() + delay);

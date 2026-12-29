@@ -51,8 +51,8 @@ impl LspSession {
                 handle_cluster_compare_request(&ctx, req)
             }
             METHOD_ARCHITECTURE_OVERVIEW => {
-                let ctx = self.view_context();
-                handle_architecture_overview_request(&ctx, req)
+                let mut ctx = self.view_context();
+                handle_architecture_overview_request(&mut ctx, req)
             }
             METHOD_TRUST_STATUS => {
                 let trust = self.trust_level();
@@ -66,12 +66,13 @@ impl LspSession {
         }
     }
 
-    fn view_context(&self) -> ViewContext<'_> {
+    fn view_context(&mut self) -> ViewContext<'_> {
         ViewContext {
             repo_root: &self.repo_root,
             plan: &self.plan,
             documents: &self.documents,
             pool: &self.pool,
+            edge_cache: &mut self.edge_cache,
             duplicates_enabled: self.duplicate_runner.is_some(),
         }
     }

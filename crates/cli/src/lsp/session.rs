@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use kiban_arch::StubEdgeCache;
 use kiban_core::{
     diagnostic::{Diagnostic as KibanDiagnostic, sort_diagnostics},
     error::KibanError,
@@ -113,8 +114,10 @@ pub(super) struct LspSession {
     lsp_policy: LspPolicyConfig,
     documents: BTreeMap<String, OpenDocument>,
     pool: WorkspacePool,
+    edge_cache: StubEdgeCache,
     warmup_rx: Option<Receiver<WarmupSnapshot>>,
     pending_peer_deadline: Option<Instant>,
+    pending_arch_notify: bool,
     published_closed_peers: BTreeMap<String, Vec<LspDiagnostic>>,
     lsp_bridge: SessionLspBridge,
     file_create_support: ClientFileCreateSupport,
@@ -160,8 +163,10 @@ impl LspSession {
             lsp_policy,
             documents: BTreeMap::new(),
             pool: WorkspacePool::new(),
+            edge_cache: StubEdgeCache::default(),
             warmup_rx,
             pending_peer_deadline: None,
+            pending_arch_notify: false,
             published_closed_peers: BTreeMap::new(),
             lsp_bridge: SessionLspBridge::default(),
             file_create_support,
@@ -179,6 +184,10 @@ impl LspSession {
             {
                 self.pending_peer_deadline = None;
                 self.refresh_cross_file_peers(connection)?;
+                if self.pending_arch_notify {
+                    self.pending_arch_notify = false;
+                    self.notify_state_changed(connection, WorkspaceStateTopic::Architecture)?;
+                }
                 continue;
             }
             let wait = self.next_poll_timeout();
@@ -301,6 +310,8 @@ impl LspSession {
             self.lsp_bridge.reset();
             self.rules = rules;
             self.pool = WorkspacePool::new();
+            self.edge_cache = StubEdgeCache::default();
+            self.pending_arch_notify = false;
             for doc in self.documents.values() {
                 if self.ignore.is_nested_ignore_path(&doc.rel_path)
                     || self.ignore.is_ignored(&self.repo_root, &doc.rel_path)
@@ -452,6 +463,7 @@ impl LspSession {
                         version,
                         EvalMode::Full,
                     )?;
+                    self.pending_arch_notify = false;
                     self.notify_state_changed(connection, WorkspaceStateTopic::Architecture)?;
                 }
             }
@@ -569,6 +581,7 @@ impl LspSession {
         let prev_had_syntax_error = prev_doc.is_some_and(|doc| doc.had_syntax_error);
         let has_syntax_error = idx_outcome.is_some_and(|out| out.has_syntax_error);
         let dup_changed = idx_outcome.is_some_and(|out| out.delta.dup_changed);
+        let stub_changed = idx_outcome.is_some_and(|out| out.delta.stub_changed);
 
         // Drop local clone hits once peer checks take over.
         let use_workspace_clones = self.duplicate_runner.is_some()
@@ -610,12 +623,18 @@ impl LspSession {
 
         let syntax_recovered = prev_had_syntax_error && !has_syntax_error;
         let skip_peer_now = has_syntax_error && self.lsp_policy.skip_peers_on_syntax_error;
-        if !skip_peer_now && self.duplicate_runner.is_some() {
-            let should_schedule = match mode {
-                EvalMode::Full => true,
-                EvalMode::FastOnChange => dup_changed || syntax_recovered,
-            };
-            if should_schedule {
+        if !skip_peer_now {
+            let schedule_peers = self.duplicate_runner.is_some()
+                && match mode {
+                    EvalMode::Full => true,
+                    EvalMode::FastOnChange => dup_changed || syntax_recovered,
+                };
+            let schedule_arch =
+                mode == EvalMode::FastOnChange && (stub_changed || syntax_recovered);
+            if schedule_arch {
+                self.pending_arch_notify = true;
+            }
+            if schedule_peers || schedule_arch {
                 let delay = Duration::from_millis(self.lsp_policy.debounce_ms);
                 self.pending_peer_deadline = Some(Instant::now() + delay);
             }
@@ -733,6 +752,7 @@ impl LspSession {
             .collect();
         for stale_path in stale_closed {
             self.published_closed_peers.remove(&stale_path);
+            any_changed = true;
             if open_paths.contains(&stale_path) {
                 continue;
             }

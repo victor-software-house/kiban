@@ -6,13 +6,15 @@ use std::{
 };
 
 use kiban_arch::{
-    ArchConfig, AuditDiffContext, CycleReport, DsmMatrix, DsmOptions, EvidencePolicy, ModuleGraph,
-    ModuleRole, StubEdgeCache, build_dsm, render_dsm_html, run_architecture_audit,
+    ArchConfig, AuditArtifactContext, AuditDiffContext, CycleReport, DsmMatrix, DsmOptions,
+    EvidencePolicy, ModuleGraph, ModuleRole, build_dsm, render_dsm_html,
+    run_architecture_audit_with_graph,
 };
 use kiban_core::{
     diagnostic::Diagnostic as KibanDiagnostic,
     plan::{PillarScore, Plan},
 };
+use kiban_engine::{files::FileScope, ignore_eval::discover_and_filter_files};
 use kiban_index::{FileIndexEntry, WorkspaceIndex};
 use kiban_map::{
     CollisionConfig, HotspotEntry, MapConfig, MapQuery, SymbolClash, build_map_report,
@@ -133,8 +135,8 @@ pub(super) struct ArchitectureOverviewResponse {
 }
 
 /// Handles `kiban/architectureOverview`.
-pub(super) fn handle_architecture_overview_request(
-    ctx: &ViewContext<'_>,
+pub(in crate::lsp) fn handle_architecture_overview_request(
+    ctx: &mut ViewContext<'_>,
     req: Request,
 ) -> Response {
     let params = match decode_optional_params::<ArchitectureOverviewParams>(req.params) {
@@ -148,20 +150,21 @@ pub(super) fn handle_architecture_overview_request(
 }
 
 pub(super) fn build_architecture_overview_response(
-    ctx: &ViewContext<'_>,
+    ctx: &mut ViewContext<'_>,
     params: &ArchitectureOverviewParams,
 ) -> Result<ArchitectureOverviewResponse, String> {
     let arch_cfg = ArchConfig::from_plan(ctx.plan).map_err(|err| err.to_string())?;
     let entries: Vec<FileIndexEntry> = ctx.pool.index().entries().cloned().collect();
-    let mut cache = StubEdgeCache::default();
-    let graph = ModuleGraph::build(ctx.repo_root, &entries, &mut cache);
-    let report = run_architecture_audit(
+    let md_paths = discover_markdown_paths(ctx.repo_root, ctx.plan);
+    let mut graph = ModuleGraph::build(ctx.repo_root, &entries, ctx.edge_cache);
+    let report = run_architecture_audit_with_graph(
         ctx.repo_root,
         &entries,
-        &[],
+        &md_paths,
         &arch_cfg,
-        &mut cache,
+        &mut graph,
         &AuditDiffContext::default(),
+        &AuditArtifactContext::default(),
         EvidencePolicy::FromConfig,
     )
     .map_err(|err| err.to_string())?;
@@ -223,9 +226,23 @@ pub(super) fn build_dsm_with_edges(
         .map(|(idx, lbl)| (lbl.as_str(), idx))
         .collect();
 
-    let violation_sites: BTreeSet<(&str, usize)> = layer_findings
+    let violation_sites: BTreeSet<(&str, usize, &str)> = layer_findings
         .iter()
-        .map(|f| (f.diagnostic.path.as_str(), f.diagnostic.span.line))
+        .filter(|f| {
+            matches!(
+                f.diagnostic.rule_id.as_str(),
+                "arch/layer" | "arch/forbidden" | "arch/independence" | "arch/protected"
+            )
+        })
+        .flat_map(|f| {
+            f.diagnostic.related.iter().map(move |rel| {
+                (
+                    f.diagnostic.path.as_str(),
+                    f.diagnostic.span.line.max(1),
+                    rel.path.as_str(),
+                )
+            })
+        })
         .collect();
 
     let mut grouped: BTreeMap<(usize, usize), (bool, Vec<ConcreteImportEdgeDto>)> = BTreeMap::new();
@@ -252,7 +269,8 @@ pub(super) fn build_dsm_with_edges(
         if row == col {
             continue;
         }
-        let edge_violates = violation_sites.contains(&(src.path.as_str(), edge.line));
+        let edge_violates =
+            violation_sites.contains(&(src.path.as_str(), edge.line.max(1), dst.path.as_str()));
         let entry = grouped
             .entry((row, col))
             .or_insert_with(|| (false, Vec::new()));
@@ -365,6 +383,26 @@ fn to_cycle_view_dto(repo_root: &Path, cycle: &CycleReport) -> CycleViewDto {
         member_uris,
         breaker_edges,
     }
+}
+
+fn discover_markdown_paths(repo_root: &Path, plan: &Plan) -> Vec<String> {
+    let Ok((files, _audit)) = discover_and_filter_files(
+        repo_root,
+        &plan.repo.generated,
+        &plan.ignore,
+        &FileScope::All,
+    ) else {
+        return Vec::new();
+    };
+    files
+        .into_iter()
+        .filter(|file| {
+            Path::new(&file.display_path)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        })
+        .map(|file| file.display_path)
+        .collect()
 }
 
 fn group_label(path: &str, depth: usize) -> String {

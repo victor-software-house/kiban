@@ -5,19 +5,22 @@ use std::{collections::BTreeMap, path::Path};
 use indoc::indoc;
 use kiban_arch::{DsmOptions, ModuleGraph, StubEdgeCache};
 use kiban_core::{
-    diagnostic::Span,
-    plan::{GrammarsCliOverrides, Plan},
+    diagnostic::{Diagnostic, Span},
+    plan::{GrammarsCliOverrides, Plan, Severity},
     trust::TrustLevel,
 };
 use kiban_duplicates::{ClusterSite, SiteMetrics};
-use kiban_index::{IndexConfig, extract_file_entry};
+use kiban_index::{IndexConfig, WorkspaceIndex, extract_file_entry};
 use kiban_syntax::{Parser, lang::Language};
 use rstest::rstest;
 use serde_json::json;
 
 use super::{
-    CloneClusterView, CloneSiteView, DuplicateGroupBy, arch::build_dsm_with_edges,
-    build_trust_status_response, compare::compute_holes_and_gaps, sort_cluster_views,
+    CloneClusterView, CloneSiteView, DuplicateGroupBy,
+    arch::{ArchFindingDto, build_dsm_with_edges},
+    build_trust_status_response,
+    compare::compute_holes_and_gaps,
+    enclosing_symbol_name, sort_cluster_views,
 };
 use crate::lsp::proto::{Position, Range, Uri};
 
@@ -240,6 +243,34 @@ fn dsm_with_edges_populates_clickable_cycle_edges() {
         .collect();
     let mut cache = StubEdgeCache::default();
     let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut cache);
+    let fan_in_finding = ArchFindingDto {
+        diagnostic: Diagnostic::builder()
+            .rule_id("arch/fan-in")
+            .severity(Severity::Warn)
+            .path("src/a/one.ts")
+            .span(Span {
+                line: 1,
+                column: 1,
+                end_line: 1,
+                end_column: 1,
+                byte_start: 0,
+                byte_end: 0,
+            })
+            .message("fan-in exceeds cap")
+            .build(),
+        uri: Uri::from_string("file:///repo/src/a/one.ts".to_owned()),
+        range: Range {
+            start: Position {
+                line: 0,
+                character: 0,
+            },
+            end: Position {
+                line: 0,
+                character: 0,
+            },
+        },
+        related_uris: Vec::new(),
+    };
     let dsm = build_dsm_with_edges(
         Path::new("/repo"),
         &graph,
@@ -248,16 +279,50 @@ fn dsm_with_edges_populates_clickable_cycle_edges() {
             focus: None,
             cycles_only: false,
         },
-        &[],
+        &[fan_in_finding],
     );
     assert_eq!(dsm.matrix.labels.len(), 2);
     assert_eq!(dsm.cell_edges.len(), 2, "two directed cycle cells");
     assert!(
         dsm.cell_edges
             .iter()
-            .all(|cell| cell.is_cycle && !cell.edges.is_empty()),
-        "both cells must be marked as cycles with concrete edges: {:?}",
+            .all(|cell| cell.is_cycle && !cell.is_violation && !cell.edges.is_empty()),
+        "cycle cells must not treat fan-in as boundary violation: {:?}",
         dsm.cell_edges
     );
     assert!(dsm.html.contains("<table>"));
+}
+
+#[test]
+fn enclosing_symbol_ignores_preceding_finished_declaration() {
+    let src = indoc! {"
+        pub fn early() -> i32 { 1 }
+
+        const AFTER: i32 = 2;
+    "};
+    let mut parser = Parser::new();
+    parser
+        .set_language(&Language::Rust.grammar())
+        .expect("rust grammar");
+    let tree = parser.parse(src, None).expect("parse");
+    let entry = extract_file_entry(
+        "src/lib.rs",
+        Language::Rust,
+        &tree,
+        src.as_bytes(),
+        &IndexConfig::default(),
+    );
+    let mut index = WorkspaceIndex::new();
+    index.upsert_entry(entry);
+
+    let inside_early = src.find("1").expect("inside early");
+    assert_eq!(
+        enclosing_symbol_name(&index, "src/lib.rs", inside_early).as_deref(),
+        Some("early")
+    );
+    let between_decls = src.find("const AFTER").expect("after") - 1;
+    assert_eq!(
+        enclosing_symbol_name(&index, "src/lib.rs", between_decls),
+        None
+    );
 }

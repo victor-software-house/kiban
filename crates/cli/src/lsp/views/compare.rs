@@ -14,14 +14,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    INVALID_PARAMS, ViewContext, encode_ok_response, open_buffer_map, read_workspace_source,
-    site_span_to_range, slice_for_site,
+    INTERNAL_ERROR, INVALID_PARAMS, ViewContext, cached_workspace_source, encode_ok_response,
+    open_buffer_map, site_span_to_range, slice_for_site,
 };
 use crate::{
     commands::refactor::enclosing_block_end,
     lsp::{
         convert::{byte_offset_to_position, path_to_uri},
         proto::{Position, Range, Uri},
+        workspace::WorkspacePool,
     },
 };
 
@@ -115,8 +116,16 @@ pub(super) struct ClusterCompareResponse {
     pub(super) not_applicable_reason: Option<String>,
 }
 
+enum CompareError {
+    OutOfBounds,
+    UnreadableSource(String),
+}
+
 /// Handles `kiban/clusterCompare`.
-pub(super) fn handle_cluster_compare_request(ctx: &ViewContext<'_>, req: Request) -> Response {
+pub(in crate::lsp) fn handle_cluster_compare_request(
+    ctx: &ViewContext<'_>,
+    req: Request,
+) -> Response {
     let params: ClusterCompareParams = match serde_json::from_value(req.params) {
         Ok(parsed) => parsed,
         Err(err) => {
@@ -135,41 +144,76 @@ pub(super) fn handle_cluster_compare_request(ctx: &ViewContext<'_>, req: Request
         return Response::new_ok(req.id, Value::Null);
     };
     let open_buffers = open_buffer_map(ctx.documents);
-    match build_cluster_compare_response(ctx.repo_root, ctx.plan, &open_buffers, &cluster, &params)
-    {
-        Some(response) => encode_ok_response(req.id, &response),
-        None => Response::new_err(
+    match build_cluster_compare_response(
+        ctx.repo_root,
+        ctx.plan,
+        &open_buffers,
+        ctx.pool,
+        &cluster,
+        &params,
+    ) {
+        Ok(response) => encode_ok_response(req.id, &response),
+        Err(CompareError::OutOfBounds) => Response::new_err(
             req.id,
             INVALID_PARAMS,
             "requested site indices are out of bounds for cluster".to_owned(),
         ),
+        Err(CompareError::UnreadableSource(path)) => Response::new_err(
+            req.id,
+            INTERNAL_ERROR,
+            format!("failed to read clone site source {path}"),
+        ),
     }
 }
 
-pub(super) fn build_cluster_compare_response(
+fn build_cluster_compare_response(
     repo_root: &Path,
     plan: &Plan,
     open_buffers: &BTreeMap<String, String>,
+    pool: &WorkspacePool,
     cluster: &CloneCluster,
     params: &ClusterCompareParams,
-) -> Option<ClusterCompareResponse> {
-    let left_site = cluster.sites.get(params.left_site_index)?;
-    let right_site = cluster.sites.get(params.right_site_index)?;
+) -> Result<ClusterCompareResponse, CompareError> {
+    let left_site = cluster
+        .sites
+        .get(params.left_site_index)
+        .ok_or(CompareError::OutOfBounds)?;
+    let right_site = cluster
+        .sites
+        .get(params.right_site_index)
+        .ok_or(CompareError::OutOfBounds)?;
     let context_lines = params
         .context_lines
         .unwrap_or(DEFAULT_CONTEXT_LINES)
         .min(MAX_CONTEXT_LINES);
 
-    let left_src = read_workspace_source(repo_root, open_buffers, &left_site.path)?;
-    let right_src = read_workspace_source(repo_root, open_buffers, &right_site.path)?;
-    let left_side = build_compare_side(
+    let mut source_cache: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let left_src = cached_workspace_source(
+        repo_root,
+        open_buffers,
+        pool,
+        &mut source_cache,
+        &left_site.path,
+    )
+    .ok_or_else(|| CompareError::UnreadableSource(left_site.path.clone()))?
+    .to_owned();
+    let right_src = cached_workspace_source(
+        repo_root,
+        open_buffers,
+        pool,
+        &mut source_cache,
+        &right_site.path,
+    )
+    .ok_or_else(|| CompareError::UnreadableSource(right_site.path.clone()))?
+    .to_owned();
+    let left_pane = build_compare_side(
         repo_root,
         &left_src,
         left_site,
         params.left_site_index,
         context_lines,
     );
-    let right_side = build_compare_side(
+    let right_pane = build_compare_side(
         repo_root,
         &right_src,
         right_site,
@@ -180,18 +224,24 @@ pub(super) fn build_cluster_compare_response(
     let lang = Language::detect(Path::new(&left_site.path), left_src.as_bytes());
     let (holes, gaps) = compute_holes_and_gaps(
         lang,
-        (&left_src, left_site, left_side.slice_start_line),
-        (&right_src, right_site, right_side.slice_start_line),
+        (&left_src, left_site, left_pane.slice_start_line),
+        (&right_src, right_site, right_pane.slice_start_line),
     );
-    let (extract_applicable, extract_summary, not_applicable_reason) =
-        summarize_extractability(repo_root, plan, open_buffers, cluster);
+    let (extract_applicable, extract_summary, not_applicable_reason) = summarize_extractability(
+        repo_root,
+        plan,
+        open_buffers,
+        pool,
+        &mut source_cache,
+        cluster,
+    );
 
-    Some(ClusterCompareResponse {
+    Ok(ClusterCompareResponse {
         fingerprint: cluster.fingerprint.clone(),
         tier: cluster.tier,
         site_count: cluster.sites.len(),
-        left: left_side,
-        right: right_side,
+        left: left_pane,
+        right: right_pane,
         holes,
         gaps,
         extract_applicable,
@@ -515,9 +565,12 @@ fn summarize_extractability(
     repo_root: &Path,
     plan: &Plan,
     open_buffers: &BTreeMap<String, String>,
+    pool: &WorkspacePool,
+    source_cache: &mut BTreeMap<String, Option<String>>,
     cluster: &CloneCluster,
 ) -> (bool, Option<String>, Option<String>) {
-    let Some((sites, placements)) = build_cluster_refactor_inputs(repo_root, open_buffers, cluster)
+    let Some((sites, placements)) =
+        build_cluster_refactor_inputs(repo_root, open_buffers, pool, source_cache, cluster)
     else {
         return (false, None, None);
     };
@@ -537,6 +590,8 @@ fn summarize_extractability(
 fn build_cluster_refactor_inputs(
     repo_root: &Path,
     open_buffers: &BTreeMap<String, String>,
+    pool: &WorkspacePool,
+    source_cache: &mut BTreeMap<String, Option<String>>,
     cluster: &CloneCluster,
 ) -> Option<(Vec<CloneSite>, Vec<PlacementCandidate>)> {
     let mut parser = Parser::new();
@@ -545,7 +600,8 @@ fn build_cluster_refactor_inputs(
     let mut shared_lang: Option<Language> = None;
 
     for site in &cluster.sites {
-        let src = read_workspace_source(repo_root, open_buffers, &site.path)?;
+        let src = cached_workspace_source(repo_root, open_buffers, pool, source_cache, &site.path)?
+            .to_owned();
         let lang = Language::detect(Path::new(&site.path), src.as_bytes()).filter(|&detected| {
             shared_lang.is_none_or(|prev| prev == detected)
                 && site.span.byte_start < site.span.byte_end

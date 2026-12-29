@@ -165,6 +165,37 @@ pub fn run_architecture_audit_with_artifacts(
     evidence_policy: EvidencePolicy,
 ) -> Result<ArchitectureReport, KibanError> {
     let mut graph = ModuleGraph::build(repo_root, entries, cache);
+    run_architecture_audit_with_graph(
+        repo_root,
+        entries,
+        markdown_paths,
+        config,
+        &mut graph,
+        diff_ctx,
+        artifact_ctx,
+        evidence_policy,
+    )
+}
+
+/// Runs all enabled `kiban-arch` checks against a pre-built [`ModuleGraph`].
+///
+/// # Errors
+///
+/// Fails with [`KibanError::Plan`] when a rule pattern or example fails.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "audit entry point takes explicit repo, config, graph, diff, artifact, and evidence contexts"
+)]
+pub fn run_architecture_audit_with_graph(
+    repo_root: &Path,
+    entries: &[FileIndexEntry],
+    markdown_paths: &[String],
+    config: &ArchConfig,
+    graph: &mut ModuleGraph,
+    diff_ctx: &AuditDiffContext<'_>,
+    artifact_ctx: &AuditArtifactContext<'_>,
+    evidence_policy: EvidencePolicy,
+) -> Result<ArchitectureReport, KibanError> {
     graph
         .evidence
         .stale_artifacts
@@ -173,10 +204,10 @@ pub fn run_architecture_audit_with_artifacts(
         .evidence
         .missing_artifacts
         .extend(artifact_ctx.missing_artifacts.iter().cloned());
-    let (mut diagnostics, degraded_checks) = evaluate_contracts(&graph, config)?;
+    let (mut diagnostics, degraded_checks) = evaluate_contracts(graph, config)?;
     graph.evidence.degraded_checks.extend(degraded_checks);
 
-    let cycles = detect_module_cycles(&graph, config);
+    let cycles = detect_module_cycles(graph, config);
     diagnostics.extend(cycle_diagnostics(&cycles, config.cycle_severity));
     diagnostics.extend(check_cargo_features(repo_root, &config.cargo_features));
     diagnostics.extend(evaluate_containment(
@@ -191,7 +222,7 @@ pub fn run_architecture_audit_with_artifacts(
     ));
 
     if let Some(baseline) = diff_ctx.baseline_graph {
-        diagnostics.extend(diff_observed_boundaries(baseline, &graph, &config.observed));
+        diagnostics.extend(diff_observed_boundaries(baseline, graph, &config.observed));
     }
     if let Some(diff_text) = diff_ctx.unified_diff {
         diagnostics.extend(scan_unified_diff_regressions(diff_text, &config.diff_guard));
@@ -204,7 +235,7 @@ pub fn run_architecture_audit_with_artifacts(
     let reachability = analyze_reachability_with_overlay(
         repo_root,
         entries,
-        &graph,
+        graph,
         &config.reachability,
         artifact_ctx.overlay,
     );
@@ -248,7 +279,7 @@ pub fn run_architecture_audit_with_artifacts(
         reachability,
         history,
         health,
-        evidence: graph.evidence,
+        evidence: graph.evidence.clone(),
         evidence_failed,
     })
 }

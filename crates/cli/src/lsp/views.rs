@@ -11,6 +11,7 @@ use std::{
     path::Path,
 };
 
+use kiban_arch::StubEdgeCache;
 use kiban_core::{
     plan::{GrammarsCliOverrides, Plan},
     trust::TrustLevel,
@@ -42,6 +43,7 @@ pub(super) struct ViewContext<'a> {
     pub(super) plan: &'a Plan,
     pub(super) documents: &'a BTreeMap<String, OpenDocument>,
     pub(super) pool: &'a WorkspacePool,
+    pub(super) edge_cache: &'a mut StubEdgeCache,
     pub(super) duplicates_enabled: bool,
 }
 
@@ -163,6 +165,7 @@ pub(super) fn build_workspace_duplicates_response(
     params: &WorkspaceDuplicatesParams,
 ) -> WorkspaceDuplicatesResponse {
     let open_buffers = open_buffer_map(ctx.documents);
+    let mut source_cache: BTreeMap<String, Option<String>> = BTreeMap::new();
     let raw_clusters = if ctx.duplicates_enabled {
         ctx.pool.detect_clone_clusters(ctx.plan)
     } else {
@@ -174,7 +177,8 @@ pub(super) fn build_workspace_duplicates_response(
             build_cluster_view(
                 ctx.repo_root,
                 &open_buffers,
-                ctx.pool.index(),
+                ctx.pool,
+                &mut source_cache,
                 cluster,
                 params.min_tokens,
             )
@@ -195,7 +199,8 @@ pub(super) fn build_workspace_duplicates_response(
 fn build_cluster_view(
     repo_root: &Path,
     open_buffers: &BTreeMap<String, String>,
-    index: &WorkspaceIndex,
+    pool: &WorkspacePool,
+    source_cache: &mut BTreeMap<String, Option<String>>,
     cluster: CloneCluster,
     min_tokens: Option<usize>,
 ) -> Option<CloneClusterView> {
@@ -217,10 +222,18 @@ fn build_cluster_view(
     let mut slice_texts = Vec::with_capacity(raw_sites.len());
     let mut sites = Vec::with_capacity(raw_sites.len());
     for site in raw_sites {
-        let source = read_workspace_source(repo_root, open_buffers, &site.path).unwrap_or_default();
-        let slice = slice_for_site(&source, &site);
+        let source =
+            cached_workspace_source(repo_root, open_buffers, pool, source_cache, &site.path)
+                .unwrap_or("");
+        let slice = slice_for_site(source, &site);
         slice_texts.push(slice.to_owned());
-        sites.push(build_site_view(repo_root, index, &source, site, slice));
+        sites.push(build_site_view(
+            repo_root,
+            pool.index(),
+            source,
+            site,
+            slice,
+        ));
     }
     let similarity_percent = estimate_similarity_percent(tier, &slice_texts);
     Some(CloneClusterView {
@@ -247,7 +260,7 @@ fn build_site_view(
         span,
         metrics,
     } = site;
-    let symbol = enclosing_symbol_name(index, &path, span.byte_start, span.line);
+    let symbol = enclosing_symbol_name(index, &path, span.byte_start);
     let preview = first_preview_line(slice);
     let uri = path_to_uri(repo_root, &path);
     CloneSiteView {
@@ -327,11 +340,29 @@ pub(super) fn open_buffer_map(
         .collect()
 }
 
+pub(super) fn cached_workspace_source<'a>(
+    repo_root: &Path,
+    open_buffers: &BTreeMap<String, String>,
+    pool: &WorkspacePool,
+    cache: &'a mut BTreeMap<String, Option<String>>,
+    rel_path: &str,
+) -> Option<&'a str> {
+    if !cache.contains_key(rel_path) {
+        let loaded = read_workspace_source(repo_root, open_buffers, pool, rel_path);
+        cache.insert(rel_path.to_owned(), loaded);
+    }
+    cache.get(rel_path).and_then(Option::as_deref)
+}
+
 pub(super) fn read_workspace_source(
     repo_root: &Path,
     open_buffers: &BTreeMap<String, String>,
+    pool: &WorkspacePool,
     rel_path: &str,
 ) -> Option<String> {
+    if let Some(indexed) = pool.indexed_source(rel_path) {
+        return Some(indexed.to_owned());
+    }
     open_buffers.get(rel_path).cloned().or_else(|| {
         let resolved = resolve_contained_file(repo_root, rel_path).ok()?;
         fs::read_to_string(resolved).ok()
@@ -367,25 +398,17 @@ pub(super) fn slice_for_site<'a>(source: &'a str, site: &ClusterSite) -> &'a str
         .unwrap_or("")
 }
 
-fn enclosing_symbol_name(
+pub(super) fn enclosing_symbol_name(
     index: &WorkspaceIndex,
     rel_path: &str,
     byte_start: usize,
-    line: usize,
 ) -> Option<String> {
     let entry = index.get_by_path(rel_path)?;
     entry
         .symbols
         .iter()
-        .filter(|sym| {
-            (sym.byte_start <= byte_start && byte_start <= sym.byte_end) || sym.line <= line
-        })
-        .max_by_key(|sym| {
-            (
-                sym.byte_start <= byte_start && byte_start <= sym.byte_end,
-                sym.line,
-            )
-        })
+        .filter(|sym| sym.byte_start <= byte_start && byte_start < sym.byte_end)
+        .min_by_key(|sym| sym.byte_end.saturating_sub(sym.byte_start))
         .map(|sym| sym.name.clone())
 }
 

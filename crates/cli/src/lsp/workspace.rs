@@ -46,6 +46,7 @@ pub(super) struct BufferIndexOutcome {
 pub(super) struct WorkspacePool {
     index: WorkspaceIndex,
     fragments: BTreeMap<String, Vec<DuplicateFragment>>,
+    indexed_sources: BTreeMap<String, String>,
     warmed: bool,
 }
 
@@ -54,6 +55,7 @@ impl WorkspacePool {
         Self {
             index: WorkspaceIndex::new(),
             fragments: BTreeMap::new(),
+            indexed_sources: BTreeMap::new(),
             warmed: false,
         }
     }
@@ -64,6 +66,11 @@ impl WorkspacePool {
 
     pub(super) const fn index(&self) -> &WorkspaceIndex {
         &self.index
+    }
+
+    /// Returns the last cleanly indexed source text for an open buffer.
+    pub(super) fn indexed_source(&self, rel_path: &str) -> Option<&str> {
+        self.indexed_sources.get(rel_path).map(String::as_str)
     }
 
     /// Merges a warmup snapshot while keeping open-buffer edits intact.
@@ -96,6 +103,7 @@ impl WorkspacePool {
         if classify_generated(rel_path, bytes, &GeneratedFilterConfig::default()).is_some() {
             self.index.remove_file(rel_path);
             self.fragments.remove(rel_path);
+            self.indexed_sources.remove(rel_path);
             return None;
         }
         let lang = detect_language(rel_path, bytes, dynamic_grammars)?;
@@ -146,6 +154,8 @@ impl WorkspacePool {
             } else {
                 self.fragments.remove(rel_path);
             }
+            self.indexed_sources
+                .insert(rel_path.to_owned(), text.to_owned());
             Some(BufferIndexOutcome {
                 has_syntax_error,
                 delta,
@@ -157,6 +167,7 @@ impl WorkspacePool {
     pub(super) fn remove_file(&mut self, rel_path: &str) {
         self.index.remove_file(rel_path);
         self.fragments.remove(rel_path);
+        self.indexed_sources.remove(rel_path);
     }
 
     /// Restores a closed buffer from its on-disk bytes, or removes it if gone.
@@ -168,6 +179,7 @@ impl WorkspacePool {
         dynamic_grammars: &DynamicGrammarRegistry,
         rel_path: &str,
     ) {
+        self.indexed_sources.remove(rel_path);
         let full = repo_root.join(rel_path);
         let Ok(text) = fs::read_to_string(&full) else {
             self.index.remove_file(rel_path);
@@ -182,6 +194,7 @@ impl WorkspacePool {
             &text,
             SyntaxErrorPolicy::IncludePeers,
         );
+        self.indexed_sources.remove(rel_path);
     }
 
     /// Computes structured three-tier clone clusters across all indexed files.
