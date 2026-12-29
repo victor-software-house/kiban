@@ -1,15 +1,19 @@
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use ctl_core::fixture::Suite;
 use kiban_core::plan::Plan;
+use kiban_index::WorkspaceIndex;
 use kiban_syntax::{
     dynamic::DynamicGrammarRegistry,
     lang::{Language, LanguageId},
 };
 
 use super::{
-    DiskStamp, MarkdownVisibility, SyntaxErrorPolicy, WorkspacePool, detect_language,
-    read_disk_stamp,
+    DiskStamp, MarkdownVisibility, SyntaxErrorPolicy, WarmupSnapshot, WorkspacePool,
+    detect_language, read_disk_stamp, warmup::build_warmup_snapshot,
 };
 
 #[test]
@@ -99,4 +103,26 @@ fn workspace_pool_closed_file_refresh_covers_same_hash_invalid_utf8_and_retry_st
     pool.refresh_closed_files_from_disk(repo.path(), &plan, None, &empty_registry, &open);
     assert!(pool.index().get_by_path(rel).is_some());
     assert!(pool.missing_paths.is_empty());
+
+    let snapshot = build_warmup_snapshot(repo.path(), &plan, &empty_registry);
+    let _ = repo.file("notes.txt", "plain text\n");
+    let skipped_snap = build_warmup_snapshot(repo.path(), &plan, &empty_registry);
+    assert_eq!(skipped_snap.skipped_paths, vec!["notes.txt".to_owned()]);
+    assert!(skipped_snap.disk_stamps.contains_key("notes.txt"));
+
+    pool.apply_warmup(snapshot, &open);
+    let revoke_snap = WarmupSnapshot {
+        index: WorkspaceIndex::new(),
+        fragments: BTreeMap::new(),
+        markdown_paths: Vec::new(),
+        disk_stamps: skipped_snap.disk_stamps,
+        skipped_paths: vec![rel.to_owned(), "notes.txt".to_owned()],
+    };
+    pool.apply_warmup(revoke_snap, &open);
+    assert!(pool.index().get_by_path(rel).is_none());
+    assert!(pool.disk_stamps.contains_key("notes.txt"));
+    assert_eq!(
+        pool.missing_paths,
+        BTreeSet::from([rel.to_owned(), "notes.txt".to_owned()])
+    );
 }
