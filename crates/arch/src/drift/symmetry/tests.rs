@@ -48,7 +48,7 @@ fn fp(
             .iter()
             .map(|s| (*s).to_owned())
             .collect::<BTreeSet<_>>(),
-        impl_trait: None,
+        impl_traits: Vec::new(),
         direct_callees: BTreeSet::new(),
         has_error_path: false,
         error_cleanup_actions: BTreeSet::new(),

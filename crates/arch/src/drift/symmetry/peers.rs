@@ -28,9 +28,9 @@ pub fn check_impl_symmetry(
     }
     let mut by_trait_method: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
     for (idx, fp) in footprints.iter().enumerate() {
-        if let Some(trait_name) = fp.impl_trait.as_deref() {
+        for trait_name in &fp.impl_traits {
             by_trait_method
-                .entry((trait_name, fp.symbol.as_str()))
+                .entry((trait_name.as_str(), fp.symbol.as_str()))
                 .or_default()
                 .push(idx);
         }
@@ -111,7 +111,7 @@ pub fn check_error_cleanup(
 
     let mut by_trait_method: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
     for (idx, fp) in footprints.iter().enumerate() {
-        if let Some(trait_name) = &fp.impl_trait {
+        for trait_name in &fp.impl_traits {
             by_trait_method
                 .entry((trait_name.clone(), fp.symbol.clone()))
                 .or_default()

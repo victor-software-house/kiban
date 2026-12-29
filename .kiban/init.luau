@@ -35,12 +35,12 @@ configure "architecture" {
   },
 }
 
--- Nine built-in Tree-sitter parse tables take ~10 MB of unpacked .rodata.
--- Native bok rules plus type-oracle and AST refactor analysis measure
--- ~4.65 MB gzip-9 and ~18.40 MB unpacked on Linux x86_64.
+-- Ten built-in Tree-sitter parse tables take ~10.5 MB of unpacked .rodata.
+-- Built-in rules plus type-oracle, AST refactor, intent-drift, and Python
+-- analysis measure ~4.76 MB gzip-9 and ~18.99 MB unpacked on Linux x86_64.
 size_budget {
-  compressed_max_bytes = 4750000,
-  unpacked_max_bytes = 19000000,
+  compressed_max_bytes = 5100000,
+  unpacked_max_bytes = 20500000,
   compression_level = 9,
   warn_ratio = 0.95,
 }

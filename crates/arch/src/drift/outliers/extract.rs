@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
+    fs, mem,
     path::Path,
 };
 
@@ -31,7 +31,7 @@ pub fn extract_call_site_bags(repo_root: &Path, entries: &[FileIndexEntry]) -> V
 /// Reads call-site bags for `entries`, skipping tests when `include_tests` is
 /// `false`.
 #[must_use]
-pub(crate) fn extract_call_site_bags_for_config(
+pub fn extract_call_site_bags_for_config(
     repo_root: &Path,
     entries: &[FileIndexEntry],
     config: &DriftConfig,
@@ -113,6 +113,9 @@ fn finalize_call_bags(
     config: &DriftConfig,
 ) -> Vec<CallSiteBag> {
     if config.transitive_guard_hops > 0 && !fn_nodes.is_empty() {
+        for node in &mut fn_nodes {
+            node.tags.retain(|tag| tag == "WRAP:auth");
+        }
         propagate_guard_tags(&mut fn_nodes, config.transitive_guard_hops);
         for (bag, owner_idx) in bags.iter_mut().zip(bag_owners) {
             if let Some(idx) = owner_idx
@@ -143,15 +146,11 @@ fn collect_call_bags(
             && let Some(fn_name) = slice_text(name_node, bytes).map(|s| s.trim().to_owned())
             && !fn_name.is_empty()
         {
-            let mut tags = BTreeSet::new();
-            if let Some(text) = slice_text(node, bytes) {
-                collect_wrapper_tags(text, &mut tags);
-            }
             let idx = fn_nodes.len();
             fn_nodes.push(CallGuardNode {
                 path: path.to_owned(),
                 symbol: fn_name,
-                tags,
+                tags: BTreeSet::new(),
                 callees: BTreeSet::new(),
             });
             fn_index.insert(node.id(), idx);
@@ -163,6 +162,9 @@ fn collect_call_bags(
             if let Some(idx) = owner_idx
                 && let Some(fn_node) = fn_nodes.get_mut(idx)
             {
+                if is_auth_guard_callee(&callee) {
+                    fn_node.tags.insert("WRAP:auth".to_owned());
+                }
                 fn_node.callees.insert(callee.clone());
             }
             let tags = build_context_tags(node, bytes);
@@ -193,6 +195,52 @@ fn collect_call_bags(
             }
         }
     }
+}
+
+fn is_auth_guard_callee(callee: &str) -> bool {
+    split_ident_words(callee).into_iter().any(|word| {
+        matches!(
+            word.as_str(),
+            "auth"
+                | "authn"
+                | "authz"
+                | "authorize"
+                | "authorized"
+                | "authenticate"
+                | "authenticated"
+                | "permission"
+                | "permissions"
+                | "perm"
+                | "perms"
+                | "rbac"
+                | "acl"
+                | "jwt"
+        )
+    })
+}
+
+fn split_ident_words(ident: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    let mut prev_lower = false;
+    for ch in ident.chars() {
+        if !ch.is_ascii_alphanumeric() {
+            if !cur.is_empty() {
+                words.push(mem::take(&mut cur));
+            }
+            prev_lower = false;
+            continue;
+        }
+        if ch.is_ascii_uppercase() && prev_lower && !cur.is_empty() {
+            words.push(mem::take(&mut cur));
+        }
+        prev_lower = ch.is_ascii_lowercase();
+        cur.push(ch.to_ascii_lowercase());
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    words
 }
 
 fn is_fn_node(kind: &str) -> bool {
@@ -245,7 +293,13 @@ fn build_context_tags(node: Node<'_>, bytes: &[u8]) -> BTreeSet<String> {
         let kind = cur.kind();
         if matches!(
             kind,
-            "source_file" | "program" | "chunk" | "translation_unit" | "mod_item" | "impl_item"
+            "source_file"
+                | "program"
+                | "chunk"
+                | "module"
+                | "translation_unit"
+                | "mod_item"
+                | "impl_item"
         ) {
             break;
         }
@@ -290,15 +344,20 @@ pub(super) fn collect_wrapper_tags(text: &str, tags: &mut BTreeSet<String>) {
     {
         tags.insert("WRAP:lock".to_owned());
     }
-    if contains_ascii_ci(text, b"auth")
-        || contains_ascii_ci(text, b"authorize")
-        || contains_ascii_ci(text, b"check_perm")
-    {
+    if text_has_auth_word(text) || contains_ascii_ci(text, b"check_perm") {
         tags.insert("WRAP:auth".to_owned());
     }
-    if contains_ascii_ci(text, b"err != nil") || contains_ascii_ci(text, b"catch") {
+    if contains_ascii_ci(text, b"err != nil")
+        || contains_ascii_ci(text, b"catch")
+        || contains_ascii_ci(text, b"except")
+    {
         tags.insert("WRAP:error_check".to_owned());
     }
+}
+
+fn text_has_auth_word(text: &str) -> bool {
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .any(is_auth_guard_callee)
 }
 
 fn contains_ascii_ci(haystack: &str, needle: &[u8]) -> bool {
@@ -310,7 +369,7 @@ fn contains_ascii_ci(haystack: &str, needle: &[u8]) -> bool {
 }
 
 fn is_call_node(kind: &str) -> bool {
-    matches!(kind, "call_expression" | "function_call")
+    matches!(kind, "call_expression" | "function_call" | "call")
 }
 
 fn extract_callee_name(node: Node<'_>, bytes: &[u8]) -> Option<String> {

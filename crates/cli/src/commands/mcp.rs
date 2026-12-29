@@ -514,15 +514,5 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
 }
 
 const fn is_code_language(lang: Language) -> bool {
-    matches!(
-        lang,
-        Language::Rust
-            | Language::TypeScript
-            | Language::Tsx
-            | Language::Go
-            | Language::Swift
-            | Language::Bash
-            | Language::Luau
-            | Language::Nix
-    )
+    lang.is_code_language()
 }

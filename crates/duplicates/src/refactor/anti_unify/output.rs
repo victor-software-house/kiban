@@ -279,7 +279,12 @@ fn resolve_shared_local_annotation(
                 .collect();
             query_shared_oracle_annotation(oracle, lang, sites, &offsets?)
         }
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => None,
+        Language::Python
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => None,
     }
 }
 

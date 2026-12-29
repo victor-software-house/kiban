@@ -5,7 +5,7 @@ use std::{fs, path::Path, result::Result as StdResult};
 use anyhow::{Result, anyhow};
 use kiban_arch::{
     ArchConfig, AuditDiffContext, DsmOptions, EvidencePolicy, ModuleGraph, StubEdgeCache,
-    build_dsm, detect_call_site_outliers, extract_call_site_bags, render_dsm_ascii,
+    build_dsm, detect_call_site_outliers, extract_call_site_bags_for_config, render_dsm_ascii,
     run_architecture_audit,
 };
 use kiban_core::{
@@ -445,12 +445,8 @@ fn run_tool_callers(
 
     let drift_cfg = ArchConfig::from_plan(plan).map_or_default(|c| c.drift);
     let outliers = if drift_cfg.enabled {
-        let relevant_entries: Vec<_> = index
-            .entries()
-            .filter(|entry| entry.references.iter().any(|r| r == member_name))
-            .cloned()
-            .collect();
-        let bags: Vec<_> = extract_call_site_bags(repo_root, &relevant_entries)
+        let all_entries: Vec<_> = index.entries().cloned().collect();
+        let bags: Vec<_> = extract_call_site_bags_for_config(repo_root, &all_entries, &drift_cfg)
             .into_iter()
             .filter(|bag| bag.symbol == member_name)
             .collect();

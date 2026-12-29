@@ -102,6 +102,7 @@ pub(super) fn resolve_free_input_annotations(
         Language::Rust
         | Language::Go
         | Language::Swift
+        | Language::Python
         | Language::Nix
         | Language::Bash
         | Language::Toml
@@ -144,7 +145,7 @@ pub(super) fn is_reference_like_annotation(lang: Language, ty: &str) -> bool {
     match lang {
         Language::Rust => ty.starts_with('&'),
         Language::Go => ty.starts_with('*') || ty.starts_with("[]") || ty.starts_with("map["),
-        Language::TypeScript | Language::Tsx | Language::Luau => true,
+        Language::TypeScript | Language::Tsx | Language::Luau | Language::Python => true,
         Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => false,
     }
 }

@@ -384,20 +384,19 @@ pub(crate) fn validate_contained_target_path(repo_root: &Path, rel_path: &str) -
     let canonical_root = fs::canonicalize(repo_root)?;
     let mut probe = repo_root.join(rel_path);
     loop {
-        if let Ok(resolved) = fs::canonicalize(&probe) {
-            if !resolved.starts_with(&canonical_root) {
+        match (
+            fs::canonicalize(&probe),
+            fs::symlink_metadata(&probe).is_ok_and(|meta| meta.file_type().is_symlink()),
+            probe.parent(),
+        ) {
+            (Ok(resolved), _, _) if resolved.starts_with(&canonical_root) => return Ok(()),
+            (Ok(_), _, _) | (Err(_), true, _) | (Err(_), false, None) => {
                 return Err(anyhow!(
                     "path `{rel_path}` must reside inside the repository"
                 ));
             }
-            return Ok(());
+            (Err(_), false, Some(parent)) => probe = parent.to_path_buf(),
         }
-        let Some(parent) = probe.parent() else {
-            return Err(anyhow!(
-                "path `{rel_path}` must reside inside the repository"
-            ));
-        };
-        probe = parent.to_path_buf();
     }
 }
 

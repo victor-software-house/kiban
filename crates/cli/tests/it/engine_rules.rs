@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use indoc::indoc;
 use insta::assert_snapshot;
 use kiban::{
     core::{
@@ -26,9 +27,13 @@ use crate::common::{Suite, check_dir, fixture_dir, render_diagnostics, run_kiban
 #[case::luau(Language::Luau, "local x: number = 1")]
 #[case::swift(Language::Swift, "let value: Int = 1")]
 #[case::go(Language::Go, "package main")]
+#[case::python(Language::Python, indoc! {"
+    def answer() -> int:
+        return 42
+"})]
 #[case::typescript(Language::TypeScript, "export const x: number = 1;")]
 #[case::tsx(Language::Tsx, "export const El = () => <div />;")]
-fn all_ten_static_grammars_parse_cleanly(#[case] lang: Language, #[case] src: &str) {
+fn all_static_grammars_parse_cleanly(#[case] lang: Language, #[case] src: &str) {
     let mut parser = Parser::new();
     parser
         .set_language(&lang.grammar())

@@ -30,6 +30,9 @@ pub enum Language {
     /// Go (`*.go`).
     #[bok(alias = "golang")]
     Go,
+    /// Python (`*.py`, `*.pyi`, or Python shebang).
+    #[bok(alias = "py", alias = "pyi")]
+    Python,
     /// TypeScript and JavaScript (`*.ts`, `*.mts`, `*.cts`, `*.js`, `*.mjs`,
     /// `*.cjs`).
     #[bok(alias = "ts", alias = "js", alias = "javascript")]
@@ -41,7 +44,7 @@ pub enum Language {
 
 impl Language {
     /// All built-in languages supported by `kiban`.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Rust,
         Self::Bash,
         Self::Nix,
@@ -50,6 +53,7 @@ impl Language {
         Self::Luau,
         Self::Swift,
         Self::Go,
+        Self::Python,
         Self::TypeScript,
         Self::Tsx,
     ];
@@ -73,6 +77,7 @@ impl Language {
             "luau" => Some(Self::Luau),
             "swift" => Some(Self::Swift),
             "go" => Some(Self::Go),
+            "py" | "pyi" => Some(Self::Python),
             "ts" | "mts" | "cts" | "js" | "mjs" | "cjs" => Some(Self::TypeScript),
             "tsx" | "jsx" => Some(Self::Tsx),
             _ => None,
@@ -92,7 +97,25 @@ impl Language {
         let cmd = parts.next()?;
         let bin = Path::new(cmd).file_name()?.to_str()?;
         let effective = if bin == "env" { parts.find(|arg| !arg.starts_with('-'))? } else { bin };
-        matches!(effective, "sh" | "bash" | "dash" | "ash").then_some(Self::Bash)
+        if matches!(effective, "sh" | "bash" | "dash" | "ash") {
+            Some(Self::Bash)
+        } else if effective == "python"
+            || effective == "python3"
+            || effective
+                .strip_prefix("python3.")
+                .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+        {
+            Some(Self::Python)
+        } else {
+            None
+        }
+    }
+
+    /// Returns `true` for programming/scripting languages and `false` for data
+    /// formats (`toml`, `yaml`).
+    #[must_use]
+    pub const fn is_code_language(self) -> bool {
+        !matches!(self, Self::Toml | Self::Yaml)
     }
 
     /// Returns `true` when this language's Tree-sitter grammar was compiled in
@@ -108,6 +131,7 @@ impl Language {
             Self::Luau => cfg!(feature = "luau"),
             Self::Swift => cfg!(feature = "swift"),
             Self::Go => cfg!(feature = "go"),
+            Self::Python => cfg!(feature = "python"),
             Self::TypeScript | Self::Tsx => cfg!(feature = "typescript"),
         }
     }
@@ -124,6 +148,7 @@ impl Language {
             feature = "luau",
             feature = "swift",
             feature = "go",
+            feature = "python",
             feature = "typescript",
         ),
         expect(
@@ -166,6 +191,10 @@ impl Language {
             Self::Go => Some(TsLanguage::from(tree_sitter_go::LANGUAGE)),
             #[cfg(not(feature = "go"))]
             Self::Go => None,
+            #[cfg(feature = "python")]
+            Self::Python => Some(TsLanguage::from(tree_sitter_python::LANGUAGE)),
+            #[cfg(not(feature = "python"))]
+            Self::Python => None,
             #[cfg(feature = "typescript")]
             Self::TypeScript => Some(TsLanguage::from(
                 tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
@@ -190,6 +219,7 @@ impl Language {
         feature = "luau",
         feature = "swift",
         feature = "go",
+        feature = "python",
         feature = "typescript",
     ))]
     #[cfg_attr(docsrs, doc(cfg(feature = "full")))]
@@ -204,6 +234,7 @@ impl Language {
             Self::Luau => TsLanguage::from(tree_sitter_luau::LANGUAGE),
             Self::Swift => TsLanguage::from(tree_sitter_swift::LANGUAGE),
             Self::Go => TsLanguage::from(tree_sitter_go::LANGUAGE),
+            Self::Python => TsLanguage::from(tree_sitter_python::LANGUAGE),
             Self::TypeScript => TsLanguage::from(tree_sitter_typescript::LANGUAGE_TYPESCRIPT),
             Self::Tsx => TsLanguage::from(tree_sitter_typescript::LANGUAGE_TSX),
         }
@@ -258,6 +289,7 @@ impl Language {
                 "program",
             ],
             Self::Luau => &["block", "chunk"],
+            Self::Python => &["block", "module"],
             Self::Toml => &["document", "table", "table_array_element"],
             Self::Yaml => &["block_mapping", "block_sequence", "stream"],
         }

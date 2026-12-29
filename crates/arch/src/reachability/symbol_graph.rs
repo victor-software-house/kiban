@@ -55,6 +55,7 @@ impl<'a> SymbolGraph<'a> {
             let is_test = is_test_path(&entry.path);
             let source = file_sources.get(&entry.path).map_or("", String::as_str);
             let is_entry_file = is_entry_point_path(&entry.path)
+                || is_script_entry_source(&entry.lang, source)
                 || custom_roots.is_some_and(|g| g.is_match(&entry.path));
             if is_entry_file || is_test {
                 root_module_paths.insert(entry.path.clone());
@@ -137,6 +138,29 @@ pub(super) fn is_entry_point_path(path: &str) -> bool {
         || path == "build.rs"
         || path.ends_with("/index.ts")
         || path.ends_with("/main.go")
+        || path == "__main__.py"
+        || path.ends_with("/__main__.py")
+        || path == "manage.py"
+        || path.ends_with("/manage.py")
+        || path == "wsgi.py"
+        || path.ends_with("/wsgi.py")
+        || path == "asgi.py"
+        || path.ends_with("/asgi.py")
+        || path == "setup.py"
+        || path.ends_with("/setup.py")
+}
+
+fn is_script_entry_source(lang: &LanguageId, source: &str) -> bool {
+    source.starts_with("#!")
+        || (lang.as_builtin() == Some(Language::Python) && has_python_main_guard(source))
+}
+
+fn has_python_main_guard(source: &str) -> bool {
+    source.lines().any(|line| {
+        (line.starts_with("if ") || line.starts_with("if("))
+            && line.contains("__name__")
+            && (line.contains(r#""__main__""#) || line.contains("'__main__'"))
+    })
 }
 
 fn apply_overlay_reference_edges(

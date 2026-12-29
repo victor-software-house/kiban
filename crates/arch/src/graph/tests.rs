@@ -273,6 +273,81 @@ fn build_from_sources_resolves_workspace_crates_super_barrels_go_and_swift() {
 }
 
 #[test]
+fn python_imports_and_init_reexports_build_module_graph_and_exports() {
+    use super::exports::CanonicalExportIndex;
+
+    let sources = BTreeMap::from([
+        (
+            "pkg/__init__.py".to_owned(),
+            "from .billing import compute_tax\n".to_owned(),
+        ),
+        (
+            "pkg/billing.py".to_owned(),
+            indoc! {"
+                import os
+                from .common import clamp
+
+                def compute_tax(amount: int) -> int:
+                    return clamp(amount)
+            "}
+            .to_owned(),
+        ),
+        (
+            "pkg/common.py".to_owned(),
+            indoc! {"
+                def clamp(value: int) -> int:
+                    return max(0, value)
+            "}
+            .to_owned(),
+        ),
+        (
+            "pkg/api/routes.py".to_owned(),
+            indoc! {"
+                from ..billing import compute_tax
+                import pkg.common
+            "}
+            .to_owned(),
+        ),
+    ]);
+    let entries: Vec<_> = sources
+        .iter()
+        .map(|(path, src)| index_entry(Language::Python, path, src))
+        .collect();
+    let mut cache = StubEdgeCache::default();
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut cache);
+    let edges: BTreeSet<(&str, &str)> = graph
+        .edges
+        .iter()
+        .map(|e| {
+            (
+                graph.nodes[e.from].path.as_str(),
+                graph.nodes[e.to].path.as_str(),
+            )
+        })
+        .collect();
+    let expected = BTreeSet::from([
+        ("pkg/__init__.py", "pkg/billing.py"),
+        ("pkg/billing.py", "pkg/common.py"),
+        ("pkg/billing.py", "ext:os"),
+        ("pkg/api/routes.py", "pkg/billing.py"),
+        ("pkg/api/routes.py", "pkg/common.py"),
+    ]);
+    assert!(
+        expected.is_subset(&edges),
+        "missing Python edges {expected:?} in {edges:?}"
+    );
+
+    let exports = CanonicalExportIndex::build_from_sources(&sources, &entries, &graph);
+    let cands = exports.candidates_for_symbol("compute_tax");
+    assert!(
+        cands
+            .iter()
+            .any(|c| c.module_path == "pkg/__init__.py" && c.is_barrel),
+        "expected __init__.py barrel export for compute_tax in {cands:?}"
+    );
+}
+
+#[test]
 fn stub_hash_cache_reuses_raw_imports_and_tracks_external_nodes() {
     let a = index_entry(
         Language::Rust,

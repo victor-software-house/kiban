@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) use self::propagate::{CallGuardNode, GuardNode, propagate_guard_tags};
 use self::{
     classify::{classify_axes, classify_builtin_resources, classify_custom_resources},
-    propagate::{extract_enclosing_trait, scan_error_paths},
+    propagate::{extract_enclosing_traits, scan_error_paths},
 };
 use super::config::DriftConfig;
 
@@ -49,9 +49,9 @@ pub struct FunctionFootprint {
     pub written_tables: BTreeSet<String>,
     /// Cache tags invalidated by this function.
     pub purged_caches: BTreeSet<String>,
-    /// Enclosing trait or interface name when this method implements one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub impl_trait: Option<String>,
+    /// Enclosing trait or interface names implemented by this method.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub impl_traits: Vec<String>,
     /// Direct function/method calls observed inside this function body.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub direct_callees: BTreeSet<String>,
@@ -161,8 +161,9 @@ fn finalize_footprints(
     footprints.retain(|fp| {
         !fp.resources.is_empty()
             || !fp.axes.is_empty()
-            || fp.impl_trait.is_some()
+            || !fp.impl_traits.is_empty()
             || !fp.error_cleanup_actions.is_empty()
+            || fp.has_error_path
     });
     footprints
 }
@@ -253,7 +254,7 @@ fn collect_fn_footprints(
         if is_function_node(node.kind())
             && let Some(symbol) = function_name(node, bytes)
         {
-            let impl_trait = extract_enclosing_trait(node, bytes);
+            let impl_traits = extract_enclosing_traits(node, &symbol, bytes);
             let (has_error_path, error_cleanup_actions) = scan_error_paths(node, bytes);
             let mut fp = FunctionFootprint {
                 path: path.to_owned(),
@@ -264,20 +265,13 @@ fn collect_fn_footprints(
                 axes: BTreeSet::new(),
                 written_tables: BTreeSet::new(),
                 purged_caches: BTreeSet::new(),
-                impl_trait,
+                impl_traits,
                 direct_callees: BTreeSet::new(),
                 has_error_path,
                 error_cleanup_actions,
             };
             scan_fn_calls(node, bytes, config, &mut fp);
-            if !fp.resources.is_empty()
-                || !fp.axes.is_empty()
-                || !fp.direct_callees.is_empty()
-                || fp.impl_trait.is_some()
-                || !fp.error_cleanup_actions.is_empty()
-            {
-                out.push(fp);
-            }
+            out.push(fp);
         }
         if cursor.goto_first_child() {
             continue;
@@ -301,7 +295,7 @@ fn scan_fn_calls(
     let mut cursor = fn_node.walk();
     loop {
         let node = cursor.node();
-        if matches!(node.kind(), "call_expression" | "function_call")
+        if matches!(node.kind(), "call_expression" | "function_call" | "call")
             && let Some(call_text) = slice_text(node, bytes)
         {
             let callee = call_head_name(node, bytes).unwrap_or_default();
@@ -383,7 +377,7 @@ fn call_receiver_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
         .or_else(|| call_node.named_child(0))?;
     let recv_node = match target.kind() {
         "field_expression" => target.child_by_field_name("value")?,
-        "member_expression" => target.child_by_field_name("object")?,
+        "member_expression" | "attribute" => target.child_by_field_name("object")?,
         "selector_expression" => target.child_by_field_name("operand")?,
         "scoped_identifier" => target.child_by_field_name("path")?,
         _ => return None,
@@ -394,6 +388,9 @@ fn call_receiver_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
         }
         "member_expression" => recv_node
             .child_by_field_name("property")
+            .unwrap_or(recv_node),
+        "attribute" => recv_node
+            .child_by_field_name("attribute")
             .unwrap_or(recv_node),
         "scoped_identifier" => recv_node.child_by_field_name("name").unwrap_or(recv_node),
         _ => recv_node,

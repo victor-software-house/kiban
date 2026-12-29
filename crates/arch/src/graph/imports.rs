@@ -38,6 +38,7 @@ pub(super) fn extract_raw_imports_from_source(
             Language::Rust => extract_rust_imports(source, &mut out),
             Language::TypeScript | Language::Tsx => extract_ts_imports(source, builtin, &mut out),
             Language::Go => extract_go_imports(source, &mut out),
+            Language::Python => extract_python_imports(source, &mut out),
             Language::Swift => extract_swift_imports(source, &mut out),
             Language::Nix => extract_nix_imports(source, &mut out),
             Language::Bash => extract_shell_imports(source, &mut out),
@@ -259,6 +260,136 @@ fn extract_go_imports(source: &str, out: &mut Vec<RawImport>) {
                 is_dynamic: false,
             });
         }
+    }
+}
+
+fn extract_python_imports(source: &str, out: &mut Vec<RawImport>) {
+    let Some(tree) = parse_ts_tree(source, Language::Python) else {
+        return;
+    };
+    let bytes = source.as_bytes();
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        match node.kind() {
+            "import_statement" => {
+                let mut walk = node.walk();
+                for name in node.children_by_field_name("name", &mut walk) {
+                    let target = if name.kind() == "aliased_import" {
+                        name.child_by_field_name("name").unwrap_or(name)
+                    } else {
+                        name
+                    };
+                    if let Some(spec) = slice_node_text(target, bytes).map(str::trim)
+                        && !spec.is_empty()
+                    {
+                        out.push(RawImport {
+                            specifier: spec.to_owned(),
+                            line: node.start_position().row + 1,
+                            is_barrel_reexport: false,
+                            is_dynamic: false,
+                        });
+                    }
+                }
+            }
+            "import_from_statement" => extract_python_import_from(node, bytes, out),
+            "call" => {
+                if let Some(raw) = extract_python_dynamic_import(node, bytes) {
+                    out.push(raw);
+                }
+            }
+            _ => {}
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return;
+            }
+        }
+    }
+}
+
+fn extract_python_import_from(node: Node<'_>, bytes: &[u8], out: &mut Vec<RawImport>) {
+    let line = node.start_position().row + 1;
+    let mut wc = node.walk();
+    let is_wildcard = node
+        .named_children(&mut wc)
+        .any(|child| child.kind() == "wildcard_import");
+    let Some(raw_mod) = node
+        .child_by_field_name("module_name")
+        .and_then(|mod_node| slice_node_text(mod_node, bytes))
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+    else {
+        return;
+    };
+    if !raw_mod.chars().all(|ch| ch == '.') {
+        out.push(RawImport {
+            specifier: raw_mod.to_owned(),
+            line,
+            is_barrel_reexport: is_wildcard,
+            is_dynamic: false,
+        });
+        return;
+    }
+    let mut nc = node.walk();
+    let mut emitted = false;
+    for imported in node.children_by_field_name("name", &mut nc) {
+        let target = if imported.kind() == "aliased_import" {
+            imported.child_by_field_name("name").unwrap_or(imported)
+        } else {
+            imported
+        };
+        if let Some(sym) = slice_node_text(target, bytes).map(str::trim)
+            && !sym.is_empty()
+        {
+            emitted = true;
+            out.push(RawImport {
+                specifier: format!("{raw_mod}{sym}"),
+                line,
+                is_barrel_reexport: is_wildcard,
+                is_dynamic: false,
+            });
+        }
+    }
+    if !emitted {
+        out.push(RawImport {
+            specifier: raw_mod.to_owned(),
+            line,
+            is_barrel_reexport: is_wildcard,
+            is_dynamic: false,
+        });
+    }
+}
+
+fn extract_python_dynamic_import(node: Node<'_>, bytes: &[u8]) -> Option<RawImport> {
+    let callee = slice_node_text(node.child_by_field_name("function")?, bytes)?.trim();
+    if callee != "__import__" && !callee.ends_with(".import_module") && callee != "import_module" {
+        return None;
+    }
+    let line = node.start_position().row + 1;
+    let first_arg = node.child_by_field_name("arguments").and_then(|args| {
+        let mut walk = args.walk();
+        args.named_children(&mut walk)
+            .find(|child| child.kind() != "comment")
+    });
+    match first_arg {
+        Some(arg) if arg.kind() == "string" => {
+            unquote_ts_string(arg, bytes).map(|specifier| RawImport {
+                specifier,
+                line,
+                is_barrel_reexport: false,
+                is_dynamic: false,
+            })
+        }
+        _ => Some(RawImport {
+            specifier: "<dynamic-import>".to_owned(),
+            line,
+            is_barrel_reexport: false,
+            is_dynamic: true,
+        }),
     }
 }
 

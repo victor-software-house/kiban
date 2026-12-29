@@ -133,15 +133,5 @@ pub(crate) fn load_or_refresh_index_with_grammars(
 }
 
 const fn is_code_language(lang: Language) -> bool {
-    matches!(
-        lang,
-        Language::Rust
-            | Language::TypeScript
-            | Language::Tsx
-            | Language::Go
-            | Language::Swift
-            | Language::Bash
-            | Language::Luau
-            | Language::Nix
-    )
+    lang.is_code_language()
 }

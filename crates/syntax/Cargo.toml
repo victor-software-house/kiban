@@ -23,6 +23,7 @@ tree-sitter-bash = { workspace = true, optional = true }
 tree-sitter-go = { workspace = true, optional = true }
 tree-sitter-luau = { workspace = true, optional = true }
 tree-sitter-nix = { workspace = true, optional = true }
+tree-sitter-python = { workspace = true, optional = true }
 tree-sitter-rust = { workspace = true, optional = true }
 tree-sitter-swift = { workspace = true, optional = true }
 tree-sitter-toml-ng = { workspace = true, optional = true }
@@ -39,8 +40,9 @@ yaml = ["dep:tree-sitter-yaml"]
 luau = ["dep:tree-sitter-luau"]
 swift = ["dep:tree-sitter-swift"]
 go = ["dep:tree-sitter-go"]
+python = ["dep:tree-sitter-python"]
 typescript = ["dep:tree-sitter-typescript"]
-full = ["rust", "bash", "nix", "toml", "yaml", "luau", "swift", "go", "typescript"]
+full = ["rust", "bash", "nix", "toml", "yaml", "luau", "swift", "go", "python", "typescript"]
 
 [dev-dependencies]
 indoc.workspace = true

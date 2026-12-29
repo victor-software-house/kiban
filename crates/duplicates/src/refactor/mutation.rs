@@ -176,9 +176,12 @@ fn classify_node_mutation(
         Language::Go => classify_go_node(node, bytes, var_name),
         Language::TypeScript | Language::Tsx => classify_ts_node(node, bytes, var_name),
         Language::Luau => classify_luau_node(node, bytes, var_name),
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
-            MutationShape::ReadOnly
-        }
+        Language::Python
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => MutationShape::ReadOnly,
     }
 }
 
@@ -254,7 +257,16 @@ fn classify_rust_macro_invocation(node: Node<'_>, bytes: &[u8], var_name: &str) 
     } else {
         MutationShape::ReadOnly
     };
-    first_arg.max(classify_rust_token_tree(tt, bytes, var_name))
+    let dotted_args = if matches!(
+        macro_leaf,
+        Some("trace" | "debug" | "info" | "warn" | "error" | "event" | "span")
+    ) || macro_leaf.is_some_and(|name| name.ends_with("_span"))
+    {
+        MacroDottedArgs::Allowed
+    } else {
+        MacroDottedArgs::Disallowed
+    };
+    first_arg.max(classify_rust_token_tree(tt, bytes, var_name, dotted_args))
 }
 
 fn classify_rust_write_macro_first_arg(
@@ -292,13 +304,29 @@ fn classify_rust_write_macro_first_arg(
     }
 }
 
-fn classify_rust_token_tree(tt: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MacroDottedArgs {
+    Disallowed,
+    Allowed,
+}
+
+fn classify_rust_token_tree(
+    tt: Node<'_>,
+    bytes: &[u8],
+    var_name: &str,
+    dotted_args: MacroDottedArgs,
+) -> MutationShape {
     let mut walk = tt.walk();
     let children: Vec<Node<'_>> = tt.children(&mut walk).collect();
     let mut best = MutationShape::ReadOnly;
     for (idx, child) in children.iter().enumerate() {
         if child.kind() == "token_tree" {
-            best = best.max(classify_rust_token_tree(*child, bytes, var_name));
+            best = best.max(classify_rust_token_tree(
+                *child,
+                bytes,
+                var_name,
+                MacroDottedArgs::Disallowed,
+            ));
             continue;
         }
         if child.utf8_text(bytes).is_ok_and(|t| t.trim() == "&")
@@ -338,7 +366,9 @@ fn classify_rust_token_tree(tt: Node<'_>, bytes: &[u8], var_name: &str) -> Mutat
             if is_assign {
                 return MutationShape::DirectAssign;
             }
-            let place_assign = if matches!(prev_text, Some("(" | ",")) {
+            let place_assign = if dotted_args == MacroDottedArgs::Allowed
+                && matches!(prev_text, Some("(" | ","))
+            {
                 MacroPlaceAssign::NamedArgOnly
             } else {
                 MacroPlaceAssign::Allowed

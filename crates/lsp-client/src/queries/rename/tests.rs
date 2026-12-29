@@ -5,6 +5,7 @@ use rstest::rstest;
 use serde_json::json;
 
 use super::{decode_prepared_rename, decode_workspace_edits, extract_type_from_hover};
+use crate::transport::file_uri_to_rel_path;
 
 #[rstest]
 #[case::bare_fenced(indoc! {"
@@ -145,4 +146,17 @@ fn decode_prepared_rename_handles_range_and_default_behavior() {
     let default_beh = json!({ "defaultBehavior": true });
     let prep2 = decode_prepared_rename(&default_beh, 4, 8).expect("default");
     assert_eq!((prep2.start_line, prep2.start_char), (4, 8));
+}
+
+#[test]
+fn file_uri_to_rel_path_decodes_utf8_and_reserved_percent_escapes() {
+    let root = Path::new("/repo");
+    assert_eq!(
+        file_uri_to_rel_path("file:///repo/src/caf%C3%A9/%5Bid%5D.tsx", root),
+        "src/café/[id].tsx"
+    );
+    assert_eq!(
+        file_uri_to_rel_path("file:///repo/src/100%2520ok.rs", root),
+        "src/100%20ok.rs"
+    );
 }

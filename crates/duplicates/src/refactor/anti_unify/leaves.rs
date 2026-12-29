@@ -170,7 +170,12 @@ pub(super) fn infer_divergence_annotation(
             _ => None,
         },
         Language::TypeScript | Language::Tsx | Language::Luau => Some(String::new()),
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => None,
+        Language::Python
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => None,
     }
 }
 

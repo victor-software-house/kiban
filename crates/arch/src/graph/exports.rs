@@ -290,6 +290,7 @@ fn extract_reexports(
             extract_ts_reexports(module_path, source, graph, direct_edges)
         }
         Language::Rust => extract_rust_reexports(module_path, source, graph, direct_edges),
+        Language::Python => extract_python_reexports(module_path, source, graph, direct_edges),
         Language::Bash
         | Language::Nix
         | Language::Toml
@@ -298,6 +299,39 @@ fn extract_reexports(
         | Language::Swift
         | Language::Go => Vec::new(),
     }
+}
+
+fn extract_python_reexports(
+    module_path: &str,
+    source: &str,
+    graph: &ModuleGraph,
+    direct_edges: &DirectEdgeMap<'_>,
+) -> Vec<ReexportLink> {
+    if !module_path.ends_with("/__init__.py") && module_path != "__init__.py" {
+        return Vec::new();
+    }
+    let mut links = Vec::new();
+    for raw_line in source.lines() {
+        let line = raw_line.trim();
+        let Some((spec, imported)) = line
+            .strip_prefix("from ")
+            .and_then(|rest| rest.split_once(" import "))
+        else {
+            continue;
+        };
+        let Some(target_path) =
+            resolve_reexport_target(module_path, spec.trim(), graph, direct_edges)
+        else {
+            continue;
+        };
+        let items = imported.trim().trim_matches(['(', ')']);
+        if items == "*" {
+            links.push(ReexportLink::Wildcard { target_path });
+        } else {
+            push_named_reexports(items, &target_path, &mut links);
+        }
+    }
+    links
 }
 
 fn extract_ts_reexports(

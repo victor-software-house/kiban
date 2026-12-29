@@ -226,7 +226,10 @@ pub(crate) fn wrap_snippet_for_lang(
             let full2 = format!("{prefix2}{trimmed}{suffix}");
             attempts.push((full2, prefix2.len(), prefix2.len() + trimmed.len()));
         }
-        Some(Language::Nix | Language::Bash | Language::Toml | Language::Yaml) | None => {}
+        Some(
+            Language::Nix | Language::Bash | Language::Python | Language::Toml | Language::Yaml,
+        )
+        | None => {}
     }
     attempts.push((trimmed.to_owned(), 0, trimmed.len()));
     attempts

@@ -349,6 +349,7 @@ fn unsupported_languages_and_unproven_types_are_rejected(
         | Language::Nix
         | Language::Toml
         | Language::Yaml
+        | Language::Python
         | Language::Swift
         | Language::Go
         | Language::TypeScript

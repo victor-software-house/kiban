@@ -1,6 +1,6 @@
 use std::{
     io::BufReader,
-    os::unix::net::UnixListener,
+    os::unix::{fs::symlink, net::UnixListener},
     path::{Path, PathBuf},
     thread::{self, JoinHandle},
 };
@@ -445,6 +445,17 @@ fn rename_symbol_edit_plan_enforces_containment_and_propagates_read_errors() {
             .expect_err("reject escaping target")
             .to_string(),
         "path `../escape.rs` must reside inside the repository"
+    );
+    symlink(
+        "/tmp/nonexistent_kiban_external_target.rs",
+        repo.path().join("src/dangling.rs"),
+    )
+    .expect("create dangling symlink");
+    assert_eq!(
+        validate_contained_target_path(repo.path(), "src/dangling.rs")
+            .expect_err("reject dangling symlink target")
+            .to_string(),
+        "path `src/dangling.rs` must reside inside the repository"
     );
 
     let err = rename_symbol_edit_plan(repo.path(), &mut bridge, "src/a.rs", 7, "run_b")

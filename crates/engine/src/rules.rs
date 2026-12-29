@@ -300,7 +300,11 @@ impl CompiledRules {
             Language::Swift => self.swift.is_active(),
             #[cfg(not(feature = "swift"))]
             Language::Swift => false,
-            Language::Yaml | Language::Go | Language::TypeScript | Language::Tsx => false,
+            Language::Yaml
+            | Language::Go
+            | Language::Python
+            | Language::TypeScript
+            | Language::Tsx => false,
         }
     }
 
@@ -449,6 +453,7 @@ impl CompiledRules {
                 Language::Toml
                 | Language::Yaml
                 | Language::Go
+                | Language::Python
                 | Language::TypeScript
                 | Language::Tsx => {}
             }
@@ -556,7 +561,7 @@ fn resolve_rule_lang_id(
 }
 
 const fn is_code_language(lang: Language) -> bool {
-    !matches!(lang, Language::Toml | Language::Yaml)
+    lang.is_code_language()
 }
 
 const fn is_code_language_id(lang: &LanguageId) -> bool {
@@ -573,6 +578,8 @@ const fn builtin_namespace(lang: Language) -> Option<&'static str> {
         Language::Bash => Some("shell"),
         Language::Nix => Some("nix"),
         Language::Swift => Some("swift"),
-        Language::Yaml | Language::Go | Language::TypeScript | Language::Tsx => None,
+        Language::Yaml | Language::Go | Language::Python | Language::TypeScript | Language::Tsx => {
+            None
+        }
     }
 }

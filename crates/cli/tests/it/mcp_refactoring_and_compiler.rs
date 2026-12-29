@@ -312,6 +312,19 @@ fn mcp_organize_imports_enforces_containment_and_propagates_config_errors() {
         .expect("escape imports reply");
     assert_eq!(escape_imports["result"]["isError"].as_bool(), Some(true));
 
+    let dir_imports = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_organize_imports",
+                "arguments": { "paths": ["src"], "remove_unused": false }
+            }
+        }))
+        .expect("directory imports reply");
+    assert_eq!(dir_imports["result"]["isError"].as_bool(), Some(true));
+
     let workspace_imports = server
         .handle_message(&json!({
             "jsonrpc": "2.0",

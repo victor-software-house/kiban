@@ -37,6 +37,7 @@ use crate::common::{Suite, kiban_cmd};
 #[case::luau(Language::Luau, "luau", "luau", "kiban.luau")]
 #[case::swift(Language::Swift, "swift", "swift", "App.swift")]
 #[case::go(Language::Go, "go", "golang", "main.go")]
+#[case::python(Language::Python, "python", "py", "app.py")]
 #[case::ts(Language::TypeScript, "typescript", "ts", "index.mts")]
 #[case::tsx(Language::Tsx, "tsx", "tsx", "App.tsx")]
 fn language_detection_covers_all_variants(
@@ -74,7 +75,7 @@ fn language_detection_covers_all_variants(
         #!/usr/bin/env python3
         print(1)
     "},
-    None
+    Some(Language::Python)
 )]
 #[case::plain(b"plain text", None)]
 #[case::invalid_utf8(b"\xff\xfe", None)]

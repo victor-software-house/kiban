@@ -52,6 +52,11 @@ fn normalize_oracle_annotation(lang: Language, raw: &str) -> Option<String> {
         Language::Go | Language::TypeScript | Language::Tsx | Language::Luau => {
             Some(trimmed.to_owned())
         }
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => None,
+        Language::Python
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => None,
     }
 }

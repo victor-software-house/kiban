@@ -107,6 +107,7 @@ fn check_profile_lookup_allocates_nothing() -> Result<(), String> {
         Language::TypeScript,
         Language::Tsx,
         Language::Go,
+        Language::Python,
         Language::Swift,
         Language::Bash,
         Language::Nix,
@@ -121,7 +122,7 @@ fn check_profile_lookup_allocates_nothing() -> Result<(), String> {
             .count()
     });
     match (found, allocs) {
-        (n, _) if n != 8 => Err(format!("expected 8 code language profiles, found {n}")),
+        (n, _) if n != 9 => Err(format!("expected 9 code language profiles, found {n}")),
         (_, 0) => Ok(()),
         (_, n) => Err(format!("profile_for allocated {n} times (expected 0)")),
     }

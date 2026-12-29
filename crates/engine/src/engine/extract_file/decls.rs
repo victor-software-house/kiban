@@ -141,6 +141,7 @@ fn classify_top_level_node(
         Language::Go => classify_go_decl(node, source),
         Language::Swift
         | Language::Bash
+        | Language::Python
         | Language::Luau
         | Language::Nix
         | Language::Toml
@@ -342,6 +343,7 @@ fn is_attachable_trivia(node: Node<'_>, source: &str, lang: Language) -> bool {
         Language::TypeScript | Language::Tsx => syntax_name == "comment",
         Language::Swift
         | Language::Bash
+        | Language::Python
         | Language::Luau
         | Language::Nix
         | Language::Toml
@@ -360,10 +362,14 @@ fn is_import_node(syntax_name: &str, lang: Language) -> bool {
         Language::Go => syntax_name == "import_declaration",
         Language::Swift
         | Language::Bash
+        | Language::Python
         | Language::Luau
         | Language::Nix
         | Language::Toml
-        | Language::Yaml => matches!(syntax_name, "import_declaration" | "import_statement"),
+        | Language::Yaml => matches!(
+            syntax_name,
+            "import_declaration" | "import_statement" | "import_from_statement"
+        ),
     }
 }
 

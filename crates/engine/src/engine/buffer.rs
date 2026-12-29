@@ -414,12 +414,14 @@ fn detect_buffer_language(
         return active.then_some(lang_id);
     }
 
-    let bash_needed = path.extension().is_none()
-        && (rules.may_match_selectors(Language::Bash, selectors)
-            || duplicate_runner.is_some_and(|runner| runner.accepts(Language::Bash, rel_path)));
-    bash_needed
-        .then(|| Language::from_shebang(source.as_bytes()).map(LanguageId::Builtin))
+    (path.extension().is_none())
+        .then(|| Language::from_shebang(source.as_bytes()))
         .flatten()
+        .filter(|&lang| {
+            rules.may_match_selectors(lang, selectors)
+                || duplicate_runner.is_some_and(|runner| runner.accepts(lang, rel_path))
+        })
+        .map(LanguageId::Builtin)
 }
 
 fn script_mode_for_path(repo_root: &Path, rel_path: &str, source: &str) -> ScriptMode {

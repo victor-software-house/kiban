@@ -24,9 +24,12 @@ pub(super) fn build_import_entry(
         Language::Rust => build_rust_entry(node, source, span),
         Language::Swift => build_swift_entry(node, source, span),
         Language::Luau => build_luau_entry(node, source, span),
-        Language::Go | Language::Bash | Language::Nix | Language::Toml | Language::Yaml => {
-            build_opaque_entry(node, source, span)
-        }
+        Language::Go
+        | Language::Python
+        | Language::Bash
+        | Language::Nix
+        | Language::Toml
+        | Language::Yaml => build_opaque_entry(node, source, span),
     }
 }
 

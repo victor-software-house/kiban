@@ -340,6 +340,21 @@ fn generic_result_error_type_blocks_try_wrapper_extraction() {
     "#},
     "dbg!",
 )]
+#[case::macro_dbg_field_assign(
+    indoc! {r#"
+        pub fn dbg_a(mut user: User) {
+            dbg!(user.id = 5);
+            log_tag("a");
+        }
+    "#},
+    indoc! {r#"
+        pub fn dbg_b(mut user: User) {
+            dbg!(user.id = 5);
+            log_tag("b");
+        }
+    "#},
+    "dbg!",
+)]
 #[case::macro_index_assign(
     indoc! {r#"
         pub fn idx_a(mut items: Vec<i64>) {

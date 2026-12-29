@@ -121,27 +121,64 @@ fn intersect_tag_sets(sets: Vec<&BTreeSet<String>>) -> Option<BTreeSet<String>> 
     (!common.is_empty()).then_some(common)
 }
 
-/// Finds the trait or interface name around a Rust or TypeScript method.
-pub(super) fn extract_enclosing_trait(fn_node: Node<'_>, bytes: &[u8]) -> Option<String> {
+/// Finds the enclosing trait, interface, or base class names for a method.
+pub(super) fn extract_enclosing_traits(
+    fn_node: Node<'_>,
+    symbol: &str,
+    bytes: &[u8],
+) -> Vec<String> {
+    if is_non_interface_member(fn_node, symbol, bytes) {
+        return Vec::new();
+    }
     let mut cursor = fn_node.parent();
     while let Some(node) = cursor {
         match node.kind() {
             "impl_item" => {
-                let trait_node = node.child_by_field_name("trait")?;
-                return clean_trait_ident(slice_text(trait_node, bytes)?);
+                return node
+                    .child_by_field_name("trait")
+                    .and_then(|t| slice_text(t, bytes))
+                    .and_then(clean_trait_ident)
+                    .into_iter()
+                    .collect();
             }
-            "class_declaration" => {
-                return extract_ts_implements_name(node, bytes);
+            "class_declaration" | "abstract_class_declaration" | "class" => {
+                return extract_ts_implements_names(node, bytes);
             }
-            "source_file" | "program" | "mod_item" => return None,
+            "class_definition" => {
+                return extract_py_base_names(node, bytes);
+            }
+            "function_item"
+            | "function_declaration"
+            | "method_declaration"
+            | "method_definition"
+            | "function_definition"
+            | "arrow_function"
+            | "closure_expression"
+            | "source_file"
+            | "program"
+            | "mod_item"
+            | "module" => return Vec::new(),
             _ => {}
         }
         cursor = node.parent();
     }
-    None
+    Vec::new()
 }
 
-fn extract_ts_implements_name(class_node: Node<'_>, bytes: &[u8]) -> Option<String> {
+fn is_non_interface_member(fn_node: Node<'_>, symbol: &str, bytes: &[u8]) -> bool {
+    let mut walk = fn_node.walk();
+    matches!(symbol, "constructor" | "__init__")
+        || symbol.starts_with('#')
+        || (fn_node.kind() == "function_definition" && symbol.starts_with('_'))
+        || fn_node.children(&mut walk).any(|child| {
+            child.kind() == "accessibility_modifier"
+                && slice_text(child, bytes)
+                    .is_some_and(|raw| matches!(raw.trim(), "private" | "protected"))
+        })
+}
+
+fn extract_ts_implements_names(class_node: Node<'_>, bytes: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
     let mut walk = class_node.walk();
     for child in class_node.named_children(&mut walk) {
         if child.kind() != "class_heritage" {
@@ -149,15 +186,37 @@ fn extract_ts_implements_name(class_node: Node<'_>, bytes: &[u8]) -> Option<Stri
         }
         let mut hc = child.walk();
         for clause in child.named_children(&mut hc) {
-            if clause.kind() == "implements_clause"
-                && let Some(first_ty) = clause.named_child(0)
-                && let Some(raw) = slice_text(first_ty, bytes)
-            {
-                return clean_trait_ident(raw);
+            if clause.kind() != "implements_clause" {
+                continue;
+            }
+            let mut tc = clause.walk();
+            for ty in clause.named_children(&mut tc) {
+                if let Some(ident) = slice_text(ty, bytes).and_then(clean_trait_ident)
+                    && !out.contains(&ident)
+                {
+                    out.push(ident);
+                }
             }
         }
     }
-    None
+    out
+}
+
+fn extract_py_base_names(class_node: Node<'_>, bytes: &[u8]) -> Vec<String> {
+    let Some(supers) = class_node.child_by_field_name("superclasses") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut walk = supers.walk();
+    for base in supers.named_children(&mut walk) {
+        if let Some(ident) = slice_text(base, bytes).and_then(clean_trait_ident)
+            && !matches!(ident.as_str(), "object" | "ABC" | "Protocol" | "Generic")
+            && !out.contains(&ident)
+        {
+            out.push(ident);
+        }
+    }
+    out
 }
 
 fn clean_trait_ident(raw: &str) -> Option<String> {
@@ -187,8 +246,11 @@ pub(super) fn scan_error_paths(fn_node: Node<'_>, bytes: &[u8]) -> (bool, BTreeS
             "try_expression" => {
                 has_error_path = true;
             }
-            "catch_clause" => {
+            "catch_clause" | "except_clause" => {
                 has_error_path = true;
+                collect_cleanup_calls(node, bytes, &mut actions);
+            }
+            "finally_clause" | "defer_statement" => {
                 collect_cleanup_calls(node, bytes, &mut actions);
             }
             "match_arm" => {
@@ -212,15 +274,24 @@ pub(super) fn scan_error_paths(fn_node: Node<'_>, bytes: &[u8]) -> (bool, BTreeS
                 }
             }
             "call_expression" => {
-                if let Some(callee) = call_head_name(node, bytes)
-                    && matches!(
-                        callee.as_str(),
-                        "map_err" | "inspect_err" | "or_else" | "unwrap_or_else"
-                    )
-                {
-                    has_error_path = true;
-                    if let Some(args) = node.child_by_field_name("arguments") {
-                        collect_cleanup_calls(args, bytes, &mut actions);
+                if let Some(callee) = call_head_name(node, bytes) {
+                    match callee.as_str() {
+                        "map_err" | "inspect_err" => {
+                            has_error_path = true;
+                            if let Some(args) = node.child_by_field_name("arguments") {
+                                collect_cleanup_calls(args, bytes, &mut actions);
+                            }
+                        }
+                        "or_else" | "unwrap_or_else" => {
+                            if let Some(args) = node.child_by_field_name("arguments") {
+                                let before = actions.len();
+                                collect_cleanup_calls(args, bytes, &mut actions);
+                                if actions.len() > before || args_have_parameterized_closure(args) {
+                                    has_error_path = true;
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -235,6 +306,16 @@ pub(super) fn scan_error_paths(fn_node: Node<'_>, bytes: &[u8]) -> (bool, BTreeS
             }
         }
     }
+}
+
+fn args_have_parameterized_closure(args: Node<'_>) -> bool {
+    let mut walk = args.walk();
+    args.named_children(&mut walk).any(|arg| {
+        arg.kind() == "closure_expression"
+            && arg
+                .child_by_field_name("parameters")
+                .is_some_and(|params| params.named_child_count() > 0)
+    })
 }
 
 fn pattern_matches_err(text: &str) -> bool {
@@ -255,7 +336,7 @@ fn collect_cleanup_calls(subtree: Node<'_>, bytes: &[u8], out: &mut BTreeSet<Str
         let node = cursor.node();
         if matches!(
             node.kind(),
-            "call_expression" | "function_call" | "macro_invocation"
+            "call_expression" | "function_call" | "call" | "macro_invocation"
         ) && let Some(callee) = call_head_name(node, bytes)
         {
             classify_cleanup_action(&callee.to_ascii_lowercase(), out);
@@ -298,7 +379,13 @@ fn classify_cleanup_action(callee_lower: &str, out: &mut BTreeSet<String>) {
     {
         out.insert("cleanup:metric".to_owned());
     }
-    if callee_lower.contains("log") || matches!(callee_lower, "error" | "warn" | "eprintln") {
+    if callee_lower.starts_with("log_")
+        || callee_lower.ends_with("_log")
+        || matches!(
+            callee_lower,
+            "log" | "logf" | "logln" | "logerror" | "logwarn" | "error" | "warn" | "eprintln"
+        )
+    {
         out.insert("cleanup:log".to_owned());
     }
 }

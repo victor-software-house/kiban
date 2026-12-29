@@ -173,6 +173,9 @@ pub(super) fn module_key_for_path(path: &str, owner: &str) -> String {
         .or_else(|| path.strip_suffix(".ts"))
         .or_else(|| path.strip_suffix(".js"))
         .or_else(|| path.strip_suffix(".go"))
+        .or_else(|| path.strip_suffix("/__init__.py"))
+        .or_else(|| path.strip_suffix(".py"))
+        .or_else(|| path.strip_suffix(".pyi"))
         .or_else(|| path.strip_suffix(".swift"))
         .or_else(|| path.strip_suffix(".nix"))
         .or_else(|| path.strip_suffix(".sh"))
@@ -277,9 +280,51 @@ fn try_resolve_internal(
 ) -> Option<usize> {
     let src_dir = src.path.rsplit_once('/').map_or("", |(dir, _)| dir);
     resolve_relative_specifier(src_dir, specifier, path_to_id)
+        .or_else(|| resolve_python_specifier(src, src_dir, specifier, path_to_id))
         .or_else(|| resolve_rust_local_specifier(src, src_dir, specifier, crates, path_to_id))
         .or_else(|| resolve_workspace_crate_specifier(specifier, crates, path_to_id))
         .or_else(|| resolve_bare_specifier(src, specifier, dir_index, path_to_id))
+}
+
+fn resolve_python_specifier(
+    src: &ModuleNode,
+    src_dir: &str,
+    specifier: &str,
+    path_to_id: &BTreeMap<String, usize>,
+) -> Option<usize> {
+    if !has_ext(&src.path, "py") && !has_ext(&src.path, "pyi") {
+        return None;
+    }
+    let dot_count = specifier.bytes().take_while(|&b| b == b'.').count();
+    let rest = specifier.get(dot_count..).unwrap_or("");
+    let rel_path = rest.replace('.', "/");
+    match (dot_count, rel_path.is_empty()) {
+        (0, true) => None,
+        (0, false) => find_python_module(&rel_path, path_to_id)
+            .or_else(|| find_python_module(&format!("src/{rel_path}"), path_to_id)),
+        (dots, _) => {
+            let mut parts: Vec<&str> = src_dir.split('/').filter(|s| !s.is_empty()).collect();
+            for _ in 1..dots {
+                let _ = parts.pop();
+            }
+            if !rel_path.is_empty() {
+                parts.push(&rel_path);
+            }
+            find_python_module(&parts.join("/"), path_to_id)
+        }
+    }
+}
+
+fn find_python_module(base: &str, path_to_id: &BTreeMap<String, usize>) -> Option<usize> {
+    let clean = base.trim_start_matches('/');
+    [
+        format!("{clean}.py"),
+        format!("{clean}.pyi"),
+        format!("{clean}/__init__.py"),
+        format!("{clean}/__init__.pyi"),
+    ]
+    .into_iter()
+    .find_map(|candidate| path_to_id.get(&candidate).copied())
 }
 
 fn resolve_relative_specifier(
@@ -446,16 +491,24 @@ fn first_rust_segment(spec: &str) -> &str {
 }
 
 fn normalize_external_name(spec: &str) -> String {
-    if let Some((first, _)) = spec.split_once("::") {
-        return first.trim().to_owned();
-    }
-    if spec.starts_with('@') {
-        let mut parts = spec.split('/');
-        if let (Some(scope), Some(pkg)) = (parts.next(), parts.next()) {
-            return format!("{scope}/{pkg}");
+    match spec.split_once("::") {
+        Some((first, _)) => first.trim().to_owned(),
+        None if spec.starts_with('@') => {
+            let mut parts = spec.split('/');
+            match (parts.next(), parts.next()) {
+                (Some(scope), Some(pkg)) => format!("{scope}/{pkg}"),
+                _ => spec.trim().to_owned(),
+            }
+        }
+        None => {
+            let head = spec.split('/').next().unwrap_or(spec).trim();
+            if !spec.contains('/') && !head.starts_with('.') {
+                head.split('.').next().unwrap_or(head).trim().to_owned()
+            } else {
+                head.to_owned()
+            }
         }
     }
-    spec.split('/').next().unwrap_or(spec).trim().to_owned()
 }
 
 fn join_posix_relative(base_dir: &str, rel: &str) -> String {
