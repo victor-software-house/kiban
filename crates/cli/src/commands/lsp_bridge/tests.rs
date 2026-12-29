@@ -21,7 +21,10 @@ use kiban_lsp_client::{
 use kiban_syntax::lang::Language;
 use serde_json::{Value, json};
 
-use super::{LspTypeOracle, enrich_refactor_outcome};
+use super::{
+    LspTypeOracle, enrich_refactor_outcome, rename_symbol_edit_plan, resolve_contained_file,
+    validate_contained_target_path,
+};
 use crate::commands::refactor::RefactorCliOutcome;
 
 fn spawn_hint_server(listener: UnixListener) -> JoinHandle<()> {
@@ -244,8 +247,8 @@ fn enrich_refactor_replaces_placeholders_from_hover_and_inlay_hint() {
 }
 
 #[test]
-fn lsp_type_oracle_unlocks_rust_extract_and_rename_decodes_edits() {
-    let suite = Suite::new("cli-lsp-bridge-oracle-rename");
+fn lsp_type_oracle_unlocks_rust_extract() {
+    let suite = Suite::new("cli-lsp-bridge-oracle");
     let repo = suite.scenario("repo");
     let src_a = indoc! {"
         pub fn run_a(items: &[i64]) -> i64 {
@@ -325,6 +328,39 @@ fn lsp_type_oracle_unlocks_rust_extract_and_rename_decodes_edits() {
     .expect("with lsp oracle");
     assert!(with_lsp.applicable, "{}", with_lsp.message);
 
+    drop(bridge);
+    let _ = server.join();
+}
+
+#[test]
+fn lsp_rename_decodes_and_applies_edits() {
+    let suite = Suite::new("cli-lsp-bridge-rename");
+    let repo = suite.scenario("repo");
+    let src_a = indoc! {"
+        pub fn run_a(items: &[i64]) -> i64 {
+            items.len() as i64
+        }
+    "};
+    let src_b = indoc! {"
+        pub fn call_b(items: &[i64]) -> i64 {
+            run_a(items)
+        }
+    "};
+    repo.file("src/a.rs", src_a);
+    repo.file("src/b.rs", src_b);
+
+    let uri_a = format!("file://{}", repo.path().join("src/a.rs").display());
+    let uri_b = format!("file://{}", repo.path().join("src/b.rs").display());
+    let sock_path = repo.path().join("rust.sock");
+    let listener = UnixListener::bind(&sock_path).expect("bind unix socket");
+    let server = spawn_rust_oracle_and_rename_server(listener, uri_a, uri_b);
+    let mut bridge = open_test_bridge(
+        repo.path().to_path_buf(),
+        "rust",
+        "rust-analyzer",
+        &sock_path,
+    );
+
     let prepared = bridge
         .prepare_rename("rust", "src/a.rs", src_a, 7)
         .expect("prepare rename");
@@ -343,6 +379,106 @@ fn lsp_type_oracle_unlocks_rust_extract_and_rename_decodes_edits() {
     assert_eq!(edits[0].new_text, "run_alpha");
     assert_eq!(edits[1].path, "src/b.rs");
     assert_eq!(edits[1].new_text, "run_alpha");
+
+    let rename_outcome =
+        rename_symbol_edit_plan(repo.path(), &mut bridge, "src/a.rs", 7, "run_alpha")
+            .expect("rename edit plan");
+    assert_eq!(
+        rename_outcome
+            .prepared
+            .as_ref()
+            .map(|p| p.placeholder.as_str()),
+        Some("run_a")
+    );
+    let rename_plan = rename_outcome.edit_plan.expect("rename plan");
+    assert_eq!(rename_plan.files.len(), 2);
+    let renamed_a = rename_plan.files[0].apply_to_str(src_a).expect("apply a");
+    assert!(renamed_a.starts_with("pub fn run_alpha("));
+
+    drop(bridge);
+    let _ = server.join();
+}
+
+#[test]
+fn rename_symbol_edit_plan_enforces_containment_and_propagates_read_errors() {
+    let suite = Suite::new("cli-lsp-bridge-rename-guards");
+    let repo = suite.scenario("repo");
+    let src_a = "pub fn run_a() {}\n";
+    repo.file("src/a.rs", src_a);
+    repo.file("README.txt", "plain notes\n");
+
+    let sock_path = repo.path().join("guard.sock");
+    let listener = UnixListener::bind(&sock_path).expect("bind unix socket");
+    let outside_uri = "file:///tmp/outside_kiban_rename_target.rs".to_owned();
+    let missing_uri = format!("file://{}", repo.path().join("src/missing.rs").display());
+    let server = spawn_rust_oracle_and_rename_server(listener, outside_uri, missing_uri);
+    let mut bridge = open_test_bridge(
+        repo.path().to_path_buf(),
+        "rust",
+        "rust-analyzer",
+        &sock_path,
+    );
+
+    let unsupported = rename_symbol_edit_plan(repo.path(), &mut bridge, "README.txt", 0, "x")
+        .expect("unsupported language returns outcome");
+    assert!(unsupported.edit_plan.is_none());
+    assert_eq!(
+        unsupported.evidence,
+        vec!["unsupported language for README.txt".to_owned()]
+    );
+
+    assert_eq!(
+        resolve_contained_file(repo.path(), "../outside.rs")
+            .expect_err("reject ..")
+            .to_string(),
+        "path `../outside.rs` must reside inside the repository"
+    );
+    assert_eq!(
+        resolve_contained_file(repo.path(), "/etc/hosts")
+            .expect_err("reject abs")
+            .to_string(),
+        "path `/etc/hosts` must reside inside the repository"
+    );
+    validate_contained_target_path(repo.path(), "src/nested/new.rs").expect("allow nested target");
+    assert_eq!(
+        validate_contained_target_path(repo.path(), "../escape.rs")
+            .expect_err("reject escaping target")
+            .to_string(),
+        "path `../escape.rs` must reside inside the repository"
+    );
+
+    let err = rename_symbol_edit_plan(repo.path(), &mut bridge, "src/a.rs", 7, "run_b")
+        .expect_err("external edit URI outside repo must error");
+    assert_eq!(
+        err.to_string(),
+        "path `/tmp/outside_kiban_rename_target.rs` must reside inside the repository"
+    );
+
+    drop(bridge);
+    let _ = server.join();
+}
+
+#[test]
+fn rename_symbol_edit_plan_errors_on_missing_referenced_peer_file() {
+    let suite = Suite::new("cli-lsp-bridge-rename-missing-peer");
+    let repo = suite.scenario("repo");
+    repo.file("src/a.rs", "pub fn run_a() {}\n");
+
+    let sock_path = repo.path().join("missing.sock");
+    let listener = UnixListener::bind(&sock_path).expect("bind unix socket");
+    let uri_a = format!("file://{}", repo.path().join("src/a.rs").display());
+    let missing_uri = format!("file://{}", repo.path().join("src/ghost.rs").display());
+    let server = spawn_rust_oracle_and_rename_server(listener, uri_a, missing_uri);
+    let mut bridge = open_test_bridge(
+        repo.path().to_path_buf(),
+        "rust",
+        "rust-analyzer",
+        &sock_path,
+    );
+
+    let err = rename_symbol_edit_plan(repo.path(), &mut bridge, "src/a.rs", 7, "run_b")
+        .expect_err("unreadable peer file must propagate error");
+    assert!(err.to_string().contains("src/ghost.rs"));
 
     drop(bridge);
     let _ = server.join();

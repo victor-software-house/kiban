@@ -1,21 +1,28 @@
 //! Layer-2 bridge calls for CLI commands.
 
-use std::{collections::BTreeSet, fmt::Write as _, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+    fs,
+    path::{Component, Path, PathBuf},
+};
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use kiban_arch::{ArchitectureReport, ConfidenceStep};
 use kiban_core::{
     diagnostic::sort_diagnostics,
-    plan::{FileEditPlan, GrammarsCliOverrides, Plan},
+    plan::{ByteEdit, EditPlan, FileEditPlan, GrammarsCliOverrides, Plan},
     trust::TrustLevel,
 };
 use kiban_duplicates::refactor::TypeOracle;
 use kiban_engine::engine::CheckReport;
 use kiban_index::FileIndexEntry;
 use kiban_lsp_client::{
-    CallDirection, CliLspOverride, ExecutionSurface, LspBridge, LspBridgeConfig, SurfaceMode,
+    CallDirection, CliLspOverride, ExecutionSurface, LspBridge, LspBridgeConfig, PreparedRename,
+    SurfaceMode, WorkspaceTextEdit, position_to_byte_offset,
 };
 use kiban_syntax::lang::Language;
+use serde::Serialize;
 
 use crate::{cli::LspBridgeArgs, commands::refactor::RefactorCliOutcome};
 
@@ -344,6 +351,157 @@ pub(crate) fn enrich_check_report(
 
     sort_diagnostics(&mut report.diagnostics);
     Ok(())
+}
+
+/// Result of planning a cross-file LSP symbol rename without writing disk.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct RenameSymbolOutcome {
+    /// Server-confirmed target range and placeholder, when available.
+    pub(crate) prepared: Option<PreparedRename>,
+    /// Pure multi-file [`EditPlan`] decoded from the server's `WorkspaceEdit`.
+    pub(crate) edit_plan: Option<EditPlan>,
+    /// Diagnostic notes recorded when the bridge degraded or skipped.
+    pub(crate) evidence: Vec<String>,
+}
+
+/// Resolves `rel_path` inside `repo_root` and rejects escapes.
+pub(crate) fn resolve_contained_file(repo_root: &Path, rel_path: &str) -> Result<PathBuf> {
+    reject_escaping_components(rel_path)?;
+    let canonical_root = fs::canonicalize(repo_root)?;
+    let resolved = fs::canonicalize(repo_root.join(rel_path))
+        .map_err(|err| anyhow!("cannot resolve `{rel_path}` inside repository: {err}"))?;
+    if !resolved.starts_with(&canonical_root) {
+        return Err(anyhow!(
+            "path `{rel_path}` must reside inside the repository"
+        ));
+    }
+    Ok(resolved)
+}
+
+/// Checks that `rel_path` stays inside `repo_root` even before creation.
+pub(crate) fn validate_contained_target_path(repo_root: &Path, rel_path: &str) -> Result<()> {
+    reject_escaping_components(rel_path)?;
+    let canonical_root = fs::canonicalize(repo_root)?;
+    let mut probe = repo_root.join(rel_path);
+    loop {
+        if let Ok(resolved) = fs::canonicalize(&probe) {
+            if !resolved.starts_with(&canonical_root) {
+                return Err(anyhow!(
+                    "path `{rel_path}` must reside inside the repository"
+                ));
+            }
+            return Ok(());
+        }
+        let Some(parent) = probe.parent() else {
+            return Err(anyhow!(
+                "path `{rel_path}` must reside inside the repository"
+            ));
+        };
+        probe = parent.to_path_buf();
+    }
+}
+
+fn reject_escaping_components(rel_path: &str) -> Result<()> {
+    let path = Path::new(rel_path);
+    if path.is_absolute()
+        || path.components().any(|comp| {
+            matches!(
+                comp,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Err(anyhow!(
+            "path `{rel_path}` must reside inside the repository"
+        ));
+    }
+    Ok(())
+}
+
+/// Plans a read-only cross-file rename via `prepareRename` and `rename`.
+pub(crate) fn rename_symbol_edit_plan(
+    repo_root: &Path,
+    bridge: &mut LspBridge,
+    rel_path: &str,
+    byte_offset: usize,
+    new_name: &str,
+) -> Result<RenameSymbolOutcome> {
+    let evidence_list = |b: &LspBridge| -> Vec<String> {
+        b.evidence_notes()
+            .iter()
+            .map(|note| format!("{}: {}", note.language, note.reason))
+            .collect()
+    };
+    let resolved_input = resolve_contained_file(repo_root, rel_path)?;
+    let source = fs::read_to_string(&resolved_input)?;
+    let (prepared, rename_res) = match Language::detect(Path::new(rel_path), source.as_bytes()) {
+        Some(lang) => (
+            bridge.prepare_rename(lang.as_str(), rel_path, &source, byte_offset),
+            bridge.rename_symbol(lang.as_str(), rel_path, &source, byte_offset, new_name),
+        ),
+        None => {
+            return Ok(RenameSymbolOutcome {
+                prepared: None,
+                edit_plan: None,
+                evidence: vec![format!("unsupported language for {rel_path}")],
+            });
+        }
+    };
+    let Some((encoding, raw_edits)) = rename_res else {
+        return Ok(RenameSymbolOutcome {
+            prepared,
+            edit_plan: None,
+            evidence: evidence_list(bridge),
+        });
+    };
+    let mut by_file: BTreeMap<String, Vec<WorkspaceTextEdit>> = BTreeMap::new();
+    for edit in raw_edits {
+        reject_escaping_components(&edit.path)?;
+        by_file.entry(edit.path.clone()).or_default().push(edit);
+    }
+
+    let mut file_plans = Vec::with_capacity(by_file.len());
+    for (file_rel, edits) in by_file {
+        let resolved_file = resolve_contained_file(repo_root, &file_rel)?;
+        let file_src = fs::read_to_string(&resolved_file)
+            .map_err(|err| anyhow!("cannot read `{file_rel}` referenced by rename edits: {err}"))?;
+        let byte_edits: Vec<ByteEdit> = edits
+            .into_iter()
+            .map(|edit| ByteEdit {
+                start: position_to_byte_offset(
+                    &file_src,
+                    edit.start_line,
+                    edit.start_char,
+                    encoding,
+                ),
+                end: position_to_byte_offset(&file_src, edit.end_line, edit.end_char, encoding),
+                replacement: edit.new_text,
+            })
+            .collect();
+        if !byte_edits.is_empty() {
+            file_plans.push(FileEditPlan::new(
+                PathBuf::from(file_rel),
+                &file_src,
+                byte_edits,
+            )?);
+        }
+    }
+
+    let edit_plan = (!file_plans.is_empty()).then(|| EditPlan {
+        id: format!("refactor/rename/{new_name}"),
+        summary: format!(
+            "rename symbol at {rel_path} to `{new_name}` across {} file(s)",
+            file_plans.len()
+        ),
+        confidence: 0.98,
+        files: file_plans,
+        evidence: Some("lsp".to_owned()),
+    });
+    Ok(RenameSymbolOutcome {
+        prepared,
+        edit_plan,
+        evidence: evidence_list(bridge),
+    })
 }
 
 #[cfg(all(test, unix))]

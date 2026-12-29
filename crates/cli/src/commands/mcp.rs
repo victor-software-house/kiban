@@ -1,6 +1,7 @@
-//! Seven-tool symbolic MCP server (`kiban mcp [--dir <PATH>] [--tools <MASK>]`)
+//! Ten-tool symbolic MCP server (`kiban mcp [--dir <PATH>] [--tools <MASK>]`)
 //! with disk `mtime` + `BLAKE3` freshness checks and deny-first tool masks.
 
+mod refactor_tools;
 mod schemas;
 mod tools;
 
@@ -141,7 +142,7 @@ struct CachedWorkspace {
     stamps: BTreeMap<String, FileStamp>,
 }
 
-/// Stateful seven-tool symbolic MCP server with disk freshness checks and
+/// Stateful ten-tool symbolic MCP server with disk freshness checks and
 /// deny-first hook tool masking.
 #[derive(Debug)]
 pub struct SymbolicMcpServer {

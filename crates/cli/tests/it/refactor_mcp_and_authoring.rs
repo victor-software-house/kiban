@@ -75,6 +75,9 @@ fn symbolic_mcp_exposes_seven_tools_and_enforces_deny_first_masks() {
             "kiban_callers",
             "kiban_architecture",
             "kiban_refactor",
+            "kiban_extract_file",
+            "kiban_organize_imports",
+            "kiban_rename",
         ]
     );
 

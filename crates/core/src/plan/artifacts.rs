@@ -27,6 +27,12 @@ pub enum CompilerJsonFormat {
     Tsc,
     /// Go `go build -json` or `go vet -json` diagnostics.
     Go,
+    /// Python `pyright --outputjson` diagnostics.
+    Pyright,
+    /// Python `ruff check --output-format=json` diagnostics.
+    Ruff,
+    /// Swift `swiftc` / `swift build` JSON diagnostics.
+    Swiftc,
     /// User-defined JSON records mapped with RFC 6901 JSON pointers.
     Custom,
 }
@@ -35,8 +41,7 @@ impl CompilerJsonFormat {
     /// Accepted Luau string literals for `CompilerJsonFormat`.
     pub const LUAU_LITERALS: &[&str] = Self::NAMES;
 
-    /// Parses a compiler JSON format string (`cargo`, `tsc`, `go`, or
-    /// `custom`).
+    /// Parses a compiler JSON format string.
     ///
     /// # Errors
     ///
@@ -47,7 +52,7 @@ impl CompilerJsonFormat {
             KibanError::invalid_setting(
                 "compiler_json.format",
                 raw,
-                r#""cargo", "tsc", "go", or "custom""#,
+                r#""cargo", "tsc", "go", "pyright", "ruff", "swiftc", or "custom""#,
             )
         })
     }
@@ -125,7 +130,7 @@ impl CompilerJsonSpec {
             KibanError::invalid_setting(
                 "--compiler-json",
                 raw,
-                "<format>:<path> where format is cargo, tsc, or go",
+                "<format>:<path> where format is cargo, tsc, go, pyright, ruff, or swiftc",
             )
         })?;
         let format = CompilerJsonFormat::parse(fmt_raw.trim())?;
@@ -142,7 +147,12 @@ impl CompilerJsonSpec {
                 "custom format requires a `mapping` table in `.kiban/init.luau`",
             )),
             (
-                CompilerJsonFormat::Cargo | CompilerJsonFormat::Tsc | CompilerJsonFormat::Go,
+                CompilerJsonFormat::Cargo
+                | CompilerJsonFormat::Tsc
+                | CompilerJsonFormat::Go
+                | CompilerJsonFormat::Pyright
+                | CompilerJsonFormat::Ruff
+                | CompilerJsonFormat::Swiftc,
                 false,
             ) => Ok(Self {
                 path: path.to_owned(),

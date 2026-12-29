@@ -17,8 +17,8 @@ pub struct ArtifactArgs {
     /// Offline lookup table path or glob for symbols and subtypes (repeatable).
     #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
     pub lookup_table: Vec<String>,
-    /// Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, or `go`;
-    /// repeatable).
+    /// Offline compiler JSON log `<format>:<path>` (`cargo`, `tsc`, `go`,
+    /// `pyright`, `ruff`, or `swiftc`; repeatable).
     #[arg(long, value_name = "FORMAT:PATH")]
     pub compiler_json: Vec<String>,
     /// Override stale-artifact policy (`ignore`, `warn`, or `error`).
