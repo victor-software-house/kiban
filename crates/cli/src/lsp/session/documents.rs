@@ -23,7 +23,7 @@ use crate::{
             WorkspaceStateTopic,
         },
         trust::{active_callback_ids, is_kiban_config_path, publish_diagnostics},
-        workspace::MarkdownVisibility,
+        workspace::{MarkdownVisibility, SyntaxErrorPolicy},
     },
 };
 
@@ -35,6 +35,34 @@ pub(super) enum TaskEditTrigger {
 }
 
 impl LspSession {
+    pub(super) fn reindex_open_documents(&mut self) {
+        for doc in self.documents.values() {
+            if self.ignore.is_nested_ignore_path(&doc.rel_path)
+                || self.ignore.is_ignored(&self.repo_root, &doc.rel_path)
+            {
+                continue;
+            }
+            let policy = if self.pool.indexed_source(&doc.rel_path).is_some()
+                && self.lsp_policy.skip_peers_on_syntax_error
+            {
+                SyntaxErrorPolicy::SkipPeers
+            } else {
+                SyntaxErrorPolicy::IncludePeers
+            };
+            let outcome = self.pool.update_buffer(
+                &self.plan,
+                self.duplicate_runner.as_ref(),
+                self.dynamic.registry(),
+                &doc.rel_path,
+                &doc.text,
+                policy,
+            );
+            if outcome.is_none() {
+                self.pool.remove_file(&doc.rel_path);
+            }
+        }
+    }
+
     pub(super) fn handle_nested_ignore_document(
         &mut self,
         connection: &Connection,

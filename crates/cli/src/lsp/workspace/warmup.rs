@@ -110,9 +110,7 @@ pub(super) fn build_warmup_snapshot(
                 dup_runner,
                 dynamic_grammars,
             );
-            if !frags.is_empty() {
-                fragments.insert(file.display_path, frags);
-            }
+            fragments.insert(file.display_path, frags);
         }
     }
 

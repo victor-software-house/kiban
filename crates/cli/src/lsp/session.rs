@@ -323,24 +323,6 @@ impl LspSession {
         ));
     }
 
-    fn reindex_open_documents(&mut self) {
-        for doc in self.documents.values() {
-            if self.ignore.is_nested_ignore_path(&doc.rel_path)
-                || self.ignore.is_ignored(&self.repo_root, &doc.rel_path)
-            {
-                continue;
-            }
-            let _ = self.pool.update_buffer(
-                &self.plan,
-                self.duplicate_runner.as_ref(),
-                self.dynamic.registry(),
-                &doc.rel_path,
-                &doc.text,
-                SyntaxErrorPolicy::IncludePeers,
-            );
-        }
-    }
-
     fn sync_dynamic_trust(&mut self) -> bool {
         let trust = self.trust_level();
         if self.dynamic.trust_matches(trust) {

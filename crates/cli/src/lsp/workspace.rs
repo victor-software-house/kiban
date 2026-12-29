@@ -143,14 +143,14 @@ impl WorkspacePool {
                 self.fragments.insert(path, frags);
             }
         }
-        for (path, stamp) in snapshot.disk_stamps {
-            if !open_paths.contains(&path) {
-                self.disk_stamps.insert(path, stamp);
+        for (path, stamp) in &snapshot.disk_stamps {
+            if !open_paths.contains(path) {
+                self.disk_stamps.insert(path.clone(), *stamp);
             }
         }
         for path in snapshot.skipped_paths {
             if !open_paths.contains(&path) {
-                let stamp = self.disk_stamps.get(&path).copied();
+                let stamp = snapshot.disk_stamps.get(&path).copied();
                 self.remove_file(&path);
                 if let Some(meta) = stamp {
                     self.disk_stamps.insert(path.clone(), meta);
