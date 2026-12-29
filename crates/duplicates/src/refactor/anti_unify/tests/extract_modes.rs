@@ -336,6 +336,68 @@ fn whole_function_typescript_clones_forward_return_value() {
     "let mut kept = sum_positive(items);",
     "let mut out = sum_positive(items);"
 )]
+#[case::rust_multiline_chain_post_binding(
+    indoc! {"
+        pub fn extend_a(items: &[i64]) -> Vec<i64> {
+            let mut kept: Vec<i64> = Vec::new();
+            for &val in items {
+                if val > 0 {
+                    kept.push(val);
+                }
+            }
+            // mutate after region
+            kept
+                .push(10);
+            kept
+        }
+    "},
+    indoc! {"
+        pub fn extend_b(items: &[i64]) -> Vec<i64> {
+            let mut out: Vec<i64> = Vec::new();
+            for &row in items {
+                if row > 0 {
+                    out.push(row);
+                }
+            }
+            // mutate after region
+            out
+                .push(20);
+            out
+        }
+    "},
+    "    // mutate after region",
+    "    // mutate after region",
+    "let mut kept = sum_positive(items);",
+    "let mut out = sum_positive(items);"
+)]
+#[case::rust_read_only_method_stays_immutable(
+    indoc! {"
+        pub fn count_a(items: &[i64]) -> usize {
+            let mut kept: Vec<i64> = Vec::new();
+            for &val in items {
+                if val > 0 {
+                    kept.push(val);
+                }
+            }
+            kept.len() + usize::from(kept[0] == 1)
+        }
+    "},
+    indoc! {"
+        pub fn count_b(items: &[i64]) -> usize {
+            let mut out: Vec<i64> = Vec::new();
+            for &row in items {
+                if row > 0 {
+                    out.push(row);
+                }
+            }
+            out.len() + usize::from(out[0] == 2)
+        }
+    "},
+    "    kept.len()",
+    "    out.len()",
+    "let kept = sum_positive(items);",
+    "let out = sum_positive(items);"
+)]
 fn single_typed_output_inner_local_extracts_cleanly(
     #[case] src_a: &str,
     #[case] src_b: &str,

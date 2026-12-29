@@ -208,13 +208,45 @@ fn exit_synthesis_selects_six_way_rust_return_shape(
     Some(RustReturnShape::TryOperator),
     Vec::new()
 )]
-#[case::rust_macro_return_detected(
+#[case::rust_macro_nested_try_op_detected(
+    Language::Rust,
+    "let v = vec![wrap(parse(x)?)];\n",
+    OutputPresence::None,
+    "value",
+    Some(RustReturnShape::TryOperator),
+    Vec::new()
+)]
+#[case::rust_macro_return_val_detected(
     Language::Rust,
     "let v = vec![return 1];\n",
     OutputPresence::Produced,
     "value",
     Some(RustReturnShape::OptionOutput),
     vec!["return_value".to_owned()]
+)]
+#[case::rust_macro_bare_return_detected(
+    Language::Rust,
+    "tokio::select! { _ = rx => return, }\n",
+    OutputPresence::Produced,
+    "bool",
+    Some(RustReturnShape::Bool),
+    vec!["return".to_owned()]
+)]
+#[case::rust_macro_break_detected(
+    Language::Rust,
+    "tokio::select! { _ = rx => break, }\n",
+    OutputPresence::None,
+    "bool",
+    Some(RustReturnShape::Bool),
+    vec!["break".to_owned()]
+)]
+#[case::rust_macro_continue_detected(
+    Language::Rust,
+    "tokio::select! { _ = rx => continue, }\n",
+    OutputPresence::None,
+    "bool",
+    Some(RustReturnShape::Bool),
+    vec!["continue".to_owned()]
 )]
 #[case::rust_macro_string_question_not_try_op(
     Language::Rust,

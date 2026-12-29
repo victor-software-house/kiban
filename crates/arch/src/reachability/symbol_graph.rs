@@ -65,13 +65,15 @@ impl<'a> SymbolGraph<'a> {
                 rust_inline_test_ranges(&entry.path, &entry.lang, source)
             };
             let go_package = go_package_name(&entry.lang, source);
+            let impl_type_ranges = implementing_type_ranges(entry, source);
 
             for sym in &entry.symbols {
                 if matches!(sym.role, SymbolRole::Impl | SymbolRole::Module) {
                     continue;
                 }
                 let id = nodes.len();
-                let penalties = detect_symbol_penalties(sym, source, evidence_flags);
+                let penalties =
+                    detect_symbol_penalties(sym, source, evidence_flags, &impl_type_ranges);
                 let is_custom_root =
                     custom_roots.is_some_and(|g| g.is_match(&entry.path) || g.is_match(&sym.name));
                 let is_test_symbol =
@@ -252,6 +254,7 @@ fn detect_symbol_penalties(
     sym: &IndexedSymbol,
     source: &str,
     flags: WorkspaceEvidenceFlags,
+    impl_type_ranges: &[(usize, usize)],
 ) -> Vec<PenaltySignal> {
     let mut signals = Vec::new();
     let snippet = source.get(sym.byte_start..sym.byte_end).unwrap_or("");
@@ -265,6 +268,7 @@ fn detect_symbol_penalties(
         .container
         .as_deref()
         .is_some_and(|c| c.contains(" for "))
+        || in_byte_ranges(impl_type_ranges, sym.byte_start, sym.byte_end)
         || header_window.contains("@override")
         || header_window.contains("implements ")
         || decl_line.contains("implements ")
@@ -388,6 +392,21 @@ fn is_go_library_export(
         && go_package.is_some_and(|pkg| !pkg.is_empty() && pkg != "main")
 }
 
+fn implementing_type_ranges(entry: &FileIndexEntry, source: &str) -> Vec<(usize, usize)> {
+    entry
+        .symbols
+        .iter()
+        .filter(|sym| {
+            let header = source
+                .get(sym.byte_start..sym.byte_end)
+                .and_then(|slice| slice.split('{').next())
+                .unwrap_or(&sym.signature);
+            header.contains("implements ")
+        })
+        .map(|sym| (sym.byte_start, sym.byte_end))
+        .collect()
+}
+
 fn attached_header_above(source: &str, line: usize, count: usize) -> String {
     let end = line.saturating_sub(1);
     let start = end.saturating_sub(count);
@@ -399,10 +418,11 @@ fn attached_header_above(source: &str, line: usize, count: usize) -> String {
     let mut kept = Vec::new();
     for raw in window.into_iter().rev() {
         let trimmed = raw.trim();
+        let is_comment =
+            trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*');
         let is_item_boundary = trimmed.is_empty()
-            || trimmed.ends_with(';')
-            || trimmed.ends_with('}')
-            || trimmed.ends_with('{');
+            || (!is_comment
+                && (trimmed.ends_with(';') || trimmed.ends_with('}') || trimmed.ends_with('{')));
         if is_item_boundary {
             break;
         }

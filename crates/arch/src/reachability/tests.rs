@@ -20,6 +20,7 @@ use super::{
     analyze_reachability_with_overlay,
     fixes::{CallerArgSite, build_unused_param_fixes},
     is_symbol_address_taken, score_dead_symbol,
+    symbol_graph::SymbolGraph,
 };
 use crate::graph::{ModuleGraph, StubEdgeCache};
 
@@ -551,5 +552,60 @@ fn main_immediately_after_cfg_test_mod_decl_remains_prod_root() {
         BTreeSet::from([("dead_helper", ReachabilityClass::Unused)]),
         "findings={:?}",
         report.findings
+    );
+}
+
+#[test]
+fn implementing_class_methods_and_cfg_doc_comments_retain_penalties() {
+    let ts_src = indoc! {"
+        interface Runner { run(): void; }
+        class ImplRunner implements Runner {
+          run() {}
+        }
+        class PlainRunner {
+          deadMethod() {}
+        }
+    "};
+    let rust_src = indoc! {r#"
+        pub fn prod_entry() {}
+        #[cfg(feature = "extra")]
+        /// Example: let x = build();
+        fn cfg_gated_helper() {}
+        fn plain_dead() {}
+    "#};
+    let sources = BTreeMap::from([
+        ("src/service.rs".to_owned(), rust_src.to_owned()),
+        ("src/runner.ts".to_owned(), ts_src.to_owned()),
+    ]);
+    let entries = vec![
+        parse_file_entry(Language::Rust, "src/service.rs", rust_src),
+        parse_file_entry(Language::TypeScript, "src/runner.ts", ts_src),
+    ];
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
+    let sym_graph = SymbolGraph::build(&sources, &entries, &graph, None, None);
+    let penalties_by_name: BTreeMap<&str, &[PenaltySignal]> = sym_graph
+        .nodes
+        .iter()
+        .map(|node| (node.symbol.name.as_str(), node.penalties.as_slice()))
+        .collect();
+    assert_eq!(
+        penalties_by_name.get("run").copied(),
+        Some(&[PenaltySignal::TraitMethod][..]),
+        "penalties={penalties_by_name:?}"
+    );
+    assert_eq!(
+        penalties_by_name.get("deadMethod").copied(),
+        Some(&[][..]),
+        "penalties={penalties_by_name:?}"
+    );
+    assert_eq!(
+        penalties_by_name.get("cfg_gated_helper").copied(),
+        Some(&[PenaltySignal::CfgFlag][..]),
+        "penalties={penalties_by_name:?}"
+    );
+    assert_eq!(
+        penalties_by_name.get("plain_dead").copied(),
+        Some(&[][..]),
+        "penalties={penalties_by_name:?}"
     );
 }

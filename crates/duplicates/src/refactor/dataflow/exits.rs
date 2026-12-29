@@ -244,12 +244,32 @@ fn scan_rust_macro_token_tree(node: Node<'_>, source: &[u8], scan: &mut ExitScan
         }
         match child.utf8_text(source) {
             Ok("?") => scan.flags.set(ExitFlags::TRY_OP),
-            Ok("return") => {
-                scan.flags.set(ExitFlags::RETURN_VAL);
-                scan.jumps.insert("return_value".to_owned());
+            Ok("return") => record_macro_return(child, source, scan),
+            Ok(jump @ ("break" | "continue")) => {
+                scan.jumps.insert(jump.to_owned());
             }
             _ => {}
         }
+    }
+}
+
+fn record_macro_return(token: Node<'_>, source: &[u8], scan: &mut ExitScan) {
+    let mut next = token.next_sibling();
+    while let Some(sibling) = next {
+        if !matches!(sibling.kind(), "line_comment" | "block_comment") {
+            break;
+        }
+        next = sibling.next_sibling();
+    }
+    let is_bare = next
+        .and_then(|sibling| sibling.utf8_text(source).ok())
+        .is_none_or(|text| matches!(text, "," | ";" | ")" | "]" | "}"));
+    if is_bare {
+        scan.flags.set(ExitFlags::BARE_RETURN);
+        scan.jumps.insert("return".to_owned());
+    } else {
+        scan.flags.set(ExitFlags::RETURN_VAL);
+        scan.jumps.insert("return_value".to_owned());
     }
 }
 

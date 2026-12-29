@@ -106,6 +106,24 @@ fn footprints_for(lang: Language, path: &str, src: &str) -> Vec<FunctionFootprin
         }
     "#}
 )]
+#[case::db_map_stays_non_db_collection(
+    Language::Rust,
+    "src/cache.rs",
+    indoc! {r#"
+        fn cache_order(db_map: &mut Map, v: i32) {
+            db_map.insert("orders", v);
+        }
+    "#}
+)]
+#[case::sql_buf_stays_non_db_buffer(
+    Language::Rust,
+    "src/query.rs",
+    indoc! {r#"
+        fn append_sql(sql_buf: &mut Buffer) {
+            sql_buf.update("orders");
+        }
+    "#}
+)]
 fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     #[case] lang: Language,
     #[case] path: &str,

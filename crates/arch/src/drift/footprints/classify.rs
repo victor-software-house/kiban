@@ -7,6 +7,8 @@ use crate::drift::config::DriftConfig;
 
 const DB_RECEIVER_TOKENS: &[&str] = &["db", "database", "sql", "sqlite", "postgres", "mysql"];
 
+const AMBIGUOUS_NON_DB_TOKENS: &[&str] = &["writer", "state", "cursor"];
+
 const NON_DB_RECEIVER_TOKENS: &[&str] = &[
     "hasher", "hash", "digest", "sha", "blake", "md5", "crc", "hmac", "mac", "vec", "map", "set",
     "btree", "hashmap", "hashset", "buf", "buffer", "writer", "encoder", "decoder", "cursor",
@@ -153,7 +155,10 @@ fn is_non_db_receiver(receiver: &str) -> bool {
         .iter()
         .any(|word| matches_token_list(word, DB_RECEIVER_TOKENS))
     {
-        return false;
+        return words.iter().any(|word| {
+            matches_token_list(word, NON_DB_RECEIVER_TOKENS)
+                && !matches_token_list(word, AMBIGUOUS_NON_DB_TOKENS)
+        });
     }
     let lower = receiver.to_ascii_lowercase();
     matches_token_list(&lower, NON_DB_RECEIVER_TOKENS)

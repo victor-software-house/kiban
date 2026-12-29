@@ -186,31 +186,74 @@ fn all_exits_safe_for_output(lang: Language, slices: &[&str]) -> bool {
     })
 }
 
+const READ_ONLY_RUST_METHODS: &[&str] = &[
+    "len",
+    "is_empty",
+    "capacity",
+    "iter",
+    "into_iter",
+    "get",
+    "first",
+    "last",
+    "clone",
+    "contains",
+    "contains_key",
+    "as_slice",
+    "as_str",
+    "as_bytes",
+    "as_ref",
+    "to_vec",
+    "to_owned",
+    "to_string",
+    "starts_with",
+    "ends_with",
+    "chars",
+    "bytes",
+    "lines",
+    "split",
+    "trim",
+    "keys",
+    "values",
+    "count",
+    "max",
+    "min",
+    "abs",
+    "copied",
+    "cloned",
+    "eq",
+    "cmp",
+    "hash",
+    "fmt",
+    "deref",
+];
+
 fn is_mutated_after_region(lang: Language, var_name: &str, post_region: &str) -> bool {
     let needle = var_name.as_bytes();
     if needle.is_empty() {
         return false;
     }
-    for raw_line in post_region.lines() {
-        let code = raw_line.split("//").next().unwrap_or(raw_line);
-        let bytes = code.as_bytes();
-        let mut idx = 0usize;
-        while idx < bytes.len() {
-            if bytes.get(idx).is_some_and(|&b| is_ident_char(b)) {
-                let start = idx;
-                while bytes.get(idx).is_some_and(|&b| is_ident_char(b)) {
-                    idx += 1;
-                }
-                if bytes.get(start..idx) == Some(needle)
-                    && (has_preceding_mut_op(lang, bytes, start)
-                        || has_following_assign_op(lang, bytes, idx)
-                        || (lang == Language::Rust && has_rust_in_place_mutation(bytes, idx)))
-                {
-                    return true;
-                }
-            } else {
+    let code = post_region
+        .lines()
+        .map(|raw_line| raw_line.split("//").next().unwrap_or(raw_line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let bytes = code.as_bytes();
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        if bytes.get(idx).is_some_and(|&b| is_ident_char(b)) {
+            let start = idx;
+            while bytes.get(idx).is_some_and(|&b| is_ident_char(b)) {
                 idx += 1;
             }
+            if bytes.get(start..idx) == Some(needle)
+                && (has_preceding_mut_op(lang, bytes, start)
+                    || has_following_assign_op(lang, bytes, idx)
+                    || (lang == Language::Rust && has_rust_in_place_mutation(bytes, idx)))
+            {
+                return true;
+            }
+        } else {
+            idx += 1;
         }
     }
     false
@@ -271,16 +314,24 @@ fn has_rust_in_place_mutation(bytes: &[u8], ident_end: usize) -> bool {
         match ch {
             b'.' => {
                 saw_access = true;
-                pos = skip_ascii_ws(bytes, pos + 1);
+                let member_start = skip_ascii_ws(bytes, pos + 1);
+                pos = member_start;
                 while bytes.get(pos).is_some_and(|&b| is_ident_char(b)) {
                     pos += 1;
                 }
+                let member_name = bytes
+                    .get(member_start..pos)
+                    .and_then(|slice| str::from_utf8(slice).ok())
+                    .unwrap_or("");
                 pos = skip_ascii_ws(bytes, pos);
-                if bytes
+                let is_call = bytes
                     .get(pos..)
-                    .is_some_and(|tail| tail.starts_with(b"(") || tail.starts_with(b"::<"))
-                {
-                    return true;
+                    .is_some_and(|tail| tail.starts_with(b"(") || tail.starts_with(b"::<"));
+                if is_call {
+                    if !READ_ONLY_RUST_METHODS.contains(&member_name) {
+                        return true;
+                    }
+                    break;
                 }
             }
             b'[' => {
