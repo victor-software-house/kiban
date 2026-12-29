@@ -533,4 +533,192 @@ fn macro_named_args_stay_readonly_while_macro_mut_method_and_go_type_switch_guar
         "match arm guard `if v > limit` must preserve outer `limit: i64`: {}",
         arm_outcome.message
     );
+
+    let go_res_a = indoc! {r#"
+        package p
+        func runA(x any) {
+            _ = func() (x *Config) {
+                logName(x.Name)
+                logTag("a")
+                return x
+            }
+        }
+    "#};
+    let go_res_b = indoc! {r#"
+        package p
+        func runB(x any) {
+            _ = func() (x *Config) {
+                logName(x.Name)
+                logTag("b")
+                return x
+            }
+        }
+    "#};
+    let go_res_sites = vec![
+        CloneSite {
+            path: "a.go".to_owned(),
+            lang: Language::Go,
+            source: go_res_a.to_owned(),
+            byte_start: go_res_a.find("logName").expect("start a"),
+            byte_end: go_res_a.find(tsw_tag_a).expect("end a") + tsw_tag_a.len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "b.go".to_owned(),
+            lang: Language::Go,
+            source: go_res_b.to_owned(),
+            byte_start: go_res_b.find("logName").expect("start b"),
+            byte_end: go_res_b.find(tsw_tag_b).expect("end b") + tsw_tag_b.len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let go_res_outcome =
+        plan_extract_refactor("logRes", &go_res_sites, &[], &RefactorConfig::default())
+            .expect("plan go func_literal named result shadow");
+    assert!(
+        !go_res_outcome.applicable,
+        "Go func_literal named result must clear outer `x any`: {}",
+        go_res_outcome.message
+    );
+}
+
+#[test]
+fn wildcard_guard_if_let_nested_headers_and_macro_chains_behave_accurately() {
+    let tag_a = r#"log_tag("a");"#;
+    let tag_b = r#"log_tag("b");"#;
+
+    let wc_a = indoc! {r#"
+        pub fn f_a(n: i64, limit: i64) {
+            match n {
+                _ if n > limit => {
+                    log_num(limit);
+                    log_tag("a");
+                }
+                _ => {}
+            }
+        }
+    "#};
+    let wc_b = indoc! {r#"
+        pub fn f_b(n: i64, limit: i64) {
+            match n {
+                _ if n > limit => {
+                    log_num(limit);
+                    log_tag("b");
+                }
+                _ => {}
+            }
+        }
+    "#};
+    let wc_sites = vec![
+        CloneSite {
+            path: "src/a.rs".to_owned(),
+            lang: Language::Rust,
+            source: wc_a.to_owned(),
+            byte_start: wc_a.find("log_num").expect("start a"),
+            byte_end: wc_a.find(tag_a).expect("end a") + tag_a.len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "src/b.rs".to_owned(),
+            lang: Language::Rust,
+            source: wc_b.to_owned(),
+            byte_start: wc_b.find("log_num").expect("start b"),
+            byte_end: wc_b.find(tag_b).expect("end b") + tag_b.len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let wc_outcome = plan_extract_refactor("log_wc", &wc_sites, &[], &RefactorConfig::default())
+        .expect("plan wildcard guard");
+    assert!(
+        wc_outcome.applicable,
+        "wildcard arm `_ if n > limit` must keep outer `limit: i64`: {}",
+        wc_outcome.message
+    );
+
+    let chain_a = indoc! {r#"
+        pub fn ch_a(mut state: State) {
+            assert!(state.items.drain::<Vec<i64>>().is_some());
+            log_tag("a");
+        }
+    "#};
+    let chain_b = indoc! {r#"
+        pub fn ch_b(mut state: State) {
+            assert!(state.items.drain::<Vec<i64>>().is_some());
+            log_tag("b");
+        }
+    "#};
+    let chain_sites = vec![
+        CloneSite {
+            path: "src/a.rs".to_owned(),
+            lang: Language::Rust,
+            source: chain_a.to_owned(),
+            byte_start: chain_a.find("assert!").expect("start a"),
+            byte_end: chain_a.rfind('}').expect("end a"),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "src/b.rs".to_owned(),
+            lang: Language::Rust,
+            source: chain_b.to_owned(),
+            byte_start: chain_b.find("assert!").expect("start b"),
+            byte_end: chain_b.rfind('}').expect("end b"),
+            post_region_source: String::new(),
+        },
+    ];
+    let chain_outcome =
+        plan_extract_refactor("run_chain", &chain_sites, &[], &RefactorConfig::default())
+            .expect("plan macro field turbofish chain");
+    assert!(
+        !chain_outcome.applicable && chain_outcome.message.contains("mutated"),
+        "chained macro call `state.items.drain::<Vec<i64>>()` must detect mutation: {}",
+        chain_outcome.message
+    );
+
+    let sel_a = indoc! {r#"
+        package p
+        func runA(x any, ch chan *Config) {
+            select {
+            case x := <-ch:
+                logName(x.Name)
+                logTag("a")
+            }
+        }
+    "#};
+    let sel_b = indoc! {r#"
+        package p
+        func runB(x any, ch chan *Config) {
+            select {
+            case x := <-ch:
+                logName(x.Name)
+                logTag("b")
+            }
+        }
+    "#};
+    let go_tag_a = r#"logTag("a")"#;
+    let go_tag_b = r#"logTag("b")"#;
+    let sel_sites = vec![
+        CloneSite {
+            path: "a.go".to_owned(),
+            lang: Language::Go,
+            source: sel_a.to_owned(),
+            byte_start: sel_a.find("logName").expect("start a"),
+            byte_end: sel_a.find(go_tag_a).expect("end a") + go_tag_a.len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "b.go".to_owned(),
+            lang: Language::Go,
+            source: sel_b.to_owned(),
+            byte_start: sel_b.find("logName").expect("start b"),
+            byte_end: sel_b.find(go_tag_b).expect("end b") + go_tag_b.len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let sel_outcome = plan_extract_refactor("logChan", &sel_sites, &[], &RefactorConfig::default())
+        .expect("plan go select receive shadow");
+    assert!(
+        !sel_outcome.applicable,
+        "Go select `case x := <-ch:` must clear outer `x any`: {}",
+        sel_outcome.message
+    );
 }

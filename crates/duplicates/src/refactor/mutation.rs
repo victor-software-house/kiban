@@ -34,6 +34,10 @@ const READ_ONLY_RUST_METHODS: &[&str] = &[
     "as_str",
     "as_bytes",
     "as_ref",
+    "as_secs",
+    "as_millis",
+    "as_nanos",
+    "display",
     "to_vec",
     "to_owned",
     "to_string",
@@ -334,7 +338,9 @@ fn classify_rust_token_tree(tt: Node<'_>, bytes: &[u8], var_name: &str) -> Mutat
             if is_assign {
                 return MutationShape::DirectAssign;
             }
-            if next_text == Some(".") && token_tree_calls_mut_method(&children, idx + 2, bytes) {
+            if matches!(next_text, Some("." | "["))
+                && token_tree_place_calls_mut_method(&children, idx + 1, bytes)
+            {
                 best = best.max(MutationShape::MethodOrIndex);
             }
         }
@@ -342,16 +348,44 @@ fn classify_rust_token_tree(tt: Node<'_>, bytes: &[u8], var_name: &str) -> Mutat
     best
 }
 
-fn token_tree_calls_mut_method(children: &[Node<'_>], method_idx: usize, bytes: &[u8]) -> bool {
-    let is_mut_method = children
-        .get(method_idx)
-        .filter(|node| node.kind() == "identifier")
-        .and_then(|node| node.utf8_text(bytes).ok())
-        .is_some_and(|name| !READ_ONLY_RUST_METHODS.contains(&name.trim()));
-    if !is_mut_method {
-        return false;
+fn token_tree_place_calls_mut_method(
+    children: &[Node<'_>],
+    start_idx: usize,
+    bytes: &[u8],
+) -> bool {
+    let mut cur = start_idx;
+    while let Some(tok) = children.get(cur) {
+        let text = tok.utf8_text(bytes).ok().map(str::trim);
+        if tok.kind() == "token_tree" && text.is_some_and(|t| t.starts_with('[')) {
+            cur += 1;
+            continue;
+        }
+        let Some(member) = (text == Some("."))
+            .then(|| children.get(cur + 1))
+            .flatten()
+            .filter(|n| n.kind() == "identifier")
+        else {
+            return false;
+        };
+        let after = skip_token_tree_turbofish(children, cur + 2, bytes);
+        let is_call = children.get(after).is_some_and(|call_tt| {
+            call_tt.kind() == "token_tree"
+                && call_tt
+                    .utf8_text(bytes)
+                    .is_ok_and(|t| t.trim_start().starts_with('('))
+        });
+        if is_call {
+            return member
+                .utf8_text(bytes)
+                .is_ok_and(|name| !READ_ONLY_RUST_METHODS.contains(&name.trim()));
+        }
+        cur += 2;
     }
-    let mut after = method_idx + 1;
+    false
+}
+
+fn skip_token_tree_turbofish(children: &[Node<'_>], start_idx: usize, bytes: &[u8]) -> usize {
+    let mut after = start_idx;
     if children
         .get(after)
         .is_some_and(|n| n.utf8_text(bytes).is_ok_and(|t| t.trim() == "::"))
@@ -364,8 +398,8 @@ fn token_tree_calls_mut_method(children: &[Node<'_>], method_idx: usize, bytes: 
         while let Some(tok) = children.get(after) {
             match tok.utf8_text(bytes).ok().map(str::trim) {
                 Some("<") => depth += 1,
-                Some(">") => {
-                    depth = depth.saturating_sub(1);
+                Some(close @ (">" | ">>")) => {
+                    depth = depth.saturating_sub(close.len());
                     if depth == 0 {
                         after += 1;
                         break;
@@ -376,12 +410,7 @@ fn token_tree_calls_mut_method(children: &[Node<'_>], method_idx: usize, bytes: 
             after += 1;
         }
     }
-    children.get(after).is_some_and(|call_tt| {
-        call_tt.kind() == "token_tree"
-            && call_tt
-                .utf8_text(bytes)
-                .is_ok_and(|t| t.trim_start().starts_with('('))
-    })
+    after
 }
 
 fn classify_go_node(node: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {

@@ -206,8 +206,28 @@ fn shadow_enclosing_header_bindings(
     before_byte: usize,
     scope: &mut EnclosingScope,
 ) {
-    match (lang, node.kind()) {
-        (Language::Rust, "for_expression") => {
+    match lang {
+        Language::Rust => shadow_rust_header_bindings(node, bytes, before_byte, scope),
+        Language::Go => shadow_go_header_bindings(node, bytes, before_byte, scope),
+        Language::TypeScript
+        | Language::Tsx
+        | Language::Luau
+        | Language::Swift
+        | Language::Nix
+        | Language::Bash
+        | Language::Toml
+        | Language::Yaml => {}
+    }
+}
+
+fn shadow_rust_header_bindings(
+    node: Node<'_>,
+    bytes: &[u8],
+    before_byte: usize,
+    scope: &mut EnclosingScope,
+) {
+    match node.kind() {
+        "for_expression" => {
             if node
                 .child_by_field_name("body")
                 .is_some_and(|body| before_byte >= body.start_byte())
@@ -216,7 +236,7 @@ fn shadow_enclosing_header_bindings(
                 clear_pattern_bindings(pat, bytes, scope);
             }
         }
-        (Language::Rust, "if_expression") => {
+        "if_expression" => {
             if node.child_by_field_name("consequence").is_some_and(|body| {
                 before_byte >= body.start_byte() && before_byte < body.end_byte()
             }) && let Some(cond) = node.child_by_field_name("condition")
@@ -224,7 +244,7 @@ fn shadow_enclosing_header_bindings(
                 clear_let_condition_patterns(cond, bytes, scope);
             }
         }
-        (Language::Rust, "while_expression") => {
+        "while_expression" => {
             if node
                 .child_by_field_name("body")
                 .is_some_and(|body| before_byte >= body.start_byte())
@@ -233,21 +253,21 @@ fn shadow_enclosing_header_bindings(
                 clear_let_condition_patterns(cond, bytes, scope);
             }
         }
-        (Language::Rust, "match_arm") => {
+        "match_arm" => {
             if node
                 .child_by_field_name("value")
                 .is_some_and(|val| before_byte >= val.start_byte())
                 && let Some(pat) = node.child_by_field_name("pattern")
             {
-                let binding_pat = if pat.kind() == "match_pattern" {
-                    pat.named_child(0).unwrap_or(pat)
-                } else {
-                    pat
-                };
+                let binding_pat =
+                    if pat.kind() == "match_pattern" { pat.child(0).unwrap_or(pat) } else { pat };
                 clear_pattern_bindings(binding_pat, bytes, scope);
+                if let Some(cond) = pat.child_by_field_name("condition") {
+                    clear_let_condition_patterns(cond, bytes, scope);
+                }
             }
         }
-        (Language::Rust, "closure_expression") => {
+        "closure_expression" => {
             if node
                 .child_by_field_name("body")
                 .is_some_and(|body| before_byte >= body.start_byte())
@@ -256,7 +276,18 @@ fn shadow_enclosing_header_bindings(
                 clear_pattern_bindings(params, bytes, scope);
             }
         }
-        (Language::Go, "if_statement") => {
+        _ => {}
+    }
+}
+
+fn shadow_go_header_bindings(
+    node: Node<'_>,
+    bytes: &[u8],
+    before_byte: usize,
+    scope: &mut EnclosingScope,
+) {
+    match node.kind() {
+        "if_statement" => {
             if let Some(init) = node.child_by_field_name("initializer")
                 && init.kind() == "short_var_declaration"
                 && before_byte >= init.end_byte()
@@ -265,14 +296,14 @@ fn shadow_enclosing_header_bindings(
                 clear_pattern_bindings(left, bytes, scope);
             }
         }
-        (Language::Go, "for_statement")
+        "for_statement"
             if node
                 .child_by_field_name("body")
                 .is_some_and(|body| before_byte >= body.start_byte()) =>
         {
             clear_go_for_header_bindings(node, bytes, scope);
         }
-        (Language::Go, "type_switch_statement") => {
+        "type_switch_statement" => {
             if let Some(init) = node.child_by_field_name("initializer")
                 && init.kind() == "short_var_declaration"
                 && before_byte >= init.end_byte()
@@ -288,7 +319,7 @@ fn shadow_enclosing_header_bindings(
                 clear_pattern_bindings(alias, bytes, scope);
             }
         }
-        (Language::Go, "communication_case") => {
+        "communication_case" => {
             if let Some(comm) = node.child_by_field_name("communication")
                 && comm.kind() == "receive_statement"
                 && before_byte >= comm.end_byte()
@@ -302,13 +333,20 @@ fn shadow_enclosing_header_bindings(
                 }
             }
         }
-        (Language::Go, "func_literal") => {
+        "func_literal" => {
             if node
                 .child_by_field_name("body")
                 .is_some_and(|body| before_byte >= body.start_byte())
-                && let Some(params) = node.child_by_field_name("parameters")
             {
-                clear_pattern_bindings(params, bytes, scope);
+                if let Some(params) = node.child_by_field_name("parameters") {
+                    clear_pattern_bindings(params, bytes, scope);
+                }
+                if let Some(result) = node
+                    .child_by_field_name("result")
+                    .filter(|res| res.kind() == "parameter_list")
+                {
+                    clear_pattern_bindings(result, bytes, scope);
+                }
             }
         }
         _ => {}
