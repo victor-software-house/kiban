@@ -154,6 +154,12 @@ pub(super) fn build_architecture_overview_response(
     params: &ArchitectureOverviewParams,
 ) -> Result<ArchitectureOverviewResponse, String> {
     let arch_cfg = ArchConfig::from_plan(ctx.plan).map_err(|err| err.to_string())?;
+    ctx.pool.refresh_closed_files_from_disk(
+        ctx.repo_root,
+        ctx.plan,
+        ctx.duplicate_runner,
+        ctx.dynamic_grammars,
+    );
     let entries: Vec<FileIndexEntry> = ctx.pool.index().entries().cloned().collect();
     let md_paths = if arch_cfg.line_anchor.enabled && arch_cfg.line_anchor.severity != Severity::Off
     {

@@ -56,6 +56,8 @@ impl LspSession {
                     repo_root: &self.repo_root,
                     plan: &self.plan,
                     pool: &mut self.pool,
+                    duplicate_runner: self.duplicate_runner.as_ref(),
+                    dynamic_grammars: self.dynamic.registry(),
                 };
                 handle_architecture_overview_request(&mut ctx, req)
             }

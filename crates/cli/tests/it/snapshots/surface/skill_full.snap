@@ -169,6 +169,7 @@ Run `kiban describe <command> --json` or `kiban <command> --help` for exact flag
 | `nested-ignore-file`            | `string`  | no       | Filename scanned for nested per-folder ignore rules (default `.kibanignore`)                              |
 | `nested-ignore-max-depth`       | `integer` | no       | Maximum directory depth below the repo root for nested ignore walking                                     |
 | `no-dynamic-grammars`           | `boolean` | no       | Skip loading dynamic Tree-sitter shared libraries for this run; default: false                            |
+| `no-lsp`                        | `boolean` | no       | Disable attaching to external language servers; default: false                                            |
 | `no-nested-ignore`              | `boolean` | no       | Disable walking nested per-folder ignore files and use root rules only; default: false                    |
 | `no-skip-peers-on-syntax-error` | `boolean` | no       | Run cross-file peer checks even while the active buffer has syntax errors; default: false                 |
 | `no-task-queue`                 | `boolean` | no       | Skip task-link checks even when enabled in config; default: false                                         |

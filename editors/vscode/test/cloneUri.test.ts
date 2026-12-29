@@ -8,10 +8,9 @@ describe('kiban-clone URI codec', () => {
 			siteIndex: 1,
 			fileName: 'crates/cli/src/billing.rs',
 			contextLines: 5,
-			folderUri: 'file:///repo',
+			folderUri: 'file:///Users/dev/My%20Repo',
 		});
 		expect(uri).toStartWith('kiban-clone://clone/1/billing.rs?');
-		expect(uri).toContain('fp=rust%3Adeadbeef1234');
 
 		const parsed = parseCloneUriString(uri);
 		expect(parsed).toEqual({
@@ -19,14 +18,17 @@ describe('kiban-clone URI codec', () => {
 			siteIndex: 1,
 			fileName: 'billing.rs',
 			contextLines: 5,
-			folderUri: 'file:///repo',
+			folderUri: 'file:///Users/dev/My%20Repo',
 		});
 
-		const unescapedColon = uri.replace('rust%3Adeadbeef1234', 'rust:deadbeef1234');
-		expect(parseCloneUriString(unescapedColon)?.fingerprint).toBe('rust:deadbeef1234');
+		// Match how the host encodes the query.
+		const url = new URL(uri);
+		const decodedQuery = decodeURIComponent(url.search.slice(1));
+		const vscodeRoundTripped = `${url.protocol}//${url.host}${url.pathname}?${encodeURIComponent(decodedQuery)}`;
+		expect(parseCloneUriString(vscodeRoundTripped)).toEqual(parsed);
 	});
 
-	it('clamps context lines and rejects invalid schemes or missing folder params', () => {
+	it('clamps context lines and rejects invalid schemes or malformed payloads', () => {
 		const clamped = parseCloneUriString(
 			formatCloneUriString({
 				fingerprint: 'ts:abcd',
@@ -39,7 +41,9 @@ describe('kiban-clone URI codec', () => {
 		expect(clamped?.contextLines).toBe(50);
 
 		expect(parseCloneUriString('file:///repo/foo.ts')).toBeNull();
-		expect(parseCloneUriString('kiban-clone://fp/0/foo.ts')).toBeNull();
+		expect(parseCloneUriString('kiban-clone://clone/0/foo.ts')).toBeNull();
+		expect(parseCloneUriString('kiban-clone://clone/0/foo.ts?not-json')).toBeNull();
+		expect(parseCloneUriString('kiban-clone://clone/0/foo.ts?%7B%22fp%22%3A%22a%22%7D')).toBeNull();
 		expect(parseCloneUriString('not a uri')).toBeNull();
 	});
 });

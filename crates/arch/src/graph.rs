@@ -132,6 +132,13 @@ pub struct StubEdgeCache {
     entries: BTreeMap<String, CachedStubEntry>,
 }
 
+impl StubEdgeCache {
+    /// Drops any cached import entry for `path`.
+    pub fn invalidate(&mut self, path: &str) {
+        self.entries.remove(path);
+    }
+}
+
 /// Raw import extracted from one file before cross-file target resolution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawImport {

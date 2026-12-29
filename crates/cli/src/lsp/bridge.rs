@@ -10,6 +10,13 @@ use kiban_core::{
 use kiban_lsp_client::{CliLspOverride, ExecutionSurface, LspBridge, LspBridgeConfig};
 use kiban_syntax::lang::Language;
 
+/// Whether external language servers may attach during an LSP session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ExternalBridgePolicy {
+    Enabled,
+    Disabled,
+}
+
 /// Long-lived bridge handle reused across `kiban lsp` evaluations.
 #[derive(Default)]
 pub(super) struct SessionLspBridge {
@@ -31,11 +38,11 @@ impl SessionLspBridge {
         repo_root: &Path,
         plan: &Plan,
         trust_level: TrustLevel,
-        disable_external: bool,
+        policy: ExternalBridgePolicy,
         rel_path: &str,
         source: &str,
     ) -> Vec<Diagnostic> {
-        let Some(lang_key) = (!disable_external)
+        let Some(lang_key) = (policy == ExternalBridgePolicy::Enabled)
             .then(|| {
                 Language::from_path(Path::new(rel_path))
                     .map(|lang| lang.as_str().to_owned())

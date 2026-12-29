@@ -44,6 +44,13 @@ pub(super) struct BufferIndexOutcome {
     pub(super) delta: UpsertDelta,
 }
 
+/// Ignore visibility of a candidate Markdown path for [`WorkspacePool`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MarkdownVisibility {
+    Active,
+    Ignored,
+}
+
 /// Live workspace index and per-file clone fragment pool owned by `LspSession`.
 pub(super) struct WorkspacePool {
     index: WorkspaceIndex,
@@ -80,14 +87,19 @@ impl WorkspacePool {
     }
 
     /// Keeps cached Markdown paths fresh on open, save, close, and file events.
-    pub(super) fn sync_markdown_path(&mut self, repo_root: &Path, rel_path: &str, ignored: bool) {
+    pub(super) fn sync_markdown_path(
+        &mut self,
+        repo_root: &Path,
+        rel_path: &str,
+        visibility: MarkdownVisibility,
+    ) {
         let is_md = Path::new(rel_path)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
         if !is_md {
             return;
         }
-        if !ignored && repo_root.join(rel_path).is_file() {
+        if visibility == MarkdownVisibility::Active && repo_root.join(rel_path).is_file() {
             self.markdown_paths.insert(rel_path.to_owned());
         } else {
             self.markdown_paths.remove(rel_path);
@@ -196,11 +208,51 @@ impl WorkspacePool {
         }
     }
 
-    /// Removes a path from the workspace index and clone fragment pool.
+    /// Removes a path from the workspace index, clone pool, and edge cache.
     pub(super) fn remove_file(&mut self, rel_path: &str) {
         self.index.remove_file(rel_path);
         self.fragments.remove(rel_path);
         self.indexed_sources.remove(rel_path);
+        self.edge_cache.invalidate(rel_path);
+    }
+
+    /// Refreshes closed files that changed on disk.
+    pub(super) fn refresh_closed_files_from_disk(
+        &mut self,
+        repo_root: &Path,
+        plan: &Plan,
+        runner: Option<&DuplicateRunner>,
+        dynamic_grammars: &DynamicGrammarRegistry,
+    ) {
+        let closed_entries: Vec<(String, [u8; 32])> = self
+            .index
+            .entries()
+            .filter(|entry| !self.indexed_sources.contains_key(&entry.path))
+            .map(|entry| (entry.path.clone(), entry.content_hash))
+            .collect();
+        for (rel_path, cached_hash) in closed_entries {
+            let Ok(bytes) = fs::read(repo_root.join(&rel_path)) else {
+                self.remove_file(&rel_path);
+                continue;
+            };
+            if blake3::hash(&bytes).as_bytes() == &cached_hash {
+                continue;
+            }
+            let Ok(text) = String::from_utf8(bytes) else {
+                self.remove_file(&rel_path);
+                continue;
+            };
+            self.edge_cache.invalidate(&rel_path);
+            let _ = self.update_buffer(
+                plan,
+                runner,
+                dynamic_grammars,
+                &rel_path,
+                &text,
+                SyntaxErrorPolicy::IncludePeers,
+            );
+            self.indexed_sources.remove(&rel_path);
+        }
     }
 
     /// Restores a closed buffer from its on-disk bytes, or removes it if gone.
@@ -215,8 +267,7 @@ impl WorkspacePool {
         self.indexed_sources.remove(rel_path);
         let full = repo_root.join(rel_path);
         let Ok(text) = fs::read_to_string(&full) else {
-            self.index.remove_file(rel_path);
-            self.fragments.remove(rel_path);
+            self.remove_file(rel_path);
             return;
         };
         let _ = self.update_buffer(

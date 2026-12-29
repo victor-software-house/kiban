@@ -107,6 +107,22 @@ export class CloneDiffController implements vscode.Disposable {
 			vscode.window.onDidChangeActiveTextEditor(() => {
 				this.syncContextAndDecorations();
 			}),
+			vscode.workspace.onDidCloseTextDocument((doc) => {
+				const active = this.activeDiff;
+				if (!active) {
+					return;
+				}
+				const closedKey = doc.uri.toString();
+				const leftKey = active.fullFileMode
+					? vscode.Uri.parse(active.compare.left.uri).toString()
+					: active.leftUri.toString();
+				const rightKey = active.fullFileMode
+					? vscode.Uri.parse(active.compare.right.uri).toString()
+					: active.rightUri.toString();
+				if (closedKey === leftKey || closedKey === rightKey) {
+					this.activeDiff = null;
+				}
+			}),
 		);
 	}
 
@@ -316,9 +332,6 @@ export class CloneDiffController implements vscode.Disposable {
 						ed.document.uri.toString() === activeFullRight)),
 		);
 		void vscode.commands.executeCommand('setContext', 'kiban.inCloneDiff', inCloneDiff);
-		if (!inCloneDiff && this.activeDiff && !this.activeDiff.fullFileMode) {
-			this.activeDiff = null;
-		}
 
 		const active = this.activeDiff;
 		if (!active || active.fullFileMode) {

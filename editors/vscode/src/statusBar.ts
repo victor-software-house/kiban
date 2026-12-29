@@ -117,13 +117,18 @@ export class KibanStatusBar implements vscode.Disposable {
 			? vscode.workspace.getWorkspaceFolder(vscode.Uri.parse(folderUri))
 			: vscode.workspace.workspaceFolders?.[0];
 		const binary = this.clients.binaryInfoFor(folderUri)?.executablePath ?? 'kiban';
-		const terminal = vscode.window.createTerminal({
-			name: 'Kiban Trust',
-			cwd: folder?.uri.fsPath,
-			shellPath: binary,
-			shellArgs: ['trust'],
-		});
-		terminal.show(false);
+		const task = new vscode.Task(
+			{ type: 'shell' },
+			folder ?? vscode.TaskScope.Workspace,
+			'Kiban Trust',
+			'kiban',
+			new vscode.ShellExecution(
+				{ value: binary, quoting: vscode.ShellQuoting.Strong },
+				['trust'],
+				folder ? { cwd: folder.uri.fsPath } : {},
+			),
+		);
+		void vscode.tasks.executeTask(task);
 	}
 
 	public dispose(): void {

@@ -36,10 +36,13 @@ interface FolderClientEntry {
 	folder: vscode.WorkspaceFolder;
 	client: LanguageClient;
 	configWatcher: vscode.FileSystemWatcher;
+	duplicatesGeneration: number;
 	duplicatesCache: Map<DuplicateGroupBy, WorkspaceDuplicatesResponse>;
 	duplicatesInFlight: Map<DuplicateGroupBy, Promise<WorkspaceDuplicatesResponse>>;
+	architectureGeneration: number;
 	architectureCache: ArchitectureOverviewResponse | null;
 	architectureInFlight: Promise<ArchitectureOverviewResponse> | null;
+	trustGeneration: number;
 	trustCache: TrustStatusResponse | null;
 	trustInFlight: Promise<TrustStatusResponse> | null;
 }
@@ -163,10 +166,13 @@ export class WorkspaceClientManager implements vscode.Disposable {
 
 	public invalidateAll(): void {
 		for (const entry of this.entries.values()) {
+			entry.duplicatesGeneration += 1;
 			entry.duplicatesCache.clear();
 			entry.duplicatesInFlight.clear();
+			entry.architectureGeneration += 1;
 			entry.architectureCache = null;
 			entry.architectureInFlight = null;
+			entry.trustGeneration += 1;
 			entry.trustCache = null;
 			entry.trustInFlight = null;
 		}
@@ -208,6 +214,7 @@ export class WorkspaceClientManager implements vscode.Disposable {
 				return pending;
 			}
 		}
+		const generation = entry.duplicatesGeneration;
 		const request = entry.client
 			.sendRequest<unknown>(METHOD_WORKSPACE_DUPLICATES, {
 				groupBy,
@@ -215,18 +222,19 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			})
 			.then((raw) => {
 				const parsed = parseWorkspaceDuplicates(raw);
-				if (isCacheable && entry.duplicatesInFlight.get(groupBy) === request) {
+				if (isCacheable && entry.duplicatesGeneration === generation) {
 					entry.duplicatesCache.set(groupBy, parsed);
 				}
 				return parsed;
 			});
 		if (isCacheable) {
 			entry.duplicatesInFlight.set(groupBy, request);
-			void request.finally(() => {
+			const clearInFlight = (): void => {
 				if (entry.duplicatesInFlight.get(groupBy) === request) {
 					entry.duplicatesInFlight.delete(groupBy);
 				}
-			});
+			};
+			void request.then(clearInFlight, clearInFlight);
 		}
 		return request;
 	}
@@ -273,6 +281,7 @@ export class WorkspaceClientManager implements vscode.Disposable {
 				return entry.architectureInFlight;
 			}
 		}
+		const generation = entry.architectureGeneration;
 		const request = entry.client
 			.sendRequest<unknown>(METHOD_ARCHITECTURE_OVERVIEW, {
 				...(params.dsmDepth !== undefined ? { dsmDepth: params.dsmDepth } : {}),
@@ -281,18 +290,19 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			})
 			.then((raw) => {
 				const parsed = parseArchitectureOverview(raw);
-				if (isDefaultQuery && entry.architectureInFlight === request) {
+				if (isDefaultQuery && entry.architectureGeneration === generation) {
 					entry.architectureCache = parsed;
 				}
 				return parsed;
 			});
 		if (isDefaultQuery) {
 			entry.architectureInFlight = request;
-			void request.finally(() => {
+			const clearInFlight = (): void => {
 				if (entry.architectureInFlight === request) {
 					entry.architectureInFlight = null;
 				}
-			});
+			};
+			void request.then(clearInFlight, clearInFlight);
 		}
 		return request;
 	}
@@ -313,19 +323,21 @@ export class WorkspaceClientManager implements vscode.Disposable {
 				return entry.trustInFlight;
 			}
 		}
+		const generation = entry.trustGeneration;
 		const request = entry.client.sendRequest<unknown>(METHOD_TRUST_STATUS, {}).then((raw) => {
 			const parsed = parseTrustStatus(raw);
-			if (entry.trustInFlight === request) {
+			if (entry.trustGeneration === generation) {
 				entry.trustCache = parsed;
 			}
 			return parsed;
 		});
 		entry.trustInFlight = request;
-		void request.finally(() => {
+		const clearInFlight = (): void => {
 			if (entry.trustInFlight === request) {
 				entry.trustInFlight = null;
 			}
-		});
+		};
+		void request.then(clearInFlight, clearInFlight);
 		return request;
 	}
 
@@ -351,7 +363,7 @@ export class WorkspaceClientManager implements vscode.Disposable {
 						'Cancel',
 					);
 					if (choice === 'Locate binary...') {
-						await this.promptLocateBinary();
+						void this.promptLocateBinary();
 						return false;
 					}
 					return choice === 'Download';
@@ -373,6 +385,13 @@ export class WorkspaceClientManager implements vscode.Disposable {
 
 		if (!this.binaryPrompted) {
 			this.binaryPrompted = true;
+			void this.promptMissingBinary();
+		}
+		return null;
+	}
+
+	private async promptMissingBinary(): Promise<void> {
+		try {
 			const action = await vscode.window.showWarningMessage(
 				'Kiban CLI was not found on PATH, mise, or kiban.path.',
 				'Locate binary...',
@@ -385,8 +404,10 @@ export class WorkspaceClientManager implements vscode.Disposable {
 					.getConfiguration('kiban')
 					.update('enable', false, vscode.ConfigurationTarget.Workspace);
 			}
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			this.outputChannel.appendLine(`[kiban] missing-binary prompt failed: ${msg}`);
 		}
-		return null;
 	}
 
 	private async promptLocateBinary(): Promise<void> {
@@ -446,10 +467,13 @@ export class WorkspaceClientManager implements vscode.Disposable {
 			folder,
 			client,
 			configWatcher,
+			duplicatesGeneration: 0,
 			duplicatesCache: new Map(),
 			duplicatesInFlight: new Map(),
+			architectureGeneration: 0,
 			architectureCache: null,
 			architectureInFlight: null,
+			trustGeneration: 0,
 			trustCache: null,
 			trustInFlight: null,
 		};
@@ -471,14 +495,17 @@ export class WorkspaceClientManager implements vscode.Disposable {
 				const change = parseWorkspaceStateChanged(raw);
 				switch (change.kind) {
 					case 'duplicates':
+						entry.duplicatesGeneration += 1;
 						entry.duplicatesCache.clear();
 						entry.duplicatesInFlight.clear();
 						break;
 					case 'architecture':
+						entry.architectureGeneration += 1;
 						entry.architectureCache = null;
 						entry.architectureInFlight = null;
 						break;
 					case 'trust':
+						entry.trustGeneration += 1;
 						entry.trustCache = null;
 						entry.trustInFlight = null;
 						break;

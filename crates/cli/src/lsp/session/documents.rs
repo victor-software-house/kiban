@@ -23,6 +23,7 @@ use crate::{
             WorkspaceStateTopic,
         },
         trust::{active_callback_ids, is_kiban_config_path, publish_diagnostics},
+        workspace::MarkdownVisibility,
     },
 };
 
@@ -151,8 +152,11 @@ impl LspSession {
                 }
                 DocumentRole::Ignored => {
                     self.pool.remove_file(&closed.rel_path);
-                    self.pool
-                        .sync_markdown_path(&self.repo_root, &closed.rel_path, true);
+                    self.pool.sync_markdown_path(
+                        &self.repo_root,
+                        &closed.rel_path,
+                        MarkdownVisibility::Ignored,
+                    );
                 }
                 DocumentRole::Active => {
                     self.pool.reload_from_disk(
@@ -162,8 +166,11 @@ impl LspSession {
                         self.dynamic.registry(),
                         &closed.rel_path,
                     );
-                    self.pool
-                        .sync_markdown_path(&self.repo_root, &closed.rel_path, false);
+                    self.pool.sync_markdown_path(
+                        &self.repo_root,
+                        &closed.rel_path,
+                        MarkdownVisibility::Active,
+                    );
                 }
             }
         }
@@ -194,9 +201,13 @@ impl LspSession {
                 reload_plan = true;
                 continue;
             }
-            let ignored = self.ignore.is_ignored(&self.repo_root, &rel_path);
+            let visibility = if self.ignore.is_ignored(&self.repo_root, &rel_path) {
+                MarkdownVisibility::Ignored
+            } else {
+                MarkdownVisibility::Active
+            };
             self.pool
-                .sync_markdown_path(&self.repo_root, &rel_path, ignored);
+                .sync_markdown_path(&self.repo_root, &rel_path, visibility);
             if self.ignore.is_nested_ignore_path(&rel_path) {
                 ignore_folders.insert(self.ignore.invalidate_on_disk_change(&rel_path));
             }

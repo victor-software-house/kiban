@@ -238,6 +238,7 @@ cmd lsp display_order=11 args_override_self=#false help="Start the LSP server ov
         arg <MS>
     }
     flag --no-skip-peers-on-syntax-error help="Run cross-file peer checks even while the active buffer has syntax errors"
+    flag --no-lsp help="Disable attaching to external language servers"
     flag --nested-ignore help="Enable walking nested per-folder ignore files (overrides Luau config)" conflicts=--no-nested-ignore
     flag --no-nested-ignore help="Disable walking nested per-folder ignore files and use root rules only" conflicts=--nested-ignore
     flag --nested-ignore-file help="Filename scanned for nested per-folder ignore rules (default `.kibanignore`)" {

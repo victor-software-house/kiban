@@ -16,7 +16,9 @@ use kiban_core::{
     trust::TrustLevel,
 };
 use kiban_duplicates::{CloneCluster, ClusterSite, SiteMetrics};
+use kiban_engine::duplicates::DuplicateRunner;
 use kiban_index::WorkspaceIndex;
+use kiban_syntax::dynamic::DynamicGrammarRegistry;
 use lsp_server::{Request, RequestId, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -43,11 +45,14 @@ pub(super) struct ViewContext<'a> {
     pub(super) duplicates_enabled: bool,
 }
 
-/// Mutable session context for views that update cached graph edges.
+/// Mutable session context for views that refresh closed files and cached
+/// graph edges.
 pub(super) struct ViewContextMut<'a> {
     pub(super) repo_root: &'a Path,
     pub(super) plan: &'a Plan,
     pub(super) pool: &'a mut WorkspacePool,
+    pub(super) duplicate_runner: Option<&'a DuplicateRunner>,
+    pub(super) dynamic_grammars: &'a DynamicGrammarRegistry,
 }
 
 /// Sort mode for `kiban/workspaceDuplicates`.

@@ -17,6 +17,7 @@ export class DsmWebviewController implements vscode.Disposable {
 	private folderUri: string | null = null;
 	private query: DsmQueryState = { dsmDepth: 2, focus: '', cyclesOnly: false };
 	private lastOverview: ArchitectureOverviewResponse | null = null;
+	private refreshSeq = 0;
 	private readonly disposables: vscode.Disposable[] = [];
 
 	public constructor(private readonly clients: WorkspaceClientManager) {
@@ -71,18 +72,30 @@ export class DsmWebviewController implements vscode.Disposable {
 		if (!panel || !folderUri) {
 			return;
 		}
-		const overview = await this.clients.getArchitectureOverview(folderUri, {
-			dsmDepth: this.query.dsmDepth,
-			...(this.query.focus.length > 0 ? { focus: this.query.focus } : {}),
-			cyclesOnly: this.query.cyclesOnly,
-			force: true,
-		});
-		if (!overview || this.panel !== panel) {
+		this.refreshSeq += 1;
+		const seq = this.refreshSeq;
+		const query = this.query;
+		let overview: ArchitectureOverviewResponse | null;
+		try {
+			overview = await this.clients.getArchitectureOverview(folderUri, {
+				dsmDepth: query.dsmDepth,
+				...(query.focus.length > 0 ? { focus: query.focus } : {}),
+				cyclesOnly: query.cyclesOnly,
+				force: true,
+			});
+		} catch (err) {
+			if (seq === this.refreshSeq && this.panel === panel) {
+				const msg = err instanceof Error ? err.message : String(err);
+				void vscode.window.showErrorMessage(`Kiban matrix failed to load: ${msg}`);
+			}
+			return;
+		}
+		if (!overview || this.panel !== panel || seq !== this.refreshSeq) {
 			return;
 		}
 		this.lastOverview = overview;
 		const nonce = randomBytes(16).toString('hex');
-		panel.webview.html = renderDsmWebviewHtml(overview, this.query, nonce);
+		panel.webview.html = renderDsmWebviewHtml(overview, query, nonce);
 	}
 
 	private async handleMessage(raw: unknown): Promise<void> {
@@ -146,14 +159,26 @@ export class DsmWebviewController implements vscode.Disposable {
 			return;
 		}
 		const uri = await vscode.window.showSaveDialog({
-			defaultUri: vscode.Uri.file('kiban-architecture-matrix.html'),
+			...(this.folderUri
+				? {
+						defaultUri: vscode.Uri.joinPath(
+							vscode.Uri.parse(this.folderUri),
+							'kiban-architecture-matrix.html',
+						),
+					}
+				: {}),
 			filters: { HTML: ['html'] },
 		});
 		if (!uri) {
 			return;
 		}
-		await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(html));
-		void vscode.window.showInformationMessage(`Exported Kiban matrix to ${uri.fsPath}`);
+		try {
+			await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(html));
+			void vscode.window.showInformationMessage(`Exported Kiban matrix to ${uri.fsPath}`);
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			void vscode.window.showErrorMessage(`Kiban failed to export matrix: ${msg}`);
+		}
 	}
 
 	public dispose(): void {

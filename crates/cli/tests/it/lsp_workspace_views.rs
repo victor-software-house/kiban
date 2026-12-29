@@ -256,5 +256,33 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
     assert_eq!(trusted_resp["result"]["trusted"].as_bool(), Some(true));
     assert_eq!(trusted_resp["result"]["pendingCallbacks"], json!([]));
 
+    // External disk edits to closed files refresh cached imports on the next
+    // overview.
+    repo.file(
+        "src/core/run.ts",
+        "export function coreRun() { return 42; }\n",
+    )
+    .expect("break cycle externally");
+    let refreshed_arch = client
+        .request(
+            "kiban/architectureOverview",
+            &json!({ "dsmDepth": 2, "cyclesOnly": false }),
+        )
+        .expect("refreshed architectureOverview");
+    assert!(
+        refreshed_arch["result"]["cycles"]
+            .as_array()
+            .expect("refreshed cycles")
+            .is_empty(),
+        "breaking cycle in closed file must clear cycles: {refreshed_arch}"
+    );
+    assert!(
+        refreshed_arch["result"]["layers"]
+            .as_array()
+            .expect("refreshed layers")
+            .is_empty(),
+        "removing upward import in closed file must clear layer violations: {refreshed_arch}"
+    );
+
     client.shutdown().expect("shutdown lsp");
 }
