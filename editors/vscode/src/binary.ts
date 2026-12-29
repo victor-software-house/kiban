@@ -11,6 +11,7 @@ const execFileAsync = promisify(execFile);
 
 export const GITHUB_RELEASES_BASE =
 	'https://github.com/victor-software-house/kiban/releases/download';
+const PACKSLIP_EXPECTED_REPO = 'https://github.com/victor-software-house/kiban';
 
 export type BinarySource = 'setting' | 'mise' | 'path' | 'managed';
 
@@ -121,6 +122,13 @@ export function computeSha256Hex(bytes: Uint8Array): string {
 
 const PackslipStatementSchema = z.object({
 	_type: z.literal('https://in-toto.io/Statement/v1'),
+	predicateType: z.literal('https://packslip.dev/release/v1'),
+	predicate: z.object({
+		source: z.object({
+			repo: z.literal(PACKSLIP_EXPECTED_REPO),
+			tag: z.string().min(1),
+		}),
+	}),
 	subject: z.array(
 		z.object({
 			name: z.string().min(1),
@@ -158,13 +166,26 @@ const PackslipBundleSchema = z
 		}),
 	);
 
-/** Reads the SHA-256 hex digest for `assetName` from `packslip.sigstore.json`. */
-export function findExpectedSha256InPackslip(bundleText: string, assetName: string): string | null {
+/**
+ * Reads the SHA-256 digest for `assetName` from `packslip.sigstore.json`.
+ *
+ * Checks the repo URL and release tag in the in-toto payload over HTTPS.
+ * Use `mise` or `packslip` when you want full Sigstore signature checks.
+ */
+export function findExpectedSha256InPackslip(
+	bundleText: string,
+	assetName: string,
+	expectedTag: string,
+): string | null {
 	const parsed = PackslipBundleSchema.safeParse(bundleText);
 	if (!parsed.success) {
 		return null;
 	}
-	const entry = parsed.data.dsseEnvelope.payload.subject.find((item) => item.name === assetName);
+	const statement = parsed.data.dsseEnvelope.payload;
+	if (statement.predicate.source.tag !== expectedTag) {
+		return null;
+	}
+	const entry = statement.subject.find((item) => item.name === assetName);
 	return entry ? entry.digest.sha256.toLowerCase() : null;
 }
 
@@ -251,9 +272,9 @@ export async function downloadVerifiedBinary(
 		deps.fetchBytes(manifestUrl),
 	]);
 	const bundleText = new TextDecoder().decode(manifestBytes);
-	const expectedHex = findExpectedSha256InPackslip(bundleText, assetName);
+	const expectedHex = findExpectedSha256InPackslip(bundleText, assetName, tag);
 	if (!expectedHex) {
-		throw new Error(`packslip.sigstore.json did not contain an entry for ${assetName}`);
+		throw new Error(`packslip.sigstore.json did not contain a valid ${tag} entry for ${assetName}`);
 	}
 	const actualHex = computeSha256Hex(archiveBytes);
 	if (actualHex !== expectedHex) {

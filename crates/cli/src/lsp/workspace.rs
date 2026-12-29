@@ -246,6 +246,14 @@ impl WorkspacePool {
         self.edge_cache.invalidate(rel_path);
     }
 
+    /// Drops cached disk stamps for skipped paths so grammar updates re-check
+    /// them.
+    pub(super) fn retry_skipped_files(&mut self) {
+        for path in &self.missing_paths {
+            self.disk_stamps.remove(path);
+        }
+    }
+
     /// Refreshes closed files whose disk stamp changed.
     pub(super) fn refresh_closed_files_from_disk(
         &mut self,
@@ -344,14 +352,11 @@ impl WorkspacePool {
             SyntaxErrorPolicy::IncludePeers,
         );
         self.indexed_sources.remove(rel_path);
-        match outcome {
-            Some(_) => {
-                self.missing_paths.remove(rel_path);
-            }
-            None => {
-                self.remove_file(rel_path);
-                self.missing_paths.insert(rel_path.to_owned());
-            }
+        if outcome.is_some() {
+            self.missing_paths.remove(rel_path);
+        } else {
+            self.remove_file(rel_path);
+            self.missing_paths.insert(rel_path.to_owned());
         }
         if let Some(meta) = stamp {
             self.disk_stamps.insert(rel_path.to_owned(), meta);

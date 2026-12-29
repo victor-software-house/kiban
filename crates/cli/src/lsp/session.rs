@@ -344,6 +344,7 @@ impl LspSession {
             self.rules = rules;
         }
         self.dynamic = dynamic;
+        self.pool.retry_skipped_files();
         true
     }
 

@@ -8,9 +8,17 @@ import {
 	resolveKibanBinary,
 } from '@/binary';
 
-function makePackslipBundle(subjects: readonly { name: string; sha256: string }[]): string {
+function makePackslipBundle(
+	subjects: readonly { name: string; sha256: string }[],
+	tag = 'v0.1.0-rc.11',
+	repo = 'https://github.com/victor-software-house/kiban',
+): string {
 	const statement = {
 		_type: 'https://in-toto.io/Statement/v1',
+		predicateType: 'https://packslip.dev/release/v1',
+		predicate: {
+			source: { repo, tag },
+		},
 		subject: subjects.map((item) => ({
 			name: item.name,
 			digest: { sha256: item.sha256 },
@@ -64,20 +72,40 @@ describe('binary discovery and SHA-256 verification', () => {
 			{ name: 'kiban_0.1.0-rc.11_macos_arm64.tar.gz', sha256: digest },
 			{ name: 'kiban_0.1.0-rc.11_linux_x64.tar.gz', sha256: 'b'.repeat(64) },
 		]);
-		expect(findExpectedSha256InPackslip(bundle, 'kiban_0.1.0-rc.11_macos_arm64.tar.gz')).toBe(
-			'a'.repeat(64),
-		);
-		expect(findExpectedSha256InPackslip(bundle, 'kiban_0.1.0-rc.11_linux_x64.tar.gz')).toBe(
-			'b'.repeat(64),
-		);
-		expect(findExpectedSha256InPackslip(bundle, 'missing.tar.gz')).toBeNull();
 		expect(
-			findExpectedSha256InPackslip('not-json', 'kiban_0.1.0-rc.11_macos_arm64.tar.gz'),
+			findExpectedSha256InPackslip(bundle, 'kiban_0.1.0-rc.11_macos_arm64.tar.gz', 'v0.1.0-rc.11'),
+		).toBe('a'.repeat(64));
+		expect(
+			findExpectedSha256InPackslip(bundle, 'kiban_0.1.0-rc.11_linux_x64.tar.gz', 'v0.1.0-rc.11'),
+		).toBe('b'.repeat(64));
+		expect(findExpectedSha256InPackslip(bundle, 'missing.tar.gz', 'v0.1.0-rc.11')).toBeNull();
+		expect(
+			findExpectedSha256InPackslip(bundle, 'kiban_0.1.0-rc.11_macos_arm64.tar.gz', 'v0.1.0-rc.12'),
+		).toBeNull();
+		const wrongRepo = makePackslipBundle(
+			[{ name: 'kiban_0.1.0-rc.11_macos_arm64.tar.gz', sha256: digest }],
+			'v0.1.0-rc.11',
+			'https://github.com/untrusted/kiban',
+		);
+		expect(
+			findExpectedSha256InPackslip(
+				wrongRepo,
+				'kiban_0.1.0-rc.11_macos_arm64.tar.gz',
+				'v0.1.0-rc.11',
+			),
+		).toBeNull();
+		expect(
+			findExpectedSha256InPackslip(
+				'not-json',
+				'kiban_0.1.0-rc.11_macos_arm64.tar.gz',
+				'v0.1.0-rc.11',
+			),
 		).toBeNull();
 		expect(
 			findExpectedSha256InPackslip(
 				JSON.stringify({ dsseEnvelope: { payloadType: 'text/plain', payload: 'e30=' } }),
 				'kiban_0.1.0-rc.11_macos_arm64.tar.gz',
+				'v0.1.0-rc.11',
 			),
 		).toBeNull();
 	});
