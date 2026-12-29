@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; edit with `copier update --data`.
-_commit: v0.0.265
+_commit: v0.0.266
 _src_path: https://github.com/victor-software-house/templates.git
 build_os: linux
 cargo_min_publish_age: 3 days
@@ -21,18 +21,22 @@ deny_bans:
 -   crate: wasmtime
     reason: static C Tree-sitter grammars avoid Cranelift/Wasmtime bloat
 -   crate: mlua
-    reason: only kiban-luau embeds the Luau VM
+    reason: only kiban-luau and kiban-stm embed the sandboxed Luau VM
     wrappers:
     - kiban-luau
+    - kiban-stm
 -   crate: saphyr
     reason: YAML parsing stays isolated in kiban-core
     wrappers:
     - kiban-core
 -   crate: toml
-    reason: TOML parsing stays isolated in kiban-luau and kiban-engine
+    reason: TOML parsing stays isolated in kiban-luau, kiban-engine, kiban-arch, and
+        kiban-lsp-client
     wrappers:
     - kiban-luau
     - kiban-engine
+    - kiban-arch
+    - kiban-lsp-client
 -   crate: tree-sitter
     reason: only kiban-syntax links Tree-sitter directly
     wrappers:
@@ -82,20 +86,34 @@ deny_bans:
     wrappers:
     - kiban-engine
 -   crate: globset
-    reason: glob matching lives in kiban-engine and transitively via ignore and insta
+    reason: glob matching lives in kiban-engine, kiban-arch, and transitively via
+        ignore and insta
     wrappers:
     - kiban-engine
+    - kiban-arch
     - ignore
     - insta
 -   crate: lsp-server
     reason: LSP stdio transport lives in the kiban binary
     wrappers:
     - kiban
+-   crate: unixd-mcp
+    reason: optional MCP daemon and stdio bridge live in the kiban binary
+    wrappers:
+    - kiban
+-   crate: unixd-service
+    reason: optional MCP service activation and install live in the kiban binary
+    wrappers:
+    - kiban
 -   crate: unixd-os
-    reason: private persistence, flock locks, and server hardening stay isolated in
-        kiban-core
+    reason: private persistence, flock locks, poller, and hardening stay isolated
+        in kiban-core and unixd crates
     wrappers:
     - kiban-core
+    - unixd-mcp
+    - unixd-protocol
+    - unixd-secrets
+    - unixd-service
 deny_ignore: []
 deny_licenses:
 -   license: Zlib
