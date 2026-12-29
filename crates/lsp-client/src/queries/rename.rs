@@ -191,36 +191,74 @@ fn decode_range_coords(range: &Value) -> Option<(u32, u32, u32, u32)> {
 /// i64`, `(local var) count: number`, `var sum int64`, or bare `String`).
 #[must_use]
 pub(super) fn extract_type_from_hover(raw: &str) -> String {
-    let mut fenced_lines = Vec::new();
-    let mut in_fence = false;
-    let has_fence = raw.contains("```");
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
-            continue;
-        }
-        if !trimmed.is_empty() && (in_fence || !has_fence) {
-            fenced_lines.push(trimmed);
-        }
-    }
-    let non_comment: Vec<&str> = fenced_lines
-        .iter()
-        .copied()
-        .filter(|line| !line.starts_with("//") && !line.starts_with('#'))
-        .collect();
-    if let Some(decl_ty) = non_comment
+    let block_heads = collect_hover_block_heads(raw);
+    if let Some(decl_ty) = block_heads
         .iter()
         .find_map(|line| extract_declaration_annotation(line))
     {
         return decl_ty;
     }
-    non_comment
-        .first()
-        .or_else(|| fenced_lines.first())
-        .map_or_else(String::new, |line| {
-            line.trim().trim_end_matches(';').trim().to_owned()
-        })
+    match block_heads.as_slice() {
+        [single] if !is_non_value_declaration(single) => {
+            single.trim().trim_end_matches(';').trim().to_owned()
+        }
+        _ => String::new(),
+    }
+}
+
+fn collect_hover_block_heads(raw: &str) -> Vec<&str> {
+    let mut heads = Vec::new();
+    let has_fence = raw.contains("```");
+    let mut in_fence = false;
+    let mut need_head = !has_fence;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            need_head = in_fence;
+            continue;
+        }
+        if need_head
+            && (in_fence || !has_fence)
+            && !trimmed.is_empty()
+            && !trimmed.starts_with("//")
+            && !trimmed.starts_with('#')
+        {
+            heads.push(trimmed);
+            need_head = false;
+        }
+    }
+    heads
+}
+
+fn strip_rust_visibility(text: &str) -> &str {
+    text.strip_prefix("pub(")
+        .and_then(|rest| rest.split_once(')').map(|(_, tail)| tail))
+        .or_else(|| text.strip_prefix("pub "))
+        .unwrap_or(text)
+        .trim_start()
+}
+
+fn is_non_value_declaration(line: &str) -> bool {
+    let trimmed = strip_rust_visibility(line.trim());
+    [
+        "fn ",
+        "async fn ",
+        "unsafe fn ",
+        "const fn ",
+        "struct ",
+        "enum ",
+        "trait ",
+        "impl ",
+        "mod ",
+        "type ",
+        "func ",
+        "function ",
+        "class ",
+        "interface ",
+    ]
+    .iter()
+    .any(|kw| trimmed.starts_with(kw))
 }
 
 fn extract_declaration_annotation(line: &str) -> Option<String> {
@@ -241,12 +279,10 @@ fn extract_declaration_annotation(line: &str) -> Option<String> {
         }
     }
     if let Some((lhs, rhs)) = split_top_level_colon(cleaned) {
-        let lhs_trim = lhs.trim();
+        let lhs_trim = strip_rust_visibility(lhs.trim());
         let looks_like_binding = lhs_trim.starts_with("let ")
             || lhs_trim.starts_with("const ")
-            || lhs_trim.starts_with("pub const ")
             || lhs_trim.starts_with("static ")
-            || lhs_trim.starts_with("pub static ")
             || lhs_trim.starts_with("mut ")
             || lhs_trim.starts_with('(')
             || is_simple_ident(lhs_trim);

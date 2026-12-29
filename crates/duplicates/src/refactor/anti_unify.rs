@@ -34,7 +34,7 @@ use super::{
     render::{
         RenderedBody, leading_line_indent, supports_helper_synthesis, synthesize_body_source,
     },
-    scope::resolve_free_input_annotations,
+    scope::{any_site_in_generic_context, resolve_free_input_annotations},
 };
 
 /// One clone site fed into [`plan_extract_refactor`].
@@ -189,13 +189,17 @@ fn try_plan_extract_refactor(
     sites: &[CloneSite],
     placements: &[PlacementCandidate],
     config: &RefactorConfig,
-    mut oracle: Option<&mut (dyn TypeOracle + '_)>,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<RefactorOutcome, ExtractFailure> {
     let lang = validate_sites_lang(sites)?;
     let whole_fn = detect_whole_fn_sites(lang, sites);
     let effective_sites = whole_fn
         .as_ref()
         .map_or(sites, |wf| wf.narrowed_sites.as_slice());
+    let mut oracle = oracle.filter(|_| {
+        !(matches!(lang, Language::Rust | Language::Go)
+            && any_site_in_generic_context(lang, effective_sites))
+    });
 
     let parsed = extract_and_parse_sites(lang, effective_sites, config)?;
     let output_binding = match &whole_fn {

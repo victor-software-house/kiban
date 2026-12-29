@@ -2,10 +2,7 @@
 
 use kiban_syntax::lang::Language;
 
-use super::{
-    anti_unify::CloneSite,
-    scope::{any_site_in_generic_context, is_concrete_rust_annotation},
-};
+use super::{anti_unify::CloneSite, scope::is_concrete_rust_annotation};
 
 /// Looks up a type when syntax trees lack a concrete type.
 pub trait TypeOracle {
@@ -27,10 +24,7 @@ pub(super) fn query_shared_oracle_annotation(
     byte_offsets: &[usize],
 ) -> Option<String> {
     let oracle = oracle?;
-    if sites.is_empty()
-        || sites.len() != byte_offsets.len()
-        || (lang == Language::Rust && any_site_in_generic_context(lang, sites))
-    {
+    if sites.is_empty() || sites.len() != byte_offsets.len() {
         return None;
     }
     let mut resolved = Vec::with_capacity(sites.len());

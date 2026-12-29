@@ -36,6 +36,35 @@ use super::{decode_prepared_rename, decode_workspace_edits, extract_type_from_ho
     pub const LIMIT: usize = 10
     ```
 "}, "usize")]
+#[case::rust_pub_crate_const(indoc! {"
+    ```rust
+    mycrate::config
+    ```
+
+    ```rust
+    pub(crate) const LIMIT: usize = 10
+    ```
+"}, "usize")]
+#[case::rust_pub_field(indoc! {"
+    ```rust
+    mycrate::Order
+    ```
+
+    ```rust
+    pub total: i64
+    ```
+"}, "i64")]
+#[case::rust_multiline_fn_not_param_type(indoc! {"
+    ```rust
+    mycrate::parser
+    ```
+
+    ```rust
+    pub fn parse(
+        raw: &str,
+    ) -> i64
+    ```
+"}, "")]
 #[case::rust_bare_scoped("std::path::PathBuf", "std::path::PathBuf")]
 #[case::ts_local_var(indoc! {"
     ```typescript

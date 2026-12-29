@@ -1,6 +1,10 @@
 //! Mutation checks for output bindings and `&mut` captures.
 
+mod mask;
+
 use kiban_syntax::lang::Language;
+
+use self::mask::mask_comments_and_strings;
 
 /// How a variable is mutated inside a code slice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +87,7 @@ pub(super) fn classify_var_mutation(lang: Language, var_name: &str, source: &str
     if needle.is_empty() {
         return MutationShape::ReadOnly;
     }
-    let code = strip_line_comments(source);
+    let code = mask_comments_and_strings(lang, source);
     let bytes = code.as_bytes();
     let mut idx = 0usize;
     let mut saw_method_or_index = false;
@@ -99,7 +103,9 @@ pub(super) fn classify_var_mutation(lang: Language, var_name: &str, source: &str
                 if preceded_by_dot {
                     continue;
                 }
-                if has_following_assign_op(lang, bytes, idx) {
+                if has_following_assign_op(lang, bytes, idx)
+                    || is_multi_target_assign_lhs(bytes, start, idx)
+                {
                     return MutationShape::DirectAssign;
                 }
                 if has_preceding_mut_op(lang, bytes, start) {
@@ -131,7 +137,7 @@ pub(super) fn rust_ident_safe_as_mut_ref(var_name: &str, source: &str) -> bool {
     if needle.is_empty() {
         return false;
     }
-    let code = strip_line_comments(source);
+    let code = mask_comments_and_strings(Language::Rust, source);
     let bytes = code.as_bytes();
     let mut idx = 0usize;
     let mut saw_any = false;
@@ -160,16 +166,97 @@ pub(super) fn rust_ident_safe_as_mut_ref(var_name: &str, source: &str) -> bool {
     saw_any
 }
 
-fn strip_line_comments(source: &str) -> String {
-    source
-        .lines()
-        .map(|raw_line| raw_line.split("//").next().unwrap_or(raw_line))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn is_ident_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn is_multi_target_assign_lhs(bytes: &[u8], ident_start: usize, ident_end: usize) -> bool {
+    let mut saw_separator = false;
+    let mut pos = skip_ascii_ws(bytes, ident_end);
+    let mut found_assign = false;
+    while let Some(&b) = bytes.get(pos) {
+        match b {
+            b',' | b']' | b')' | b'}' => {
+                saw_separator = true;
+                pos = skip_ascii_ws(bytes, pos + 1);
+            }
+            b'[' => {
+                let Some(next) = skip_bracket_group(bytes, pos) else {
+                    return false;
+                };
+                pos = skip_ascii_ws(bytes, next);
+            }
+            b'.' | b':' | b'*' => {
+                pos = skip_ascii_ws(bytes, pos + 1);
+            }
+            b'=' => {
+                let prev = pos.checked_sub(1).and_then(|p| bytes.get(p).copied());
+                let next = bytes.get(pos + 1).copied();
+                found_assign = saw_separator
+                    && !matches!(prev, Some(b':' | b'!' | b'<' | b'>' | b'='))
+                    && !matches!(next, Some(b'=' | b'>'));
+                break;
+            }
+            b if is_ident_char(b) => {
+                while bytes.get(pos).is_some_and(|&c| is_ident_char(c)) {
+                    pos += 1;
+                }
+                pos = skip_ascii_ws(bytes, pos);
+            }
+            _ => break,
+        }
+    }
+    found_assign && lhs_prefix_is_pure_targets(bytes, ident_start)
+}
+
+fn lhs_prefix_is_pure_targets(bytes: &[u8], ident_start: usize) -> bool {
+    let prefix = bytes.get(..ident_start).unwrap_or(&[]);
+    let stmt_start = prefix
+        .iter()
+        .rposition(|&b| matches!(b, b';' | b'\n' | b'{'))
+        .map_or(0, |p| p + 1);
+    let slice = prefix.get(stmt_start..).unwrap_or(&[]);
+    let mut pos = 0usize;
+    while let Some(&b) = slice.get(pos) {
+        match b {
+            b' ' | b'\t' | b'\r' | b',' | b'.' | b'[' | b']' | b'*' => pos += 1,
+            b'(' => {
+                let before = trim_ascii_end(slice.get(..pos).unwrap_or(&[]));
+                if before.last().is_some_and(|&c| is_ident_char(c)) {
+                    return false;
+                }
+                pos += 1;
+            }
+            b if is_ident_char(b) => {
+                let word_start = pos;
+                while slice.get(pos).is_some_and(|&c| is_ident_char(c)) {
+                    pos += 1;
+                }
+                let word = slice.get(word_start..pos).unwrap_or(&[]);
+                if matches!(
+                    word,
+                    b"let"
+                        | b"const"
+                        | b"var"
+                        | b"local"
+                        | b"fn"
+                        | b"func"
+                        | b"function"
+                        | b"for"
+                        | b"if"
+                        | b"while"
+                        | b"return"
+                        | b"case"
+                        | b"type"
+                        | b"match"
+                ) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 fn has_preceding_mut_op(lang: Language, bytes: &[u8], ident_start: usize) -> bool {
@@ -208,12 +295,12 @@ fn has_following_assign_op(lang: Language, bytes: &[u8], ident_end: usize) -> bo
         (first, second, third),
         (Some(b'<'), Some(b'<'), Some(b'=')) | (Some(b'>'), Some(b'>'), Some(b'='))
     );
-    let ts_inc_dec = matches!(lang, Language::TypeScript | Language::Tsx)
+    let inc_dec = matches!(lang, Language::TypeScript | Language::Tsx | Language::Go)
         && matches!(
             (first, second),
             (Some(b'+'), Some(b'+')) | (Some(b'-'), Some(b'-'))
         );
-    plain_assign || compound_assign || ts_inc_dec
+    plain_assign || compound_assign || inc_dec
 }
 
 fn has_rust_in_place_mutation(bytes: &[u8], ident_end: usize) -> bool {
