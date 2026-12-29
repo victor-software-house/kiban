@@ -347,7 +347,7 @@ mod impl_enabled {
                 .collect();
             slices.push((virtual_path.as_str(), snippet_frags.as_slice()));
 
-            let changed = BTreeSet::from([virtual_path]);
+            let changed = BTreeSet::from([virtual_path.clone()]);
             self.detect_workspace_slices(
                 repo_root,
                 &slices,
