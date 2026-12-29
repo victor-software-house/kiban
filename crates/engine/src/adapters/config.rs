@@ -1,5 +1,8 @@
 //! Hashed `--config` file rendering under `${XDG_CACHE_HOME}/kiban/cfg/`.
 
+#[cfg(test)]
+mod tests;
+
 use std::{
     fmt::Write as _,
     fs,
@@ -9,7 +12,7 @@ use std::{
 
 use bok::Defaults;
 use kiban_core::{cache::xdg_cache_dir, error::KibanError, plan::Plan};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use super::{AdapterId, has_explicit_override};
@@ -79,13 +82,29 @@ pub(super) fn typos_excludes(plan: &Plan) -> Vec<String> {
         })
 }
 
+fn deserialize_opt_or_none<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    let raw = Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(raw).ok())
+}
+
 #[derive(Debug, Default, Deserialize)]
+#[serde(default)]
 struct ShfmtConfig {
+    #[serde(deserialize_with = "deserialize_opt_or_none")]
     indent: Option<u64>,
+    #[serde(deserialize_with = "deserialize_opt_or_none")]
     binary_next_line: Option<bool>,
+    #[serde(deserialize_with = "deserialize_opt_or_none")]
     case_indent: Option<bool>,
+    #[serde(deserialize_with = "deserialize_opt_or_none")]
     space_redirects: Option<bool>,
+    #[serde(deserialize_with = "deserialize_opt_or_none")]
     simplify: Option<bool>,
+    #[serde(deserialize_with = "deserialize_opt_or_none")]
     language_dialect: Option<String>,
 }
 

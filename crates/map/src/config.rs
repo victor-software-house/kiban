@@ -311,6 +311,7 @@ impl PreflightConfig {
         let blast_radius = top.remove("blast_radius");
         let patch: PreflightConfigPatch =
             decode_json_override("preflight", &JsonValue::Object(top))?;
+        let has_flat_depth = patch.blast_radius_max_depth.is_some();
         let mut cfg = Self::default().with_partial(patch);
         if let Some(br_val) = blast_radius {
             if !br_val.is_object() {
@@ -323,7 +324,16 @@ impl PreflightConfig {
             let br_patch: BlastRadiusPatch =
                 decode_json_override("preflight.blast_radius", &br_val)?;
             if let Some(depth) = br_patch.max_depth {
-                cfg.blast_radius_max_depth = depth;
+                if depth == 0 {
+                    return Err(KibanError::out_of_range(
+                        "preflight.blast_radius.max_depth",
+                        depth,
+                        "must be a positive integer",
+                    ));
+                }
+                if !has_flat_depth {
+                    cfg.blast_radius_max_depth = depth;
+                }
             }
         }
         cfg.validate()?;

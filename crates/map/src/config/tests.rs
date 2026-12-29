@@ -204,6 +204,39 @@ fn collision_and_preflight_configs_parse_valid_overrides() {
         flat_depth.blast_radius_max_depth, 3,
         "flat max_depth applied"
     );
+
+    let flat_wins = PreflightConfig::from_json_override(&json!({
+        "blast_radius": { "max_depth": 6 },
+        "blast_radius_max_depth": 3
+    }))
+    .expect("flat key takes precedence over nested alias");
+    assert_eq!(
+        flat_wins.blast_radius_max_depth, 3,
+        "flat blast_radius_max_depth must win over nested blast_radius.max_depth"
+    );
+
+    let nested_zero_err = PreflightConfig::from_json_override(&json!({
+        "blast_radius": { "max_depth": 0 },
+        "blast_radius_max_depth": 3
+    }))
+    .expect_err("zero nested max_depth must fail even when flat key is set");
+    let KibanError::OutOfRange {
+        name,
+        actual,
+        constraint,
+    } = nested_zero_err
+    else {
+        panic!("expected OutOfRange, got {nested_zero_err:?}");
+    };
+    assert_eq!(
+        name, "preflight.blast_radius.max_depth",
+        "nested field name"
+    );
+    assert_eq!(actual, "0", "nested field actual");
+    assert_eq!(
+        constraint, "must be a positive integer",
+        "nested field constraint"
+    );
 }
 
 #[test]
