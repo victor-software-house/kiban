@@ -135,11 +135,17 @@ pub(super) fn is_value_ident_at(stream: &[TokenLeaf], pos: usize) -> bool {
         .checked_sub(1)
         .and_then(|i| stream.get(i))
         .map(|t| t.text.as_str());
+    let prev2 = pos
+        .checked_sub(2)
+        .and_then(|i| stream.get(i))
+        .map(|t| t.text.as_str());
     let next = stream.get(pos + 1).map(|t| t.text.as_str());
-    !matches!(
+    let mut_borrow = prev == Some("mut") && prev2 == Some("&");
+    let blocked_prev = matches!(
         prev,
         Some("." | "::" | "let" | "mut" | "const" | "var" | "local" | "fn")
-    ) && !matches!(next, Some("(" | "!" | "::" | ":"))
+    ) && !mut_borrow;
+    !blocked_prev && !matches!(next, Some("(" | "!" | "::" | ":"))
 }
 
 pub(super) fn infer_divergence_annotation(

@@ -6,7 +6,9 @@ use kiban_syntax::{Node, Parser, lang::Language};
 
 use super::{
     anti_unify::{CloneSite, TokenLeaf},
-    mutation::{MutationShape, classify_var_mutation, rust_ident_safe_as_mut_ref},
+    mutation::{
+        MutationShape, classify_var_mutation, has_mutable_specifier, rust_ident_safe_as_mut_ref,
+    },
     oracle::{TypeOracle, query_shared_oracle_annotation},
 };
 
@@ -87,7 +89,7 @@ pub(super) fn resolve_free_input_annotations(
             free_inputs
                 .iter()
                 .map(|name| match classify_var_mutation(lang, name, canonical_slice) {
-                    MutationShape::DirectAssign => Err(format!(
+                    MutationShape::DirectAssign | MutationShape::MutRefBorrow => Err(format!(
                         "free input {name:?} is mutated in the region and cannot be captured by value"
                     )),
                     MutationShape::ReadOnly | MutationShape::MethodOrIndex => {
@@ -176,7 +178,9 @@ fn promote_mut_capture_if_needed(
                 ))
             }
         }
-        MutationShape::MethodOrIndex | MutationShape::DirectAssign => Err(format!(
+        MutationShape::MethodOrIndex
+        | MutationShape::MutRefBorrow
+        | MutationShape::DirectAssign => Err(format!(
             "free input {name:?} is mutated in the region and cannot be captured by value"
         )),
     }
@@ -572,14 +576,13 @@ fn collect_go_var_declaration(
     }
 }
 
-fn has_mutable_specifier(node: Node<'_>) -> bool {
-    let mut cursor = node.walk();
-    node.named_children(&mut cursor)
-        .any(|child| child.kind() == "mutable_specifier")
-}
-
 fn has_generic_context(fn_node: Node<'_>) -> bool {
-    if fn_node.child_by_field_name("type_parameters").is_some() {
+    let fn_is_generic = fn_node.child_by_field_name("type_parameters").is_some()
+        || (fn_node.kind() == "method_declaration"
+            && fn_node
+                .child_by_field_name("receiver")
+                .is_some_and(receiver_has_generic_param));
+    if fn_is_generic {
         return true;
     }
     let mut cursor = fn_node.parent();
@@ -592,6 +595,23 @@ fn has_generic_context(fn_node: Node<'_>) -> bool {
         cursor = node.parent();
     }
     false
+}
+
+fn receiver_has_generic_param(root: Node<'_>) -> bool {
+    let mut cursor = root.walk();
+    loop {
+        if cursor.node().kind() == "generic_type" {
+            return true;
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() || cursor.node().id() == root.id() {
+                return false;
+            }
+        }
+    }
 }
 
 pub(super) fn collect_ast_declared_locals(
@@ -624,8 +644,17 @@ pub(super) fn collect_ast_declared_locals(
                         collect_pattern_idents(name, source, &mut out);
                     }
                 }
-                "short_var_declaration" | "range_clause" | "for_in_statement" => {
+                "short_var_declaration" | "for_in_statement" => {
                     if let Some(left) = node.child_by_field_name("left") {
+                        collect_pattern_idents(left, source, &mut out);
+                    }
+                }
+                "range_clause" => {
+                    let mut walk = node.walk();
+                    let is_short_decl = node.children(&mut walk).any(|child| {
+                        !child.is_named() && child.utf8_text(source).ok() == Some(":=")
+                    });
+                    if is_short_decl && let Some(left) = node.child_by_field_name("left") {
                         collect_pattern_idents(left, source, &mut out);
                     }
                 }
@@ -751,7 +780,7 @@ fn collect_pattern_idents(node: Node<'_>, source: &[u8], out: &mut BTreeSet<Stri
     loop {
         let cur = cursor.node();
         if cur.child_count() == 0
-            && cur.kind() == "identifier"
+            && matches!(cur.kind(), "identifier" | "shorthand_field_identifier")
             && let Ok(text) = cur.utf8_text(source)
             && !text.is_empty()
             && text != "_"

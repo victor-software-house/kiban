@@ -1,19 +1,20 @@
-//! Mutation checks for output bindings and `&mut` captures.
+//! Syntax-tree mutation checks for output bindings and `&mut` captures.
 
-mod mask;
+use kiban_syntax::{Node, Parser, Tree, lang::Language};
 
-use kiban_syntax::lang::Language;
-
-use self::mask::mask_comments_and_strings;
+use super::render::wrap_for_parse;
 
 /// How a variable is mutated inside a code slice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum MutationShape {
     /// Only read (no assignments or mutating calls).
     ReadOnly,
-    /// Mutated through method calls, index writes, or `&mut` borrows.
+    /// Mutated through method calls, index writes, or field writes.
     MethodOrIndex,
-    /// Directly reassigned (`x = ...` or `x += ...`).
+    /// Passed as an explicit `&mut var` borrow in Rust.
+    MutRefBorrow,
+    /// Directly reassigned (`x = ...`, `x += ...`, `x++`, or destructuring
+    /// target).
     DirectAssign,
 }
 
@@ -81,312 +82,353 @@ pub(super) fn is_mutated_in_code(lang: Language, var_name: &str, source: &str) -
     )
 }
 
-/// Checks how `var_name` changes inside `source`.
+/// Checks how `var_name` changes inside `source` using the Tree-sitter AST.
 pub(super) fn classify_var_mutation(lang: Language, var_name: &str, source: &str) -> MutationShape {
-    let needle = var_name.as_bytes();
-    if needle.is_empty() {
+    let Some((tree, bytes, range_start, range_end)) = parse_slice_for_ident(lang, var_name, source)
+    else {
         return MutationShape::ReadOnly;
-    }
-    let code = mask_comments_and_strings(lang, source);
-    let bytes = code.as_bytes();
-    let mut idx = 0usize;
-    let mut saw_method_or_index = false;
-    while idx < bytes.len() {
-        if bytes.get(idx).is_some_and(|&b| is_ident_char(b)) {
-            let start = idx;
-            while bytes.get(idx).is_some_and(|&b| is_ident_char(b)) {
-                idx += 1;
-            }
-            if bytes.get(start..idx) == Some(needle) {
-                let preceded_by_dot =
-                    trim_ascii_end(bytes.get(..start).unwrap_or(&[])).ends_with(b".");
-                if preceded_by_dot {
-                    continue;
-                }
-                if has_following_assign_op(lang, bytes, idx)
-                    || is_multi_target_assign_lhs(bytes, start, idx)
-                {
-                    return MutationShape::DirectAssign;
-                }
-                if has_preceding_mut_op(lang, bytes, start) {
-                    if lang == Language::Rust {
-                        saw_method_or_index = true;
-                    } else {
-                        return MutationShape::DirectAssign;
-                    }
-                }
-                if lang == Language::Rust && has_rust_in_place_mutation(bytes, idx) {
-                    saw_method_or_index = true;
+    };
+    let mut best = MutationShape::ReadOnly;
+    let mut cursor = tree.root_node().walk();
+    loop {
+        let node = cursor.node();
+        if node.start_byte() >= range_start && node.end_byte() <= range_end {
+            let found = classify_node_mutation(lang, node, bytes.as_slice(), var_name);
+            if found > best {
+                best = found;
+                if best == MutationShape::DirectAssign {
+                    return best;
                 }
             }
-        } else {
-            idx += 1;
         }
-    }
-    if saw_method_or_index {
-        MutationShape::MethodOrIndex
-    } else {
-        MutationShape::ReadOnly
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return best;
+            }
+        }
     }
 }
 
-/// Returns `true` when every use of `var_name` in `source` is a `.` or `[`
-/// receiver so `&mut T` keeps valid Rust syntax.
+/// Returns `true` when every variable reference to `var_name` in Rust `source`
+/// is a `.` or `[` receiver so `&mut T` keeps valid Rust syntax.
 pub(super) fn rust_ident_safe_as_mut_ref(var_name: &str, source: &str) -> bool {
-    let needle = var_name.as_bytes();
-    if needle.is_empty() {
+    let Some((tree, bytes, range_start, range_end)) =
+        parse_slice_for_ident(Language::Rust, var_name, source)
+    else {
         return false;
-    }
-    let code = mask_comments_and_strings(Language::Rust, source);
-    let bytes = code.as_bytes();
-    let mut idx = 0usize;
+    };
     let mut saw_any = false;
-    while idx < bytes.len() {
-        if bytes.get(idx).is_some_and(|&b| is_ident_char(b)) {
-            let start = idx;
-            while bytes.get(idx).is_some_and(|&b| is_ident_char(b)) {
-                idx += 1;
+    let mut cursor = tree.root_node().walk();
+    loop {
+        let node = cursor.node();
+        if node.start_byte() >= range_start
+            && node.end_byte() <= range_end
+            && ident_matches(node, &bytes, var_name)
+            && is_rust_value_ident(node)
+        {
+            saw_any = true;
+            if !is_rust_dot_or_index_receiver(node) {
+                return false;
             }
-            if bytes.get(start..idx) == Some(needle) {
-                let before = trim_ascii_end(bytes.get(..start).unwrap_or(&[]));
-                if before.ends_with(b".") || before.ends_with(b"::") {
-                    continue;
-                }
-                saw_any = true;
-                let after = trim_ascii_start(bytes.get(idx..).unwrap_or(&[]));
-                let is_receiver = matches!(after.first().copied(), Some(b'.' | b'['));
-                if !is_receiver {
-                    return false;
-                }
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return saw_any;
             }
-        } else {
-            idx += 1;
         }
     }
-    saw_any
 }
 
-fn is_ident_char(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
-}
-
-fn is_multi_target_assign_lhs(bytes: &[u8], ident_start: usize, ident_end: usize) -> bool {
-    let mut saw_separator = false;
-    let mut pos = skip_ascii_ws(bytes, ident_end);
-    let mut found_assign = false;
-    while let Some(&b) = bytes.get(pos) {
-        match b {
-            b',' | b']' | b')' | b'}' => {
-                saw_separator = true;
-                pos = skip_ascii_ws(bytes, pos + 1);
-            }
-            b'[' => {
-                let Some(next) = skip_bracket_group(bytes, pos) else {
-                    return false;
-                };
-                pos = skip_ascii_ws(bytes, next);
-            }
-            b'.' | b':' | b'*' => {
-                pos = skip_ascii_ws(bytes, pos + 1);
-            }
-            b'=' => {
-                let prev = pos.checked_sub(1).and_then(|p| bytes.get(p).copied());
-                let next = bytes.get(pos + 1).copied();
-                found_assign = saw_separator
-                    && !matches!(prev, Some(b':' | b'!' | b'<' | b'>' | b'='))
-                    && !matches!(next, Some(b'=' | b'>'));
-                break;
-            }
-            b if is_ident_char(b) => {
-                while bytes.get(pos).is_some_and(|&c| is_ident_char(c)) {
-                    pos += 1;
-                }
-                pos = skip_ascii_ws(bytes, pos);
-            }
-            _ => break,
-        }
+fn parse_slice_for_ident(
+    lang: Language,
+    var_name: &str,
+    source: &str,
+) -> Option<(Tree, Vec<u8>, usize, usize)> {
+    if var_name.is_empty() || source.trim().is_empty() {
+        return None;
     }
-    found_assign && lhs_prefix_is_pure_targets(bytes, ident_start)
+    let grammar = lang.try_grammar()?;
+    let mut parser = Parser::new();
+    parser.set_language(&grammar).ok()?;
+    let wrapped = wrap_for_parse(lang, source);
+    let tree = parser.parse(&wrapped.code, None)?;
+    Some((tree, wrapped.code.into_bytes(), wrapped.start, wrapped.end))
 }
 
-fn lhs_prefix_is_pure_targets(bytes: &[u8], ident_start: usize) -> bool {
-    let prefix = bytes.get(..ident_start).unwrap_or(&[]);
-    let stmt_start = prefix
-        .iter()
-        .rposition(|&b| matches!(b, b';' | b'\n' | b'{'))
-        .map_or(0, |p| p + 1);
-    let slice = prefix.get(stmt_start..).unwrap_or(&[]);
-    let mut pos = 0usize;
-    while let Some(&b) = slice.get(pos) {
-        match b {
-            b' ' | b'\t' | b'\r' | b',' | b'.' | b'[' | b']' | b'*' => pos += 1,
-            b'(' => {
-                let before = trim_ascii_end(slice.get(..pos).unwrap_or(&[]));
-                if before.last().is_some_and(|&c| is_ident_char(c)) {
-                    return false;
-                }
-                pos += 1;
-            }
-            b if is_ident_char(b) => {
-                let word_start = pos;
-                while slice.get(pos).is_some_and(|&c| is_ident_char(c)) {
-                    pos += 1;
-                }
-                let word = slice.get(word_start..pos).unwrap_or(&[]);
-                if matches!(
-                    word,
-                    b"let"
-                        | b"const"
-                        | b"var"
-                        | b"local"
-                        | b"fn"
-                        | b"func"
-                        | b"function"
-                        | b"for"
-                        | b"if"
-                        | b"while"
-                        | b"return"
-                        | b"case"
-                        | b"type"
-                        | b"match"
-                ) {
-                    return false;
-                }
-            }
-            _ => return false,
-        }
-    }
-    true
-}
-
-fn has_preceding_mut_op(lang: Language, bytes: &[u8], ident_start: usize) -> bool {
-    let before = bytes.get(..ident_start).unwrap_or(&[]);
-    let trimmed = trim_ascii_end(before);
+fn classify_node_mutation(
+    lang: Language,
+    node: Node<'_>,
+    bytes: &[u8],
+    var_name: &str,
+) -> MutationShape {
     match lang {
-        Language::Rust => trimmed.strip_suffix(b"mut").is_some_and(|rest| {
-            rest.last().is_none_or(|&b| !is_ident_char(b)) && trim_ascii_end(rest).ends_with(b"&")
-        }),
-        Language::TypeScript | Language::Tsx => {
-            trimmed.ends_with(b"++") || trimmed.ends_with(b"--")
+        Language::Rust => classify_rust_node(node, bytes, var_name),
+        Language::Go => classify_go_node(node, bytes, var_name),
+        Language::TypeScript | Language::Tsx => classify_ts_node(node, bytes, var_name),
+        Language::Luau => classify_luau_node(node, bytes, var_name),
+        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
+            MutationShape::ReadOnly
         }
-        Language::Go
-        | Language::Luau
-        | Language::Swift
-        | Language::Nix
-        | Language::Bash
-        | Language::Toml
-        | Language::Yaml => false,
     }
 }
 
-fn has_following_assign_op(lang: Language, bytes: &[u8], ident_end: usize) -> bool {
-    let after = trim_ascii_start(bytes.get(ident_end..).unwrap_or(&[]));
-    let first = after.first().copied();
-    let second = after.get(1).copied();
-    let third = after.get(2).copied();
-    let plain_assign = first == Some(b'=') && !matches!(second, Some(b'=' | b'>'));
-    let compound_assign = matches!(
-        (first, second),
-        (
-            Some(b'+' | b'-' | b'*' | b'/' | b'%' | b'&' | b'|' | b'^'),
-            Some(b'=')
-        )
-    ) || matches!(
-        (first, second, third),
-        (Some(b'<'), Some(b'<'), Some(b'=')) | (Some(b'>'), Some(b'>'), Some(b'='))
-    );
-    let inc_dec = matches!(lang, Language::TypeScript | Language::Tsx | Language::Go)
-        && matches!(
-            (first, second),
-            (Some(b'+'), Some(b'+')) | (Some(b'-'), Some(b'-'))
-        );
-    plain_assign || compound_assign || inc_dec
-}
-
-fn has_rust_in_place_mutation(bytes: &[u8], ident_end: usize) -> bool {
-    let mut pos = skip_ascii_ws(bytes, ident_end);
-    let mut saw_access = false;
-    while let Some(&ch) = bytes.get(pos) {
-        match ch {
-            b'.' => {
-                saw_access = true;
-                let member_start = skip_ascii_ws(bytes, pos + 1);
-                pos = member_start;
-                while bytes.get(pos).is_some_and(|&b| is_ident_char(b)) {
-                    pos += 1;
-                }
-                let member_name = bytes
-                    .get(member_start..pos)
-                    .and_then(|slice| str::from_utf8(slice).ok())
-                    .unwrap_or("");
-                pos = skip_ascii_ws(bytes, pos);
-                let is_call = bytes
-                    .get(pos..)
-                    .is_some_and(|tail| tail.starts_with(b"(") || tail.starts_with(b"::<"));
-                if is_call {
-                    if !READ_ONLY_RUST_METHODS.contains(&member_name) {
-                        return true;
-                    }
-                    break;
-                }
+fn classify_rust_node(node: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
+    match node.kind() {
+        "assignment_expression" | "compound_assignment_expr" => {
+            let Some(left) = node.child_by_field_name("left") else {
+                return MutationShape::ReadOnly;
+            };
+            if rust_lhs_rebinds_ident(left, bytes, var_name) {
+                MutationShape::DirectAssign
+            } else if rust_place_root_ident(left, bytes) == Some(var_name) {
+                MutationShape::MethodOrIndex
+            } else {
+                MutationShape::ReadOnly
             }
-            b'[' => {
-                saw_access = true;
-                let Some(next) = skip_bracket_group(bytes, pos) else {
-                    return true;
-                };
-                pos = skip_ascii_ws(bytes, next);
+        }
+        "reference_expression" if has_mutable_specifier(node) => {
+            let Some(val) = node.child_by_field_name("value") else {
+                return MutationShape::ReadOnly;
+            };
+            if ident_matches(val, bytes, var_name) {
+                MutationShape::MutRefBorrow
+            } else if rust_place_root_ident(val, bytes) == Some(var_name) {
+                MutationShape::MethodOrIndex
+            } else {
+                MutationShape::ReadOnly
             }
-            _ => break,
         }
-    }
-    saw_access && has_following_assign_op(Language::Rust, bytes, pos)
-}
-
-fn skip_ascii_ws(bytes: &[u8], mut pos: usize) -> usize {
-    while bytes.get(pos).is_some_and(u8::is_ascii_whitespace) {
-        pos += 1;
-    }
-    pos
-}
-
-fn skip_bracket_group(bytes: &[u8], open_pos: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut pos = open_pos;
-    while let Some(&b) = bytes.get(pos) {
-        match b {
-            b'[' => depth += 1,
-            b']' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(pos + 1);
-                }
+        "call_expression" => {
+            let Some(raw_fn) = node.child_by_field_name("function") else {
+                return MutationShape::ReadOnly;
+            };
+            let target = if raw_fn.kind() == "generic_function" {
+                raw_fn.child_by_field_name("function").unwrap_or(raw_fn)
+            } else {
+                raw_fn
+            };
+            if target.kind() == "field_expression"
+                && let Some(method) = target
+                    .child_by_field_name("field")
+                    .and_then(|f| f.utf8_text(bytes).ok())
+                && !READ_ONLY_RUST_METHODS.contains(&method.trim())
+                && let Some(recv) = target.child_by_field_name("value")
+                && (ident_matches(recv, bytes, var_name)
+                    || rust_place_root_ident(recv, bytes) == Some(var_name))
+            {
+                MutationShape::MethodOrIndex
+            } else {
+                MutationShape::ReadOnly
             }
-            _ => {}
         }
-        pos += 1;
+        _ => MutationShape::ReadOnly,
     }
-    None
 }
 
-fn trim_ascii_start(mut slice: &[u8]) -> &[u8] {
-    while let Some((&first, rest)) = slice.split_first() {
-        if first.is_ascii_whitespace() {
-            slice = rest;
-        } else {
-            break;
+fn classify_go_node(node: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
+    match node.kind() {
+        "assignment_statement"
+            if node
+                .child_by_field_name("left")
+                .is_some_and(|left| go_expr_list_assigns_ident(left, bytes, var_name)) =>
+        {
+            MutationShape::DirectAssign
         }
+        "range_clause"
+            if go_range_uses_plain_assign(node, bytes)
+                && node
+                    .child_by_field_name("left")
+                    .is_some_and(|left| go_expr_list_assigns_ident(left, bytes, var_name)) =>
+        {
+            MutationShape::DirectAssign
+        }
+        "inc_statement" | "dec_statement"
+            if node
+                .named_child(0)
+                .is_some_and(|op| ident_matches(op, bytes, var_name)) =>
+        {
+            MutationShape::DirectAssign
+        }
+        _ => MutationShape::ReadOnly,
     }
-    slice
 }
 
-fn trim_ascii_end(mut slice: &[u8]) -> &[u8] {
-    while let Some((&last, rest)) = slice.split_last() {
-        if last.is_ascii_whitespace() {
-            slice = rest;
-        } else {
-            break;
+fn classify_ts_node(node: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
+    match node.kind() {
+        "assignment_expression" | "augmented_assignment_expression"
+            if node
+                .child_by_field_name("left")
+                .is_some_and(|left| ts_lhs_assigns_ident(left, bytes, var_name)) =>
+        {
+            MutationShape::DirectAssign
+        }
+        "update_expression"
+            if node
+                .child_by_field_name("argument")
+                .is_some_and(|arg| ident_matches(arg, bytes, var_name)) =>
+        {
+            MutationShape::DirectAssign
+        }
+        _ => MutationShape::ReadOnly,
+    }
+}
+
+fn classify_luau_node(node: Node<'_>, bytes: &[u8], var_name: &str) -> MutationShape {
+    let is_assign = match node.kind() {
+        "update_statement" => true,
+        "assignment_statement" => node
+            .parent()
+            .is_none_or(|parent| parent.kind() != "variable_declaration"),
+        _ => false,
+    };
+    let hits = is_assign && {
+        let mut walk = node.walk();
+        node.named_children(&mut walk)
+            .find(|child| child.kind() == "variable_list")
+            .is_some_and(|var_list| {
+                let mut nc = var_list.walk();
+                var_list
+                    .children_by_field_name("name", &mut nc)
+                    .any(|target| ident_matches(target, bytes, var_name))
+            })
+    };
+    if hits { MutationShape::DirectAssign } else { MutationShape::ReadOnly }
+}
+
+fn rust_lhs_rebinds_ident(node: Node<'_>, bytes: &[u8], var_name: &str) -> bool {
+    match node.kind() {
+        "identifier" | "shorthand_field_identifier" => node
+            .utf8_text(bytes)
+            .ok()
+            .is_some_and(|text| text.trim() == var_name),
+        "parenthesized_expression" | "tuple_expression" | "slice_pattern" | "tuple_pattern" => {
+            let mut walk = node.walk();
+            node.named_children(&mut walk)
+                .any(|child| rust_lhs_rebinds_ident(child, bytes, var_name))
+        }
+        "struct_pattern" => {
+            let mut walk = node.walk();
+            node.named_children(&mut walk).any(|child| {
+                child.kind() == "field_pattern"
+                    && child
+                        .child_by_field_name("pattern")
+                        .or_else(|| child.child_by_field_name("name"))
+                        .is_some_and(|pat| rust_lhs_rebinds_ident(pat, bytes, var_name))
+            })
+        }
+        _ => false,
+    }
+}
+
+fn rust_place_root_ident<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
+    let mut cur = node;
+    let mut unwrapped = false;
+    loop {
+        match cur.kind() {
+            "field_expression" => {
+                unwrapped = true;
+                cur = cur.child_by_field_name("value")?;
+            }
+            "index_expression" => {
+                unwrapped = true;
+                cur = cur.named_child(0)?;
+            }
+            "unary_expression" | "parenthesized_expression" => {
+                unwrapped = true;
+                cur = cur
+                    .child_by_field_name("value")
+                    .or_else(|| cur.named_child(0))?;
+            }
+            "identifier" if unwrapped => return cur.utf8_text(bytes).ok().map(str::trim),
+            _ => return None,
         }
     }
-    slice
+}
+
+pub(super) fn has_mutable_specifier(node: Node<'_>) -> bool {
+    let mut walk = node.walk();
+    node.named_children(&mut walk)
+        .any(|child| child.kind() == "mutable_specifier")
+}
+
+fn go_expr_list_assigns_ident(left: Node<'_>, bytes: &[u8], var_name: &str) -> bool {
+    if ident_matches(left, bytes, var_name) {
+        return true;
+    }
+    let mut walk = left.walk();
+    left.named_children(&mut walk)
+        .any(|child| ident_matches(child, bytes, var_name))
+}
+
+fn go_range_uses_plain_assign(range_node: Node<'_>, bytes: &[u8]) -> bool {
+    let mut walk = range_node.walk();
+    range_node
+        .children(&mut walk)
+        .any(|child| !child.is_named() && child.utf8_text(bytes).ok() == Some("="))
+}
+
+fn ts_lhs_assigns_ident(node: Node<'_>, bytes: &[u8], var_name: &str) -> bool {
+    match node.kind() {
+        "identifier" | "shorthand_property_identifier_pattern" => node
+            .utf8_text(bytes)
+            .ok()
+            .is_some_and(|text| text.trim() == var_name),
+        "parenthesized_expression" | "array_pattern" | "object_pattern" | "rest_pattern" => {
+            let mut walk = node.walk();
+            node.named_children(&mut walk)
+                .any(|child| ts_lhs_assigns_ident(child, bytes, var_name))
+        }
+        "assignment_pattern" | "object_assignment_pattern" => node
+            .child_by_field_name("left")
+            .is_some_and(|left| ts_lhs_assigns_ident(left, bytes, var_name)),
+        "pair_pattern" => node
+            .child_by_field_name("value")
+            .is_some_and(|val| ts_lhs_assigns_ident(val, bytes, var_name)),
+        _ => false,
+    }
+}
+
+fn ident_matches(node: Node<'_>, bytes: &[u8], var_name: &str) -> bool {
+    node.kind() == "identifier"
+        && node
+            .utf8_text(bytes)
+            .ok()
+            .is_some_and(|text| text.trim() == var_name)
+}
+
+fn is_rust_value_ident(node: Node<'_>) -> bool {
+    let Some(parent) = node.parent() else {
+        return true;
+    };
+    match parent.kind() {
+        "field_expression" => parent
+            .child_by_field_name("field")
+            .is_none_or(|field| field.id() != node.id()),
+        "field_initializer" => parent
+            .child_by_field_name("field")
+            .is_none_or(|field| field.id() != node.id()),
+        "scoped_identifier" => false,
+        _ => true,
+    }
+}
+
+fn is_rust_dot_or_index_receiver(node: Node<'_>) -> bool {
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    match parent.kind() {
+        "field_expression" => parent
+            .child_by_field_name("value")
+            .is_some_and(|val| val.id() == node.id()),
+        "index_expression" => parent
+            .named_child(0)
+            .is_some_and(|val| val.id() == node.id()),
+        _ => false,
+    }
 }

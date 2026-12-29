@@ -1,5 +1,6 @@
 mod edge_cases;
 mod extract_modes;
+mod mutation_cases;
 mod oracle_and_modes;
 
 use indoc::{formatdoc, indoc};
