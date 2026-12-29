@@ -126,12 +126,6 @@ pub(super) fn decode_prepared_rename(
 
 pub(super) fn decode_workspace_edits(val: &Value, repo_root: &Path) -> Vec<WorkspaceTextEdit> {
     let mut edits = Vec::new();
-    if let Some(changes) = val.get("changes").and_then(Value::as_object) {
-        for (uri, list) in changes {
-            let path = file_uri_to_rel_path(uri, repo_root);
-            append_text_edits(&path, list.as_array(), &mut edits);
-        }
-    }
     if let Some(doc_changes) = val.get("documentChanges").and_then(Value::as_array) {
         for item in doc_changes {
             if let Some(uri) = item
@@ -146,6 +140,13 @@ pub(super) fn decode_workspace_edits(val: &Value, repo_root: &Path) -> Vec<Works
                     &mut edits,
                 );
             }
+        }
+        return edits;
+    }
+    if let Some(changes) = val.get("changes").and_then(Value::as_object) {
+        for (uri, list) in changes {
+            let path = file_uri_to_rel_path(uri, repo_root);
+            append_text_edits(&path, list.as_array(), &mut edits);
         }
     }
     edits
@@ -203,19 +204,29 @@ pub(super) fn extract_type_from_hover(raw: &str) -> String {
             fenced_lines.push(trimmed);
         }
     }
-    let candidate = fenced_lines
+    let non_comment: Vec<&str> = fenced_lines
         .iter()
         .copied()
-        .find(|line| !line.starts_with("//") && !line.starts_with('#'))
-        .or_else(|| fenced_lines.first().copied())
-        .unwrap_or("");
-    normalize_hover_declaration(candidate)
+        .filter(|line| !line.starts_with("//") && !line.starts_with('#'))
+        .collect();
+    if let Some(decl_ty) = non_comment
+        .iter()
+        .find_map(|line| extract_declaration_annotation(line))
+    {
+        return decl_ty;
+    }
+    non_comment
+        .first()
+        .or_else(|| fenced_lines.first())
+        .map_or_else(String::new, |line| {
+            line.trim().trim_end_matches(';').trim().to_owned()
+        })
 }
 
-fn normalize_hover_declaration(line: &str) -> String {
+fn extract_declaration_annotation(line: &str) -> Option<String> {
     let cleaned = line.trim().trim_end_matches(';').trim();
     if cleaned.is_empty() {
-        return String::new();
+        return None;
     }
     if let Some(go_rest) = cleaned
         .strip_prefix("var ")
@@ -224,27 +235,47 @@ fn normalize_hover_declaration(line: &str) -> String {
         .filter(|rest| !rest.contains(':'))
         && let Some((_, ty_part)) = go_rest.trim().split_once(char::is_whitespace)
     {
-        let ty = ty_part.split('=').next().unwrap_or(ty_part).trim();
+        let ty = strip_top_level_initializer(ty_part).trim();
         if !ty.is_empty() {
-            return ty.to_owned();
+            return Some(ty.to_owned());
         }
     }
     if let Some((lhs, rhs)) = split_top_level_colon(cleaned) {
         let lhs_trim = lhs.trim();
         let looks_like_binding = lhs_trim.starts_with("let ")
             || lhs_trim.starts_with("const ")
+            || lhs_trim.starts_with("pub const ")
             || lhs_trim.starts_with("static ")
+            || lhs_trim.starts_with("pub static ")
             || lhs_trim.starts_with("mut ")
             || lhs_trim.starts_with('(')
             || is_simple_ident(lhs_trim);
         if looks_like_binding {
-            let rhs_clean = rhs.split('=').next().unwrap_or(rhs).trim();
+            let rhs_clean = strip_top_level_initializer(rhs).trim();
             if !rhs_clean.is_empty() {
-                return rhs_clean.to_owned();
+                return Some(rhs_clean.to_owned());
             }
         }
     }
-    cleaned.to_owned()
+    None
+}
+
+fn strip_top_level_initializer(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    for (idx, &b) in bytes.iter().enumerate() {
+        let prev = idx.checked_sub(1).and_then(|p| bytes.get(p).copied());
+        match b {
+            b'(' | b'<' | b'[' | b'{' => depth += 1,
+            b'>' if matches!(prev, Some(b'=' | b'-')) => {}
+            b')' | b'>' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b'=' if depth == 0 && bytes.get(idx + 1) != Some(&b'>') => {
+                return text.get(..idx).unwrap_or(text);
+            }
+            _ => {}
+        }
+    }
+    text
 }
 
 fn split_top_level_colon(text: &str) -> Option<(&str, &str)> {

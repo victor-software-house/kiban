@@ -202,7 +202,7 @@ pub(super) fn collect_free_inputs(
 fn is_builtin_ident(name: &str) -> bool {
     matches!(
         name,
-        "true"
+        "_" | "true"
             | "false"
             | "self"
             | "Self"

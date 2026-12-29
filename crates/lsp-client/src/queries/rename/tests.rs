@@ -22,12 +22,31 @@ use super::{decode_prepared_rename, decode_workspace_edits, extract_type_from_ho
     let items: std::vec::Vec<u32>
     ```
 "}, "std::vec::Vec<u32>")]
+#[case::rust_associated_type_binding(indoc! {"
+    ```rust
+    let it: Box<dyn Iterator<Item = u32>> = make_iter();
+    ```
+"}, "Box<dyn Iterator<Item = u32>>")]
+#[case::rust_module_path_before_const_decl(indoc! {"
+    ```rust
+    mycrate::config
+    ```
+
+    ```rust
+    pub const LIMIT: usize = 10
+    ```
+"}, "usize")]
 #[case::rust_bare_scoped("std::path::PathBuf", "std::path::PathBuf")]
 #[case::ts_local_var(indoc! {"
     ```typescript
     (local var) count: number
     ```
 "}, "number")]
+#[case::ts_arrow_fn_type(indoc! {"
+    ```typescript
+    const handler: (x: number) => void = fnImpl
+    ```
+"}, "(x: number) => void")]
 #[case::go_var(indoc! {"
     ```go
     var total int64
@@ -43,9 +62,9 @@ fn hover_type_extraction_normalizes_server_formats(#[case] raw: &str, #[case] ex
 }
 
 #[test]
-fn decode_workspace_edits_reads_changes_and_document_changes() {
+fn decode_workspace_edits_prefers_document_changes_and_falls_back_to_changes() {
     let root = Path::new("/repo");
-    let payload = json!({
+    let both = json!({
         "changes": {
             "file:///repo/src/a.rs": [{
                 "range": { "start": { "line": 1, "character": 4 }, "end": { "line": 1, "character": 7 } },
@@ -60,12 +79,23 @@ fn decode_workspace_edits_reads_changes_and_document_changes() {
             }]
         }]
     });
-    let edits = decode_workspace_edits(&payload, root);
-    assert_eq!(edits.len(), 2);
-    assert_eq!(edits[0].path, "src/a.rs");
-    assert_eq!(edits[0].new_text, "renamed");
-    assert_eq!(edits[1].path, "src/b.rs");
-    assert_eq!(edits[1].start_line, 3);
+    let from_doc_changes = decode_workspace_edits(&both, root);
+    assert_eq!(from_doc_changes.len(), 1);
+    assert_eq!(from_doc_changes[0].path, "src/b.rs");
+    assert_eq!(from_doc_changes[0].start_line, 3);
+
+    let changes_only = json!({
+        "changes": {
+            "file:///repo/src/a.rs": [{
+                "range": { "start": { "line": 1, "character": 4 }, "end": { "line": 1, "character": 7 } },
+                "newText": "renamed"
+            }]
+        }
+    });
+    let from_changes = decode_workspace_edits(&changes_only, root);
+    assert_eq!(from_changes.len(), 1);
+    assert_eq!(from_changes[0].path, "src/a.rs");
+    assert_eq!(from_changes[0].new_text, "renamed");
 }
 
 #[test]

@@ -305,11 +305,11 @@ fn resolve_output_exit_wrap(
         (false, _) => Some(OutputExitWrap::Plain),
         (true, Language::Rust) => match extract_enclosing_return_wrapper(lang, sites) {
             OutputExitWrap::Option if !saw_err_ctor => Some(OutputExitWrap::Option),
-            res @ OutputExitWrap::Result { .. } => Some(res),
-            OutputExitWrap::Option | OutputExitWrap::Plain => Some(OutputExitWrap::Result {
-                prefix: "Result".to_owned(),
-                error_annotation: Some("Box<dyn std::error::Error>".to_owned()),
-            }),
+            res @ OutputExitWrap::Result {
+                prefix: _,
+                error_annotation: _,
+            } => Some(res),
+            OutputExitWrap::Option | OutputExitWrap::Plain => None,
         },
         (true, _) => None,
     }

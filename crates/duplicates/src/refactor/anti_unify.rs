@@ -400,8 +400,20 @@ const fn select_output_presence(output_binding: &OutputBinding) -> OutputPresenc
         OutputBinding::WholeFn {
             return_annotation: Some(_),
         }
-        | OutputBinding::SingleLocal { .. }
-        | OutputBinding::MultipleLocals { .. } => OutputPresence::Produced,
+        | OutputBinding::SingleLocal {
+            canonical_name: _,
+            site_names: _,
+            annotation: _,
+            mutated_after: _,
+            exit_wrap: _,
+        }
+        | OutputBinding::MultipleLocals {
+            canonical_names: _,
+            site_names: _,
+            annotations: _,
+            mutated_after: _,
+            exit_wrap: _,
+        } => OutputPresence::Produced,
         OutputBinding::None
         | OutputBinding::WholeFn {
             return_annotation: None,

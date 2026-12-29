@@ -42,10 +42,10 @@ impl OutputExitWrap {
             Self::Result {
                 prefix,
                 error_annotation,
-            } => match error_annotation {
-                Some(err_ty) => format!("{prefix}<{inner}, {err_ty}>"),
-                None => format!("{prefix}<{inner}>"),
-            },
+            } => error_annotation.as_ref().map_or_else(
+                || format!("{prefix}<{inner}>"),
+                |err_ty| format!("{prefix}<{inner}, {err_ty}>"),
+            ),
         }
     }
 
@@ -53,7 +53,10 @@ impl OutputExitWrap {
         match self {
             Self::Plain => expr.to_owned(),
             Self::Option => format!("Some({expr})"),
-            Self::Result { .. } => format!("Ok({expr})"),
+            Self::Result {
+                prefix: _,
+                error_annotation: _,
+            } => format!("Ok({expr})"),
         }
     }
 
@@ -119,13 +122,7 @@ pub(super) fn resolve_free_input_annotations(
                         &scopes,
                         oracle.as_deref_mut(),
                     )?;
-                    Ok(promote_mut_capture_if_needed(
-                        lang,
-                        name,
-                        base_ty,
-                        canonical_slice,
-                        &scopes,
-                    ))
+                    promote_mut_capture_if_needed(lang, name, base_ty, canonical_slice, &scopes)
                 })
                 .collect()
         }
@@ -138,27 +135,40 @@ fn promote_mut_capture_if_needed(
     base_ty: String,
     canonical_slice: &str,
     scopes: &[EnclosingScope],
-) -> ResolvedFreeInput {
-    if lang == Language::Rust && !base_ty.starts_with('&') {
-        let shape = classify_var_mutation(lang, name, canonical_slice);
-        let all_mut_in_caller = scopes
-            .iter()
-            .all(|scope| scope.mutable_bindings.contains(name));
-        if matches!(shape, MutationShape::MethodOrIndex)
-            && all_mut_in_caller
-            && rust_ident_safe_as_mut_ref(name, canonical_slice)
-        {
-            return ResolvedFreeInput {
+) -> Result<ResolvedFreeInput, String> {
+    let shape = classify_var_mutation(lang, name, canonical_slice);
+    match shape {
+        MutationShape::ReadOnly => Ok(ResolvedFreeInput {
+            name: name.to_owned(),
+            annotation: base_ty,
+            call_arg: name.to_owned(),
+        }),
+        MutationShape::MethodOrIndex if lang == Language::Rust && base_ty.starts_with("&mut ") => {
+            Ok(ResolvedFreeInput {
                 name: name.to_owned(),
-                annotation: format!("&mut {base_ty}"),
-                call_arg: format!("&mut {name}"),
-            };
+                annotation: base_ty,
+                call_arg: name.to_owned(),
+            })
         }
-    }
-    ResolvedFreeInput {
-        name: name.to_owned(),
-        annotation: base_ty,
-        call_arg: name.to_owned(),
+        MutationShape::MethodOrIndex if lang == Language::Rust && !base_ty.starts_with('&') => {
+            let all_mut_in_caller = scopes
+                .iter()
+                .all(|scope| scope.mutable_bindings.contains(name));
+            if all_mut_in_caller && rust_ident_safe_as_mut_ref(name, canonical_slice) {
+                Ok(ResolvedFreeInput {
+                    name: name.to_owned(),
+                    annotation: format!("&mut {base_ty}"),
+                    call_arg: format!("&mut {name}"),
+                })
+            } else {
+                Err(format!(
+                    "free input {name:?} is mutated in the region and cannot be promoted to &mut"
+                ))
+            }
+        }
+        MutationShape::MethodOrIndex | MutationShape::DirectAssign => Err(format!(
+            "free input {name:?} is mutated in the region and cannot be captured by value"
+        )),
     }
 }
 
@@ -213,6 +223,25 @@ fn resolve_shared_binding_annotation(
         .ok_or_else(|| {
             format!("cannot prove parameter annotation for free input {name:?} in {lang:?}")
         })
+}
+
+/// Returns `true` when any site sits inside a generic function, impl, or trait.
+pub(super) fn any_site_in_generic_context(lang: Language, sites: &[CloneSite]) -> bool {
+    let Ok(mut parser) = init_parser(lang) else {
+        return false;
+    };
+    sites.iter().any(|site| {
+        parser
+            .parse(&site.source, None)
+            .and_then(|tree| {
+                find_enclosing_fn(
+                    tree.root_node()
+                        .descendant_for_byte_range(site.byte_start, site.byte_end),
+                )
+                .map(has_generic_context)
+            })
+            .unwrap_or(false)
+    })
 }
 
 /// Finds a shared `Result` or `Option` return wrap across Rust sites.
@@ -325,6 +354,12 @@ fn find_enclosing_fn(mut cursor: Option<Node<'_>>) -> Option<Node<'_>> {
     None
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GenericContext {
+    Concrete,
+    Generic,
+}
+
 fn extract_enclosing_scope(
     parser: &mut Parser,
     lang: Language,
@@ -342,20 +377,17 @@ fn extract_enclosing_scope(
                 .descendant_for_byte_range(byte_start, byte_end),
         )
     {
-        let has_enclosing_generics = has_generic_context(fn_node);
+        let generics = if has_generic_context(fn_node) {
+            GenericContext::Generic
+        } else {
+            GenericContext::Concrete
+        };
         let bytes = source.as_bytes();
         if let Some(params) = fn_node.child_by_field_name("parameters") {
-            collect_enclosing_params(lang, params, bytes, has_enclosing_generics, &mut scope);
+            collect_enclosing_params(lang, params, bytes, generics, &mut scope);
         }
         if let Some(body) = fn_node.child_by_field_name("body") {
-            collect_preceding_locals(
-                lang,
-                body,
-                bytes,
-                byte_start,
-                has_enclosing_generics,
-                &mut scope,
-            );
+            collect_preceding_locals(lang, body, bytes, byte_start, generics, &mut scope);
         }
     }
     scope
@@ -365,14 +397,14 @@ fn collect_enclosing_params(
     lang: Language,
     params: Node<'_>,
     bytes: &[u8],
-    has_enclosing_generics: bool,
+    generics: GenericContext,
     scope: &mut EnclosingScope,
 ) {
     let mut walk = params.walk();
     for child in params.children(&mut walk) {
         match lang {
             Language::Rust if child.kind() == "parameter" => {
-                if !has_enclosing_generics
+                if generics == GenericContext::Concrete
                     && let (Some(pat), Some(ty)) = (
                         child.child_by_field_name("pattern"),
                         child.child_by_field_name("type"),
@@ -426,7 +458,7 @@ fn collect_preceding_locals(
     body: Node<'_>,
     bytes: &[u8],
     before_byte: usize,
-    has_enclosing_generics: bool,
+    generics: GenericContext,
     scope: &mut EnclosingScope,
 ) {
     let mut cursor = body.walk();
@@ -439,10 +471,12 @@ fn collect_preceding_locals(
                 if let Some(pat) = stmt.child_by_field_name("pattern")
                     && let Some(name) = simple_rust_binding_name(pat, bytes)
                 {
+                    scope.annotations.remove(&name);
+                    scope.mutable_bindings.remove(&name);
                     if pat.kind() == "mut_pattern" || has_mutable_specifier(stmt) {
                         scope.mutable_bindings.insert(name.clone());
                     }
-                    if !has_enclosing_generics
+                    if generics == GenericContext::Concrete
                         && let Some(ty) = stmt
                             .child_by_field_name("type")
                             .and_then(|t| t.utf8_text(bytes).ok())
@@ -456,22 +490,35 @@ fn collect_preceding_locals(
             (Language::Go, "var_declaration") => {
                 let mut walk = stmt.walk();
                 for spec in stmt.named_children(&mut walk) {
-                    if spec.kind() == "var_spec"
-                        && let Some(ty) = spec
+                    if spec.kind() == "var_spec" {
+                        let ty = spec
                             .child_by_field_name("type")
                             .and_then(|t| t.utf8_text(bytes).ok())
                             .map(str::trim)
-                            .filter(|t| !t.is_empty())
-                    {
+                            .filter(|t| !t.is_empty());
                         let mut fc = spec.walk();
                         for name_node in spec.children_by_field_name("name", &mut fc) {
                             if let Ok(raw) = name_node.utf8_text(bytes) {
                                 let clean = raw.trim();
                                 if !clean.is_empty() && clean != "_" {
-                                    scope.annotations.insert(clean.to_owned(), ty.to_owned());
+                                    scope.annotations.remove(clean);
+                                    if let Some(ty_str) = ty {
+                                        scope
+                                            .annotations
+                                            .insert(clean.to_owned(), ty_str.to_owned());
+                                    }
                                 }
                             }
                         }
+                    }
+                }
+            }
+            (Language::Go, "short_var_declaration") => {
+                if let Some(left) = stmt.child_by_field_name("left") {
+                    let mut names = BTreeSet::new();
+                    collect_pattern_idents(left, bytes, &mut names);
+                    for name in names {
+                        scope.annotations.remove(&name);
                     }
                 }
             }

@@ -399,69 +399,84 @@ pub(super) fn render_call_site(
             mutability,
             try_op,
         } => {
-            let q = if *try_op { "?" } else { "" };
-            match (lang, mutability) {
-                (Language::Rust, BindingMutability::Immutable) => {
-                    format!("let {var} = {name}({joined}){q};")
-                }
-                (Language::Rust, BindingMutability::Mutable) => {
-                    format!("let mut {var} = {name}({joined}){q};")
-                }
-                (Language::TypeScript | Language::Tsx, BindingMutability::Immutable) => {
-                    format!("const {var} = {name}({joined});")
-                }
-                (Language::TypeScript | Language::Tsx, BindingMutability::Mutable) => {
-                    format!("let {var} = {name}({joined});")
-                }
-                (Language::Go, _) => format!("{var} := {name}({joined})"),
-                (Language::Luau, _) => format!("local {var} = {name}({joined})"),
-                (
-                    Language::Swift
-                    | Language::Nix
-                    | Language::Bash
-                    | Language::Toml
-                    | Language::Yaml,
-                    _,
-                ) => format!("{name}({joined})"),
-            }
+            let suffix = if *try_op { "?" } else { "" };
+            render_bind_single(lang, name, &joined, var, *mutability, suffix)
         }
         CallSiteBinding::BindTuple {
             vars,
             mutabilities,
             try_op,
         } => {
-            let q = if *try_op { "?" } else { "" };
-            match lang {
-                Language::Rust => {
-                    let bindings: Vec<String> = vars
-                        .iter()
-                        .enumerate()
-                        .map(|(idx, var)| {
-                            if mutabilities.get(idx) == Some(&BindingMutability::Mutable) {
-                                format!("mut {var}")
-                            } else {
-                                var.clone()
-                            }
-                        })
-                        .collect();
-                    format!("let ({}) = {name}({joined}){q};", bindings.join(", "))
-                }
-                Language::TypeScript | Language::Tsx => {
-                    let kw = if mutabilities.contains(&BindingMutability::Mutable) {
-                        "let"
+            let suffix = if *try_op { "?" } else { "" };
+            render_bind_tuple(lang, name, &joined, vars, mutabilities, suffix)
+        }
+    }
+}
+
+fn render_bind_single(
+    lang: Language,
+    name: &str,
+    joined: &str,
+    var: &str,
+    mutability: BindingMutability,
+    try_suffix: &str,
+) -> String {
+    match (lang, mutability) {
+        (Language::Rust, BindingMutability::Immutable) => {
+            format!("let {var} = {name}({joined}){try_suffix};")
+        }
+        (Language::Rust, BindingMutability::Mutable) => {
+            format!("let mut {var} = {name}({joined}){try_suffix};")
+        }
+        (Language::TypeScript | Language::Tsx, BindingMutability::Immutable) => {
+            format!("const {var} = {name}({joined});")
+        }
+        (Language::TypeScript | Language::Tsx, BindingMutability::Mutable) => {
+            format!("let {var} = {name}({joined});")
+        }
+        (Language::Go, _) => format!("{var} := {name}({joined})"),
+        (Language::Luau, _) => format!("local {var} = {name}({joined})"),
+        (Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml, _) => {
+            format!("{name}({joined})")
+        }
+    }
+}
+
+fn render_bind_tuple(
+    lang: Language,
+    name: &str,
+    joined: &str,
+    vars: &[String],
+    mutabilities: &[BindingMutability],
+    try_suffix: &str,
+) -> String {
+    match lang {
+        Language::Rust => {
+            let bindings: Vec<String> = vars
+                .iter()
+                .enumerate()
+                .map(|(idx, var)| {
+                    if mutabilities.get(idx) == Some(&BindingMutability::Mutable) {
+                        format!("mut {var}")
                     } else {
-                        "const"
-                    };
-                    format!("{kw} [{}] = {name}({joined});", vars.join(", "))
-                }
-                Language::Go => format!("{} := {name}({joined})", vars.join(", ")),
-                Language::Luau => format!("local {} = {name}({joined})", vars.join(", ")),
-                Language::Swift
-                | Language::Nix
-                | Language::Bash
-                | Language::Toml
-                | Language::Yaml => format!("{name}({joined})"),
-            }
+                        var.clone()
+                    }
+                })
+                .collect();
+            format!(
+                "let ({}) = {name}({joined}){try_suffix};",
+                bindings.join(", ")
+            )
+        }
+        Language::TypeScript | Language::Tsx => {
+            let kw =
+                if mutabilities.contains(&BindingMutability::Mutable) { "let" } else { "const" };
+            format!("{kw} [{}] = {name}({joined});", vars.join(", "))
+        }
+        Language::Go => format!("{} := {name}({joined})", vars.join(", ")),
+        Language::Luau => format!("local {} = {name}({joined})", vars.join(", ")),
+        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
+            format!("{name}({joined})")
         }
     }
 }

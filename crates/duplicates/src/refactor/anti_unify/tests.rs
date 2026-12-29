@@ -1,3 +1,4 @@
+mod edge_cases;
 mod extract_modes;
 mod oracle_and_modes;
 

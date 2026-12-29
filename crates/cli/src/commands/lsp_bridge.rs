@@ -45,7 +45,9 @@ impl TypeOracle for LspTypeOracle<'_> {
         if self.bridge.mode() == SurfaceMode::Off {
             return None;
         }
-        query_candidate_signature(self.bridge, lang.as_str(), rel_path, source, byte_offset)
+        self.bridge
+            .hover_signature(lang.as_str(), rel_path, source, byte_offset)
+            .map(|hover| hover.text)
     }
 }
 
