@@ -257,40 +257,39 @@ fn classify_rust_macro_invocation(node: Node<'_>, bytes: &[u8], var_name: &str) 
     } else {
         MutationShape::ReadOnly
     };
-    let arg_mode = if matches!(
-        macro_leaf,
-        Some("trace" | "debug" | "info" | "warn" | "error" | "event" | "span")
-    ) || macro_leaf.is_some_and(|name| name.ends_with("_span"))
-    {
-        MacroNamedArgMode::PlainAndDotted
-    } else if matches!(
-        macro_leaf,
-        Some(
-            "format"
-                | "format_args"
-                | "print"
-                | "println"
-                | "eprint"
-                | "eprintln"
-                | "write"
-                | "writeln"
-                | "panic"
-                | "todo"
-                | "unimplemented"
-                | "unreachable"
-                | "assert"
-                | "assert_eq"
-                | "assert_ne"
-                | "debug_assert"
-                | "debug_assert_eq"
-                | "debug_assert_ne"
-        )
-    ) {
-        MacroNamedArgMode::PlainOnly
-    } else {
-        MacroNamedArgMode::Disallowed
-    };
+    let arg_mode = macro_named_arg_mode(macro_leaf);
     first_arg.max(classify_rust_token_tree(tt, bytes, var_name, arg_mode))
+}
+
+fn macro_named_arg_mode(macro_leaf: Option<&str>) -> MacroNamedArgMode {
+    match macro_leaf {
+        Some("trace" | "debug" | "info" | "warn" | "error" | "event" | "span") => {
+            MacroNamedArgMode::PlainAndDotted
+        }
+        Some(name) if name.ends_with("_span") => MacroNamedArgMode::PlainAndDotted,
+        Some(
+            "format" | "format_args" | "print" | "println" | "eprint" | "eprintln" | "write"
+            | "writeln" | "panic" | "todo" | "unimplemented" | "unreachable" | "assert"
+            | "assert_eq" | "assert_ne" | "debug_assert" | "debug_assert_eq" | "debug_assert_ne",
+        ) => MacroNamedArgMode::PlainOnly,
+        Some(_) | None => MacroNamedArgMode::Disallowed,
+    }
+}
+
+fn nested_macro_leaf<'a>(children: &[Node<'_>], tt_idx: usize, bytes: &'a [u8]) -> Option<&'a str> {
+    let mut rev = children
+        .get(..tt_idx)?
+        .iter()
+        .rev()
+        .filter(|n| !matches!(n.kind(), "line_comment" | "block_comment"));
+    let bang = rev.next()?;
+    if !bang.utf8_text(bytes).is_ok_and(|t| t.trim() == "!") {
+        return None;
+    }
+    let ident = rev.next()?;
+    (ident.kind() == "identifier")
+        .then(|| ident.utf8_text(bytes).ok().map(str::trim))
+        .flatten()
 }
 
 fn classify_rust_write_macro_first_arg(
@@ -346,11 +345,15 @@ fn classify_rust_token_tree(
     let mut best = MutationShape::ReadOnly;
     for (idx, child) in children.iter().enumerate() {
         if child.kind() == "token_tree" {
+            let nested_leaf = nested_macro_leaf(&children, idx, bytes);
+            if matches!(nested_leaf, Some("write" | "writeln")) {
+                best = best.max(classify_rust_write_macro_first_arg(*child, bytes, var_name));
+            }
             best = best.max(classify_rust_token_tree(
                 *child,
                 bytes,
                 var_name,
-                MacroNamedArgMode::Disallowed,
+                macro_named_arg_mode(nested_leaf),
             ));
             continue;
         }

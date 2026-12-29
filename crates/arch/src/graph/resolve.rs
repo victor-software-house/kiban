@@ -221,6 +221,15 @@ fn is_python_path(path: &str) -> bool {
     has_ext(path, "py") || has_ext(path, "pyi")
 }
 
+fn is_python_package_init(path: &str) -> bool {
+    Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("__init__.py") || name.eq_ignore_ascii_case("__init__.pyi")
+        })
+}
+
 fn is_rust_internal_specifier(specifier: &str) -> bool {
     specifier.starts_with("self::")
         || specifier.starts_with("crate::")
@@ -316,7 +325,7 @@ fn resolve_python_specifier(
                 find_python_module(parent, path_to_id)
                     .or_else(|| find_python_module(&format!("src/{parent}"), path_to_id))
             })
-            .filter(|&id| id != src.id),
+            .filter(|&id| id != src.id || is_python_package_init(&src.path)),
         (dots, _) => {
             let mut parts: Vec<&str> = src_dir.split('/').filter(|s| !s.is_empty()).collect();
             for _ in 1..dots {

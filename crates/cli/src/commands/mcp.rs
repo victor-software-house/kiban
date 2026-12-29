@@ -1,6 +1,7 @@
 //! Ten-tool symbolic MCP server (`kiban mcp [--dir <PATH>] [--tools <MASK>]`)
 //! with disk `mtime` + `BLAKE3` freshness checks and deny-first tool masks.
 
+mod callers;
 mod refactor_tools;
 mod schemas;
 mod tools;
@@ -27,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use self::{
+    callers::DriftCallSiteCache,
     schemas::{ALL_TOOL_NAMES, symbolic_tool_schemas},
     tools::dispatch_symbolic_tool,
 };
@@ -150,6 +152,7 @@ pub struct SymbolicMcpServer {
     config: McpConfig,
     mask: ToolMask,
     workspaces: Mutex<BTreeMap<PathBuf, CachedWorkspace>>,
+    call_sites: DriftCallSiteCache,
 }
 
 impl SymbolicMcpServer {
@@ -162,6 +165,7 @@ impl SymbolicMcpServer {
             config,
             mask,
             workspaces: Mutex::new(BTreeMap::new()),
+            call_sites: DriftCallSiteCache::default(),
         }
     }
 
@@ -309,6 +313,7 @@ impl SymbolicMcpServer {
                     &root,
                     &plan,
                     &index,
+                    &self.call_sites,
                     refreshed_files,
                     &args,
                     &self.config,

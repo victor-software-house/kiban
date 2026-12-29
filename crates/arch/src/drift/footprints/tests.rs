@@ -241,3 +241,97 @@ fn db_calls_emit_table_resources_and_written_tables(
     assert_eq!(got_resources, want_resources, "resources={got_resources:?}");
     assert_eq!(got_writes, want_writes, "written_tables={got_writes:?}");
 }
+
+#[rstest]
+#[case::exact_error_method(
+    Language::Rust,
+    "src/h.rs",
+    indoc! {"
+        fn handle(res: Result<(), E>, logger: &Logger) {
+            if let Err(e) = res { logger.error(e); }
+        }
+    "},
+    true
+)]
+#[case::exact_warn_macro(
+    Language::Rust,
+    "src/h.rs",
+    indoc! {r#"
+        fn handle(res: Result<(), E>) {
+            if let Err(e) = res { warn!("{e}"); }
+        }
+    "#},
+    true
+)]
+#[case::eprintln_macro(
+    Language::Rust,
+    "src/h.rs",
+    indoc! {r#"
+        fn handle(res: Result<(), E>) {
+            if let Err(e) = res { eprintln!("{e}"); }
+        }
+    "#},
+    true
+)]
+#[case::log_prefix_camel(
+    Language::TypeScript,
+    "src/h.ts",
+    indoc! {"
+        function handle() {
+          try { run(); } catch (err) { logException(err); }
+        }
+    "},
+    true
+)]
+#[case::log_suffix_snake(
+    Language::Rust,
+    "src/h.rs",
+    indoc! {"
+        fn handle(res: Result<(), E>) {
+            if let Err(e) = res { audit_log(e); }
+        }
+    "},
+    true
+)]
+#[case::error_response_snake_not_log(
+    Language::Rust,
+    "src/h.rs",
+    indoc! {"
+        fn handle(res: Result<(), E>) {
+            if let Err(e) = res { error_response(e); }
+        }
+    "},
+    false
+)]
+#[case::error_response_camel_not_log(
+    Language::TypeScript,
+    "src/h.ts",
+    indoc! {"
+        function handle() {
+          try { run(); } catch (err) { errorResponse(err); }
+        }
+    "},
+    false
+)]
+#[case::warn_threshold_not_log(
+    Language::Rust,
+    "src/h.rs",
+    indoc! {"
+        fn handle(res: Result<(), E>) {
+            if let Err(e) = res { warn_threshold(e); }
+        }
+    "},
+    false
+)]
+fn error_cleanup_log_classification_avoids_error_response_false_positives(
+    #[case] lang: Language,
+    #[case] path: &str,
+    #[case] src: &str,
+    #[case] expected_log: bool,
+) {
+    let fps = footprints_for(lang, path, src);
+    let has_log = fps
+        .first()
+        .is_some_and(|fp| fp.error_cleanup_actions.contains("cleanup:log"));
+    assert_eq!(has_log, expected_log, "footprints={fps:?}");
+}

@@ -7,17 +7,18 @@ use std::{
     process,
     sync::atomic::{AtomicU64, Ordering},
 };
+#[cfg(unix)]
+use std::{os::unix::net::UnixStream, time::Duration};
 
 #[cfg(unix)]
-use unixd_os::hardening;
-#[cfg(unix)]
-use unixd_os::identity;
-#[cfg(unix)]
-use unixd_os::lock::{KeyLockGuard, LockError};
-#[cfg(unix)]
-use unixd_os::private::{
-    PathError, create_private_file_noclobber, ensure_private_dir, read_private_file,
-    remove_if_present, sync_dir,
+use unixd_os::{
+    hardening, identity,
+    lock::{KeyLockGuard, LockError},
+    private::{
+        PathError, create_private_file_noclobber, ensure_private_dir, read_private_file,
+        remove_if_present, sync_dir,
+    },
+    socket,
 };
 
 use crate::error::KibanError;
@@ -135,6 +136,40 @@ pub fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), KibanError> {
 #[must_use]
 pub fn current_uid() -> u32 {
     identity::own_uid()
+}
+
+/// Connects to a local Unix stream socket with an optional connect timeout.
+///
+/// Checks that the peer runs as a trusted UID before returning the stream.
+///
+/// # Errors
+///
+/// Returns [`KibanError::Io`] when connect fails, peer lookup fails, or the
+/// peer UID is not trusted.
+#[cfg(unix)]
+pub fn connect_trusted_unix_socket(
+    path: &Path,
+    timeout: Option<Duration>,
+) -> Result<UnixStream, KibanError> {
+    let stream =
+        socket::connect_with_timeout(path, timeout).map_err(|err| KibanError::io(path, err))?;
+    let peer_uid = identity::peer_uid(&stream).map_err(|err| KibanError::io(path, err))?;
+    verify_trusted_peer_uid(path, peer_uid)?;
+    Ok(stream)
+}
+
+#[cfg(unix)]
+fn verify_trusted_peer_uid(path: &Path, peer_uid: u32) -> Result<(), KibanError> {
+    if identity::trusted_listener(peer_uid) {
+        return Ok(());
+    }
+    Err(KibanError::io(
+        path,
+        Error::new(
+            ErrorKind::PermissionDenied,
+            "unix socket peer uid is not trusted",
+        ),
+    ))
 }
 
 /// Sets `RLIMIT_CORE = 0`, Linux `PR_SET_DUMPABLE = 0`, and raises

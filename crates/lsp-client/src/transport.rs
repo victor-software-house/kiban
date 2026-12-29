@@ -4,8 +4,6 @@
 #[cfg(test)]
 mod tests;
 
-#[cfg(unix)]
-use std::os::unix::net::UnixStream;
 use std::{
     fmt,
     io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write},
@@ -17,6 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+use kiban_core::private_io::connect_trusted_unix_socket;
 use kiban_core::{error::KibanError, fs_path::percent_decode};
 use serde_json::{Value, json};
 
@@ -78,7 +78,7 @@ impl LspConnection {
 
         let (reader, writer, close_socket): StreamBundle =
             if let Some(unix_path) = socket_uri.strip_prefix("unix://") {
-                connect_unix(spec.id.as_str(), unix_path)?
+                connect_unix(spec.id.as_str(), unix_path, startup_timeout)?
             } else if let Some(host_port) = socket_uri.strip_prefix("tcp://") {
                 let policy = if spec.allow_remote_tcp {
                     TcpHostPolicy::AllowRemote
@@ -387,8 +387,12 @@ impl Drop for LspConnection {
 }
 
 #[cfg(unix)]
-fn connect_unix(server_id: &str, path: &str) -> Result<StreamBundle, KibanError> {
-    let stream = UnixStream::connect(path).map_err(|err| {
+fn connect_unix(
+    server_id: &str,
+    path: &str,
+    timeout: Duration,
+) -> Result<StreamBundle, KibanError> {
+    let stream = connect_trusted_unix_socket(Path::new(path), Some(timeout)).map_err(|err| {
         KibanError::lsp(
             server_id,
             format!("unix socket connect `{path}` failed: {err}"),
@@ -413,7 +417,11 @@ fn connect_unix(server_id: &str, path: &str) -> Result<StreamBundle, KibanError>
 }
 
 #[cfg(not(unix))]
-fn connect_unix(server_id: &str, path: &str) -> Result<StreamBundle, KibanError> {
+fn connect_unix(
+    server_id: &str,
+    path: &str,
+    _timeout: Duration,
+) -> Result<StreamBundle, KibanError> {
     Err(KibanError::lsp(
         server_id,
         format!("unix sockets are not supported on this platform ({path})"),

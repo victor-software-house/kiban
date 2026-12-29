@@ -378,11 +378,20 @@ fn mcp_callers_propagates_cross_file_guard_within_configured_hops() {
         "src/guard.rs",
         indoc! {"
             pub fn prepare_session() {
-                authorize();
+                verify_actor();
             }
         "},
     )
     .expect("src/guard.rs");
+    repo.file(
+        "src/auth.rs",
+        indoc! {"
+            pub fn verify_actor() {
+                authorize();
+            }
+        "},
+    )
+    .expect("src/auth.rs");
     repo.file(
         "src/db.rs",
         indoc! {"
@@ -423,5 +432,39 @@ fn mcp_callers_propagates_cross_file_guard_within_configured_hops() {
             .map(Vec::len),
         Some(0),
         "cross-file helper guard must propagate in kiban_callers: {resp}"
+    );
+
+    // Edit handlers.rs so the call cache refreshes and flags the new caller.
+    repo.file(
+        "src/handlers.rs",
+        indoc! {"
+            use crate::{db::{authorize, write_db}, guard::prepare_session};
+            pub fn h1() { authorize(); write_db(); }
+            pub fn h2() { authorize(); write_db(); }
+            pub fn h3() { authorize(); write_db(); }
+            pub fn h4() { authorize(); write_db(); }
+            pub fn h5() { prepare_session(); write_db(); }
+            pub fn h6_unguarded() { write_db(); }
+        "},
+    )
+    .expect("update handlers.rs");
+    let resp_after_edit = server
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_callers",
+                "arguments": { "path": "src/db.rs", "symbol": "write_db" }
+            }
+        }))
+        .expect("callers reply after edit");
+    assert_eq!(resp_after_edit["result"]["isError"].as_bool(), Some(false));
+    assert_eq!(
+        resp_after_edit["result"]["structuredContent"]["outliers"]
+            .as_array()
+            .map(Vec::len),
+        Some(1),
+        "cache must invalidate on file edit and report new unguarded caller: {resp_after_edit}"
     );
 }
