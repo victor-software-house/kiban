@@ -1,5 +1,16 @@
 # Changelog
 
+## kiban [0.1.0-rc.11](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.10...v0.1.0-rc.11) - 2026-12-29
+
+- Add `kiban/workspaceDuplicates`, `kiban/clusterCompare`, `kiban/architectureOverview`, and `kiban/trustStatus` requests to `kiban lsp` ([`95d7e81`](https://github.com/victor-software-house/kiban/commit/95d7e8130340962247838d6ca53c93e1660caacf)).
+
+  Emit `kiban/workspaceStateChanged` notifications when workspace views refresh.
+- Check peer UID on Unix sockets in `kiban-lsp-client` using `unixd-os` ([`452f74e`](https://github.com/victor-software-house/kiban/commit/452f74e1b4d8cd9cd4cc45ad2df65783a5fb0e25)).
+
+  Fix five edge cases in drift logs, Python init imports, Rust shebang scripts, MCP caller lookup, and nested Rust macros.
+- Add the editor add-on in `editors/vscode`.
+  It adds clone diff views, extract previews, explorer trees, and a matrix panel ([`26c27c8`](https://github.com/victor-software-house/kiban/commit/26c27c89a7b6c14f6206a3b25ffb1765a0b2e036)).
+
 ## kiban [0.1.0-rc.10](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.9...v0.1.0-rc.10) - 2026-12-29
 
 - Add `kiban_extract_file`, `kiban_organize_imports`, and `kiban_rename` MCP tools plus `lsp`/`scip`/`compiler_json` tool flags.
