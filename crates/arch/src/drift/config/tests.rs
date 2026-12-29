@@ -19,6 +19,9 @@ fn from_json_override_parses_valid_config_and_custom_resources() {
         "axis_min_peers": 4,
         "sibling_min_peers": 5,
         "name_similarity_boost": 0.75,
+        "transitive_guard_hops": 3,
+        "impl_symmetry_min_peers": 4,
+        "error_cleanup_min_peers": 0,
         "custom_resources": [
             {
                 "tag_prefix": "queue:",
@@ -54,6 +57,18 @@ fn from_json_override_parses_valid_config_and_custom_resources() {
     assert_eq!(cfg.severity, Severity::Error, "severity override");
     assert_eq!(cfg.axis_min_peers, 4, "axis_min_peers override");
     assert_eq!(cfg.sibling_min_peers, 5, "sibling_min_peers override");
+    assert_eq!(
+        cfg.transitive_guard_hops, 3,
+        "transitive_guard_hops override"
+    );
+    assert_eq!(
+        cfg.impl_symmetry_min_peers, 4,
+        "impl_symmetry_min_peers override"
+    );
+    assert_eq!(
+        cfg.error_cleanup_min_peers, 0,
+        "error_cleanup_min_peers disable override"
+    );
     assert_eq!(
         cfg.custom_resources,
         vec![CustomResourceRule {
@@ -144,6 +159,24 @@ fn from_json_override_rejects_non_object_and_bad_json_shape() {
     "intent_drift.sibling_min_peers",
     "1",
     "must be an integer >= 2"
+)]
+#[case::transitive_guard_hops_too_large(
+    r#"{"transitive_guard_hops": 5}"#,
+    "intent_drift.transitive_guard_hops",
+    "5",
+    "must be in 0..=4"
+)]
+#[case::impl_symmetry_min_peers_one(
+    r#"{"impl_symmetry_min_peers": 1}"#,
+    "intent_drift.impl_symmetry_min_peers",
+    "1",
+    "must be 0 (disabled) or >= 2"
+)]
+#[case::error_cleanup_min_peers_one(
+    r#"{"error_cleanup_min_peers": 1}"#,
+    "intent_drift.error_cleanup_min_peers",
+    "1",
+    "must be 0 (disabled) or >= 2"
 )]
 fn from_json_override_rejects_out_of_range_bounds(
     #[case] input: &str,

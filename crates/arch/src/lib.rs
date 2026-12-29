@@ -35,8 +35,9 @@ pub use self::{
     },
     drift::{
         CallSiteBag, CustomResourceRule, DriftConfig, DriftReport, FunctionFootprint,
-        OutlierFinding, ResourceCluster, analyze_intent_drift, detect_call_site_outliers,
-        extract_call_site_bags,
+        OutlierFinding, RULE_ERROR_CLEANUP, RULE_IMPL_SYMMETRY, ResourceCluster,
+        analyze_intent_drift, check_error_cleanup, check_impl_symmetry, detect_call_site_outliers,
+        extract_call_site_bags, extract_resource_footprints_from_sources,
     },
     dsm::{DsmMatrix, DsmOptions, build_dsm, render_dsm_ascii, render_dsm_html},
     graph::{

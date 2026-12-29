@@ -1,11 +1,13 @@
 use std::collections::BTreeSet;
 
+use indoc::indoc;
 use kiban_core::diagnostic::Span;
+use kiban_syntax::lang::Language;
 use rstest::rstest;
 
 use super::{
     CallSiteBag, MAX_CLUSTER_BUCKETS, collect_wrapper_tags, complete_linkage_cluster,
-    compute_idf_weights, detect_call_site_outliers,
+    compute_idf_weights, detect_call_site_outliers, extract::extract_call_site_bags_from_sources,
 };
 use crate::drift::DriftConfig;
 
@@ -262,4 +264,39 @@ fn syntactic_position_tags_do_not_hide_missing_safety_guard(
         "outliers={outliers:?}"
     );
     assert_eq!(actual, expected, "outlier path and missing tags must match");
+}
+
+#[test]
+fn transitive_wrapper_propagation_suppresses_false_outlier_call_for_helper_wrapped_guard() {
+    let src = indoc! {"
+        fn prepare_session() {
+            authorize();
+        }
+        fn h1() { authorize(); write_db(); }
+        fn h2() { authorize(); write_db(); }
+        fn h3() { authorize(); write_db(); }
+        fn h4() { authorize(); write_db(); }
+        fn h5() { prepare_session(); write_db(); }
+    "};
+    let sources = [("src/service.rs", Language::Rust, src)];
+
+    let cfg_transitive = DriftConfig::default();
+    let bags = extract_call_site_bags_from_sources(&sources, &cfg_transitive);
+    let outliers = detect_call_site_outliers(&bags, &cfg_transitive);
+    assert!(
+        outliers.is_empty(),
+        "transitive_guard_hops=2 must propagate WRAP:auth from prepare_session into h5: {outliers:?}"
+    );
+
+    let cfg_direct = DriftConfig {
+        transitive_guard_hops: 0,
+        ..DriftConfig::default()
+    };
+    let direct_bags = extract_call_site_bags_from_sources(&sources, &cfg_direct);
+    let direct_outliers = detect_call_site_outliers(&direct_bags, &cfg_direct);
+    assert_eq!(
+        direct_outliers.len(),
+        1,
+        "transitive_guard_hops=0 must flag h5 missing WRAP:auth"
+    );
 }

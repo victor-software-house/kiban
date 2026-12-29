@@ -1,15 +1,24 @@
-//! AST extraction of call-site context bags and wrapper tags.
+//! Reads call-site context bags and wrapper tags from syntax trees.
 
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 use kiban_core::diagnostic::Span;
 use kiban_index::FileIndexEntry;
+#[cfg(test)]
+use kiban_syntax::lang::Language;
 use kiban_syntax::{Node, Parser, path::is_test_path};
 
 use super::CallSiteBag;
-use crate::drift::config::DriftConfig;
+use crate::drift::{
+    config::DriftConfig,
+    footprints::{CallGuardNode, propagate_guard_tags},
+};
 
-/// Extracts syntax context bags for every call site in `entries`.
+/// Reads call-site context bags for every call in `entries`.
 #[must_use]
 pub fn extract_call_site_bags(repo_root: &Path, entries: &[FileIndexEntry]) -> Vec<CallSiteBag> {
     let cfg = DriftConfig {
@@ -19,8 +28,8 @@ pub fn extract_call_site_bags(repo_root: &Path, entries: &[FileIndexEntry]) -> V
     extract_call_site_bags_for_config(repo_root, entries, &cfg)
 }
 
-/// Extracts syntax context bags for `entries`, skipping test files when
-/// `config.include_tests` is `false`.
+/// Reads call-site bags for `entries`, skipping tests when `include_tests` is
+/// `false`.
 #[must_use]
 pub(crate) fn extract_call_site_bags_for_config(
     repo_root: &Path,
@@ -29,6 +38,8 @@ pub(crate) fn extract_call_site_bags_for_config(
 ) -> Vec<CallSiteBag> {
     let mut parser = Parser::new();
     let mut bags = Vec::new();
+    let mut bag_owners: Vec<Option<usize>> = Vec::new();
+    let mut fn_nodes: Vec<CallGuardNode> = Vec::new();
     for entry in entries {
         if !config.include_tests && is_test_path(&entry.path) {
             continue;
@@ -45,19 +56,115 @@ pub(crate) fn extract_call_site_bags_for_config(
         let Some(tree) = parser.parse(&source, None) else {
             continue;
         };
-        collect_call_bags(tree.root_node(), &entry.path, &source, &mut bags);
+        collect_call_bags(
+            tree.root_node(),
+            &entry.path,
+            &source,
+            &mut bags,
+            &mut bag_owners,
+            &mut fn_nodes,
+        );
+    }
+
+    finalize_call_bags(bags, bag_owners, fn_nodes, config)
+}
+
+/// Reads call-site bags from in-memory `(path, lang, source)` slices and shares
+/// guards across calls.
+#[cfg(test)]
+#[must_use]
+pub(super) fn extract_call_site_bags_from_sources(
+    sources: &[(&str, Language, &str)],
+    config: &DriftConfig,
+) -> Vec<CallSiteBag> {
+    let mut parser = Parser::new();
+    let mut bags = Vec::new();
+    let mut bag_owners: Vec<Option<usize>> = Vec::new();
+    let mut fn_nodes: Vec<CallGuardNode> = Vec::new();
+    for &(path, lang, source) in sources {
+        if !config.include_tests && is_test_path(path) {
+            continue;
+        }
+        let Some(grammar) = lang.try_grammar() else {
+            continue;
+        };
+        if parser.set_language(&grammar).is_err() {
+            continue;
+        }
+        let Some(tree) = parser.parse(source, None) else {
+            continue;
+        };
+        collect_call_bags(
+            tree.root_node(),
+            path,
+            source,
+            &mut bags,
+            &mut bag_owners,
+            &mut fn_nodes,
+        );
+    }
+    finalize_call_bags(bags, bag_owners, fn_nodes, config)
+}
+
+fn finalize_call_bags(
+    mut bags: Vec<CallSiteBag>,
+    bag_owners: Vec<Option<usize>>,
+    mut fn_nodes: Vec<CallGuardNode>,
+    config: &DriftConfig,
+) -> Vec<CallSiteBag> {
+    if config.transitive_guard_hops > 0 && !fn_nodes.is_empty() {
+        propagate_guard_tags(&mut fn_nodes, config.transitive_guard_hops);
+        for (bag, owner_idx) in bags.iter_mut().zip(bag_owners) {
+            if let Some(idx) = owner_idx
+                && let Some(node) = fn_nodes.get(idx)
+            {
+                bag.tags.extend(node.tags.iter().cloned());
+            }
+        }
     }
     bags
 }
 
-fn collect_call_bags(root: Node<'_>, path: &str, source: &str, out: &mut Vec<CallSiteBag>) {
+fn collect_call_bags(
+    root: Node<'_>,
+    path: &str,
+    source: &str,
+    out: &mut Vec<CallSiteBag>,
+    bag_owners: &mut Vec<Option<usize>>,
+    fn_nodes: &mut Vec<CallGuardNode>,
+) {
     let bytes = source.as_bytes();
+    let mut fn_index: BTreeMap<usize, usize> = BTreeMap::new();
     let mut cursor = root.walk();
     loop {
         let node = cursor.node();
+        if is_fn_node(node.kind())
+            && let Some(name_node) = node.child_by_field_name("name")
+            && let Some(fn_name) = slice_text(name_node, bytes).map(|s| s.trim().to_owned())
+            && !fn_name.is_empty()
+        {
+            let mut tags = BTreeSet::new();
+            if let Some(text) = slice_text(node, bytes) {
+                collect_wrapper_tags(text, &mut tags);
+            }
+            let idx = fn_nodes.len();
+            fn_nodes.push(CallGuardNode {
+                path: path.to_owned(),
+                symbol: fn_name,
+                tags,
+                callees: BTreeSet::new(),
+            });
+            fn_index.insert(node.id(), idx);
+        }
         if is_call_node(node.kind())
             && let Some(callee) = extract_callee_name(node, bytes)
         {
+            let owner_idx = enclosing_fn_id(node).and_then(|id| fn_index.get(&id).copied());
+            if let Some(idx) = owner_idx
+                && let Some(fn_node) = fn_nodes.get_mut(idx)
+            {
+                fn_node.callees.insert(callee.clone());
+            }
             let tags = build_context_tags(node, bytes);
             let start = node.start_position();
             let end = node.end_position();
@@ -75,6 +182,7 @@ fn collect_call_bags(root: Node<'_>, path: &str, source: &str, out: &mut Vec<Cal
                 },
                 tags,
             });
+            bag_owners.push(owner_idx);
         }
         if cursor.goto_first_child() {
             continue;
@@ -85,6 +193,28 @@ fn collect_call_bags(root: Node<'_>, path: &str, source: &str, out: &mut Vec<Cal
             }
         }
     }
+}
+
+fn is_fn_node(kind: &str) -> bool {
+    matches!(
+        kind,
+        "function_item"
+            | "function_declaration"
+            | "method_declaration"
+            | "method_definition"
+            | "function_definition"
+    )
+}
+
+fn enclosing_fn_id(node: Node<'_>) -> Option<usize> {
+    let mut cursor = node.parent();
+    while let Some(cur) = cursor {
+        if is_fn_node(cur.kind()) {
+            return Some(cur.id());
+        }
+        cursor = cur.parent();
+    }
+    None
 }
 
 fn build_context_tags(node: Node<'_>, bytes: &[u8]) -> BTreeSet<String> {

@@ -1,8 +1,11 @@
 //! Cross-path symmetry rules: `AxisCoverage`, `n - 1` sibling drift, paired
-//! writes, and `prefix:*` cache invalidation symmetry.
+//! writes, `prefix:*` cache invalidation, impl symmetry, and error cleanup.
 
+mod peers;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_v2;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,6 +20,9 @@ use kiban_core::{
 use kiban_index::FileIndexEntry;
 use kiban_syntax::{Node, Parser, lang::Language, path::is_test_path};
 
+pub use self::peers::{
+    RULE_ERROR_CLEANUP, RULE_IMPL_SYMMETRY, check_error_cleanup, check_impl_symmetry,
+};
 use super::{
     config::DriftConfig,
     footprints::{FunctionFootprint, ResourceCluster},
@@ -31,7 +37,7 @@ pub const RULE_PAIRED_WRITES: &str = "arch/drift/paired-writes";
 /// Rule ID for table writes omitting a paired `prefix:*` cache purge.
 pub const RULE_CACHE_SYMMETRY: &str = "arch/drift/cache-symmetry";
 
-fn symmetry_diagnostic(
+pub(super) fn symmetry_diagnostic(
     rule_id: &str,
     path: &str,
     span: Span,
@@ -51,7 +57,7 @@ fn symmetry_diagnostic(
         .build()
 }
 
-fn related_location(path: &str, span: Span, message: String) -> RelatedLocation {
+pub(super) fn related_location(path: &str, span: Span, message: String) -> RelatedLocation {
     RelatedLocation {
         path: path.to_owned(),
         span,
