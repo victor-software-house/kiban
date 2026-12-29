@@ -22,6 +22,10 @@ pub const DEFAULT_AXIS_MIN_PEERS: usize = 3;
 pub const DEFAULT_SIBLING_MIN_PEERS: usize = 3;
 /// Default weight for peer name matches.
 pub const DEFAULT_NAME_SIMILARITY_BOOST: f64 = 0.5;
+/// Default hop cap for guard checks across calls (`0` turns it off).
+pub const DEFAULT_TRANSITIVE_GUARD_HOPS: usize = 2;
+/// Highest allowed hop cap for guard checks across calls.
+pub const MAX_TRANSITIVE_GUARD_HOPS: usize = 4;
 
 /// User-defined resource extractor declared in `.kiban/init.luau`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +82,14 @@ define_overlay_struct! {
         pub sibling_min_peers: usize => usize = DEFAULT_SIBLING_MIN_PEERS,
         /// Weight of peer name match in cluster score (`default = 0.5`).
         pub name_similarity_boost: f64 => f64 = DEFAULT_NAME_SIMILARITY_BOOST,
+        /// Max call hops when sharing guards (`default = 2`; `0` turns it off).
+        pub transitive_guard_hops: usize => usize = DEFAULT_TRANSITIVE_GUARD_HOPS,
+        /// Min peer trait/interface impls for `arch/drift/impl-symmetry`
+        /// (`default = 3`; `0` disables).
+        pub impl_symmetry_min_peers: usize => usize = DEFAULT_AXIS_MIN_PEERS,
+        /// Min peers with error paths for `arch/drift/error-cleanup`
+        /// (`default = 3`; `0` disables).
+        pub error_cleanup_min_peers: usize => usize = DEFAULT_AXIS_MIN_PEERS,
         /// Custom resource tag rules from `.kiban/init.luau`.
         pub custom_resources: Vec<CustomResourceRule> => Vec<CustomResourceRule> = Vec::new(),
     }
@@ -143,6 +155,23 @@ impl DriftConfig {
                 "intent_drift.sibling_min_peers",
                 cfg.sibling_min_peers,
                 "must be an integer >= 2",
+            )),
+            cfg if cfg.transitive_guard_hops > MAX_TRANSITIVE_GUARD_HOPS => {
+                Err(KibanError::out_of_range(
+                    "intent_drift.transitive_guard_hops",
+                    cfg.transitive_guard_hops,
+                    "must be in 0..=4",
+                ))
+            }
+            cfg if cfg.impl_symmetry_min_peers == 1 => Err(KibanError::out_of_range(
+                "intent_drift.impl_symmetry_min_peers",
+                cfg.impl_symmetry_min_peers,
+                "must be 0 (disabled) or >= 2",
+            )),
+            cfg if cfg.error_cleanup_min_peers == 1 => Err(KibanError::out_of_range(
+                "intent_drift.error_cleanup_min_peers",
+                cfg.error_cleanup_min_peers,
+                "must be 0 (disabled) or >= 2",
             )),
             _ => Ok(()),
         }

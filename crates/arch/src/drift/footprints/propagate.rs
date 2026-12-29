@@ -1,0 +1,304 @@
+//! Spreads guard tags across calls and scans error paths for cleanup calls.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kiban_syntax::Node;
+
+use super::{call_head_name, slice_text};
+
+/// View over a function node used when sharing guard tags across calls.
+pub(crate) trait GuardNode {
+    fn path(&self) -> &str;
+    fn symbol(&self) -> &str;
+    fn tags(&self) -> &BTreeSet<String>;
+    fn tags_mut(&mut self) -> &mut BTreeSet<String>;
+    fn callees(&self) -> &BTreeSet<String>;
+}
+
+/// Local guard tags and direct calls for one function.
+pub(crate) struct CallGuardNode {
+    pub(crate) path: String,
+    pub(crate) symbol: String,
+    pub(crate) tags: BTreeSet<String>,
+    pub(crate) callees: BTreeSet<String>,
+}
+
+impl GuardNode for CallGuardNode {
+    fn path(&self) -> &str {
+        &self.path
+    }
+
+    fn symbol(&self) -> &str {
+        &self.symbol
+    }
+
+    fn tags(&self) -> &BTreeSet<String> {
+        &self.tags
+    }
+
+    fn tags_mut(&mut self) -> &mut BTreeSet<String> {
+        &mut self.tags
+    }
+
+    fn callees(&self) -> &BTreeSet<String> {
+        &self.callees
+    }
+}
+
+/// Copies guard tags from callees up to callers for at most `max_hops` rounds.
+///
+/// Same-file matches win first; cross-file matches apply only when all
+/// definitions of the callee share the tag.
+pub(crate) fn propagate_guard_tags<N: GuardNode>(nodes: &mut [N], max_hops: usize) {
+    if max_hops == 0 || nodes.is_empty() {
+        return;
+    }
+    for _ in 0..max_hops {
+        let mut by_file_all: BTreeMap<(&str, &str), Vec<&BTreeSet<String>>> = BTreeMap::new();
+        let mut by_symbol_all: BTreeMap<&str, Vec<&BTreeSet<String>>> = BTreeMap::new();
+        for node in nodes.iter() {
+            by_file_all
+                .entry((node.path(), node.symbol()))
+                .or_default()
+                .push(node.tags());
+            by_symbol_all
+                .entry(node.symbol())
+                .or_default()
+                .push(node.tags());
+        }
+
+        let shared_by_file: BTreeMap<(String, String), BTreeSet<String>> = by_file_all
+            .into_iter()
+            .filter_map(|((path, sym), sets)| {
+                intersect_tag_sets(sets).map(|common| ((path.to_owned(), sym.to_owned()), common))
+            })
+            .collect();
+
+        let shared_by_symbol: BTreeMap<String, BTreeSet<String>> = by_symbol_all
+            .into_iter()
+            .filter_map(|(sym, sets)| {
+                intersect_tag_sets(sets).map(|common| (sym.to_owned(), common))
+            })
+            .collect();
+
+        let mut changed = false;
+        for node in nodes.iter_mut() {
+            let mut additions = Vec::new();
+            for callee in node.callees() {
+                if callee == node.symbol() {
+                    continue;
+                }
+                let inherited = shared_by_file
+                    .get(&(node.path().to_owned(), callee.clone()))
+                    .or_else(|| shared_by_symbol.get(callee));
+                if let Some(tags) = inherited {
+                    for tag in tags {
+                        if !node.tags().contains(tag) {
+                            additions.push(tag.clone());
+                        }
+                    }
+                }
+            }
+            for tag in additions {
+                changed |= node.tags_mut().insert(tag);
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+fn intersect_tag_sets(sets: Vec<&BTreeSet<String>>) -> Option<BTreeSet<String>> {
+    let mut iter = sets.into_iter();
+    let mut common = iter.next()?.clone();
+    for other in iter {
+        common.retain(|tag| other.contains(tag));
+        if common.is_empty() {
+            break;
+        }
+    }
+    (!common.is_empty()).then_some(common)
+}
+
+/// Finds the trait or interface name around a Rust or TypeScript method.
+pub(super) fn extract_enclosing_trait(fn_node: Node<'_>, bytes: &[u8]) -> Option<String> {
+    let mut cursor = fn_node.parent();
+    while let Some(node) = cursor {
+        match node.kind() {
+            "impl_item" => {
+                let trait_node = node.child_by_field_name("trait")?;
+                return clean_trait_ident(slice_text(trait_node, bytes)?);
+            }
+            "class_declaration" => {
+                return extract_ts_implements_name(node, bytes);
+            }
+            "source_file" | "program" | "mod_item" => return None,
+            _ => {}
+        }
+        cursor = node.parent();
+    }
+    None
+}
+
+fn extract_ts_implements_name(class_node: Node<'_>, bytes: &[u8]) -> Option<String> {
+    let mut walk = class_node.walk();
+    for child in class_node.named_children(&mut walk) {
+        if child.kind() != "class_heritage" {
+            continue;
+        }
+        let mut hc = child.walk();
+        for clause in child.named_children(&mut hc) {
+            if clause.kind() == "implements_clause"
+                && let Some(first_ty) = clause.named_child(0)
+                && let Some(raw) = slice_text(first_ty, bytes)
+            {
+                return clean_trait_ident(raw);
+            }
+        }
+    }
+    None
+}
+
+fn clean_trait_ident(raw: &str) -> Option<String> {
+    let no_generics = raw.split('<').next().unwrap_or(raw).trim();
+    let tail = no_generics
+        .rsplit("::")
+        .next()
+        .unwrap_or(no_generics)
+        .trim();
+    let tail = tail.rsplit('.').next().unwrap_or(tail).trim();
+    let ident: String = tail
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    (!ident.is_empty()).then_some(ident)
+}
+
+/// Scans `fn_node` for error branches and cleanup calls (`rollback`, `release`,
+/// `close`, `metric`, `log`).
+pub(super) fn scan_error_paths(fn_node: Node<'_>, bytes: &[u8]) -> (bool, BTreeSet<String>) {
+    let mut has_error_path = false;
+    let mut actions = BTreeSet::new();
+    let mut cursor = fn_node.walk();
+    loop {
+        let node = cursor.node();
+        match node.kind() {
+            "try_expression" => {
+                has_error_path = true;
+            }
+            "catch_clause" => {
+                has_error_path = true;
+                collect_cleanup_calls(node, bytes, &mut actions);
+            }
+            "match_arm" => {
+                if let Some(pat) = node.child_by_field_name("pattern")
+                    && slice_text(pat, bytes).is_some_and(pattern_matches_err)
+                {
+                    has_error_path = true;
+                    if let Some(val) = node.child_by_field_name("value") {
+                        collect_cleanup_calls(val, bytes, &mut actions);
+                    }
+                }
+            }
+            "if_expression" | "if_statement" => {
+                if let Some(cond) = node.child_by_field_name("condition")
+                    && slice_text(cond, bytes).is_some_and(condition_checks_err)
+                {
+                    has_error_path = true;
+                    if let Some(body) = node.child_by_field_name("consequence") {
+                        collect_cleanup_calls(body, bytes, &mut actions);
+                    }
+                }
+            }
+            "call_expression" => {
+                if let Some(callee) = call_head_name(node, bytes)
+                    && matches!(
+                        callee.as_str(),
+                        "map_err" | "inspect_err" | "or_else" | "unwrap_or_else"
+                    )
+                {
+                    has_error_path = true;
+                    if let Some(args) = node.child_by_field_name("arguments") {
+                        collect_cleanup_calls(args, bytes, &mut actions);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return (has_error_path, actions);
+            }
+        }
+    }
+}
+
+fn pattern_matches_err(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|tok| tok == "Err")
+}
+
+fn condition_checks_err(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    (lower.contains("!= nil") && lower.contains("err"))
+        || text.contains("is_err()")
+        || pattern_matches_err(text)
+}
+
+fn collect_cleanup_calls(subtree: Node<'_>, bytes: &[u8], out: &mut BTreeSet<String>) {
+    let mut cursor = subtree.walk();
+    loop {
+        let node = cursor.node();
+        if matches!(
+            node.kind(),
+            "call_expression" | "function_call" | "macro_invocation"
+        ) && let Some(callee) = call_head_name(node, bytes)
+        {
+            classify_cleanup_action(&callee.to_ascii_lowercase(), out);
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() || cursor.node().id() == subtree.id() {
+                return;
+            }
+        }
+    }
+}
+
+fn classify_cleanup_action(callee_lower: &str, out: &mut BTreeSet<String>) {
+    if callee_lower.contains("rollback")
+        || callee_lower.contains("revert")
+        || callee_lower.contains("abort")
+        || callee_lower.contains("compensate")
+    {
+        out.insert("cleanup:rollback".to_owned());
+    }
+    if callee_lower.contains("release")
+        || callee_lower.contains("unlock")
+        || callee_lower.contains("dispose")
+    {
+        out.insert("cleanup:release".to_owned());
+    }
+    if callee_lower.contains("close")
+        || callee_lower.contains("disconnect")
+        || callee_lower.contains("cancel")
+    {
+        out.insert("cleanup:close".to_owned());
+    }
+    if callee_lower.contains("metric")
+        || callee_lower.contains("counter")
+        || callee_lower.contains("record_error")
+        || callee_lower.contains("increment")
+    {
+        out.insert("cleanup:metric".to_owned());
+    }
+    if callee_lower.contains("log") || matches!(callee_lower, "error" | "warn" | "eprintln") {
+        out.insert("cleanup:log".to_owned());
+    }
+}

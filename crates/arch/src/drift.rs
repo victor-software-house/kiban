@@ -15,14 +15,15 @@ pub use self::{
     config::{CustomResourceRule, DriftConfig},
     footprints::{
         FunctionFootprint, ResourceCluster, cluster_resource_footprints,
-        extract_resource_footprints,
+        extract_resource_footprints, extract_resource_footprints_from_sources,
     },
     outliers::{
         CallSiteBag, OutlierFinding, compute_idf_weights, detect_call_site_outliers,
         extract_call_site_bags,
     },
     symmetry::{
-        check_axis_coverage, check_cache_symmetry, check_paired_writes, check_sibling_drift,
+        RULE_ERROR_CLEANUP, RULE_IMPL_SYMMETRY, check_axis_coverage, check_cache_symmetry,
+        check_error_cleanup, check_impl_symmetry, check_paired_writes, check_sibling_drift,
     },
 };
 
@@ -59,6 +60,8 @@ pub fn analyze_intent_drift(
         diagnostics.push(outlier.to_diagnostic(config.severity));
     }
     diagnostics.extend(check_axis_coverage(&resource_clusters, &footprints, config));
+    diagnostics.extend(check_impl_symmetry(&footprints, config));
+    diagnostics.extend(check_error_cleanup(&resource_clusters, &footprints, config));
     diagnostics.extend(check_sibling_drift(repo_root, entries, config));
     diagnostics.extend(check_paired_writes(&footprints, config));
     diagnostics.extend(check_cache_symmetry(&footprints, config));

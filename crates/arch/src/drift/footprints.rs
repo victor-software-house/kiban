@@ -2,6 +2,7 @@
 //! `effect:*`) and rarity-weighted peer clusters.
 
 mod classify;
+mod propagate;
 #[cfg(test)]
 mod tests;
 
@@ -13,10 +14,19 @@ use std::{
 
 use kiban_core::diagnostic::Span;
 use kiban_index::FileIndexEntry;
-use kiban_syntax::{Node, Parser, lang::LanguageId, path::is_test_path, rust_string::RustString};
+use kiban_syntax::{
+    Node, Parser,
+    lang::{Language, LanguageId},
+    path::is_test_path,
+    rust_string::RustString,
+};
 use serde::{Deserialize, Serialize};
 
-use self::classify::{classify_axes, classify_builtin_resources, classify_custom_resources};
+pub(crate) use self::propagate::{CallGuardNode, GuardNode, propagate_guard_tags};
+use self::{
+    classify::{classify_axes, classify_builtin_resources, classify_custom_resources},
+    propagate::{extract_enclosing_trait, scan_error_paths},
+};
 use super::config::DriftConfig;
 
 /// Resource side effects and guard axes observed inside one function.
@@ -39,6 +49,19 @@ pub struct FunctionFootprint {
     pub written_tables: BTreeSet<String>,
     /// Cache tags invalidated by this function.
     pub purged_caches: BTreeSet<String>,
+    /// Enclosing trait or interface name when this method implements one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impl_trait: Option<String>,
+    /// Direct function/method calls observed inside this function body.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub direct_callees: BTreeSet<String>,
+    /// True when the function handles or propagates an error path.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_error_path: bool,
+    /// Cleanup actions observed inside error branches (`cleanup:rollback`,
+    /// etc.).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub error_cleanup_actions: BTreeSet<String>,
 }
 
 /// Rarity-ranked peer group sharing a resource tag.
@@ -61,7 +84,7 @@ pub fn extract_resource_footprints(
     config: &DriftConfig,
 ) -> Vec<FunctionFootprint> {
     let mut parser = Parser::new();
-    let mut footprints = Vec::new();
+    let mut all_footprints = Vec::new();
     for entry in entries {
         if !config.include_tests && is_test_path(&entry.path) {
             continue;
@@ -75,9 +98,72 @@ pub fn extract_resource_footprints(
             &entry.lang,
             &source,
             config,
-            &mut footprints,
+            &mut all_footprints,
         );
     }
+    finalize_footprints(all_footprints, config)
+}
+
+/// Extracts and propagates function footprints from in-memory `(path, lang,
+/// source)` tuples.
+#[must_use]
+pub fn extract_resource_footprints_from_sources(
+    sources: &[(&str, Language, &str)],
+    config: &DriftConfig,
+) -> Vec<FunctionFootprint> {
+    let mut parser = Parser::new();
+    let mut all_footprints = Vec::new();
+    for &(path, lang, source) in sources {
+        if !config.include_tests && is_test_path(path) {
+            continue;
+        }
+        collect_source_footprints(
+            &mut parser,
+            path,
+            &LanguageId::Builtin(lang),
+            source,
+            config,
+            &mut all_footprints,
+        );
+    }
+    finalize_footprints(all_footprints, config)
+}
+
+impl GuardNode for FunctionFootprint {
+    fn path(&self) -> &str {
+        &self.path
+    }
+
+    fn symbol(&self) -> &str {
+        &self.symbol
+    }
+
+    fn tags(&self) -> &BTreeSet<String> {
+        &self.axes
+    }
+
+    fn tags_mut(&mut self) -> &mut BTreeSet<String> {
+        &mut self.axes
+    }
+
+    fn callees(&self) -> &BTreeSet<String> {
+        &self.direct_callees
+    }
+}
+
+fn finalize_footprints(
+    mut footprints: Vec<FunctionFootprint>,
+    config: &DriftConfig,
+) -> Vec<FunctionFootprint> {
+    if config.transitive_guard_hops > 0 && !footprints.is_empty() {
+        propagate_guard_tags(&mut footprints, config.transitive_guard_hops);
+    }
+    footprints.retain(|fp| {
+        !fp.resources.is_empty()
+            || !fp.axes.is_empty()
+            || fp.impl_trait.is_some()
+            || !fp.error_cleanup_actions.is_empty()
+    });
     footprints
 }
 
@@ -167,6 +253,8 @@ fn collect_fn_footprints(
         if is_function_node(node.kind())
             && let Some(symbol) = function_name(node, bytes)
         {
+            let impl_trait = extract_enclosing_trait(node, bytes);
+            let (has_error_path, error_cleanup_actions) = scan_error_paths(node, bytes);
             let mut fp = FunctionFootprint {
                 path: path.to_owned(),
                 symbol,
@@ -176,9 +264,18 @@ fn collect_fn_footprints(
                 axes: BTreeSet::new(),
                 written_tables: BTreeSet::new(),
                 purged_caches: BTreeSet::new(),
+                impl_trait,
+                direct_callees: BTreeSet::new(),
+                has_error_path,
+                error_cleanup_actions,
             };
             scan_fn_calls(node, bytes, config, &mut fp);
-            if !fp.resources.is_empty() || !fp.axes.is_empty() {
+            if !fp.resources.is_empty()
+                || !fp.axes.is_empty()
+                || !fp.direct_callees.is_empty()
+                || fp.impl_trait.is_some()
+                || !fp.error_cleanup_actions.is_empty()
+            {
                 out.push(fp);
             }
         }
@@ -208,6 +305,9 @@ fn scan_fn_calls(
             && let Some(call_text) = slice_text(node, bytes)
         {
             let callee = call_head_name(node, bytes).unwrap_or_default();
+            if !callee.is_empty() {
+                fp.direct_callees.insert(callee.clone());
+            }
             let callee_lower = callee.to_ascii_lowercase();
             let receiver = call_receiver_name(node, bytes);
             let arg_lit = first_string_arg(node, bytes);
@@ -306,7 +406,7 @@ fn call_receiver_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
     (!ident.is_empty()).then_some(ident)
 }
 
-fn call_head_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
+pub(super) fn call_head_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
     let target = call_node
         .child_by_field_name("function")
         .or_else(|| call_node.named_child(0))?;
@@ -379,7 +479,7 @@ fn avg_name_similarity(members: &[usize], footprints: &[FunctionFootprint]) -> f
     if pairs == 0 { 0.0 } else { sum / usize_to_f64(pairs) }
 }
 
-fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
+pub(super) fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
     bytes
         .get(node.start_byte()..node.end_byte())
         .and_then(|s| str::from_utf8(s).ok())
