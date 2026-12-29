@@ -6,7 +6,7 @@ use kiban_syntax::{Parser, lang::Language};
 
 use super::{
     CloneSite, NotApplicableReason, RefactorOutcome,
-    leaves::{TokenLeaf, collect_range_leaves},
+    leaves::{TokenLeaf, collect_multiline_literal_spans, collect_range_leaves},
     reject,
 };
 use crate::refactor::{
@@ -20,6 +20,7 @@ pub(super) struct ParsedSites<'a> {
     pub(super) leaf_streams: Vec<Vec<TokenLeaf>>,
     pub(super) declared_per_site: Vec<BTreeSet<String>>,
     pub(super) local_annotations_per_site: Vec<BTreeMap<String, String>>,
+    pub(super) canonical_multiline_literals: Vec<(usize, usize)>,
 }
 
 pub(super) fn extract_and_parse_sites<'a>(
@@ -48,6 +49,7 @@ pub(super) fn extract_and_parse_sites<'a>(
     let mut declared_per_site: Vec<BTreeSet<String>> = Vec::with_capacity(slices.len());
     let mut local_annotations_per_site: Vec<BTreeMap<String, String>> =
         Vec::with_capacity(slices.len());
+    let mut canonical_multiline_literals = Vec::new();
     for (idx, slice) in slices.iter().enumerate() {
         let wrapped = wrap_for_parse(lang, slice);
         let tree = parser.parse(&wrapped.code, None).ok_or_else(|| {
@@ -67,6 +69,14 @@ pub(super) fn extract_and_parse_sites<'a>(
             ));
         }
         let code_bytes = wrapped.code.as_bytes();
+        if idx == 0 {
+            canonical_multiline_literals = collect_multiline_literal_spans(
+                tree.root_node(),
+                code_bytes,
+                wrapped.start,
+                wrapped.end,
+            );
+        }
         leaf_streams.push(collect_range_leaves(
             tree.root_node(),
             code_bytes,
@@ -94,6 +104,7 @@ pub(super) fn extract_and_parse_sites<'a>(
         leaf_streams,
         declared_per_site,
         local_annotations_per_site,
+        canonical_multiline_literals,
     })
 }
 

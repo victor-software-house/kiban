@@ -20,11 +20,12 @@ use kiban_core::{
 use kiban_duplicates::{
     ClusterSite, DUPLICATES_RULE, DuplicateConfig, detect_clone_clusters, extract_fragments,
     refactor::{
-        CloneSite, PlacementCandidate, RefactorConfig, RefactorOutcome, plan_extract_refactor,
+        CloneSite, PlacementCandidate, RefactorConfig, RefactorOutcome, TypeOracle,
+        plan_extract_refactor_with_oracle,
     },
 };
 use kiban_index::WorkspaceIndex;
-use kiban_lsp_client::ExecutionSurface;
+use kiban_lsp_client::{ExecutionSurface, SurfaceMode};
 use kiban_syntax::{Parser, lang::Language};
 use serde::Serialize;
 use serde_json::Value;
@@ -37,7 +38,7 @@ use crate::{
     },
     commands::{
         index_cache::{load_or_refresh_index, load_plan_or_default},
-        lsp_bridge::{enrich_refactor_outcome, open_cli_bridge},
+        lsp_bridge::{LspTypeOracle, enrich_refactor_outcome, open_cli_bridge},
         stm::run_rewrite_cmd,
     },
 };
@@ -103,8 +104,20 @@ pub(crate) fn run_refactor_cmd(args: RefactorArgs) -> Result<CliOutput> {
         .unwrap_or("extracted_shared_helper");
     let min_confidence = args.min_confidence.unwrap_or(DEFAULT_FIX_MIN_CONFIDENCE);
     let (index, _warmth) = load_or_refresh_index(&repo_root, &plan)?;
-    let mut outcome = run_clone_refactor(&repo_root, &plan, Some(&index), helper_name, &cfg)?;
     let mut bridge = open_cli_bridge(&repo_root, &plan, ExecutionSurface::CliRefactor, args.lsp)?;
+    let mut outcome = if bridge.mode() == SurfaceMode::Off {
+        run_clone_refactor(&repo_root, &plan, Some(&index), helper_name, &cfg, None)?
+    } else {
+        let mut oracle = LspTypeOracle::new(&mut bridge);
+        run_clone_refactor(
+            &repo_root,
+            &plan,
+            Some(&index),
+            helper_name,
+            &cfg,
+            Some(&mut oracle),
+        )?
+    };
     enrich_refactor_outcome(&repo_root, &mut bridge, &mut outcome);
 
     let mut applied = false;
@@ -128,6 +141,7 @@ pub(crate) fn run_clone_refactor(
     cached_index: Option<&WorkspaceIndex>,
     helper_name: &str,
     cfg: &RefactorConfig,
+    mut oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<RefactorCliOutcome> {
     let dup_cfg = resolve_duplicate_config(plan);
     let owned_index;
@@ -160,7 +174,13 @@ pub(crate) fn run_clone_refactor(
         } else {
             format!("{helper_name}_{cluster_idx}")
         };
-        let res = plan_extract_refactor(&name, &sites, &placements, cfg)?;
+        let res = plan_extract_refactor_with_oracle(
+            &name,
+            &sites,
+            &placements,
+            cfg,
+            oracle.as_deref_mut(),
+        )?;
         if let Some(ep) = &res.edit_plan
             && merge_cluster_edits(ep, &mut merged_edits)
         {

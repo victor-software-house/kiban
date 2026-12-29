@@ -29,7 +29,7 @@ pub use self::{
     encoding::{OffsetEncoding, byte_offset_to_position, position_to_byte_offset},
     queries::{
         CallDirection, CallHierarchyHit, HoverSignature, InlayTypeHint, LocationHit,
-        SemanticTokenHit,
+        PreparedRename, SemanticTokenHit, WorkspaceTextEdit,
     },
     registry::{
         BinaryOrigin, ResolvedBinary, builtin_servers, default_server_ids_for_language,
@@ -305,6 +305,69 @@ impl LspBridge {
                     language: lang.to_owned(),
                     server_id,
                     reason: format!("callHierarchy degraded to Layer 1: {err}"),
+                });
+                None
+            }
+        }
+    }
+
+    /// Queries `textDocument/prepareRename` at a byte offset.
+    pub fn prepare_rename(
+        &mut self,
+        lang: &str,
+        rel_path: &str,
+        source: &str,
+        byte_offset: usize,
+    ) -> Option<PreparedRename> {
+        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
+        let client = self.ensure_client(lang)?;
+        if !client.features.references {
+            return None;
+        }
+        ensure_open(client, &uri, lang, source);
+        let (line, col) =
+            byte_offset_to_position(source, byte_offset, client.conn.offset_encoding());
+        match queries::query_prepare_rename(&mut client.conn, &uri, line, col) {
+            Ok(hit) => hit,
+            Err(err) => {
+                let server_id = Some(client.conn.server_id().to_owned());
+                self.evidence.push(BridgeEvidenceNote {
+                    language: lang.to_owned(),
+                    server_id,
+                    reason: format!("prepareRename degraded to Layer 1: {err}"),
+                });
+                None
+            }
+        }
+    }
+
+    /// Queries `textDocument/rename` at a byte offset and returns the
+    /// negotiated [`OffsetEncoding`] alongside decoded workspace edits.
+    pub fn rename_symbol(
+        &mut self,
+        lang: &str,
+        rel_path: &str,
+        source: &str,
+        byte_offset: usize,
+        new_name: &str,
+    ) -> Option<(OffsetEncoding, Vec<WorkspaceTextEdit>)> {
+        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
+        let repo_root = self.repo_root.clone();
+        let client = self.ensure_client(lang)?;
+        if !client.features.references {
+            return None;
+        }
+        ensure_open(client, &uri, lang, source);
+        let encoding = client.conn.offset_encoding();
+        let (line, col) = byte_offset_to_position(source, byte_offset, encoding);
+        match queries::query_rename(&mut client.conn, &uri, line, col, new_name, &repo_root) {
+            Ok(edits) => Some((encoding, edits)),
+            Err(err) => {
+                let server_id = Some(client.conn.server_id().to_owned());
+                self.evidence.push(BridgeEvidenceNote {
+                    language: lang.to_owned(),
+                    server_id,
+                    reason: format!("rename degraded to Layer 1: {err}"),
                 });
                 None
             }

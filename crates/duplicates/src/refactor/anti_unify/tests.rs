@@ -1,4 +1,8 @@
+mod edge_cases;
+mod edge_guards;
 mod extract_modes;
+mod mutation_cases;
+mod oracle_and_modes;
 
 use indoc::{formatdoc, indoc};
 use kiban_syntax::lang::Language;

@@ -1,5 +1,7 @@
 //! Candidate-only protocol 3.17 query wrappers and response decoders.
 
+mod rename;
+
 use std::path::Path;
 
 use kiban_core::{
@@ -10,6 +12,8 @@ use kiban_core::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use self::rename::extract_type_from_hover;
+pub use self::rename::{PreparedRename, WorkspaceTextEdit, query_prepare_rename, query_rename};
 use crate::{
     encoding::{OffsetEncoding, position_to_byte_offset},
     transport::{LspConnection, file_uri_to_rel_path},
@@ -181,7 +185,7 @@ pub fn query_hover(
         return Ok(None);
     };
     let raw = extract_hover_text(contents);
-    let clean = clean_type_snippet(&raw);
+    let clean = extract_type_from_hover(&raw);
     if clean.is_empty() {
         Ok(None)
     } else {
@@ -479,22 +483,6 @@ fn extract_hover_text(val: &Value) -> String {
             .join("\n"),
         Value::Null | Value::Bool(_) | Value::Number(_) => String::new(),
     }
-}
-
-fn clean_type_snippet(raw: &str) -> String {
-    let mut lines = Vec::new();
-    let mut in_fence = false;
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
-            continue;
-        }
-        if !trimmed.is_empty() && (in_fence || !raw.contains("```")) {
-            lines.push(trimmed);
-        }
-    }
-    lines.first().copied().unwrap_or("").to_owned()
 }
 
 fn extract_inlay_label(label: Option<&Value>) -> String {

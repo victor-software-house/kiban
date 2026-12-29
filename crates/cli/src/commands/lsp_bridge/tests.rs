@@ -1,7 +1,7 @@
 use std::{
     io::BufReader,
     os::unix::net::UnixListener,
-    path::PathBuf,
+    path::{Path, PathBuf},
     thread::{self, JoinHandle},
 };
 
@@ -11,13 +11,17 @@ use kiban_core::{
     plan::{ByteEdit, EditPlan, FileEditPlan},
     trust::TrustLevel,
 };
+use kiban_duplicates::refactor::{
+    CloneSite, RefactorConfig, plan_extract_refactor, plan_extract_refactor_with_oracle,
+};
 use kiban_lsp_client::{
-    CliLspOverride, ExecutionSurface, LspBridge, LspBridgeConfig, ServerOverlay,
+    CliLspOverride, ExecutionSurface, LspBridge, LspBridgeConfig, OffsetEncoding, ServerOverlay,
     transport::{read_framed_json, write_framed_json},
 };
+use kiban_syntax::lang::Language;
 use serde_json::{Value, json};
 
-use super::enrich_refactor_outcome;
+use super::{LspTypeOracle, enrich_refactor_outcome};
 use crate::commands::refactor::RefactorCliOutcome;
 
 fn spawn_hint_server(listener: UnixListener) -> JoinHandle<()> {
@@ -74,6 +78,117 @@ fn spawn_hint_server(listener: UnixListener) -> JoinHandle<()> {
     })
 }
 
+fn spawn_rust_oracle_and_rename_server(
+    listener: UnixListener,
+    uri_a: String,
+    uri_b: String,
+) -> JoinHandle<()> {
+    thread::spawn(move || {
+        let Some((mut writer, cloned)) = listener
+            .accept()
+            .ok()
+            .and_then(|(stream, _)| stream.try_clone().ok().map(|cloned| (stream, cloned)))
+        else {
+            return;
+        };
+        let mut reader = BufReader::new(cloned);
+        while let Ok(Some(msg)) = read_framed_json(&mut reader) {
+            let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+            if method == "exit" {
+                break;
+            }
+            let Some(id) = msg.get("id").and_then(Value::as_u64) else {
+                continue;
+            };
+            let resp = match method {
+                "initialize" => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "capabilities": { "positionEncoding": "utf-8" } }
+                }),
+                "textDocument/hover" => {
+                    let md = indoc! {"
+                        ```rust
+                        let mut total: i64
+                        ```
+                    "};
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": { "contents": { "kind": "markdown", "value": md } }
+                    })
+                }
+                "textDocument/prepareRename" => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "range": {
+                            "start": { "line": 0, "character": 7 },
+                            "end": { "line": 0, "character": 12 }
+                        },
+                        "placeholder": "run_a"
+                    }
+                }),
+                "textDocument/rename" => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "documentChanges": [
+                            {
+                                "textDocument": { "uri": uri_a, "version": null },
+                                "edits": [{
+                                    "range": {
+                                        "start": { "line": 0, "character": 7 },
+                                        "end": { "line": 0, "character": 12 }
+                                    },
+                                    "newText": "run_alpha"
+                                }]
+                            },
+                            {
+                                "textDocument": { "uri": uri_b, "version": null },
+                                "edits": [{
+                                    "range": {
+                                        "start": { "line": 0, "character": 7 },
+                                        "end": { "line": 0, "character": 12 }
+                                    },
+                                    "newText": "run_alpha"
+                                }]
+                            }
+                        ]
+                    }
+                }),
+                _ => json!({ "jsonrpc": "2.0", "id": id, "result": null }),
+            };
+            let _ = write_framed_json(&mut writer, &resp);
+        }
+    })
+}
+
+fn open_test_bridge(
+    repo_root: PathBuf,
+    lang: &str,
+    server_id: &str,
+    sock_path: &Path,
+) -> LspBridge {
+    let mut cfg = LspBridgeConfig::default();
+    cfg.language_servers
+        .insert(lang.to_owned(), vec![server_id.to_owned()]);
+    cfg.servers.insert(
+        server_id.to_owned(),
+        ServerOverlay {
+            socket: Some(format!("unix://{}", sock_path.display())),
+            ..ServerOverlay::default()
+        },
+    );
+    LspBridge::new(
+        repo_root,
+        cfg,
+        ExecutionSurface::CliRefactor,
+        CliLspOverride::ForceAuto,
+        TrustLevel::Trusted,
+    )
+}
+
 #[test]
 fn enrich_refactor_replaces_placeholders_from_hover_and_inlay_hint() {
     let suite = Suite::new("cli-lsp-bridge-enrich");
@@ -83,25 +198,11 @@ fn enrich_refactor_replaces_placeholders_from_hover_and_inlay_hint() {
     let sock_path = repo.path().join("hint.sock");
     let listener = UnixListener::bind(&sock_path).expect("bind unix socket");
     let server = spawn_hint_server(listener);
-
-    let mut cfg = LspBridgeConfig::default();
-    cfg.language_servers.insert(
-        "typescript".to_owned(),
-        vec!["typescript-language-server".to_owned()],
-    );
-    cfg.servers.insert(
-        "typescript-language-server".to_owned(),
-        ServerOverlay {
-            socket: Some(format!("unix://{}", sock_path.display())),
-            ..ServerOverlay::default()
-        },
-    );
-    let mut bridge = LspBridge::new(
+    let mut bridge = open_test_bridge(
         repo.path().to_path_buf(),
-        cfg,
-        ExecutionSurface::CliRefactor,
-        CliLspOverride::ForceAuto,
-        TrustLevel::Trusted,
+        "typescript",
+        "typescript-language-server",
+        &sock_path,
     );
 
     let src = "export function f(x) { return x; }\n";
@@ -138,6 +239,111 @@ fn enrich_refactor_replaces_placeholders_from_hover_and_inlay_hint() {
     let edits = &outcome.edit_plan.expect("plan").files[0].edits;
     assert_eq!(edits[0].replacement, "function a(p0: string) {}");
     assert_eq!(edits[1].replacement, "function b(p1: number) {}");
+    drop(bridge);
+    let _ = server.join();
+}
+
+#[test]
+fn lsp_type_oracle_unlocks_rust_extract_and_rename_decodes_edits() {
+    let suite = Suite::new("cli-lsp-bridge-oracle-rename");
+    let repo = suite.scenario("repo");
+    let src_a = indoc! {"
+        pub fn run_a(items: &[i64]) -> i64 {
+            let bonus = load_bonus();
+            let mut total = 0;
+            for &val in items {
+                if val > 10 {
+                    total += val + bonus;
+                }
+            }
+            total + 1
+        }
+    "};
+    let src_b = indoc! {"
+        pub fn run_b(items: &[i64]) -> i64 {
+            let bonus = load_bonus();
+            let mut sum = 0;
+            for &row in items {
+                if row > 25 {
+                    sum += row + bonus;
+                }
+            }
+            sum + 2
+        }
+    "};
+    repo.file("src/a.rs", src_a);
+    repo.file("src/b.rs", src_b);
+
+    let uri_a = format!("file://{}", repo.path().join("src/a.rs").display());
+    let uri_b = format!("file://{}", repo.path().join("src/b.rs").display());
+    let sock_path = repo.path().join("rust.sock");
+    let listener = UnixListener::bind(&sock_path).expect("bind unix socket");
+    let server = spawn_rust_oracle_and_rename_server(listener, uri_a, uri_b);
+    let mut bridge = open_test_bridge(
+        repo.path().to_path_buf(),
+        "rust",
+        "rust-analyzer",
+        &sock_path,
+    );
+
+    let start_a = src_a.find("let mut total").expect("start a");
+    let end_a = src_a.rfind("    total + 1").expect("end a");
+    let start_b = src_b.find("let mut sum").expect("start b");
+    let end_b = src_b.rfind("    sum + 2").expect("end b");
+    let sites = vec![
+        CloneSite {
+            path: "src/a.rs".to_owned(),
+            lang: Language::Rust,
+            source: src_a.to_owned(),
+            byte_start: start_a,
+            byte_end: end_a,
+            post_region_source: src_a[end_a..].to_owned(),
+        },
+        CloneSite {
+            path: "src/b.rs".to_owned(),
+            lang: Language::Rust,
+            source: src_b.to_owned(),
+            byte_start: start_b,
+            byte_end: end_b,
+            post_region_source: src_b[end_b..].to_owned(),
+        },
+    ];
+
+    let syntax_only =
+        plan_extract_refactor("sum_filtered", &sites, &[], &RefactorConfig::default())
+            .expect("syntax-only");
+    assert!(!syntax_only.applicable);
+
+    let mut oracle = LspTypeOracle::new(&mut bridge);
+    let with_lsp = plan_extract_refactor_with_oracle(
+        "sum_filtered",
+        &sites,
+        &[],
+        &RefactorConfig::default(),
+        Some(&mut oracle),
+    )
+    .expect("with lsp oracle");
+    assert!(with_lsp.applicable, "{}", with_lsp.message);
+
+    let prepared = bridge
+        .prepare_rename("rust", "src/a.rs", src_a, 7)
+        .expect("prepare rename");
+    assert_eq!(prepared.placeholder, "run_a");
+    assert_eq!(
+        (prepared.start_line, prepared.start_char, prepared.end_char),
+        (0, 7, 12)
+    );
+
+    let (encoding, edits) = bridge
+        .rename_symbol("rust", "src/a.rs", src_a, 7, "run_alpha")
+        .expect("rename edits");
+    assert_eq!(encoding, OffsetEncoding::Utf8);
+    assert_eq!(edits.len(), 2);
+    assert_eq!(edits[0].path, "src/a.rs");
+    assert_eq!(edits[0].new_text, "run_alpha");
+    assert_eq!(edits[1].path, "src/b.rs");
+    assert_eq!(edits[1].new_text, "run_alpha");
+
     drop(bridge);
     let _ = server.join();
 }

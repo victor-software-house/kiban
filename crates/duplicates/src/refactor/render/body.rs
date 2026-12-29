@@ -61,19 +61,38 @@ fn shift_literal_spans(
     literal_spans
         .iter()
         .filter_map(|&(lit_start, lit_end)| {
-            let mut added = 0usize;
-            let mut removed = 0usize;
+            let mut start_added = 0usize;
+            let mut start_removed = 0usize;
+            let mut end_added = 0usize;
+            let mut end_removed = 0usize;
             for (rep_start, rep_end, rep_text) in replacements {
-                if *rep_end <= lit_start {
-                    added += rep_text.len();
-                    removed += rep_end.saturating_sub(*rep_start);
-                } else if *rep_start < lit_end {
-                    return None;
+                match (
+                    *rep_end <= lit_start,
+                    *rep_start > lit_start && *rep_end < lit_end,
+                    *rep_start < lit_end,
+                ) {
+                    (true, _, _) => {
+                        let removed = rep_end.saturating_sub(*rep_start);
+                        start_added += rep_text.len();
+                        start_removed += removed;
+                        end_added += rep_text.len();
+                        end_removed += removed;
+                    }
+                    (false, true, _) => {
+                        end_added += rep_text.len();
+                        end_removed += rep_end.saturating_sub(*rep_start);
+                    }
+                    (false, false, true) => return None,
+                    (false, false, false) => {}
                 }
             }
-            let new_start = lit_start.saturating_add(added).saturating_sub(removed);
-            let new_end = lit_end.saturating_add(added).saturating_sub(removed);
-            Some((new_start, new_end))
+            let new_start = lit_start
+                .saturating_add(start_added)
+                .saturating_sub(start_removed);
+            let new_end = lit_end
+                .saturating_add(end_added)
+                .saturating_sub(end_removed);
+            (new_start < new_end).then_some((new_start, new_end))
         })
         .collect()
 }

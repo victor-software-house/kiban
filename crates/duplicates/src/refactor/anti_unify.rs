@@ -17,10 +17,10 @@ use kiban_core::{error::KibanError, plan::EditPlan};
 use kiban_syntax::lang::Language;
 use serde::{Deserialize, Serialize};
 
+pub(super) use self::{leaves::TokenLeaf, output::BindingMutability};
 use self::{
     leaves::{
-        TokenLeaf, collect_free_inputs, infer_divergence_annotation, is_parameterizable_at,
-        usize_to_f64,
+        collect_free_inputs, infer_divergence_annotation, is_parameterizable_at, usize_to_f64,
     },
     output::{OutputBinding, resolve_output_binding},
     parse::extract_and_parse_sites,
@@ -30,10 +30,14 @@ use self::{
 use super::{
     config::RefactorConfig,
     dataflow::{ExitPlan, OutputPresence, synthesize_exits},
+    mutation::{MutationShape, classify_var_mutation},
+    oracle::{TypeOracle, query_shared_oracle_annotation},
     render::{
         RenderedBody, leading_line_indent, supports_helper_synthesis, synthesize_body_source,
     },
-    scope::resolve_free_input_annotations,
+    scope::{
+        any_site_in_generic_context, is_reference_like_annotation, resolve_free_input_annotations,
+    },
 };
 
 /// One clone site fed into [`plan_extract_refactor`].
@@ -142,7 +146,23 @@ pub fn plan_extract_refactor(
     placements: &[PlacementCandidate],
     config: &RefactorConfig,
 ) -> Result<RefactorOutcome, KibanError> {
-    match try_plan_extract_refactor(helper_name, sites, placements, config) {
+    plan_extract_refactor_with_oracle(helper_name, sites, placements, config, None)
+}
+
+/// Builds a shared helper across `sites` using an optional [`TypeOracle`] when
+/// syntax-only annotations cannot prove a concrete type.
+///
+/// # Errors
+///
+/// Returns [`KibanError`] if `EditPlan` construction fails on byte spans.
+pub fn plan_extract_refactor_with_oracle(
+    helper_name: &str,
+    sites: &[CloneSite],
+    placements: &[PlacementCandidate],
+    config: &RefactorConfig,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
+) -> Result<RefactorOutcome, KibanError> {
+    match try_plan_extract_refactor(helper_name, sites, placements, config, oracle) {
         Ok(outcome) => Ok(outcome),
         Err(ExtractFailure::Rejected(outcome)) => Ok(*outcome),
         Err(ExtractFailure::Error(err)) => Err(err),
@@ -172,19 +192,30 @@ fn try_plan_extract_refactor(
     sites: &[CloneSite],
     placements: &[PlacementCandidate],
     config: &RefactorConfig,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<RefactorOutcome, ExtractFailure> {
     let lang = validate_sites_lang(sites)?;
     let whole_fn = detect_whole_fn_sites(lang, sites);
     let effective_sites = whole_fn
         .as_ref()
         .map_or(sites, |wf| wf.narrowed_sites.as_slice());
+    let mut oracle = oracle.filter(|_| {
+        !(matches!(lang, Language::Rust | Language::Go)
+            && any_site_in_generic_context(lang, effective_sites))
+    });
 
     let parsed = extract_and_parse_sites(lang, effective_sites, config)?;
     let output_binding = match &whole_fn {
         Some(wf) => OutputBinding::WholeFn {
             return_annotation: wf.return_annotation.clone(),
         },
-        None => resolve_output_binding(lang, effective_sites, &parsed, config)?,
+        None => resolve_output_binding(
+            lang,
+            effective_sites,
+            &parsed,
+            config,
+            oracle.as_deref_mut(),
+        )?,
     };
     let canonical_slice = parsed.slices.first().copied().unwrap_or("");
     let canonical_indent = effective_sites.first().map_or("", |site| {
@@ -192,11 +223,14 @@ fn try_plan_extract_refactor(
     });
     let unified = anti_unify_leaves(
         lang,
+        effective_sites,
         canonical_slice,
         canonical_indent,
         &parsed.leaf_streams,
         &parsed.declared_per_site,
+        &parsed.canonical_multiline_literals,
         whole_fn.as_ref(),
+        oracle.as_deref_mut(),
     )?;
 
     let divergence_params = unified.param_tuples.len();
@@ -207,15 +241,22 @@ fn try_plan_extract_refactor(
     );
     let whole_fn_param_count = whole_fn.as_ref().map_or(0, |wf| wf.canonical_params.len());
     let total_params = whole_fn_param_count + divergence_params + free_inputs.len();
-    let typed_free_inputs = resolve_free_input_annotations(lang, effective_sites, &free_inputs)
-        .map_err(|reason| {
-            reject(
-                NotApplicableReason::IncompatibleStructure,
-                reason,
-                total_params,
-                divergence_params,
-            )
-        })?;
+    let typed_free_inputs = resolve_free_input_annotations(
+        lang,
+        effective_sites,
+        &parsed.leaf_streams,
+        &parsed.slices,
+        &free_inputs,
+        oracle,
+    )
+    .map_err(|reason| {
+        reject(
+            NotApplicableReason::IncompatibleStructure,
+            reason,
+            total_params,
+            divergence_params,
+        )
+    })?;
     let body_leaves = parsed.leaf_streams.first().map_or(0, Vec::len);
     check_caps_and_roi(total_params, divergence_params, body_leaves, config)?;
 
@@ -265,13 +306,20 @@ pub(super) struct AntiUnifyResult {
     pub(super) body: RenderedBody,
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "anti-unification receives canonical slice, leaf streams, scopes, whole-fn match, and optional type oracle"
+)]
 fn anti_unify_leaves(
     lang: Language,
+    sites: &[CloneSite],
     canonical_slice: &str,
     canonical_indent: &str,
     leaf_streams: &[Vec<TokenLeaf>],
     declared_per_site: &[BTreeSet<String>],
+    multiline_literals: &[(usize, usize)],
     whole_fn: Option<&WholeFnMatch>,
+    mut oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<AntiUnifyResult, Box<RefactorOutcome>> {
     let base_leaves = leaf_streams.first().ok_or_else(|| {
         reject(
@@ -317,7 +365,14 @@ fn anti_unify_leaves(
         if is_internal_local {
             continue;
         }
-        let inferred_ty = resolve_divergence_leaf(lang, leaf_streams, first_tok, pos)?;
+        let inferred_ty = resolve_divergence_leaf(
+            lang,
+            sites,
+            leaf_streams,
+            first_tok,
+            pos,
+            oracle.as_deref_mut(),
+        )?;
         bound_positions.insert(pos);
         let param_name = tuple_to_param
             .entry(texts.clone())
@@ -329,20 +384,29 @@ fn anti_unify_leaves(
             })
             .clone();
         if param_name != first_tok.text {
-            replacements.push((first_tok.byte_start, first_tok.byte_end, param_name));
+            let is_word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+            let bytes = canonical_slice.as_bytes();
+            let before = first_tok
+                .byte_start
+                .checked_sub(1)
+                .and_then(|idx| bytes.get(idx))
+                .is_some_and(is_word);
+            let after = bytes.get(first_tok.byte_end).is_some_and(is_word);
+            let lead = if before { " " } else { "" };
+            let trail = if after { " " } else { "" };
+            replacements.push((
+                first_tok.byte_start,
+                first_tok.byte_end,
+                format!("{lead}{param_name}{trail}"),
+            ));
         }
     }
 
-    let multiline_literals: Vec<(usize, usize)> = base_leaves
-        .iter()
-        .filter(|tok| tok.text.contains('\n'))
-        .map(|tok| (tok.byte_start, tok.byte_end))
-        .collect();
     let body = synthesize_body_source(
         canonical_slice,
         canonical_indent,
         &replacements,
-        &multiline_literals,
+        multiline_literals,
     );
     Ok(AntiUnifyResult {
         param_tuples,
@@ -362,6 +426,14 @@ const fn select_output_presence(output_binding: &OutputBinding) -> OutputPresenc
             site_names: _,
             annotation: _,
             mutated_after: _,
+            exit_wrap: _,
+        }
+        | OutputBinding::MultipleLocals {
+            canonical_names: _,
+            site_names: _,
+            annotations: _,
+            mutated_after: _,
+            exit_wrap: _,
         } => OutputPresence::Produced,
         OutputBinding::None
         | OutputBinding::WholeFn {
@@ -372,9 +444,11 @@ const fn select_output_presence(output_binding: &OutputBinding) -> OutputPresenc
 
 fn resolve_divergence_leaf(
     lang: Language,
+    sites: &[CloneSite],
     leaf_streams: &[Vec<TokenLeaf>],
     first_tok: &TokenLeaf,
     pos: usize,
+    oracle: Option<&mut (dyn TypeOracle + '_)>,
 ) -> Result<String, Box<RefactorOutcome>> {
     if !leaf_streams
         .iter()
@@ -390,17 +464,55 @@ fn resolve_divergence_leaf(
             0,
         ));
     }
-    infer_divergence_annotation(lang, leaf_streams, pos).ok_or_else(|| {
-        reject(
+    let annotation = infer_divergence_annotation(lang, leaf_streams, pos)
+        .or_else(|| {
+            let offsets: Option<Vec<usize>> = sites
+                .iter()
+                .zip(leaf_streams)
+                .map(|(site, stream)| stream.get(pos).map(|tok| site.byte_start + tok.byte_start))
+                .collect();
+            query_shared_oracle_annotation(oracle, lang, sites, &offsets?)
+        })
+        .ok_or_else(|| {
+            reject(
+                NotApplicableReason::IncompatibleStructure,
+                format!(
+                    "cannot prove concrete parameter annotation for {:?} in {lang:?}",
+                    first_tok.text
+                ),
+                0,
+                0,
+            )
+        })?;
+    let worst_mutation = sites
+        .iter()
+        .zip(leaf_streams)
+        .filter_map(|(site, stream)| {
+            let tok = stream.get(pos)?;
+            if tok.node_name != "identifier" {
+                return None;
+            }
+            let slice = site.source.get(site.byte_range())?;
+            Some(classify_var_mutation(lang, &tok.text, slice))
+        })
+        .fold(MutationShape::ReadOnly, Ord::max);
+    let rejects_mutation = match worst_mutation {
+        MutationShape::ReadOnly => false,
+        MutationShape::MethodOrIndex => !is_reference_like_annotation(lang, &annotation),
+        MutationShape::MutRefBorrow | MutationShape::DirectAssign => true,
+    };
+    if rejects_mutation {
+        return Err(reject(
             NotApplicableReason::IncompatibleStructure,
             format!(
-                "cannot prove concrete parameter annotation for {:?} in {lang:?}",
+                "divergent identifier {:?} is mutated and cannot be passed by value",
                 first_tok.text
             ),
             0,
             0,
-        )
-    })
+        ));
+    }
+    Ok(annotation)
 }
 
 fn check_caps_and_roi(

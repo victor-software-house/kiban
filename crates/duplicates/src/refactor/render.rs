@@ -9,7 +9,11 @@ pub(super) use self::{
     body::{RenderedBody, leading_line_indent, synthesize_body_source},
     imports::{cross_file_import_line, import_insert_offset, import_trailing_separator},
 };
-use super::dataflow::{ExitPlan, RustReturnShape};
+use super::{
+    anti_unify::BindingMutability,
+    dataflow::{ExitPlan, RustReturnShape},
+    scope::OutputExitWrap,
+};
 
 pub(super) struct WrappedSnippet {
     pub(super) code: String,
@@ -74,6 +78,12 @@ pub(super) enum ExtractedReturn<'a> {
     SingleLocal {
         canonical_local: &'a str,
         annotation: &'a str,
+        exit_wrap: &'a OutputExitWrap,
+    },
+    MultipleLocals {
+        canonical_locals: &'a [String],
+        annotations: &'a [String],
+        exit_wrap: &'a OutputExitWrap,
     },
 }
 
@@ -81,8 +91,16 @@ pub(super) enum CallSiteBinding<'a> {
     Statement,
     ForwardReturn,
     ForwardVoid,
-    BindImmutable(&'a str),
-    BindMutable(&'a str),
+    BindSingle {
+        var: &'a str,
+        mutability: BindingMutability,
+        try_op: bool,
+    },
+    BindTuple {
+        vars: &'a [String],
+        mutabilities: &'a [BindingMutability],
+        try_op: bool,
+    },
 }
 
 pub(super) fn render_shared_fn(
@@ -158,15 +176,24 @@ fn render_rust_shared_fn(
         ExtractedReturn::SingleLocal {
             canonical_local,
             annotation,
+            exit_wrap,
         } => {
-            let header = format!("pub fn {name}({typed_params}) -> {annotation} {{");
-            [
-                header,
-                indented,
-                format!("    {canonical_local}"),
-                "}".to_owned(),
-            ]
-            .join("\n")
+            let ret_ty = exit_wrap.wrap_rust_return_annotation(annotation);
+            let tail = exit_wrap.wrap_rust_expr(canonical_local);
+            let header = format!("pub fn {name}({typed_params}) -> {ret_ty} {{");
+            [header, indented, format!("    {tail}"), "}".to_owned()].join("\n")
+        }
+        ExtractedReturn::MultipleLocals {
+            canonical_locals,
+            annotations,
+            exit_wrap,
+        } => {
+            let tuple_ty = format!("({})", annotations.join(", "));
+            let tuple_val = format!("({})", canonical_locals.join(", "));
+            let ret_ty = exit_wrap.wrap_rust_return_annotation(&tuple_ty);
+            let tail = exit_wrap.wrap_rust_expr(&tuple_val);
+            let header = format!("pub fn {name}({typed_params}) -> {ret_ty} {{");
+            [header, indented, format!("    {tail}"), "}".to_owned()].join("\n")
         }
     }
 }
@@ -200,12 +227,27 @@ fn render_ts_shared_fn(
         ExtractedReturn::SingleLocal {
             canonical_local,
             annotation: _,
+            exit_wrap: _,
         } => {
             let header = format!("export function {name}({typed_params}) {{");
             [
                 header,
                 indented,
                 format!("  return {canonical_local};"),
+                "}".to_owned(),
+            ]
+            .join("\n")
+        }
+        ExtractedReturn::MultipleLocals {
+            canonical_locals,
+            annotations: _,
+            exit_wrap: _,
+        } => {
+            let header = format!("export function {name}({typed_params}) {{");
+            [
+                header,
+                indented,
+                format!("  return [{}] as const;", canonical_locals.join(", ")),
                 "}".to_owned(),
             ]
             .join("\n")
@@ -238,12 +280,30 @@ fn render_go_shared_fn(
         ExtractedReturn::SingleLocal {
             canonical_local,
             annotation,
+            exit_wrap: _,
         } => {
             let header = format!("func {name}({typed_params}) {annotation} {{");
             [
                 header,
                 indented,
                 format!("\treturn {canonical_local}"),
+                "}".to_owned(),
+            ]
+            .join("\n")
+        }
+        ExtractedReturn::MultipleLocals {
+            canonical_locals,
+            annotations,
+            exit_wrap: _,
+        } => {
+            let header = format!(
+                "func {name}({typed_params}) ({}) {{",
+                annotations.join(", ")
+            );
+            [
+                header,
+                indented,
+                format!("\treturn {}", canonical_locals.join(", ")),
                 "}".to_owned(),
             ]
             .join("\n")
@@ -268,10 +328,22 @@ fn render_luau_shared_fn(
         ExtractedReturn::SingleLocal {
             canonical_local,
             annotation: _,
+            exit_wrap: _,
         } => [
             header,
             indented,
             format!("  return {canonical_local}"),
+            "end".to_owned(),
+        ]
+        .join("\n"),
+        ExtractedReturn::MultipleLocals {
+            canonical_locals,
+            annotations: _,
+            exit_wrap: _,
+        } => [
+            header,
+            indented,
+            format!("  return {}", canonical_locals.join(", ")),
             "end".to_owned(),
         ]
         .join("\n"),
@@ -322,23 +394,89 @@ pub(super) fn render_call_site(
             | Language::Toml
             | Language::Yaml => format!("{name}({joined})"),
         },
-        CallSiteBinding::BindImmutable(var) => match lang {
-            Language::Rust => format!("let {var} = {name}({joined});"),
-            Language::TypeScript | Language::Tsx => format!("const {var} = {name}({joined});"),
-            Language::Go => format!("{var} := {name}({joined})"),
-            Language::Luau => format!("local {var} = {name}({joined})"),
-            Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
-                format!("{name}({joined})")
-            }
-        },
-        CallSiteBinding::BindMutable(var) => match lang {
-            Language::Rust => format!("let mut {var} = {name}({joined});"),
-            Language::TypeScript | Language::Tsx => format!("let {var} = {name}({joined});"),
-            Language::Go => format!("{var} := {name}({joined})"),
-            Language::Luau => format!("local {var} = {name}({joined})"),
-            Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
-                format!("{name}({joined})")
-            }
-        },
+        CallSiteBinding::BindSingle {
+            var,
+            mutability,
+            try_op,
+        } => {
+            let suffix = if *try_op { "?" } else { "" };
+            render_bind_single(lang, name, &joined, var, *mutability, suffix)
+        }
+        CallSiteBinding::BindTuple {
+            vars,
+            mutabilities,
+            try_op,
+        } => {
+            let suffix = if *try_op { "?" } else { "" };
+            render_bind_tuple(lang, name, &joined, vars, mutabilities, suffix)
+        }
+    }
+}
+
+fn render_bind_single(
+    lang: Language,
+    name: &str,
+    joined: &str,
+    var: &str,
+    mutability: BindingMutability,
+    try_suffix: &str,
+) -> String {
+    match (lang, mutability) {
+        (Language::Rust, BindingMutability::Immutable) => {
+            format!("let {var} = {name}({joined}){try_suffix};")
+        }
+        (Language::Rust, BindingMutability::Mutable) => {
+            format!("let mut {var} = {name}({joined}){try_suffix};")
+        }
+        (Language::TypeScript | Language::Tsx, BindingMutability::Immutable) => {
+            format!("const {var} = {name}({joined});")
+        }
+        (Language::TypeScript | Language::Tsx, BindingMutability::Mutable) => {
+            format!("let {var} = {name}({joined});")
+        }
+        (Language::Go, _) => format!("{var} := {name}({joined})"),
+        (Language::Luau, _) => format!("local {var} = {name}({joined})"),
+        (Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml, _) => {
+            format!("{name}({joined})")
+        }
+    }
+}
+
+fn render_bind_tuple(
+    lang: Language,
+    name: &str,
+    joined: &str,
+    vars: &[String],
+    mutabilities: &[BindingMutability],
+    try_suffix: &str,
+) -> String {
+    match lang {
+        Language::Rust => {
+            let bindings: Vec<String> = vars
+                .iter()
+                .enumerate()
+                .map(|(idx, var)| {
+                    if mutabilities.get(idx) == Some(&BindingMutability::Mutable) {
+                        format!("mut {var}")
+                    } else {
+                        var.clone()
+                    }
+                })
+                .collect();
+            format!(
+                "let ({}) = {name}({joined}){try_suffix};",
+                bindings.join(", ")
+            )
+        }
+        Language::TypeScript | Language::Tsx => {
+            let kw =
+                if mutabilities.contains(&BindingMutability::Mutable) { "let" } else { "const" };
+            format!("{kw} [{}] = {name}({joined});", vars.join(", "))
+        }
+        Language::Go => format!("{} := {name}({joined})", vars.join(", ")),
+        Language::Luau => format!("local {} = {name}({joined})", vars.join(", ")),
+        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
+            format!("{name}({joined})")
+        }
     }
 }

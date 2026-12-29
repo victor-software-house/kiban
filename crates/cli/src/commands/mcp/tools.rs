@@ -665,7 +665,7 @@ fn run_tool_refactor(
         .and_then(Value::as_str)
         .unwrap_or("extracted_shared_helper");
 
-    let outcome = run_clone_refactor(repo_root, plan, Some(index), helper_name, &rcfg)?;
+    let outcome = run_clone_refactor(repo_root, plan, Some(index), helper_name, &rcfg, None)?;
     let diff = outcome.edit_plan.as_ref().map_or_else(
         || "no extractable clones found\n".to_owned(),
         EditPlan::combined_diff,

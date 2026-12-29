@@ -4,11 +4,28 @@ use std::collections::BTreeSet;
 
 use kiban_syntax::{Node, lang::Language};
 
-pub(super) struct TokenLeaf {
-    pub(super) node_name: String,
-    pub(super) text: String,
-    pub(super) byte_start: usize,
-    pub(super) byte_end: usize,
+pub(in crate::refactor) struct TokenLeaf {
+    pub(in crate::refactor) node_name: String,
+    pub(in crate::refactor) text: String,
+    pub(in crate::refactor) byte_start: usize,
+    pub(in crate::refactor) byte_end: usize,
+}
+
+fn is_string_literal_node(node_name: &str) -> bool {
+    matches!(
+        node_name,
+        "string_literal"
+            | "raw_string_literal"
+            | "string"
+            | "template_string"
+            | "interpreted_string_literal"
+    )
+}
+
+fn has_template_substitution(node: Node<'_>) -> bool {
+    let mut child_cursor = node.walk();
+    node.named_children(&mut child_cursor)
+        .any(|child| child.kind() == "template_substitution")
 }
 
 pub(super) fn collect_range_leaves(
@@ -21,14 +38,8 @@ pub(super) fn collect_range_leaves(
     let mut cursor = root.walk();
     loop {
         let node = cursor.node();
-        let atomic_literal = matches!(
-            node.kind(),
-            "string_literal"
-                | "raw_string_literal"
-                | "string"
-                | "template_string"
-                | "interpreted_string_literal"
-        );
+        let atomic_literal = is_string_literal_node(node.kind())
+            && (node.kind() != "template_string" || !has_template_substitution(node));
         if (node.child_count() == 0 || atomic_literal)
             && !node.is_extra()
             && node.start_byte() >= range_start
@@ -63,6 +74,45 @@ pub(super) fn collect_range_leaves(
     }
 }
 
+pub(super) fn collect_multiline_literal_spans(
+    root: Node<'_>,
+    source: &[u8],
+    range_start: usize,
+    range_end: usize,
+) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut cursor = root.walk();
+    loop {
+        let node = cursor.node();
+        if is_string_literal_node(node.kind())
+            && node.start_byte() >= range_start
+            && node.end_byte() <= range_end
+            && source
+                .get(node.start_byte()..node.end_byte())
+                .is_some_and(|bytes| bytes.contains(&b'\n'))
+        {
+            spans.push((
+                node.start_byte().saturating_sub(range_start),
+                node.end_byte().saturating_sub(range_start),
+            ));
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return spans;
+                }
+            }
+            continue;
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return spans;
+            }
+        }
+    }
+}
+
 pub(super) fn is_parameterizable_at(stream: &[TokenLeaf], pos: usize) -> bool {
     stream.get(pos).is_some_and(|tok| {
         matches!(
@@ -71,7 +121,7 @@ pub(super) fn is_parameterizable_at(stream: &[TokenLeaf], pos: usize) -> bool {
                 | "string_literal"
                 | "raw_string_literal"
                 | "string"
-                | "string_fragment"
+                | "template_string"
                 | "interpreted_string_literal"
                 | "integer_literal"
                 | "float_literal"
@@ -85,11 +135,17 @@ pub(super) fn is_value_ident_at(stream: &[TokenLeaf], pos: usize) -> bool {
         .checked_sub(1)
         .and_then(|i| stream.get(i))
         .map(|t| t.text.as_str());
+    let prev2 = pos
+        .checked_sub(2)
+        .and_then(|i| stream.get(i))
+        .map(|t| t.text.as_str());
     let next = stream.get(pos + 1).map(|t| t.text.as_str());
-    !matches!(
+    let mut_borrow = prev == Some("mut") && prev2 == Some("&");
+    let blocked_prev = matches!(
         prev,
         Some("." | "::" | "let" | "mut" | "const" | "var" | "local" | "fn")
-    ) && !matches!(next, Some("(" | "!" | "::" | ":"))
+    ) && !mut_borrow;
+    !blocked_prev && !matches!(next, Some("(" | "!" | "::" | ":"))
 }
 
 pub(super) fn infer_divergence_annotation(
@@ -152,7 +208,7 @@ pub(super) fn collect_free_inputs(
 fn is_builtin_ident(name: &str) -> bool {
     matches!(
         name,
-        "true"
+        "_" | "true"
             | "false"
             | "self"
             | "Self"
