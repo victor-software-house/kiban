@@ -1,5 +1,11 @@
 # Changelog
 
+## kiban [0.1.0-rc.9](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.8...v0.1.0-rc.9) - 2026-12-29
+
+- Add the additive `rust-bok` feature with six native `rust/no-*` rules backed by declarative `bok::Defaults` defaults.
+  Emit structured `ctl_core::document::Text` diagnostics across ANSI terminal, plain text, `--format markdown`, and JSON cache outputs.
+  Adopt `bok 0.0.5`, `ctl-core 0.9.0-rc.25`, and `templates v0.0.265` ([`6aa83d1`](https://github.com/victor-software-house/kiban/commit/6aa83d1b6a000514207f7975aea2ed47ff3e8950)).
+
 ## kiban [0.1.0-rc.8](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.7...v0.1.0-rc.8) - 2026-12-29
 
 - Tighten clone precision, graph checks, and helper extraction across Rust, TypeScript, Go, and dynamic grammars ([`0203d7f`](https://github.com/victor-software-house/kiban/commit/0203d7fef4be7046e2ecdd876f146582d329de34)):
