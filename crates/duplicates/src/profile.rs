@@ -1,5 +1,8 @@
 //! Per-language Tree-sitter node profiles for clone detection.
 
+#[cfg(test)]
+mod tests;
+
 use kiban_syntax::{dynamic::LoadedDynamicGrammar, lang::Language};
 
 /// Static Tree-sitter node kinds for one code language.
@@ -69,6 +72,14 @@ const GENERIC_DYNAMIC_COMMENTS: &[&str] = &[
     "block_comment",
     "multiline_comment",
 ];
+const GENERIC_DYNAMIC_SKIPPED_SUBTREES: &[&str] = &[
+    "import_statement",
+    "import_from_statement",
+    "future_import_statement",
+    "import_declaration",
+    "package_clause",
+    "use_declaration",
+];
 const GENERIC_DYNAMIC_IDENTIFIERS: &[&str] = &[
     "identifier",
     "simple_identifier",
@@ -135,7 +146,10 @@ impl<'a> ProfileView<'a> {
     pub(crate) fn is_skipped_subtree(&self, kind: &str) -> bool {
         match self {
             Self::Static(profile) => profile.is_skipped_subtree(kind),
-            Self::Dynamic(_) => false,
+            Self::Dynamic(grammar) => {
+                GENERIC_DYNAMIC_SKIPPED_SUBTREES.contains(&kind)
+                    || grammar.spec.skipped_nodes.iter().any(|extra| extra == kind)
+            }
         }
     }
 
@@ -221,6 +235,7 @@ const RUST_PROFILE: LanguageProfile = LanguageProfile {
         "while_expression",
         "loop_expression",
         "closure_expression",
+        "let_declaration",
     ],
 };
 

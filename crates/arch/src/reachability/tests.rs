@@ -3,18 +3,24 @@ use std::{
     path::Path,
 };
 
+use indoc::indoc;
 use kiban_index::{
-    ArtifactOverlay, EvidenceSource, FileArtifactOverlay, FileIndexEntry, IndexedSymbol,
-    NodeKindsBitset, SearchSlab, SymbolRole, slab::fnv1a_64,
+    ArtifactOverlay, EvidenceSource, FileArtifactOverlay, FileIndexEntry, IndexConfig,
+    IndexedSymbol, NodeKindsBitset, SearchSlab, SymbolRole, extract_file_entry, slab::fnv1a_64,
 };
-use kiban_syntax::lang::{Language, LanguageId};
+use kiban_syntax::{
+    Parser,
+    lang::{Language, LanguageId},
+};
 use rstest::rstest;
 
 use super::{
-    DeadSymbolClass, PenaltySignal, ReachabilityConfig, SCIP_ARTIFACT_CONFIDENCE_LIFT,
+    DeadSymbolClass, PenaltySignal, ReachabilityClass, ReachabilityConfig,
+    SCIP_ARTIFACT_CONFIDENCE_LIFT, analyze_reachability_from_sources,
     analyze_reachability_with_overlay,
     fixes::{CallerArgSite, build_unused_param_fixes},
     is_symbol_address_taken, score_dead_symbol,
+    symbol_graph::SymbolGraph,
 };
 use crate::graph::{ModuleGraph, StubEdgeCache};
 
@@ -355,5 +361,251 @@ fn overlay_reference_edges_skip_same_file_recursion_and_external_short_names() {
         dead_names,
         BTreeSet::from(["clone", "dead_recurse"]),
         "same-file recursive `dead_recurse` and local `clone` stay dead while cross-file `live_helper` is reachable"
+    );
+}
+
+fn parse_file_entry(lang: Language, path: &str, src: &str) -> FileIndexEntry {
+    let mut parser = Parser::new();
+    parser.set_language(&lang.grammar()).expect("grammar");
+    let tree = parser.parse(src, None).expect("parse");
+    extract_file_entry(path, lang, &tree, src.as_bytes(), &IndexConfig::default())
+}
+
+#[rstest]
+#[case::cfg_test_module(
+    indoc! {"
+        pub fn prod_entry() {}
+        fn test_only_support() {}
+        fn dead_prod_fn() {}
+        #[cfg(test)]
+        mod tests {
+            fn local_fixture() {}
+            #[test]
+            fn uses_test_only() { local_fixture(); super::test_only_support(); }
+        }
+    "},
+    &[
+        ("test_only_support", ReachabilityClass::UsedOnlyByTests),
+        ("dead_prod_fn", ReachabilityClass::Unused),
+    ]
+)]
+#[case::standalone_test_fn(
+    indoc! {"
+        pub fn prod_entry() {}
+        fn test_only_support() {}
+        #[test]
+        fn standalone_check() { test_only_support(); }
+    "},
+    &[("test_only_support", ReachabilityClass::UsedOnlyByTests)]
+)]
+#[case::dead_prod_fn_right_after_cfg_test_item_stays_production(
+    indoc! {"
+        pub fn prod_entry() {}
+        #[cfg(test)]
+        mod tests;
+
+        fn dead_after_cfg_test() {}
+    "},
+    &[("dead_after_cfg_test", ReachabilityClass::Unused)]
+)]
+fn inline_rust_tests_are_not_flagged_while_test_only_prod_fns_are(
+    #[case] service_src: &str,
+    #[case] expected: &[(&str, ReachabilityClass)],
+) {
+    let main_src = "mod service; fn main() { service::prod_entry(); }\n";
+    let sources = BTreeMap::from([
+        ("src/main.rs".to_owned(), main_src.to_owned()),
+        ("src/service.rs".to_owned(), service_src.to_owned()),
+    ]);
+    let entries = vec![
+        parse_file_entry(Language::Rust, "src/main.rs", main_src),
+        parse_file_entry(Language::Rust, "src/service.rs", service_src),
+    ];
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
+    let cfg = ReachabilityConfig::default();
+    let report = analyze_reachability_from_sources(&sources, &entries, &graph, &cfg, None);
+    let actual: BTreeSet<_> = report
+        .findings
+        .iter()
+        .map(|f| (f.symbol.as_str(), f.class))
+        .collect();
+    assert_eq!(
+        actual,
+        expected.iter().copied().collect(),
+        "findings={:?}",
+        report.findings
+    );
+}
+
+#[rstest]
+#[case::library_package_exports_are_prod_roots(
+    &[(
+        "pkg/mylib/api.go",
+        indoc! {"
+            package /* inline comment */ mylib
+            func PublicApi() { usedSupport() }
+            func usedSupport() {}
+            func deadSupport() {}
+        "},
+    )],
+    80,
+    &["deadSupport"]
+)]
+#[case::main_package_does_not_treat_exports_as_library_roots(
+    &[(
+        "main.go",
+        indoc! {"
+            package main
+            func main() { liveWork() }
+            func liveWork() {}
+            func UnusedExported() { orphanedInternal() }
+            func orphanedInternal() {}
+        "},
+    )],
+    50,
+    &["UnusedExported", "orphanedInternal"]
+)]
+#[case::internal_go_package_stays_checked(
+    &[
+        (
+            "pkg/mylib/api.go",
+            indoc! {r#"
+                package mylib
+                import "example.com/demo/internal/secret"
+                func PublicApi() { secret.UsedSecret() }
+            "#},
+        ),
+        (
+            "internal/secret/api.go",
+            indoc! {"
+                package secret
+                func UsedSecret() {}
+                func DeadSecret() { deadSecretSupport() }
+                func deadSecretSupport() {}
+            "},
+        ),
+    ],
+    50,
+    &["DeadSecret", "deadSecretSupport"]
+)]
+fn go_library_exports_are_prod_roots_while_main_and_internal_stay_checked(
+    #[case] go_files: &[(&str, &str)],
+    #[case] min_confidence: i32,
+    #[case] expected_dead: &[&str],
+) {
+    let mut sources =
+        BTreeMap::from([("go.mod".to_owned(), "module example.com/demo\n".to_owned())]);
+    let mut entries = Vec::with_capacity(go_files.len());
+    for &(path, src) in go_files {
+        sources.insert(path.to_owned(), src.to_owned());
+        entries.push(parse_file_entry(Language::Go, path, src));
+    }
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
+    let cfg = ReachabilityConfig {
+        min_confidence,
+        ..ReachabilityConfig::default()
+    };
+    let report = analyze_reachability_from_sources(&sources, &entries, &graph, &cfg, None);
+    let actual: BTreeSet<&str> = report.findings.iter().map(|f| f.symbol.as_str()).collect();
+    let want: BTreeSet<&str> = expected_dead.iter().copied().collect();
+    assert_eq!(actual, want, "findings={:?}", report.findings);
+}
+
+#[test]
+fn main_immediately_after_cfg_test_mod_decl_remains_prod_root() {
+    let main_src = indoc! {"
+        mod service;
+        #[cfg(test)]
+        mod tests;
+
+        fn main() {
+            service::live_helper();
+        }
+    "};
+    let service_src = indoc! {"
+        pub fn live_helper() {}
+        fn dead_helper() {}
+    "};
+    let sources = BTreeMap::from([
+        ("src/main.rs".to_owned(), main_src.to_owned()),
+        ("src/service.rs".to_owned(), service_src.to_owned()),
+    ]);
+    let entries = vec![
+        parse_file_entry(Language::Rust, "src/main.rs", main_src),
+        parse_file_entry(Language::Rust, "src/service.rs", service_src),
+    ];
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
+    let report = analyze_reachability_from_sources(
+        &sources,
+        &entries,
+        &graph,
+        &ReachabilityConfig::default(),
+        None,
+    );
+    let actual: BTreeSet<_> = report
+        .findings
+        .iter()
+        .map(|f| (f.symbol.as_str(), f.class))
+        .collect();
+    assert_eq!(
+        actual,
+        BTreeSet::from([("dead_helper", ReachabilityClass::Unused)]),
+        "findings={:?}",
+        report.findings
+    );
+}
+
+#[test]
+fn implementing_class_methods_and_cfg_doc_comments_retain_penalties() {
+    let ts_src = indoc! {"
+        interface Runner { run(): void; }
+        class ImplRunner implements Runner {
+          run() {}
+        }
+        class PlainRunner {
+          deadMethod() {}
+        }
+    "};
+    let rust_src = indoc! {r#"
+        pub fn prod_entry() {}
+        #[cfg(feature = "extra")]
+        /// Example: let x = build();
+        fn cfg_gated_helper() {}
+        fn plain_dead() {}
+    "#};
+    let sources = BTreeMap::from([
+        ("src/service.rs".to_owned(), rust_src.to_owned()),
+        ("src/runner.ts".to_owned(), ts_src.to_owned()),
+    ]);
+    let entries = vec![
+        parse_file_entry(Language::Rust, "src/service.rs", rust_src),
+        parse_file_entry(Language::TypeScript, "src/runner.ts", ts_src),
+    ];
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
+    let sym_graph = SymbolGraph::build(&sources, &entries, &graph, None, None);
+    let penalties_by_name: BTreeMap<&str, &[PenaltySignal]> = sym_graph
+        .nodes
+        .iter()
+        .map(|node| (node.symbol.name.as_str(), node.penalties.as_slice()))
+        .collect();
+    assert_eq!(
+        penalties_by_name.get("run").copied(),
+        Some(&[PenaltySignal::TraitMethod][..]),
+        "penalties={penalties_by_name:?}"
+    );
+    assert_eq!(
+        penalties_by_name.get("deadMethod").copied(),
+        Some(&[][..]),
+        "penalties={penalties_by_name:?}"
+    );
+    assert_eq!(
+        penalties_by_name.get("cfg_gated_helper").copied(),
+        Some(&[PenaltySignal::CfgFlag][..]),
+        "penalties={penalties_by_name:?}"
+    );
+    assert_eq!(
+        penalties_by_name.get("plain_dead").copied(),
+        Some(&[][..]),
+        "penalties={penalties_by_name:?}"
     );
 }

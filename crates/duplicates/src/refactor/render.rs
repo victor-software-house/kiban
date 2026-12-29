@@ -1,9 +1,10 @@
 //! Renders shared functions, call sites, and cross-file imports.
 
-use std::path::Path;
+mod imports;
 
 use kiban_syntax::lang::Language;
 
+pub(super) use self::imports::{cross_file_import_line, import_insert_offset};
 use super::dataflow::{ExitPlan, RustReturnShape};
 
 pub(super) struct WrappedSnippet {
@@ -61,21 +62,61 @@ pub(super) fn supports_helper_synthesis(lang: Language) -> bool {
     )
 }
 
+pub(super) enum ExtractedReturn<'a> {
+    None,
+    WholeFn {
+        return_annotation: Option<&'a str>,
+    },
+    SingleLocal {
+        canonical_local: &'a str,
+        annotation: &'a str,
+    },
+}
+
+pub(super) enum CallSiteBinding<'a> {
+    Statement,
+    ForwardReturn,
+    ForwardVoid,
+    BindImmutable(&'a str),
+    BindMutable(&'a str),
+}
+
 pub(super) fn render_shared_fn(
     lang: Language,
     name: &str,
     params: &[(String, String)],
     body_tokens: &[String],
     exit: &ExitPlan,
+    return_spec: &ExtractedReturn<'_>,
 ) -> String {
     let body = body_tokens.join(" ");
     match lang {
-        Language::Rust => {
-            let typed_params = params
-                .iter()
-                .map(|(p, ty)| format!("{p}: {ty}"))
-                .collect::<Vec<_>>()
-                .join(", ");
+        Language::Rust => render_rust_shared_fn(name, params, &body, exit, return_spec),
+        Language::TypeScript | Language::Tsx => {
+            render_ts_shared_fn(name, params, &body, return_spec)
+        }
+        Language::Go => render_go_shared_fn(name, params, &body, return_spec),
+        Language::Luau => render_luau_shared_fn(name, params, &body, return_spec),
+        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
+            String::new()
+        }
+    }
+}
+
+fn render_rust_shared_fn(
+    name: &str,
+    params: &[(String, String)],
+    body: &str,
+    exit: &ExitPlan,
+    return_spec: &ExtractedReturn<'_>,
+) -> String {
+    let typed_params = params
+        .iter()
+        .map(|(p, ty)| format!("{p}: {ty}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match return_spec {
+        ExtractedReturn::None => {
             let ret = match exit.rust_return {
                 Some(RustReturnShape::Bool) => " -> bool",
                 Some(RustReturnShape::TryOperator | RustReturnShape::Result) => {
@@ -91,36 +132,132 @@ pub(super) fn render_shared_fn(
             let header = format!("pub fn {name}({typed_params}){ret} {{");
             [header, format!("    {body}"), "}".to_owned()].join("\n")
         }
-        Language::TypeScript | Language::Tsx => {
-            let typed_params = params
-                .iter()
-                .map(|(p, _)| p.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
+        ExtractedReturn::WholeFn { return_annotation } => {
+            let ret = return_annotation.map_or_else(String::new, |ty| format!(" -> {ty}"));
+            let header = format!("pub fn {name}({typed_params}){ret} {{");
+            [header, format!("    {body}"), "}".to_owned()].join("\n")
+        }
+        ExtractedReturn::SingleLocal {
+            canonical_local,
+            annotation,
+        } => {
+            let header = format!("pub fn {name}({typed_params}) -> {annotation} {{");
+            [
+                header,
+                format!("    {body}"),
+                format!("    {canonical_local}"),
+                "}".to_owned(),
+            ]
+            .join("\n")
+        }
+    }
+}
+
+fn render_ts_shared_fn(
+    name: &str,
+    params: &[(String, String)],
+    body: &str,
+    return_spec: &ExtractedReturn<'_>,
+) -> String {
+    let typed_params = params
+        .iter()
+        .map(
+            |(p, ty)| {
+                if ty.is_empty() { p.clone() } else { format!("{p}: {ty}") }
+            },
+        )
+        .collect::<Vec<_>>()
+        .join(", ");
+    match return_spec {
+        ExtractedReturn::None => {
             let header = format!("export function {name}({typed_params}) {{");
             [header, format!("  {body}"), "}".to_owned()].join("\n")
         }
-        Language::Go => {
-            let typed_params = params
-                .iter()
-                .map(|(p, ty)| format!("{p} {ty}"))
-                .collect::<Vec<_>>()
-                .join(", ");
+        ExtractedReturn::WholeFn { return_annotation } => {
+            let ret = return_annotation.map_or_else(String::new, |ty| format!(": {ty}"));
+            let header = format!("export function {name}({typed_params}){ret} {{");
+            [header, format!("  {body}"), "}".to_owned()].join("\n")
+        }
+        ExtractedReturn::SingleLocal {
+            canonical_local,
+            annotation: _,
+        } => {
+            let header = format!("export function {name}({typed_params}) {{");
+            [
+                header,
+                format!("  {body}"),
+                format!("  return {canonical_local};"),
+                "}".to_owned(),
+            ]
+            .join("\n")
+        }
+    }
+}
+
+fn render_go_shared_fn(
+    name: &str,
+    params: &[(String, String)],
+    body: &str,
+    return_spec: &ExtractedReturn<'_>,
+) -> String {
+    let typed_params = params
+        .iter()
+        .map(|(p, ty)| format!("{p} {ty}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match return_spec {
+        ExtractedReturn::None => {
             let header = format!("func {name}({typed_params}) {{");
             [header, format!("\t{body}"), "}".to_owned()].join("\n")
         }
-        Language::Luau => {
-            let typed_params = params
-                .iter()
-                .map(|(p, _)| p.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            let header = format!("local function {name}({typed_params})");
-            [header, format!("  {body}"), "end".to_owned()].join("\n")
+        ExtractedReturn::WholeFn { return_annotation } => {
+            let ret = return_annotation.map_or_else(String::new, |ty| format!(" {ty}"));
+            let header = format!("func {name}({typed_params}){ret} {{");
+            [header, format!("\t{body}"), "}".to_owned()].join("\n")
         }
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
-            String::new()
+        ExtractedReturn::SingleLocal {
+            canonical_local,
+            annotation,
+        } => {
+            let header = format!("func {name}({typed_params}) {annotation} {{");
+            [
+                header,
+                format!("\t{body}"),
+                format!("\treturn {canonical_local}"),
+                "}".to_owned(),
+            ]
+            .join("\n")
         }
+    }
+}
+
+fn render_luau_shared_fn(
+    name: &str,
+    params: &[(String, String)],
+    body: &str,
+    return_spec: &ExtractedReturn<'_>,
+) -> String {
+    let typed_params = params
+        .iter()
+        .map(|(p, _)| p.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let header = format!("local function {name}({typed_params})");
+    match return_spec {
+        ExtractedReturn::SingleLocal {
+            canonical_local,
+            annotation: _,
+        } => [
+            header,
+            format!("  {body}"),
+            format!("  return {canonical_local}"),
+            "end".to_owned(),
+        ]
+        .join("\n"),
+        ExtractedReturn::None
+        | ExtractedReturn::WholeFn {
+            return_annotation: _,
+        } => [header, format!("  {body}"), "end".to_owned()].join("\n"),
     }
 }
 
@@ -129,189 +266,58 @@ pub(super) fn render_call_site(
     name: &str,
     args: &[String],
     exit: &ExitPlan,
+    binding: &CallSiteBinding<'_>,
 ) -> String {
     let joined = args.join(", ");
-    match lang {
-        Language::Rust if matches!(exit.rust_return, Some(RustReturnShape::TryOperator)) => {
-            format!("{name}({joined})?;")
-        }
-        Language::Rust | Language::TypeScript | Language::Tsx => format!("{name}({joined});"),
-        Language::Go
-        | Language::Swift
-        | Language::Luau
-        | Language::Nix
-        | Language::Bash
-        | Language::Toml
-        | Language::Yaml => format!("{name}({joined})"),
-    }
-}
-
-/// Builds an import line when a call site lives in another file.
-/// Returns `Err` when cross-file import cannot be written safely.
-pub(super) fn cross_file_import_line(
-    lang: Language,
-    site_path: &str,
-    target_module: &str,
-    helper_name: &str,
-) -> Result<Option<String>, String> {
-    if site_path == target_module {
-        return Ok(None);
-    }
-    match lang {
-        Language::Rust => Ok(Some(rust_import_line(
-            site_path,
-            target_module,
-            helper_name,
-        ))),
-        Language::TypeScript | Language::Tsx => {
-            let rel = relative_module_spec(site_path, target_module);
-            Ok(Some(format!(
-                "import {{ {helper_name} }} from \"{rel}\";\n"
-            )))
-        }
-        Language::Luau => Err(format!(
-            "cross-file Luau extraction from {site_path} to {target_module} requires an explicit export table"
-        )),
-        Language::Go => {
-            let site_dir = Path::new(site_path)
-                .parent()
-                .unwrap_or_else(|| Path::new(""));
-            let target_dir = Path::new(target_module)
-                .parent()
-                .unwrap_or_else(|| Path::new(""));
-            if site_dir == target_dir {
-                Ok(None)
-            } else {
-                Err(format!(
-                    "cross-package Go extraction from {site_path} to {target_module} is unsupported"
-                ))
+    match binding {
+        CallSiteBinding::Statement => match lang {
+            Language::Rust if matches!(exit.rust_return, Some(RustReturnShape::TryOperator)) => {
+                format!("{name}({joined})?;")
             }
-        }
-        Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
-            Err(format!("cross-file import unsupported for {lang:?}"))
-        }
-    }
-}
-
-/// Computes the byte offset where an import statement should be inserted.
-/// In Rust, skips leading `//!` inner doc comments, `#![...]` inner
-/// attributes, and blank lines so `use` never triggers E0753.
-pub(super) fn import_insert_offset(lang: Language, source: &str) -> usize {
-    if lang != Language::Rust {
-        return 0;
-    }
-    let mut offset = 0usize;
-    let mut in_inner_attr = false;
-    let mut in_block_comment = false;
-    for line in source.split_inclusive('\n') {
-        let trimmed = line.trim();
-        if in_block_comment {
-            offset += line.len();
-            if trimmed.contains("*/") {
-                in_block_comment = false;
+            Language::Rust | Language::TypeScript | Language::Tsx => format!("{name}({joined});"),
+            Language::Go
+            | Language::Swift
+            | Language::Luau
+            | Language::Nix
+            | Language::Bash
+            | Language::Toml
+            | Language::Yaml => format!("{name}({joined})"),
+        },
+        CallSiteBinding::ForwardReturn => match lang {
+            Language::Rust => format!("{name}({joined})"),
+            Language::TypeScript | Language::Tsx => format!("return {name}({joined});"),
+            Language::Go | Language::Luau => format!("return {name}({joined})"),
+            Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
+                format!("{name}({joined})")
             }
-            continue;
-        }
-        if in_inner_attr {
-            offset += line.len();
-            if trimmed.contains(']') {
-                in_inner_attr = false;
+        },
+        CallSiteBinding::ForwardVoid => match lang {
+            Language::Rust | Language::TypeScript | Language::Tsx => format!("{name}({joined});"),
+            Language::Go
+            | Language::Swift
+            | Language::Luau
+            | Language::Nix
+            | Language::Bash
+            | Language::Toml
+            | Language::Yaml => format!("{name}({joined})"),
+        },
+        CallSiteBinding::BindImmutable(var) => match lang {
+            Language::Rust => format!("let {var} = {name}({joined});"),
+            Language::TypeScript | Language::Tsx => format!("const {var} = {name}({joined});"),
+            Language::Go => format!("{var} := {name}({joined})"),
+            Language::Luau => format!("local {var} = {name}({joined})"),
+            Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
+                format!("{name}({joined})")
             }
-            continue;
-        }
-        let is_outer_doc = (trimmed.starts_with("///") && !trimmed.starts_with("////"))
-            || (trimmed.starts_with("/**") && !trimmed.starts_with("/**/"));
-        if is_outer_doc {
-            break;
-        }
-        if trimmed.is_empty() || trimmed.starts_with("//") {
-            offset += line.len();
-            continue;
-        }
-        if trimmed.starts_with("/*") {
-            offset += line.len();
-            if !trimmed.contains("*/") {
-                in_block_comment = true;
+        },
+        CallSiteBinding::BindMutable(var) => match lang {
+            Language::Rust => format!("let mut {var} = {name}({joined});"),
+            Language::TypeScript | Language::Tsx => format!("let {var} = {name}({joined});"),
+            Language::Go => format!("{var} := {name}({joined})"),
+            Language::Luau => format!("local {var} = {name}({joined})"),
+            Language::Swift | Language::Nix | Language::Bash | Language::Toml | Language::Yaml => {
+                format!("{name}({joined})")
             }
-            continue;
-        }
-        if trimmed.starts_with("#![") {
-            offset += line.len();
-            if !trimmed.contains(']') {
-                in_inner_attr = true;
-            }
-            continue;
-        }
-        break;
-    }
-    offset
-}
-
-fn rust_import_line(site_path: &str, target_module: &str, helper_name: &str) -> String {
-    let (site_crate, _) = split_rust_crate_prefix(site_path);
-    let (target_crate, target_subpath) = split_rust_crate_prefix(target_module);
-    let root = if site_crate == target_crate {
-        "crate".to_owned()
-    } else if let Some(crate_dir) = target_crate {
-        crate_dir
-            .rsplit('/')
-            .next()
-            .unwrap_or(crate_dir)
-            .replace('-', "_")
-    } else {
-        "crate".to_owned()
-    };
-    let mod_segments = rust_module_segments(target_subpath);
-    if mod_segments.is_empty() {
-        format!("use {root}::{helper_name};\n")
-    } else {
-        format!("use {root}::{}::{helper_name};\n", mod_segments.join("::"))
-    }
-}
-
-fn split_rust_crate_prefix(path: &str) -> (Option<&str>, &str) {
-    path.split_once("/src/")
-        .map(|(prefix, rest)| (Some(prefix), rest))
-        .or_else(|| path.strip_prefix("src/").map(|rest| (None, rest)))
-        .unwrap_or((None, path))
-}
-
-fn rust_module_segments(subpath: &str) -> Vec<&str> {
-    let trimmed = subpath
-        .strip_suffix("/mod.rs")
-        .or_else(|| subpath.strip_suffix(".rs"))
-        .unwrap_or(subpath);
-    if matches!(trimmed, "lib" | "main" | "") {
-        return Vec::new();
-    }
-    trimmed.split('/').filter(|s| !s.is_empty()).collect()
-}
-
-fn relative_module_spec(from_file: &str, to_file: &str) -> String {
-    let from_parts: Vec<&str> = from_file.split('/').collect();
-    let to_parts: Vec<&str> = to_file.split('/').collect();
-    let from_dir = from_parts
-        .get(..from_parts.len().saturating_sub(1))
-        .unwrap_or(&[]);
-    let common = from_dir
-        .iter()
-        .zip(to_parts.iter())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let ups = from_dir.len().saturating_sub(common);
-    let mut out: Vec<String> = (0..ups).map(|_| "..".to_owned()).collect();
-    for seg in to_parts.get(common..).unwrap_or(&[]) {
-        out.push((*seg).to_owned());
-    }
-    let joined = out.join("/");
-    let without_ext = joined
-        .strip_suffix(".tsx")
-        .or_else(|| joined.strip_suffix(".ts"))
-        .or_else(|| joined.strip_suffix(".luau"))
-        .unwrap_or(&joined);
-    if without_ext.starts_with('.') {
-        without_ext.to_owned()
-    } else {
-        format!("./{without_ext}")
+        },
     }
 }

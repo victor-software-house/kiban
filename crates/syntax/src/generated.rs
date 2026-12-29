@@ -12,9 +12,13 @@ pub const DEFAULT_MINIFIED_SAMPLE_BYTES: usize = 4096;
 /// Default minimum file size before minified checks run.
 pub const DEFAULT_MINIFIED_MIN_SIZE: usize = 150;
 /// Default minimum longest-line length for minified checks.
-pub const DEFAULT_MINIFIED_MIN_LINE_LEN: usize = 120;
+pub const DEFAULT_MINIFIED_MIN_LINE_LEN: usize = 200;
+/// Default lower bound on average line length for minified checks.
+pub const DEFAULT_MINIFIED_MIN_AVG_LINE_LEN: usize = 160;
 /// Default maximum whitespace ratio for minified checks.
-pub const DEFAULT_MINIFIED_MAX_WS_RATIO: f64 = 0.2;
+pub const DEFAULT_MINIFIED_MAX_WS_RATIO: f64 = 0.10;
+
+const HARD_MINIFIED_LINE_LEN: usize = 1000;
 
 /// Built-in header markers identifying generated files.
 pub const DEFAULT_GENERATED_MARKERS: &[&str] = &[
@@ -49,6 +53,8 @@ pub struct MinifiedConfig {
     pub min_size: usize,
     /// Longest line needed in the sample window.
     pub min_max_line_len: usize,
+    /// Minimum average line length needed in the sample window.
+    pub min_avg_line_len: usize,
     /// Highest space ratio (`0.0..=1.0`) for a minified file.
     pub max_whitespace_ratio: f64,
 }
@@ -149,33 +155,44 @@ fn is_minified_bytes(bytes: &[u8], cfg: &MinifiedConfig) -> bool {
     let mut max_line_len = 0usize;
     let mut cur_line_len = 0usize;
     let mut ws_count = 0usize;
+    let mut non_newline_bytes = 0usize;
+    let mut line_count = 1usize;
 
-    for &byte in sample {
+    for (idx, &byte) in sample.iter().enumerate() {
         if byte == b'\n' {
             max_line_len = max_line_len.max(cur_line_len);
             cur_line_len = 0;
             ws_count += 1;
+            if idx + 1 < sample.len() {
+                line_count += 1;
+            }
         } else {
             cur_line_len += 1;
+            non_newline_bytes += 1;
             if byte.is_ascii_whitespace() {
                 ws_count += 1;
             }
         }
     }
     max_line_len = max_line_len.max(cur_line_len);
-    max_line_len >= cfg.min_max_line_len && {
-        let max_ws_bps = (cfg.max_whitespace_ratio * 10_000.0).floor();
-        let ws_bps = u128::try_from(ws_count).unwrap_or(0).saturating_mul(10_000)
-            / u128::try_from(sample.len()).unwrap_or(1).max(1);
-        let cap_bps = if max_ws_bps <= 0.0 {
-            0u128
-        } else if max_ws_bps >= 10_000.0 {
-            10_000u128
-        } else {
-            format!("{max_ws_bps:.0}").parse::<u128>().unwrap_or(2_000)
-        };
-        ws_bps <= cap_bps
-    }
+    let avg_line_len = non_newline_bytes / line_count.max(1);
+
+    let dense = max_line_len >= cfg.min_max_line_len && avg_line_len >= cfg.min_avg_line_len;
+    let is_minified_shape = dense || max_line_len >= HARD_MINIFIED_LINE_LEN;
+
+    is_minified_shape && whitespace_within_cap(ws_count, sample.len(), cfg.max_whitespace_ratio)
+}
+
+fn whitespace_within_cap(ws_count: usize, sample_len: usize, max_whitespace_ratio: f64) -> bool {
+    let max_ws_bps = (max_whitespace_ratio * 10_000.0).floor();
+    let ws_bps = u128::try_from(ws_count).unwrap_or(0).saturating_mul(10_000)
+        / u128::try_from(sample_len).unwrap_or(1).max(1);
+    let cap_bps = match max_ws_bps {
+        bps if bps <= 0.0 => 0u128,
+        bps if bps >= 10_000.0 => 10_000u128,
+        bps => format!("{bps:.0}").parse::<u128>().unwrap_or(1_000),
+    };
+    ws_bps <= cap_bps
 }
 
 fn matches_simple_pattern(text: &str, pattern: &str) -> bool {

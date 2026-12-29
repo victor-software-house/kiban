@@ -1,3 +1,4 @@
+mod examples;
 mod fixture;
 
 use std::{
@@ -422,6 +423,7 @@ fn grammars_block_and_configure_parse_target_maps_and_empty_tables() {
     assert_eq!(sql.comment_prefixes, vec!["--"]);
     assert_eq!(sql.delimiters, vec![",", ";"]);
     assert_eq!(sql.ignored_nodes, vec!["comment"]);
+    assert_eq!(sql.skipped_nodes, vec!["import_statement"]);
 
     let cfg_dir = temp_repo(
         "configure-grammars",

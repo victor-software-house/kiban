@@ -182,3 +182,84 @@ fn outlier_precision_filters_respect_defaults_and_overrides(
     let outliers = detect_call_site_outliers(&bags, &cfg);
     assert_eq!(outliers.len(), expected, "outliers={outliers:?}");
 }
+
+const SYNTACTIC_POSITION_TAGS: &[&str] = &[
+    "PARENT:expression_statement",
+    "USAGE:call",
+    "GRANDPARENT:block",
+    "PREV:let_declaration",
+    "NEXT:expression_statement",
+];
+
+#[rstest]
+#[case::missing_auth_guard_flagged(
+    &["WRAP:auth"],
+    &[],
+    Some(("src/export_order.rs", vec!["WRAP:auth".to_owned()]))
+)]
+#[case::all_unguarded_produces_zero_findings(&[], &[], None)]
+#[case::same_guard_with_extra_usage_tag_produces_zero_findings(
+    &["WRAP:auth"],
+    &["WRAP:auth", "USAGE:return"],
+    None
+)]
+fn syntactic_position_tags_do_not_hide_missing_safety_guard(
+    #[case] dominant_extra: &[&str],
+    #[case] fifth_extra: &[&str],
+    #[case] expected: Option<(&str, Vec<String>)>,
+) {
+    let dominant_tags: Vec<&str> = SYNTACTIC_POSITION_TAGS
+        .iter()
+        .chain(dominant_extra.iter())
+        .copied()
+        .collect();
+    let fifth_tags: Vec<&str> = SYNTACTIC_POSITION_TAGS
+        .iter()
+        .chain(fifth_extra.iter())
+        .copied()
+        .collect();
+
+    let bags = vec![
+        make_bag(
+            "execute_order_mutation",
+            "src/create_order.rs",
+            10,
+            &dominant_tags,
+        ),
+        make_bag(
+            "execute_order_mutation",
+            "src/update_order.rs",
+            10,
+            &dominant_tags,
+        ),
+        make_bag(
+            "execute_order_mutation",
+            "src/cancel_order.rs",
+            10,
+            &dominant_tags,
+        ),
+        make_bag(
+            "execute_order_mutation",
+            "src/refund_order.rs",
+            10,
+            &dominant_tags,
+        ),
+        make_bag(
+            "execute_order_mutation",
+            "src/export_order.rs",
+            10,
+            &fifth_tags,
+        ),
+    ];
+
+    let outliers = detect_call_site_outliers(&bags, &DriftConfig::default());
+    let actual = outliers
+        .first()
+        .map(|hit| (hit.path.as_str(), hit.missing_tags.clone()));
+    assert_eq!(
+        outliers.len(),
+        usize::from(expected.is_some()),
+        "outliers={outliers:?}"
+    );
+    assert_eq!(actual, expected, "outlier path and missing tags must match");
+}

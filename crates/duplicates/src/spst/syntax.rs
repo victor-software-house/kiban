@@ -2,7 +2,7 @@
 //! Syntax Tree (SPST) walks.
 
 use kiban_core::plan::ShapeTraits;
-use kiban_syntax::Node;
+use kiban_syntax::{Node, lang::Language};
 
 /// Hashes the depth-2 node shape for Tier-3 baselines.
 #[must_use]
@@ -30,6 +30,32 @@ pub fn is_class_member_container(kind: &str) -> bool {
             | "protocol_body"
             | "enum_variant_list"
     )
+}
+
+/// Returns `true` when `node` is a class, struct, or trait body (including
+/// Python `class_definition` blocks) that skips sibling windows.
+#[must_use]
+pub fn is_class_member_container_node(node: Node<'_>) -> bool {
+    is_class_member_container(node.kind())
+        || (node.kind() == "block"
+            && node
+                .parent()
+                .is_some_and(|parent| parent.kind() == "class_definition"))
+}
+
+/// Returns `true` for bodyless Rust `mod foo;` declarations and TypeScript
+/// re-export `export ... from "...";` barrel statements.
+#[must_use]
+pub fn is_structural_barrel_node(node: Node<'_>, lang: Option<Language>) -> bool {
+    match node.kind() {
+        "mod_item" if matches!(lang, Some(Language::Rust) | None) => {
+            node.child_by_field_name("body").is_none()
+        }
+        "export_statement" if matches!(lang, Some(Language::TypeScript | Language::Tsx) | None) => {
+            node.child_by_field_name("source").is_some()
+        }
+        _ => false,
+    }
 }
 
 /// Returns `true` when `node` has a public or export marker.
@@ -171,6 +197,9 @@ pub(super) fn is_binary_expr_syntax(kind: &str) -> bool {
     matches!(
         kind,
         "binary_expression"
+            | "binary_operator"
+            | "boolean_operator"
+            | "comparison_operator"
             | "comparison_expression"
             | "equality_expression"
             | "additive_expression"

@@ -17,7 +17,7 @@ use crate::{
     private_io::{self, ParentDirPolicy},
 };
 
-const CACHE_SCHEMA_VERSION: u32 = 4;
+const CACHE_SCHEMA_VERSION: u32 = 5;
 const MAX_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAC_KEY_CONTEXT: &str = "kiban remote eval cache snapshot v1";
 const MAC_PREFIX: &[u8] = b"kiban-mac-v1:";
@@ -187,6 +187,9 @@ pub struct DuplicateFragment {
     /// Optional per-statement digests for Tier-2 gapped sibling chaining.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stmt_hashes: Vec<u64>,
+    /// Optional per-statement weighted token counts aligned with `stmt_hashes`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stmt_weights: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

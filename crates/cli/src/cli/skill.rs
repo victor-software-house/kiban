@@ -346,7 +346,7 @@ pub(super) fn skill_doc() -> SkillDoc {
                         "), optional " code("symbol") ", " code("sha256")
                         " pin, " code("extensions") ", " code("filenames")
                         ", and profile lists ("
-                        code(["statement_containers", "comment_prefixes", "delimiter_kinds", "ignore_node_kinds"])
+                        code(["statement_containers", "comment_prefixes", "delimiter_kinds", "ignore_node_kinds", "skip_node_kinds"])
                         ")."
                     }
                     li {

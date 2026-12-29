@@ -11,7 +11,9 @@ use kiban_core::{
     diagnostic::{Diagnostic, RelatedLocation},
     plan::Severity,
 };
-use kiban_duplicates::{DuplicateConfig, TestScope, detect_duplicates, extract_fragments};
+use kiban_duplicates::{
+    DEFAULT_UNCERTAIN_HIGH, DuplicateConfig, TestScope, detect_duplicates, extract_fragments,
+};
 use kiban_index::FileIndexEntry;
 use kiban_syntax::{Parser, lang::Language};
 
@@ -301,6 +303,7 @@ fn build_duplicate_config(rule: &ContainmentRule) -> DuplicateConfig {
         min_gap_similarity: min_similarity,
         tier3_enabled: rule.tiers.contains(&3),
         tier3_min_sim: min_similarity,
+        uncertain_band: (min_similarity, min_similarity.max(DEFAULT_UNCERTAIN_HIGH)),
         ..DuplicateConfig::default()
     }
 }

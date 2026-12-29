@@ -127,6 +127,11 @@ pub struct DynamicGrammarSpec {
     /// for inline disable comments (serialized as `ignore_node_kinds`).
     #[serde(rename = "ignore_node_kinds")]
     pub ignored_nodes: Vec<String>,
+    /// Tree-sitter subtree node names skipped entirely during clone extraction
+    /// (for example imports or package headers; serialized as
+    /// `skip_node_kinds`).
+    #[serde(default, rename = "skip_node_kinds")]
+    pub skipped_nodes: Vec<String>,
 }
 
 impl DynamicGrammarSpec {
@@ -195,6 +200,7 @@ impl DynamicGrammarSpec {
         validate_non_empty_entries(&section, "comment_prefixes", &self.comment_prefixes)?;
         validate_non_empty_entries(&section, "delimiter_kinds", &self.delimiters)?;
         validate_non_empty_entries(&section, "ignore_node_kinds", &self.ignored_nodes)?;
+        validate_non_empty_entries(&section, "skip_node_kinds", &self.skipped_nodes)?;
         Ok(())
     }
 }
@@ -458,6 +464,7 @@ fn parse_dynamic_spec(
     let mut comment_prefixes = Vec::new();
     let mut delimiters = Vec::new();
     let mut ignored_nodes = Vec::new();
+    let mut skipped_nodes = Vec::new();
 
     for (key, val) in obj {
         match key.as_str() {
@@ -472,6 +479,7 @@ fn parse_dynamic_spec(
             "comment_prefixes" => comment_prefixes = parse_luau_string_vec(&section, key, val)?,
             "delimiter_kinds" => delimiters = parse_luau_string_vec(&section, key, val)?,
             "ignore_node_kinds" => ignored_nodes = parse_luau_string_vec(&section, key, val)?,
+            "skip_node_kinds" => skipped_nodes = parse_luau_string_vec(&section, key, val)?,
             other => {
                 return Err(KibanError::invalid_option(
                     &section,
@@ -494,6 +502,7 @@ fn parse_dynamic_spec(
         comment_prefixes,
         delimiters,
         ignored_nodes,
+        skipped_nodes,
     })
 }
 

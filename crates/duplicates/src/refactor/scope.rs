@@ -125,10 +125,7 @@ fn extract_enclosing_param_annotations(
                         && let (Ok(name), Ok(ty_text)) = (pat.utf8_text(bytes), ty.utf8_text(bytes))
                     {
                         let ty_trimmed = ty_text.trim();
-                        if !ty_trimmed.contains('\'')
-                            && !ty_trimmed.contains("impl ")
-                            && !ty_trimmed.contains("Self")
-                        {
+                        if is_concrete_rust_annotation(ty_trimmed) {
                             let trimmed = name.trim();
                             let clean_name = trimmed.strip_prefix("mut ").unwrap_or(trimmed);
                             out.insert(clean_name.to_owned(), ty_trimmed.to_owned());
@@ -241,6 +238,92 @@ pub(super) fn collect_ast_declared_locals(
             }
         }
     }
+}
+
+pub(super) fn is_concrete_rust_annotation(ty: &str) -> bool {
+    !ty.is_empty()
+        && !ty.contains('\'')
+        && !ty.contains("impl ")
+        && !ty.contains("Self")
+        && !ty
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|tok| tok == "_")
+}
+
+pub(super) fn collect_declared_local_annotations(
+    lang: Language,
+    root: Node<'_>,
+    source: &[u8],
+    range_start: usize,
+    range_end: usize,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    if !matches!(lang, Language::Rust | Language::Go) {
+        return out;
+    }
+    let mut cursor = root.walk();
+    loop {
+        let node = cursor.node();
+        if node.start_byte() >= range_start && node.end_byte() <= range_end {
+            match (lang, node.kind()) {
+                (Language::Rust, "let_declaration") => {
+                    if let (Some(pat), Some(ty)) = (
+                        node.child_by_field_name("pattern"),
+                        node.child_by_field_name("type"),
+                    ) && let Some(name) = simple_rust_binding_name(pat, source)
+                        && let Ok(ty_text) = ty.utf8_text(source)
+                    {
+                        let ty_trimmed = ty_text.trim();
+                        if is_concrete_rust_annotation(ty_trimmed) {
+                            out.insert(name, ty_trimmed.to_owned());
+                        }
+                    }
+                }
+                (Language::Go, "var_spec") => {
+                    if let Some(ty) = node.child_by_field_name("type")
+                        && let Ok(ty_text) = ty.utf8_text(source)
+                    {
+                        let ty_trimmed = ty_text.trim();
+                        if !ty_trimmed.is_empty() {
+                            let mut field_cursor = node.walk();
+                            for name_node in node.children_by_field_name("name", &mut field_cursor)
+                            {
+                                if let Ok(name) = name_node.utf8_text(source) {
+                                    let clean = name.trim();
+                                    if !clean.is_empty() && clean != "_" {
+                                        out.insert(clean.to_owned(), ty_trimmed.to_owned());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return out;
+            }
+        }
+    }
+}
+
+fn simple_rust_binding_name(pat: Node<'_>, source: &[u8]) -> Option<String> {
+    let ident = match pat.kind() {
+        "identifier" => Some(pat),
+        "mut_pattern" => {
+            let mut cursor = pat.walk();
+            pat.named_children(&mut cursor)
+                .find(|child| child.kind() == "identifier")
+        }
+        _ => None,
+    }?;
+    let text = ident.utf8_text(source).ok()?.trim();
+    (!text.is_empty() && text != "_").then(|| text.to_owned())
 }
 
 fn collect_pattern_idents(node: Node<'_>, source: &[u8], out: &mut BTreeSet<String>) {

@@ -72,6 +72,7 @@ fn grammars_config_accepts_luau_empty_tables_and_cli_overrides() {
                 "comment_prefixes": ["--"],
                 "delimiter_kinds": [",", ";"],
                 "ignore_node_kinds": {},
+                "skip_node_kinds": ["import_statement"],
             }
         }
     });
@@ -118,6 +119,11 @@ fn grammars_config_accepts_luau_empty_tables_and_cli_overrides() {
         "Luau empty table deserializes to Vec::new"
     );
     assert!(sql.ignored_nodes.is_empty(), "empty ignore_node_kinds");
+    assert_eq!(
+        sql.skipped_nodes,
+        vec!["import_statement"],
+        "parsed skip_node_kinds"
+    );
     assert!(sql.matches_path(Path::new("migrations/001.sql")));
     assert!(!sql.matches_path(Path::new("src/main.rs")));
 
@@ -204,6 +210,7 @@ fn grammars_merge_preserves_explicit_scalars_when_omitted_in_later_layer() {
 #[case::bad_sha256_chars(json!({"dynamic": {"sql": {"library": "a.so", "sha256": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"}}}))]
 #[case::empty_symbol(json!({"dynamic": {"sql": {"library": "a.so", "symbol": " "}}}))]
 #[case::empty_extension_entry(json!({"dynamic": {"sql": {"library": "a.so", "extensions": [""]}}}))]
+#[case::empty_skip_node_kind(json!({"dynamic": {"sql": {"library": "a.so", "skip_node_kinds": [""]}}}))]
 #[case::unknown_dynamic_field(json!({"dynamic": {"sql": {"library": "a.so", "bogus": 1}}}))]
 fn grammars_config_rejects_invalid_inputs(#[case] payload: Value) {
     assert!(

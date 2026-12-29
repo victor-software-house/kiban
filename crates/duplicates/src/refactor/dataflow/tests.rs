@@ -136,6 +136,194 @@ fn exit_synthesis_selects_six_way_rust_return_shape(
     assert_eq!(plan.rust_return, expected, "exit plan: {plan:?}");
 }
 
+#[rstest]
+#[case::loop_local_continue(
+    Language::Rust,
+    indoc! {"
+        let mut subtotal = 0;
+        for &(price, qty) in items {
+            if qty <= 0 {
+                continue;
+            }
+            subtotal += price * qty;
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
+#[case::loop_local_labeled_break(
+    Language::Rust,
+    indoc! {"
+        'inner: for &val in items {
+            if val == 0 {
+                break 'inner;
+            }
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
+#[case::outer_labeled_break_preserved(
+    Language::Rust,
+    indoc! {"
+        for &val in items {
+            if val == 0 {
+                break 'outer;
+            }
+        }
+    "},
+    OutputPresence::None,
+    "bool",
+    Some(RustReturnShape::Bool),
+    vec!["break".to_owned()]
+)]
+#[case::nested_closure_return_and_try_ignored(
+    Language::Rust,
+    indoc! {"
+        let mapped: Vec<Result<i64, i64>> = items
+            .iter()
+            .map(|&val| {
+                if val <= 0 {
+                    return Ok(0);
+                }
+                let parsed = parse(val)?;
+                Ok(parsed)
+            })
+            .collect();
+    "},
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
+#[case::rust_macro_try_op_detected(
+    Language::Rust,
+    "let v = vec![parse(x)?];\n",
+    OutputPresence::None,
+    "value",
+    Some(RustReturnShape::TryOperator),
+    Vec::new()
+)]
+#[case::rust_macro_nested_try_op_detected(
+    Language::Rust,
+    "let v = vec![wrap(parse(x)?)];\n",
+    OutputPresence::None,
+    "value",
+    Some(RustReturnShape::TryOperator),
+    Vec::new()
+)]
+#[case::rust_macro_return_val_detected(
+    Language::Rust,
+    "let v = vec![return 1];\n",
+    OutputPresence::Produced,
+    "value",
+    Some(RustReturnShape::OptionOutput),
+    vec!["return_value".to_owned()]
+)]
+#[case::rust_macro_bare_return_detected(
+    Language::Rust,
+    "tokio::select! { _ = rx => return, }\n",
+    OutputPresence::Produced,
+    "bool",
+    Some(RustReturnShape::Bool),
+    vec!["return".to_owned()]
+)]
+#[case::rust_macro_break_detected(
+    Language::Rust,
+    "tokio::select! { _ = rx => break, }\n",
+    OutputPresence::None,
+    "bool",
+    Some(RustReturnShape::Bool),
+    vec!["break".to_owned()]
+)]
+#[case::rust_macro_continue_detected(
+    Language::Rust,
+    "tokio::select! { _ = rx => continue, }\n",
+    OutputPresence::None,
+    "bool",
+    Some(RustReturnShape::Bool),
+    vec!["continue".to_owned()]
+)]
+#[case::rust_macro_string_question_not_try_op(
+    Language::Rust,
+    r#"println!("ready? done");"#,
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
+#[case::ts_switch_local_break_ignored(
+    Language::TypeScript,
+    indoc! {"
+        switch (kind) {
+          case 1:
+            total += 10;
+            break;
+          default:
+            total += 1;
+            break;
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    None,
+    Vec::new()
+)]
+#[case::ts_switch_escaping_continue_preserved(
+    Language::TypeScript,
+    indoc! {"
+        switch (kind) {
+          case 1:
+            continue;
+          default:
+            break;
+        }
+    "},
+    OutputPresence::None,
+    "bool",
+    None,
+    vec!["continue".to_owned()]
+)]
+#[case::go_switch_local_break_ignored(
+    Language::Go,
+    indoc! {"
+        switch kind {
+        case 1:
+            total += 10
+            break
+        default:
+            total += 1
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    None,
+    Vec::new()
+)]
+fn exit_synthesis_ignores_loop_local_jumps_and_nested_fn_exits(
+    #[case] lang: Language,
+    #[case] body: &str,
+    #[case] output_presence: OutputPresence,
+    #[case] expected_discriminator: &str,
+    #[case] expected_rust_return: Option<RustReturnShape>,
+    #[case] expected_jumps: Vec<String>,
+) {
+    let plan = synthesize_exits(lang, body, output_presence);
+    assert_eq!(plan.jump_targets, expected_jumps, "jump targets: {plan:?}");
+    assert_eq!(
+        plan.discriminator, expected_discriminator,
+        "discriminator: {plan:?}"
+    );
+    assert_eq!(
+        plan.rust_return, expected_rust_return,
+        "rust_return: {plan:?}"
+    );
+}
+
 #[test]
 fn dataflow_classifies_all_256_masks_without_panicking() {
     for raw in 0u8..=u8::MAX {

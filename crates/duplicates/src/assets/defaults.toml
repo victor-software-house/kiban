@@ -15,6 +15,8 @@ skip_swift_stored_props = true
 skip_swift_interfaces = true
 skip_constructors = false
 skip_docstrings = true
+collapse_multiline_literals = true
+skip_lookup_switch_windows = true
 
 [canonical_weights]
 exported = 3.0
