@@ -126,25 +126,28 @@ pub(super) fn check_no_bok_passthrough_method(
         .flatten()?;
 
     let forwards = match (impl_context(node, source), classify_params(params, source)) {
-        (ImplContext::Inherent, ParamShape::ReceiverOnly) => cfg
-            .forwarded_methods
-            .iter()
-            .any(|method| compact_expr == format!("self.{method}()")),
-        (ImplContext::Inherent, ParamShape::SingleArg { name, ty: _ }) => cfg
-            .forwarded_methods
-            .iter()
-            .any(|method| compact_expr == format!("Self::{method}({name})")),
+        (ImplContext::Inherent, ParamShape::ReceiverOnly)
+            if impl_target_derives_enum_str(node, source) =>
+        {
+            cfg.forwarded_methods
+                .iter()
+                .any(|method| compact_expr == format!("self.{method}()"))
+        }
+        (ImplContext::Inherent, ParamShape::SingleArg { name, ty: _ })
+            if impl_target_derives_enum_str(node, source) =>
+        {
+            cfg.forwarded_methods
+                .iter()
+                .any(|method| compact_expr == format!("Self::{method}({name})"))
+        }
         (
-            ImplContext::Free | ImplContext::FromStrTrait | ImplContext::OtherTrait,
+            ImplContext::Free
+            | ImplContext::Inherent
+            | ImplContext::FromStrTrait
+            | ImplContext::OtherTrait,
             ParamShape::ReceiverOnly
             | ParamShape::MutReceiverOnly
             | ParamShape::SingleArg { name: _, ty: _ }
-            | ParamShape::MutReceiverAndArg { name: _ }
-            | ParamShape::Other,
-        )
-        | (
-            ImplContext::Inherent,
-            ParamShape::MutReceiverOnly
             | ParamShape::MutReceiverAndArg { name: _ }
             | ParamShape::Other,
         ) => false,
@@ -373,12 +376,55 @@ fn impl_context(fn_node: Node<'_>, source: &[u8]) -> ImplContext {
         })
 }
 
-fn single_body_expr(block: Node<'_>) -> Option<Node<'_>> {
-    let child = single_code_child(block)?;
-    match child.kind() {
-        "expression_statement" | "return_expression" => single_code_child(child),
-        _ => Some(child),
+fn impl_target_derives_enum_str(fn_node: Node<'_>, source: &[u8]) -> bool {
+    enclosing_impl(fn_node)
+        .and_then(|imp| {
+            let target = imp
+                .child_by_field_name("type")
+                .and_then(|ty| impl_type_name(ty, source))?;
+            Some((imp.parent()?, target))
+        })
+        .is_some_and(|(scope, target_name)| {
+            let mut cursor = scope.walk();
+            scope
+                .named_children(&mut cursor)
+                .filter(|child| child.kind() == "enum_item")
+                .any(|enum_node| {
+                    enum_node
+                        .child_by_field_name("name")
+                        .and_then(|name| name.utf8_text(source).ok())
+                        .map(str::trim)
+                        == Some(target_name)
+                        && preceding_attr_texts(enum_node, source)
+                            .iter()
+                            .any(|attr| attr_derives_ident(attr, "EnumStr"))
+                })
+        })
+}
+
+fn impl_type_name<'a>(ty: Node<'a>, source: &'a [u8]) -> Option<&'a str> {
+    match ty.kind() {
+        "type_identifier" => ty.utf8_text(source).ok().map(str::trim),
+        "generic_type" => ty
+            .child_by_field_name("type")
+            .and_then(|inner| impl_type_name(inner, source)),
+        "scoped_type_identifier" => ty
+            .child_by_field_name("name")
+            .and_then(|name| name.utf8_text(source).ok())
+            .map(str::trim),
+        _ => None,
     }
+}
+
+fn single_body_expr(block: Node<'_>) -> Option<Node<'_>> {
+    let mut expr = single_code_child(block)?;
+    if expr.kind() == "expression_statement" {
+        expr = single_code_child(expr)?;
+    }
+    if expr.kind() == "return_expression" {
+        expr = single_code_child(expr)?;
+    }
+    Some(expr)
 }
 
 fn param_nodes(params: Node<'_>) -> Vec<Node<'_>> {
@@ -499,17 +545,11 @@ fn classify_str_to_unit_arm(arm: Node<'_>, source: &[u8]) -> StrToUnitArm {
     let val = arm
         .child_by_field_name("value")
         .and_then(|node| compact_text(node, source));
-    match (
-        subtree_has_syntax_tag(pat, "string_literal"),
-        val.as_deref(),
-    ) {
-        (true, Some(text))
-            if pat.child_by_field_name("condition").is_none()
-                && is_wrapped_self_unit_variant(text) =>
-        {
-            StrToUnitArm::LiteralVariant
-        }
-        (false, Some(text)) if text.starts_with("Some(") || text.starts_with("Ok(") => {
+    let has_guard = pat.child_by_field_name("condition").is_some();
+    let is_unguarded_literal = !has_guard && subtree_has_syntax_tag(pat, "string_literal");
+    match (is_unguarded_literal, val.as_deref()) {
+        (true, Some(text)) if is_wrapped_self_unit_variant(text) => StrToUnitArm::LiteralVariant,
+        (true | false, Some(text)) if text.starts_with("Some(") || text.starts_with("Ok(") => {
             StrToUnitArm::NonLiteralSuccess
         }
         (true | false, Some(_) | None) => StrToUnitArm::Ignored,
@@ -656,6 +696,14 @@ fn is_embedded_text_arg(arg: Node<'_>, source: &[u8]) -> bool {
             .ok()
             .map(str::trim)
             .is_some_and(is_const_ident),
+        "scoped_identifier" => arg
+            .child_by_field_name("name")
+            .and_then(|name| name.utf8_text(source).ok())
+            .map(str::trim)
+            .is_some_and(is_const_ident),
+        "reference_expression" => arg
+            .child_by_field_name("value")
+            .is_some_and(|value| is_embedded_text_arg(value, source)),
         _ => subtree_has_include_str(arg, source),
     }
 }

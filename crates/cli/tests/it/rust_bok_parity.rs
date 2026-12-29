@@ -63,6 +63,10 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
 )]
 #[case::bok_passthrough_parse(
     indoc! {"
+        #[derive(bok::EnumStr)]
+        pub enum OffsetEncoding {
+            Utf8,
+        }
         impl OffsetEncoding {
             pub fn parse(raw: &str) -> Option<Self> {
                 Self::parse_str(raw)
@@ -74,6 +78,10 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
 )]
 #[case::bok_passthrough_as_wire(
     indoc! {"
+        #[derive(bok::EnumStr)]
+        pub enum OffsetEncoding {
+            Utf8,
+        }
         impl OffsetEncoding {
             pub const fn as_wire(self) -> &'static str {
                 self.as_str()
@@ -82,6 +90,36 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
     "},
     "rust/no-bok-passthrough-method",
     Some(Severity::Error)
+)]
+#[case::bok_passthrough_explicit_return(
+    indoc! {"
+        #[derive(bok::EnumStr)]
+        pub enum OffsetEncoding {
+            Utf8,
+        }
+        impl OffsetEncoding {
+            pub const fn as_wire(self) -> &'static str {
+                return self.as_str();
+            }
+        }
+    "},
+    "rust/no-bok-passthrough-method",
+    Some(Severity::Error)
+)]
+#[case::bok_passthrough_plain_newtype_clean(
+    indoc! {"
+        pub struct RecordId(String);
+        impl RecordId {
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+            pub fn id(&self) -> &str {
+                self.as_str()
+            }
+        }
+    "},
+    "rust/no-bok-passthrough-method",
+    None
 )]
 #[case::bok_passthrough_trait_impl_clean(
     indoc! {"
@@ -207,6 +245,55 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
     "rust/no-manual-enum-str-match",
     None
 )]
+#[case::manual_enum_str_guarded_string_arm_clean(
+    indoc! {r#"
+        impl Kind {
+            pub fn parse(s: &str) -> Option<Self> {
+                match s {
+                    "a" => Some(Self::A),
+                    "b" => Some(Self::B),
+                    "c" => Some(Self::C),
+                    other if other.starts_with("x-") => Some(Self::Custom(other.into())),
+                    _ => None,
+                }
+            }
+        }
+    "#},
+    "rust/no-manual-enum-str-match",
+    None
+)]
+#[case::manual_enum_str_literal_non_unit_arm_clean(
+    indoc! {r#"
+        impl Kind {
+            pub fn parse(s: &str) -> Option<Self> {
+                match s {
+                    "a" => Some(Self::A),
+                    "b" => Some(Self::B),
+                    "c" => Some(Self::C),
+                    "custom" => Some(Self::Custom(0)),
+                    _ => None,
+                }
+            }
+        }
+    "#},
+    "rust/no-manual-enum-str-match",
+    None
+)]
+#[case::manual_enum_str_explicit_return(
+    indoc! {r#"
+        impl Encoding {
+            pub const fn as_str(self) -> &'static str {
+                return match self {
+                    Self::Utf8 => "utf-8",
+                    Self::Utf16 => "utf-16",
+                    Self::Utf32 => "utf-32",
+                };
+            }
+        }
+    "#},
+    "rust/no-manual-enum-str-match",
+    Some(Severity::Error)
+)]
 #[case::manual_with_setter_ladder(
     indoc! {"
         impl Config {
@@ -256,6 +343,24 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
     indoc! {r#"
         static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
             toml::from_str::<Defaults>(include_str!("defaults.toml")).expect("valid")
+        });
+    "#},
+    "rust/no-static-toml-lazylock",
+    Some(Severity::Warn)
+)]
+#[case::static_toml_lazylock_scoped_const(
+    indoc! {r#"
+        static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
+            toml::from_str(assets::DEFAULTS_TOML).expect("valid")
+        });
+    "#},
+    "rust/no-static-toml-lazylock",
+    Some(Severity::Warn)
+)]
+#[case::static_toml_lazylock_ref_const(
+    indoc! {r#"
+        static DEFAULTS: LazyLock<Defaults> = LazyLock::new(|| {
+            toml::from_str(&DEFAULTS_TOML).expect("valid")
         });
     "#},
     "rust/no-static-toml-lazylock",
@@ -329,6 +434,13 @@ fn rust_bok_rules_honor_thresholds_and_list_overrides() {
                 #[bok(default)] pub c: bool,
                 #[bok(default)] pub d: bool,
             }
+        "#},
+    )
+    .file(
+        "src/mode.rs",
+        indoc! {r#"
+            #[derive(bok::EnumStr)]
+            pub enum Mode { A, B, C }
             impl Mode {
                 pub fn parse(raw: &str) -> Option<Self> { Self::parse_str(raw) }
                 pub const fn as_str(self) -> &'static str {
