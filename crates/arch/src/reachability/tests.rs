@@ -397,6 +397,16 @@ fn parse_file_entry(lang: Language, path: &str, src: &str) -> FileIndexEntry {
     "},
     &[("test_only_support", ReachabilityClass::UsedOnlyByTests)]
 )]
+#[case::dead_prod_fn_right_after_cfg_test_item_stays_production(
+    indoc! {"
+        pub fn prod_entry() {}
+        #[cfg(test)]
+        mod tests;
+
+        fn dead_after_cfg_test() {}
+    "},
+    &[("dead_after_cfg_test", ReachabilityClass::Unused)]
+)]
 fn inline_rust_tests_are_not_flagged_while_test_only_prod_fns_are(
     #[case] service_src: &str,
     #[case] expected: &[(&str, ReachabilityClass)],
@@ -431,7 +441,7 @@ fn inline_rust_tests_are_not_flagged_while_test_only_prod_fns_are(
     &[(
         "pkg/mylib/api.go",
         indoc! {"
-            package mylib
+            package /* inline comment */ mylib
             func PublicApi() { usedSupport() }
             func usedSupport() {}
             func deadSupport() {}
@@ -498,4 +508,48 @@ fn go_library_exports_are_prod_roots_while_main_and_internal_stay_checked(
     let actual: BTreeSet<&str> = report.findings.iter().map(|f| f.symbol.as_str()).collect();
     let want: BTreeSet<&str> = expected_dead.iter().copied().collect();
     assert_eq!(actual, want, "findings={:?}", report.findings);
+}
+
+#[test]
+fn main_immediately_after_cfg_test_mod_decl_remains_prod_root() {
+    let main_src = indoc! {"
+        mod service;
+        #[cfg(test)]
+        mod tests;
+
+        fn main() {
+            service::live_helper();
+        }
+    "};
+    let service_src = indoc! {"
+        pub fn live_helper() {}
+        fn dead_helper() {}
+    "};
+    let sources = BTreeMap::from([
+        ("src/main.rs".to_owned(), main_src.to_owned()),
+        ("src/service.rs".to_owned(), service_src.to_owned()),
+    ]);
+    let entries = vec![
+        parse_file_entry(Language::Rust, "src/main.rs", main_src),
+        parse_file_entry(Language::Rust, "src/service.rs", service_src),
+    ];
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
+    let report = analyze_reachability_from_sources(
+        &sources,
+        &entries,
+        &graph,
+        &ReachabilityConfig::default(),
+        None,
+    );
+    let actual: BTreeSet<_> = report
+        .findings
+        .iter()
+        .map(|f| (f.symbol.as_str(), f.class))
+        .collect();
+    assert_eq!(
+        actual,
+        BTreeSet::from([("dead_helper", ReachabilityClass::Unused)]),
+        "findings={:?}",
+        report.findings
+    );
 }

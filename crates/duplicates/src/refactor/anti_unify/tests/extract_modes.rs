@@ -241,6 +241,8 @@ fn whole_function_typescript_clones_forward_return_value() {
             sum + 20
         }
     "},
+    "    subtotal +",
+    "    sum +",
     "let subtotal = sum_positive(items);",
     "let sum = sum_positive(items);"
 )]
@@ -269,21 +271,85 @@ fn whole_function_typescript_clones_forward_return_value() {
             sum
         }
     "},
+    "    subtotal +",
+    "    sum +",
     "let mut subtotal = sum_positive(items);",
     "let mut sum = sum_positive(items);"
+)]
+#[case::rust_method_push_post_binding(
+    indoc! {"
+        pub fn collect_a(items: &[i64]) -> Vec<i64> {
+            let mut kept: Vec<i64> = Vec::new();
+            for &val in items {
+                if val > 0 {
+                    kept.push(val);
+                }
+            }
+            kept.push(10);
+            kept
+        }
+    "},
+    indoc! {"
+        pub fn collect_b(items: &[i64]) -> Vec<i64> {
+            let mut out: Vec<i64> = Vec::new();
+            for &row in items {
+                if row > 0 {
+                    out.push(row);
+                }
+            }
+            out.push(20);
+            out
+        }
+    "},
+    "    kept.push(10);",
+    "    out.push(20);",
+    "let mut kept = sum_positive(items);",
+    "let mut out = sum_positive(items);"
+)]
+#[case::rust_index_write_post_binding(
+    indoc! {"
+        pub fn fill_a(items: &[i64]) -> Vec<i64> {
+            let mut kept: Vec<i64> = Vec::new();
+            for &val in items {
+                if val > 0 {
+                    kept.push(val);
+                }
+            }
+            kept[0] = 10;
+            kept
+        }
+    "},
+    indoc! {"
+        pub fn fill_b(items: &[i64]) -> Vec<i64> {
+            let mut out: Vec<i64> = Vec::new();
+            for &row in items {
+                if row > 0 {
+                    out.push(row);
+                }
+            }
+            out[0] = 20;
+            out
+        }
+    "},
+    "    kept[0] = 10;",
+    "    out[0] = 20;",
+    "let mut kept = sum_positive(items);",
+    "let mut out = sum_positive(items);"
 )]
 fn single_typed_output_inner_local_extracts_cleanly(
     #[case] src_a: &str,
     #[case] src_b: &str,
+    #[case] post_marker_a: &str,
+    #[case] post_marker_b: &str,
     #[case] expected_call_a: &str,
     #[case] expected_call_b: &str,
 ) {
-    let start_a = src_a.find("let mut subtotal").expect("start a");
-    let end_a = src_a.rfind("    subtotal +").expect("end a");
+    let start_a = src_a.find("let mut ").expect("start a");
+    let end_a = src_a.rfind(post_marker_a).expect("end a");
     let post_a = &src_a[end_a..];
 
-    let start_b = src_b.find("let mut sum").expect("start b");
-    let end_b = src_b.rfind("    sum +").expect("end b");
+    let start_b = src_b.find("let mut ").expect("start b");
+    let end_b = src_b.rfind(post_marker_b).expect("end b");
     let post_b = &src_b[end_b..];
 
     let sites = vec![
@@ -341,5 +407,106 @@ fn single_typed_output_inner_local_extracts_cleanly(
             .map(str::trim),
         Some(expected_call_b),
         "site b must bind output local: {b_updated}"
+    );
+}
+
+#[test]
+fn whole_function_rust_preserves_mutable_parameter_binding() {
+    let src_a = indoc! {"
+        pub fn accumulate_a(mut acc: i64, items: &[i64]) -> i64 {
+            for &val in items {
+                if val > 0 {
+                    acc += val;
+                }
+            }
+            acc * 2
+        }
+    "};
+    let src_b = indoc! {"
+        pub fn accumulate_b(mut total: i64, rows: &[i64]) -> i64 {
+            for &entry in rows {
+                if entry > 0 {
+                    total += entry;
+                }
+            }
+            total * 2
+        }
+    "};
+    let sites = vec![
+        CloneSite {
+            path: "src/a.rs".to_owned(),
+            lang: Language::Rust,
+            source: src_a.to_owned(),
+            byte_start: 0,
+            byte_end: src_a.trim_end().len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "src/b.rs".to_owned(),
+            lang: Language::Rust,
+            source: src_b.to_owned(),
+            byte_start: 0,
+            byte_end: src_b.trim_end().len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let outcome = plan_extract_refactor("shared_accum", &sites, &[], &RefactorConfig::default())
+        .expect("plan mut-param refactor");
+    assert!(outcome.applicable, "{}", outcome.message);
+    let plan = outcome.edit_plan.expect("edit plan");
+    let a_plan = plan
+        .files
+        .iter()
+        .find(|f| f.file_path.to_string_lossy() == "src/a.rs")
+        .expect("a plan");
+    let updated = a_plan.apply_to_str(src_a).expect("apply a");
+    assert_parses_cleanly(Language::Rust, &updated);
+    assert!(
+        updated
+            .lines()
+            .any(|line| line.trim() == "pub fn shared_accum(mut acc: i64, items: &[i64]) -> i64 {"),
+        "extracted helper must preserve `mut acc: i64`: {updated}"
+    );
+}
+
+#[test]
+fn whole_function_typescript_async_clones_are_not_extracted_as_sync() {
+    let src_a = indoc! {"
+        export async function loadOrder(id: string): Promise<number> {
+          const raw = await fetchOrder(id);
+          const normalized = raw.amount * 2;
+          return normalized + 1;
+        }
+    "};
+    let src_b = indoc! {"
+        export async function loadInvoice(key: string): Promise<number> {
+          const data = await fetchOrder(key);
+          const scaled = data.amount * 2;
+          return scaled + 1;
+        }
+    "};
+    let sites = vec![
+        CloneSite {
+            path: "src/order.ts".to_owned(),
+            lang: Language::TypeScript,
+            source: src_a.to_owned(),
+            byte_start: 0,
+            byte_end: src_a.trim_end().len(),
+            post_region_source: String::new(),
+        },
+        CloneSite {
+            path: "src/invoice.ts".to_owned(),
+            lang: Language::TypeScript,
+            source: src_b.to_owned(),
+            byte_start: 0,
+            byte_end: src_b.trim_end().len(),
+            post_region_source: String::new(),
+        },
+    ];
+    let outcome = plan_extract_refactor("loadShared", &sites, &[], &RefactorConfig::default())
+        .expect("plan async ts");
+    assert!(
+        !outcome.applicable,
+        "async TypeScript functions must not synthesize a sync helper: {outcome:?}"
     );
 }

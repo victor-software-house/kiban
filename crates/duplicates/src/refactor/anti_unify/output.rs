@@ -203,7 +203,8 @@ fn is_mutated_after_region(lang: Language, var_name: &str, post_region: &str) ->
                 }
                 if bytes.get(start..idx) == Some(needle)
                     && (has_preceding_mut_op(lang, bytes, start)
-                        || has_following_assign_op(lang, bytes, idx))
+                        || has_following_assign_op(lang, bytes, idx)
+                        || (lang == Language::Rust && has_rust_in_place_mutation(bytes, idx)))
                 {
                     return true;
                 }
@@ -261,6 +262,64 @@ fn has_following_assign_op(lang: Language, bytes: &[u8], ident_end: usize) -> bo
             (Some(b'+'), Some(b'+')) | (Some(b'-'), Some(b'-'))
         );
     plain_assign || compound_assign || ts_inc_dec
+}
+
+fn has_rust_in_place_mutation(bytes: &[u8], ident_end: usize) -> bool {
+    let mut pos = skip_ascii_ws(bytes, ident_end);
+    let mut saw_access = false;
+    while let Some(&ch) = bytes.get(pos) {
+        match ch {
+            b'.' => {
+                saw_access = true;
+                pos = skip_ascii_ws(bytes, pos + 1);
+                while bytes.get(pos).is_some_and(|&b| is_ident_char(b)) {
+                    pos += 1;
+                }
+                pos = skip_ascii_ws(bytes, pos);
+                if bytes
+                    .get(pos..)
+                    .is_some_and(|tail| tail.starts_with(b"(") || tail.starts_with(b"::<"))
+                {
+                    return true;
+                }
+            }
+            b'[' => {
+                saw_access = true;
+                let Some(next) = skip_bracket_group(bytes, pos) else {
+                    return true;
+                };
+                pos = skip_ascii_ws(bytes, next);
+            }
+            _ => break,
+        }
+    }
+    saw_access && has_following_assign_op(Language::Rust, bytes, pos)
+}
+
+fn skip_ascii_ws(bytes: &[u8], mut pos: usize) -> usize {
+    while bytes.get(pos).is_some_and(u8::is_ascii_whitespace) {
+        pos += 1;
+    }
+    pos
+}
+
+fn skip_bracket_group(bytes: &[u8], open_pos: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut pos = open_pos;
+    while let Some(&b) = bytes.get(pos) {
+        match b {
+            b'[' => depth += 1,
+            b']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(pos + 1);
+                }
+            }
+            _ => {}
+        }
+        pos += 1;
+    }
+    None
 }
 
 fn trim_ascii_start(mut slice: &[u8]) -> &[u8] {

@@ -74,9 +74,8 @@ impl<'a> SymbolGraph<'a> {
                 let penalties = detect_symbol_penalties(sym, source, evidence_flags);
                 let is_custom_root =
                     custom_roots.is_some_and(|g| g.is_match(&entry.path) || g.is_match(&sym.name));
-                let is_test_symbol = is_test
-                    || has_test_attr_above(source, sym.line)
-                    || in_byte_ranges(&rust_test_ranges, sym.byte_start, sym.byte_end);
+                let is_test_symbol =
+                    is_test || in_byte_ranges(&rust_test_ranges, sym.byte_start, sym.byte_end);
                 let is_prod_root = !is_test_symbol
                     && (sym.name == "main"
                         || is_entry_file
@@ -256,7 +255,8 @@ fn detect_symbol_penalties(
 ) -> Vec<PenaltySignal> {
     let mut signals = Vec::new();
     let snippet = source.get(sym.byte_start..sym.byte_end).unwrap_or("");
-    let header_window = lines_above(source, sym.line, 4);
+    let decl_line = snippet.lines().next().unwrap_or("");
+    let header_window = attached_header_above(source, sym.line, 4);
 
     if sym.is_public {
         signals.push(PenaltySignal::PublicExport);
@@ -267,13 +267,16 @@ fn detect_symbol_penalties(
         .is_some_and(|c| c.contains(" for "))
         || header_window.contains("@override")
         || header_window.contains("implements ")
+        || decl_line.contains("implements ")
     {
         signals.push(PenaltySignal::TraitMethod);
     }
     if header_window.contains("#[no_mangle]")
         || header_window.contains(r#"extern "C""#)
+        || decl_line.contains(r#"extern "C""#)
         || header_window.contains("#[export_name")
         || header_window.contains("macro_rules!")
+        || decl_line.contains("macro_rules!")
     {
         signals.push(PenaltySignal::MacroOrFfi);
     }
@@ -360,7 +363,12 @@ fn go_package_name(lang: &LanguageId, source: &str) -> Option<String> {
     let mut cursor = root.walk();
     root.named_children(&mut cursor)
         .find(|child| child.kind() == "package_clause")
-        .and_then(|clause| clause.named_child(0))
+        .and_then(|clause| {
+            let mut pkg_cursor = clause.walk();
+            clause
+                .named_children(&mut pkg_cursor)
+                .find(|child| child.kind() != "comment")
+        })
         .and_then(|ident| ident.utf8_text(source.as_bytes()).ok())
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())
@@ -380,20 +388,28 @@ fn is_go_library_export(
         && go_package.is_some_and(|pkg| !pkg.is_empty() && pkg != "main")
 }
 
-fn has_test_attr_above(source: &str, line: usize) -> bool {
-    let above = lines_above(source, line, 4);
-    above.contains("#[test]") || above.contains("#[rstest]") || above.contains("#[cfg(test)]")
-}
-
-fn lines_above(source: &str, line: usize, count: usize) -> String {
+fn attached_header_above(source: &str, line: usize, count: usize) -> String {
     let end = line.saturating_sub(1);
     let start = end.saturating_sub(count);
-    source
+    let window: Vec<&str> = source
         .lines()
         .skip(start)
         .take(end.saturating_sub(start))
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect();
+    let mut kept = Vec::new();
+    for raw in window.into_iter().rev() {
+        let trimmed = raw.trim();
+        let is_item_boundary = trimmed.is_empty()
+            || trimmed.ends_with(';')
+            || trimmed.ends_with('}')
+            || trimmed.ends_with('{');
+        if is_item_boundary {
+            break;
+        }
+        kept.push(raw);
+    }
+    kept.reverse();
+    kept.join("\n")
 }
 
 fn is_ident_byte(b: u8) -> bool {

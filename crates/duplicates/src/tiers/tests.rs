@@ -339,3 +339,51 @@ fn overlapping_same_file_spans_collapse_in_tier2_and_tier3_clusters() {
     );
     assert_eq!(tier3[0].occurrences[0].fragment.span.line, 1);
 }
+
+#[rstest]
+#[case::below_strict_tier3_min_sim_rejected(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 99], 0.95, 0)]
+#[case::at_strict_tier3_min_sim_accepted(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 0.95, 1)]
+fn tier3_min_sim_above_uncertain_band_is_strictly_enforced(
+    #[case] other_hashes: Vec<u64>,
+    #[case] tier3_min_sim: f64,
+    #[case] expected_groups: usize,
+) {
+    let f1 = DuplicateFragment {
+        language: "rust".to_owned(),
+        digest: "1234aaaa1234aaaa1234aaaa1234aaaa".to_owned(),
+        span: fake_span(1, 10),
+        tokens: 55,
+        lines: 10,
+        tier: 1,
+        scope: Some("strict_a".to_owned()),
+        is_exported: false,
+        ast_shape: 42,
+        subtree_hashes: vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        stmt_hashes: Vec::new(),
+        stmt_weights: Vec::new(),
+    };
+    let f2 = DuplicateFragment {
+        language: "rust".to_owned(),
+        digest: "5678bbbb5678bbbb5678bbbb5678bbbb".to_owned(),
+        span: fake_span(20, 10),
+        tokens: 55,
+        lines: 10,
+        tier: 1,
+        scope: Some("strict_b".to_owned()),
+        is_exported: false,
+        ast_shape: 42,
+        subtree_hashes: other_hashes,
+        stmt_hashes: Vec::new(),
+        stmt_weights: Vec::new(),
+    };
+    let cfg = DuplicateConfig {
+        tier3_min_sim,
+        ..DuplicateConfig::default()
+    };
+    let files = [
+        ("crates/a/src/lib.rs", slice::from_ref(&f1)),
+        ("crates/b/src/lib.rs", slice::from_ref(&f2)),
+    ];
+    let groups = detect_tier3_near_miss(&files, &cfg, &BTreeMap::new());
+    assert_eq!(groups.len(), expected_groups, "strict tier3_min_sim check");
+}

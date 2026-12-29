@@ -200,6 +200,78 @@ fn exit_synthesis_selects_six_way_rust_return_shape(
     Some(RustReturnShape::Plain),
     Vec::new()
 )]
+#[case::rust_macro_try_op_detected(
+    Language::Rust,
+    "let v = vec![parse(x)?];\n",
+    OutputPresence::None,
+    "value",
+    Some(RustReturnShape::TryOperator),
+    Vec::new()
+)]
+#[case::rust_macro_return_detected(
+    Language::Rust,
+    "let v = vec![return 1];\n",
+    OutputPresence::Produced,
+    "value",
+    Some(RustReturnShape::OptionOutput),
+    vec!["return_value".to_owned()]
+)]
+#[case::rust_macro_string_question_not_try_op(
+    Language::Rust,
+    r#"println!("ready? done");"#,
+    OutputPresence::None,
+    "void",
+    Some(RustReturnShape::Plain),
+    Vec::new()
+)]
+#[case::ts_switch_local_break_ignored(
+    Language::TypeScript,
+    indoc! {"
+        switch (kind) {
+          case 1:
+            total += 10;
+            break;
+          default:
+            total += 1;
+            break;
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    None,
+    Vec::new()
+)]
+#[case::ts_switch_escaping_continue_preserved(
+    Language::TypeScript,
+    indoc! {"
+        switch (kind) {
+          case 1:
+            continue;
+          default:
+            break;
+        }
+    "},
+    OutputPresence::None,
+    "bool",
+    None,
+    vec!["continue".to_owned()]
+)]
+#[case::go_switch_local_break_ignored(
+    Language::Go,
+    indoc! {"
+        switch kind {
+        case 1:
+            total += 10
+            break
+        default:
+            total += 1
+        }
+    "},
+    OutputPresence::None,
+    "void",
+    None,
+    Vec::new()
+)]
 fn exit_synthesis_ignores_loop_local_jumps_and_nested_fn_exits(
     #[case] lang: Language,
     #[case] body: &str,

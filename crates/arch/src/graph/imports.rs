@@ -183,7 +183,11 @@ fn extract_ts_call_import(node: Node<'_>, bytes: &[u8]) -> Option<RawImport> {
     let first_arg = node
         .child_by_field_name("arguments")
         .filter(|args| args.kind() == "arguments")
-        .and_then(|args| args.named_child(0));
+        .and_then(|args| {
+            let mut cursor = args.walk();
+            args.named_children(&mut cursor)
+                .find(|child| child.kind() != "comment")
+        });
     match first_arg {
         Some(arg) if arg.kind() == "string" => {
             unquote_ts_string(arg, bytes).map(|specifier| RawImport {

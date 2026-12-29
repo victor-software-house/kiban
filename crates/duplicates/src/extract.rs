@@ -109,9 +109,12 @@ fn walk_node(node: Node<'_>, ctx: &mut ExtractCtx<'_>) {
         return;
     }
 
-    let lines = effective_line_count(node, node_line_count(node), ctx.profile, ctx.config);
-    if lines >= ctx.config.warn_lines && ctx.profile.is_candidate_subtree(kind) {
-        extract_candidate_unit(node, lines, ctx);
+    let raw_lines = node_line_count(node);
+    if raw_lines >= ctx.config.warn_lines && ctx.profile.is_candidate_subtree(kind) {
+        let lines = effective_line_count(node, raw_lines, ctx.profile, ctx.config);
+        if lines >= ctx.config.warn_lines {
+            extract_candidate_unit(node, lines, ctx);
+        }
     }
 
     let skip_member_windows =

@@ -184,6 +184,28 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     &["table:orders"],
     &["table:orders"]
 )]
+#[case::rust_db_writer_overrides_non_db_token(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn write_order(db_writer: &DbWriter, row: &Row) {
+            db_writer.insert("orders", row);
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::ts_state_db_overrides_non_db_token(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function updateOrder(stateDb: Db, row: Row) {
+          stateDb.update('orders', row);
+        }
+    "},
+    &["table:orders"],
+    &["table:orders"]
+)]
 fn db_calls_emit_table_resources_and_written_tables(
     #[case] lang: Language,
     #[case] path: &str,

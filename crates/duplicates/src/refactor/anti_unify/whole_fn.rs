@@ -210,7 +210,13 @@ fn find_single_top_fn(lang: Language, root: Node<'_>) -> Option<Node<'_>> {
             .named_children(&mut walk)
             .any(|child| child.kind() == "function_modifiers")
     };
-    (!has_generics && !has_rust_modifiers).then_some(fn_node)
+    let is_ts_async = matches!(lang, Language::TypeScript | Language::Tsx) && {
+        let mut walk = fn_node.walk();
+        fn_node
+            .children(&mut walk)
+            .any(|child| child.kind() == "async")
+    };
+    (!has_generics && !has_rust_modifiers && !is_ts_async).then_some(fn_node)
 }
 
 fn extract_whole_fn_params(
@@ -248,7 +254,14 @@ fn extract_rust_params(params_node: Node<'_>, source: &[u8]) -> Option<Vec<Whole
             .then(|| {
                 let pat = child.child_by_field_name("pattern")?;
                 let ty = child.child_by_field_name("type")?;
-                let (name, binding) = rust_param_binding(pat, source)?;
+                let (name, mut binding) = rust_param_binding(pat, source)?;
+                let mut param_cursor = child.walk();
+                let has_mut_spec = child
+                    .named_children(&mut param_cursor)
+                    .any(|part| part.kind() == "mutable_specifier");
+                if has_mut_spec && !binding.starts_with("mut ") {
+                    binding = format!("mut {name}");
+                }
                 let ty_text = ty.utf8_text(source).ok()?.trim();
                 is_concrete_rust_annotation(ty_text).then(|| WholeFnParam {
                     name,

@@ -5,6 +5,8 @@ use std::mem;
 use super::FunctionFootprint;
 use crate::drift::config::DriftConfig;
 
+const DB_RECEIVER_TOKENS: &[&str] = &["db", "database", "sql", "sqlite", "postgres", "mysql"];
+
 const NON_DB_RECEIVER_TOKENS: &[&str] = &[
     "hasher", "hash", "digest", "sha", "blake", "md5", "crc", "hmac", "mac", "vec", "map", "set",
     "btree", "hashmap", "hashset", "buf", "buffer", "writer", "encoder", "decoder", "cursor",
@@ -146,17 +148,23 @@ fn is_generic_db_method(callee: &str) -> bool {
 }
 
 fn is_non_db_receiver(receiver: &str) -> bool {
+    let words = split_receiver_words(receiver);
+    if words
+        .iter()
+        .any(|word| matches_token_list(word, DB_RECEIVER_TOKENS))
+    {
+        return false;
+    }
     let lower = receiver.to_ascii_lowercase();
-    matches_non_db_token(&lower)
-        || split_receiver_words(receiver)
-            .into_iter()
-            .any(|word| matches_non_db_token(&word))
+    matches_token_list(&lower, NON_DB_RECEIVER_TOKENS)
+        || words
+            .iter()
+            .any(|word| matches_token_list(word, NON_DB_RECEIVER_TOKENS))
 }
 
-fn matches_non_db_token(token: &str) -> bool {
+fn matches_token_list(token: &str, tokens: &[&str]) -> bool {
     let alpha = token.trim_end_matches(|ch: char| ch.is_ascii_digit());
-    NON_DB_RECEIVER_TOKENS.contains(&token)
-        || (!alpha.is_empty() && NON_DB_RECEIVER_TOKENS.contains(&alpha))
+    tokens.contains(&token) || (!alpha.is_empty() && tokens.contains(&alpha))
 }
 
 fn split_receiver_words(ident: &str) -> Vec<String> {

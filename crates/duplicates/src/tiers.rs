@@ -139,8 +139,12 @@ pub(crate) fn detect_tier3_near_miss<'a>(
         ordered_units.push(sorted);
     }
 
-    let threshold = config.tier3_min_sim.min(config.uncertain_band.0);
-    let edges = match_tier3_candidates(&units, &ordered_units, threshold, config);
+    let min_sim = if config.tier3_min_sim > config.uncertain_band.1 {
+        config.tier3_min_sim
+    } else {
+        config.uncertain_band.0
+    };
+    let edges = match_tier3_candidates(&units, &ordered_units, min_sim, config);
     cluster_mst_edges(&units, edges, 3, config)
 }
 

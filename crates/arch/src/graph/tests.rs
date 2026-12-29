@@ -377,6 +377,18 @@ fn stub_hash_cache_reuses_raw_imports_and_tracks_external_nodes() {
     "const mod = import(modulePath);\n",
     ("<dynamic-import>", 1, false, true)
 )]
+#[case::commented_static_import_call(
+    Language::TypeScript,
+    "src/lazy.ts",
+    r#"const mod = import(/* webpackChunkName: "chunk" */ './lazy');"#,
+    ("./lazy", 1, false, false)
+)]
+#[case::commented_static_require_call(
+    Language::TypeScript,
+    "src/cjs.ts",
+    "const mod = require(/* cjs */ './handlers');\n",
+    ("./handlers", 1, false, false)
+)]
 fn extracts_multiline_and_dynamic_typescript_imports(
     #[case] lang: Language,
     #[case] path: &str,

@@ -64,8 +64,9 @@ impl ExitFlags {
 
 #[derive(Clone, Copy, Default)]
 struct ExitDepth {
-    loop_depth: usize,
-    fn_depth: usize,
+    loops: usize,
+    breaks: usize,
+    fns: usize,
 }
 
 struct ExitScan {
@@ -161,8 +162,8 @@ fn walk_exit_node(
     let in_range = node.start_byte() >= range_start && node.end_byte() <= range_end;
     let kind = node.kind();
 
-    if in_range && depth.fn_depth == 0 {
-        record_exit_node(node, kind, source, depth.loop_depth, scan);
+    if in_range && depth.fns == 0 {
+        record_exit_node(node, kind, source, depth, scan);
     }
 
     let next_depth = if in_range { descend_depth(kind, depth) } else { depth };
@@ -184,7 +185,7 @@ fn record_exit_node(
     node: Node<'_>,
     kind: &str,
     source: &[u8],
-    loop_depth: usize,
+    depth: ExitDepth,
     scan: &mut ExitScan,
 ) {
     match kind {
@@ -198,17 +199,20 @@ fn record_exit_node(
             }
         }
         "break_expression" | "break_statement" => {
-            if !is_local_loop_jump(node, source, loop_depth, &scan.declared_labels) {
+            if !is_local_loop_jump(node, source, depth.breaks, &scan.declared_labels) {
                 scan.jumps.insert("break".to_owned());
             }
         }
         "continue_expression" | "continue_statement" => {
-            if !is_local_loop_jump(node, source, loop_depth, &scan.declared_labels) {
+            if !is_local_loop_jump(node, source, depth.loops, &scan.declared_labels) {
                 scan.jumps.insert("continue".to_owned());
             }
         }
         "try_expression" if scan.lang == Language::Rust => {
             scan.flags.set(ExitFlags::TRY_OP);
+        }
+        "token_tree" if scan.lang == Language::Rust && is_macro_token_tree(node) => {
+            scan_rust_macro_token_tree(node, source, scan);
         }
         "call_expression" if scan.lang == Language::Rust && is_rust_err_call(node, source) => {
             scan.flags.set(ExitFlags::ERR_CTOR);
@@ -220,15 +224,52 @@ fn record_exit_node(
     }
 }
 
+fn is_macro_token_tree(node: Node<'_>) -> bool {
+    let mut cur = node.parent();
+    while let Some(parent) = cur {
+        match parent.kind() {
+            "macro_invocation" => return true,
+            "token_tree" => cur = parent.parent(),
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn scan_rust_macro_token_tree(node: Node<'_>, source: &[u8], scan: &mut ExitScan) {
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "token_tree" {
+            continue;
+        }
+        match child.utf8_text(source) {
+            Ok("?") => scan.flags.set(ExitFlags::TRY_OP),
+            Ok("return") => {
+                scan.flags.set(ExitFlags::RETURN_VAL);
+                scan.jumps.insert("return_value".to_owned());
+            }
+            _ => {}
+        }
+    }
+}
+
 fn descend_depth(kind: &str, depth: ExitDepth) -> ExitDepth {
     match kind {
         "for_expression" | "while_expression" | "loop_expression" | "for_statement"
         | "for_in_statement" | "while_statement" | "do_statement" | "repeat_statement" => {
             ExitDepth {
-                loop_depth: depth.loop_depth + 1,
-                fn_depth: depth.fn_depth,
+                loops: depth.loops + 1,
+                breaks: depth.breaks + 1,
+                ..depth
             }
         }
+        "switch_statement"
+        | "expression_switch_statement"
+        | "type_switch_statement"
+        | "select_statement" => ExitDepth {
+            breaks: depth.breaks + 1,
+            ..depth
+        },
         "closure_expression"
         | "function_item"
         | "function_declaration"
@@ -236,8 +277,8 @@ fn descend_depth(kind: &str, depth: ExitDepth) -> ExitDepth {
         | "function_expression"
         | "func_literal"
         | "method_definition" => ExitDepth {
-            loop_depth: depth.loop_depth,
-            fn_depth: depth.fn_depth + 1,
+            fns: depth.fns + 1,
+            ..depth
         },
         _ => depth,
     }
