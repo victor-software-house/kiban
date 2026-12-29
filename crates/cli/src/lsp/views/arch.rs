@@ -159,6 +159,7 @@ pub(super) fn build_architecture_overview_response(
         ctx.plan,
         ctx.duplicate_runner,
         ctx.dynamic_grammars,
+        ctx.open_paths,
     );
     let entries: Vec<FileIndexEntry> = ctx.pool.index().entries().cloned().collect();
     let md_paths = if arch_cfg.line_anchor.enabled && arch_cfg.line_anchor.severity != Severity::Off

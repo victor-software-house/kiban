@@ -1,5 +1,7 @@
 //! Code action and formatting handlers for `LspSession`.
 
+use std::collections::BTreeSet;
+
 use kiban_engine::buffer::format_buffer;
 use lsp_server::{Request, Response};
 use serde_json::Value as JsonValue;
@@ -52,12 +54,18 @@ impl LspSession {
                 handle_cluster_compare_request(&ctx, req)
             }
             METHOD_ARCHITECTURE_OVERVIEW => {
+                let open_paths: BTreeSet<String> = self
+                    .documents
+                    .values()
+                    .map(|doc| doc.rel_path.clone())
+                    .collect();
                 let mut ctx = ViewContextMut {
                     repo_root: &self.repo_root,
                     plan: &self.plan,
                     pool: &mut self.pool,
                     duplicate_runner: self.duplicate_runner.as_ref(),
                     dynamic_grammars: self.dynamic.registry(),
+                    open_paths: &open_paths,
                 };
                 handle_architecture_overview_request(&mut ctx, req)
             }

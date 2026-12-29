@@ -121,6 +121,7 @@ export class CloneDiffController implements vscode.Disposable {
 					: active.rightUri.toString();
 				if (closedKey === leftKey || closedKey === rightKey) {
 					this.activeDiff = null;
+					this.syncContextAndDecorations();
 				}
 			}),
 		);
@@ -267,7 +268,14 @@ export class CloneDiffController implements vscode.Disposable {
 				'edit' in item && item.edit !== undefined && item.title === DUPLICATE_EXTRACT_ACTION_TITLE,
 		);
 		if (!extractAction?.edit) {
-			const fallbackReason = target ? undefined : this.activeDiff?.compare.notApplicableReason;
+			const activeEditor = vscode.window.activeTextEditor;
+			const fallbackReason =
+				!target &&
+				this.activeDiff &&
+				activeEditor &&
+				this.isEditorInActiveDiff(activeEditor, this.activeDiff)
+					? this.activeDiff.compare.notApplicableReason
+					: undefined;
 			const msg = fallbackReason
 				? `Kiban cannot extract this clone automatically: ${fallbackReason}`
 				: 'No extractable duplicate refactoring available at this location.';
@@ -296,17 +304,28 @@ export class CloneDiffController implements vscode.Disposable {
 		await vscode.workspace.applyEdit(previewEdit);
 	}
 
+	private isEditorInActiveDiff(editor: vscode.TextEditor, active: ActiveCloneDiff): boolean {
+		const key = editor.document.uri.toString();
+		if (active.fullFileMode) {
+			return (
+				key === vscode.Uri.parse(active.compare.left.uri).toString() ||
+				key === vscode.Uri.parse(active.compare.right.uri).toString()
+			);
+		}
+		return key === active.leftUri.toString() || key === active.rightUri.toString();
+	}
+
 	private resolveExtractTarget(target?: ExtractTarget): ExtractTarget | null {
 		if (target) {
 			return target;
 		}
-		if (this.activeDiff) {
+		const editor = vscode.window.activeTextEditor;
+		if (this.activeDiff && editor && this.isEditorInActiveDiff(editor, this.activeDiff)) {
 			return {
 				uri: vscode.Uri.parse(this.activeDiff.compare.left.uri),
 				range: toVscodeRange(this.activeDiff.compare.left.realRange),
 			};
 		}
-		const editor = vscode.window.activeTextEditor;
 		if (editor?.document.uri.scheme !== 'file') {
 			return null;
 		}

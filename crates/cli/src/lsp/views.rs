@@ -53,6 +53,7 @@ pub(super) struct ViewContextMut<'a> {
     pub(super) pool: &'a mut WorkspacePool,
     pub(super) duplicate_runner: Option<&'a DuplicateRunner>,
     pub(super) dynamic_grammars: &'a DynamicGrammarRegistry,
+    pub(super) open_paths: &'a BTreeSet<String>,
 }
 
 /// Sort mode for `kiban/workspaceDuplicates`.

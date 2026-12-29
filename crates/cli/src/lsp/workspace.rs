@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, sync_channel},
     thread::Builder,
+    time::SystemTime,
 };
 
 use kiban_arch::StubEdgeCache;
@@ -28,11 +29,27 @@ use kiban_syntax::{
 
 use crate::commands::refactor::resolve_duplicate_config;
 
+/// Cached file time and byte length for closed files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct DiskStamp {
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+fn read_disk_stamp(path: &Path) -> Option<DiskStamp> {
+    let meta = fs::metadata(path).ok()?;
+    meta.is_file().then(|| DiskStamp {
+        modified: meta.modified().ok(),
+        len: meta.len(),
+    })
+}
+
 /// Completed background warmup snapshot of workspace index and clone fragments.
 pub(super) struct WarmupSnapshot {
     pub(super) index: WorkspaceIndex,
     pub(super) fragments: BTreeMap<String, Vec<DuplicateFragment>>,
     pub(super) markdown_paths: Vec<String>,
+    pub(super) disk_stamps: BTreeMap<String, DiskStamp>,
 }
 
 /// Result of indexing one in-memory document buffer for peer checks.
@@ -56,6 +73,8 @@ pub(super) struct WorkspacePool {
     index: WorkspaceIndex,
     fragments: BTreeMap<String, Vec<DuplicateFragment>>,
     indexed_sources: BTreeMap<String, String>,
+    disk_stamps: BTreeMap<String, DiskStamp>,
+    missing_paths: BTreeSet<String>,
     markdown_paths: BTreeSet<String>,
     edge_cache: StubEdgeCache,
     warmed: bool,
@@ -67,6 +86,8 @@ impl WorkspacePool {
             index: WorkspaceIndex::new(),
             fragments: BTreeMap::new(),
             indexed_sources: BTreeMap::new(),
+            disk_stamps: BTreeMap::new(),
+            missing_paths: BTreeSet::new(),
             markdown_paths: BTreeSet::new(),
             edge_cache: StubEdgeCache::default(),
             warmed: false,
@@ -123,12 +144,18 @@ impl WorkspacePool {
         self.markdown_paths = snapshot.markdown_paths.into_iter().collect();
         for entry in snapshot.index.entries() {
             if !open_paths.contains(&entry.path) {
+                self.missing_paths.remove(&entry.path);
                 self.index.upsert_entry(entry.clone());
             }
         }
         for (path, frags) in snapshot.fragments {
             if !open_paths.contains(&path) {
                 self.fragments.insert(path, frags);
+            }
+        }
+        for (path, stamp) in snapshot.disk_stamps {
+            if !open_paths.contains(&path) {
+                self.disk_stamps.insert(path, stamp);
             }
         }
     }
@@ -199,6 +226,7 @@ impl WorkspacePool {
             } else {
                 self.fragments.remove(rel_path);
             }
+            self.missing_paths.remove(rel_path);
             self.indexed_sources
                 .insert(rel_path.to_owned(), text.to_owned());
             Some(BufferIndexOutcome {
@@ -213,29 +241,51 @@ impl WorkspacePool {
         self.index.remove_file(rel_path);
         self.fragments.remove(rel_path);
         self.indexed_sources.remove(rel_path);
+        self.disk_stamps.remove(rel_path);
+        self.missing_paths.remove(rel_path);
         self.edge_cache.invalidate(rel_path);
     }
 
-    /// Refreshes closed files that changed on disk.
+    /// Refreshes closed files whose disk stamp changed.
     pub(super) fn refresh_closed_files_from_disk(
         &mut self,
         repo_root: &Path,
         plan: &Plan,
         runner: Option<&DuplicateRunner>,
         dynamic_grammars: &DynamicGrammarRegistry,
+        open_paths: &BTreeSet<String>,
     ) {
-        let closed_entries: Vec<(String, [u8; 32])> = self
+        let mut candidates: BTreeMap<String, Option<[u8; 32]>> = self
             .index
             .entries()
-            .filter(|entry| !self.indexed_sources.contains_key(&entry.path))
-            .map(|entry| (entry.path.clone(), entry.content_hash))
+            .filter(|entry| {
+                !self.indexed_sources.contains_key(&entry.path) && !open_paths.contains(&entry.path)
+            })
+            .map(|entry| (entry.path.clone(), Some(entry.content_hash)))
             .collect();
-        for (rel_path, cached_hash) in closed_entries {
-            let Ok(bytes) = fs::read(repo_root.join(&rel_path)) else {
+        for missing in &self.missing_paths {
+            if !self.indexed_sources.contains_key(missing) && !open_paths.contains(missing) {
+                candidates.entry(missing.clone()).or_insert(None);
+            }
+        }
+        for (rel_path, cached_hash) in candidates {
+            let full = repo_root.join(&rel_path);
+            let Some(stamp) = read_disk_stamp(&full) else {
                 self.remove_file(&rel_path);
+                self.missing_paths.insert(rel_path);
                 continue;
             };
-            if blake3::hash(&bytes).as_bytes() == &cached_hash {
+            if cached_hash.is_some() && self.disk_stamps.get(&rel_path) == Some(&stamp) {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&full) else {
+                self.remove_file(&rel_path);
+                self.missing_paths.insert(rel_path);
+                continue;
+            };
+            self.disk_stamps.insert(rel_path.clone(), stamp);
+            self.missing_paths.remove(&rel_path);
+            if cached_hash.is_some_and(|hash| blake3::hash(&bytes).as_bytes() == &hash) {
                 continue;
             }
             let Ok(text) = String::from_utf8(bytes) else {
@@ -266,10 +316,14 @@ impl WorkspacePool {
     ) {
         self.indexed_sources.remove(rel_path);
         let full = repo_root.join(rel_path);
+        let stamp = read_disk_stamp(&full);
         let Ok(text) = fs::read_to_string(&full) else {
             self.remove_file(rel_path);
             return;
         };
+        if let Some(meta) = stamp {
+            self.disk_stamps.insert(rel_path.to_owned(), meta);
+        }
         let _ = self.update_buffer(
             plan,
             runner,
@@ -343,6 +397,7 @@ fn build_warmup_snapshot(
     let mut index = WorkspaceIndex::new();
     let mut fragments = BTreeMap::new();
     let mut markdown_paths = Vec::new();
+    let mut disk_stamps = BTreeMap::new();
     let runner = DuplicateRunner::from_plan(plan, &[]).ok().flatten();
     let Ok((discovered, _audit)) = discover_and_filter_files(
         repo_root,
@@ -354,6 +409,7 @@ fn build_warmup_snapshot(
             index,
             fragments,
             markdown_paths,
+            disk_stamps,
         };
     };
     let generated_cfg = GeneratedFilterConfig::default();
@@ -367,6 +423,7 @@ fn build_warmup_snapshot(
         {
             markdown_paths.push(file.display_path.clone());
         }
+        let stamp = read_disk_stamp(&file.path);
         let Ok(bytes) = fs::read(&file.path) else {
             continue;
         };
@@ -385,6 +442,9 @@ fn build_warmup_snapshot(
         let Some(tree) = parser.parse(&bytes, None) else {
             continue;
         };
+        if let Some(meta) = stamp {
+            disk_stamps.insert(file.display_path.clone(), meta);
+        }
         let entry = extract_file_entry(&file.display_path, lang.clone(), &tree, &bytes, &index_cfg);
         index.upsert_entry(entry);
         if let Some(dup_runner) = runner.as_ref() {
@@ -422,6 +482,7 @@ fn build_warmup_snapshot(
         index,
         fragments,
         markdown_paths,
+        disk_stamps,
     }
 }
 

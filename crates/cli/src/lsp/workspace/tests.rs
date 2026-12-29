@@ -43,7 +43,7 @@ fn workspace_pool_handles_syntax_errors_shebangs_and_missing_disk_files() {
         "README.md",
         MarkdownVisibility::Ignored,
     );
-    assert!(pool.markdown_paths().is_empty());
+    assert_eq!(pool.markdown_paths(), Vec::<String>::new());
     pool.reload_from_disk(
         Path::new("/nonexistent-kiban-dir"),
         &plan,

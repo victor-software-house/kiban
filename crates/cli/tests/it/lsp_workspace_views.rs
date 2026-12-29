@@ -269,18 +269,14 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
             &json!({ "dsmDepth": 2, "cyclesOnly": false }),
         )
         .expect("refreshed architectureOverview");
-    assert!(
-        refreshed_arch["result"]["cycles"]
-            .as_array()
-            .expect("refreshed cycles")
-            .is_empty(),
+    assert_eq!(
+        refreshed_arch["result"]["cycles"],
+        json!([]),
         "breaking cycle in closed file must clear cycles: {refreshed_arch}"
     );
-    assert!(
-        refreshed_arch["result"]["layers"]
-            .as_array()
-            .expect("refreshed layers")
-            .is_empty(),
+    assert_eq!(
+        refreshed_arch["result"]["layers"],
+        json!([]),
         "removing upward import in closed file must clear layer violations: {refreshed_arch}"
     );
 

@@ -363,7 +363,11 @@ export class WorkspaceClientManager implements vscode.Disposable {
 						'Cancel',
 					);
 					if (choice === 'Locate binary...') {
-						void this.promptLocateBinary();
+						this.binaryPrompted = true;
+						void this.promptLocateBinary().catch((err: unknown) => {
+							const msg = err instanceof Error ? err.message : String(err);
+							this.outputChannel.appendLine(`[kiban] locate-binary prompt failed: ${msg}`);
+						});
 						return false;
 					}
 					return choice === 'Download';
