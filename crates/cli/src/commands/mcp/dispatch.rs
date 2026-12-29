@@ -3,9 +3,7 @@
 #[cfg(feature = "mcp-daemon")]
 use std::env;
 
-use anyhow::Result;
-#[cfg(not(feature = "mcp-daemon"))]
-use anyhow::anyhow;
+use anyhow::{Result, anyhow};
 
 #[cfg(feature = "mcp-daemon")]
 use super::daemon::{
@@ -49,12 +47,14 @@ fn dispatch_mcp_command(mode: McpCommandMode, args: McpArgs) -> Result<CliOutput
     let repo_root = resolve_root(args.dir)?;
     let plan = load_plan_or_default(&repo_root).unwrap_or_default();
     let mut cfg = McpConfig::from_plan(&plan);
-    let custom_tools = args.tools.is_some();
+    let explicit_tools = args.tools.clone();
     if let Some(mask) = args.tools {
         cfg.tool_mask = mask;
     }
+    let restrictive_mask = cfg.tool_mask.trim() != "*";
     let explicit_socket = args.socket.is_some();
-    let daemon_cfg = McpDaemonConfig::from_mcp_config(&cfg, args.socket, args.idle_timeout);
+    let daemon_cfg = McpDaemonConfig::from_mcp_config(&cfg, args.socket, args.idle_timeout)
+        .with_service_overrides(explicit_tools, explicit_dir.then(|| repo_root.clone()));
     let serve_mode = if args.managed || explicit_socket {
         ServeMode::Managed
     } else {
@@ -85,9 +85,15 @@ fn dispatch_mcp_command(mode: McpCommandMode, args: McpArgs) -> Result<CliOutput
             Ok(CliOutput::Empty(EmptyOutcome::default()))
         }
         McpCommandMode::StdioAuto => {
+            if explicit_socket && restrictive_mask {
+                return Err(anyhow!(
+                    "--socket cannot bridge while tool_mask ({:?}) restricts tools; pass --no-daemon or configure the daemon with --tools",
+                    cfg.tool_mask
+                ));
+            }
             let socket_path = daemon_cfg.resolve_socket_path("kiban");
-            let should_bridge =
-                explicit_socket || (!custom_tools && is_daemon_socket_live(&socket_path));
+            let should_bridge = explicit_socket
+                || (!explicit_dir && !restrictive_mask && is_daemon_socket_live(&socket_path));
             if should_bridge {
                 bridge_stdio_with_default_dir(&daemon_cfg, &repo_root)?;
             } else {

@@ -1,5 +1,7 @@
-//! Configuration, serve mode, and error types for the shared MCP daemon.
+//! Settings, serve mode, and errors for the shared MCP daemon.
 
+#[cfg(unix)]
+use std::ffi::OsString;
 use std::{io, path::PathBuf, time::Duration};
 
 #[cfg(unix)]
@@ -59,6 +61,12 @@ pub struct McpDaemonConfig {
     /// `unixd-service` install options.
     #[bok(builder(default = InstallOptions::new()))]
     install_options: InstallOptions,
+    /// Optional `--idle-timeout` passed to installed service args.
+    service_idle_timeout_secs: Option<u64>,
+    /// Optional `--tools` mask passed to installed service args.
+    service_tool_mask: Option<String>,
+    /// Optional `--dir` scope passed to installed service args.
+    service_dir: Option<PathBuf>,
 }
 
 #[cfg(unix)]
@@ -85,7 +93,37 @@ impl McpDaemonConfig {
         Self::builder()
             .maybe_socket_path(socket_path)
             .server(server)
+            .maybe_service_idle_timeout_secs(idle_override_secs)
             .build()
+    }
+
+    /// Sets `--tools` and `--dir` args for installed services.
+    #[must_use]
+    pub fn with_service_overrides(
+        mut self,
+        tool_mask: Option<String>,
+        confined_dir: Option<PathBuf>,
+    ) -> Self {
+        self.service_tool_mask = tool_mask;
+        self.service_dir = confined_dir;
+        self
+    }
+
+    pub(super) fn service_launch_args(&self) -> Vec<OsString> {
+        let mut args = vec![OsString::from("mcp"), OsString::from("--daemon")];
+        if let Some(idle) = self.service_idle_timeout_secs {
+            args.push(OsString::from("--idle-timeout"));
+            args.push(OsString::from(idle.to_string()));
+        }
+        if let Some(mask) = self.service_tool_mask.as_deref() {
+            args.push(OsString::from("--tools"));
+            args.push(OsString::from(mask));
+        }
+        if let Some(dir) = self.service_dir.as_deref() {
+            args.push(OsString::from("--dir"));
+            args.push(dir.as_os_str().to_os_string());
+        }
+        args
     }
 
     /// Resolves the private Unix socket path for `bin`.
@@ -151,6 +189,16 @@ impl McpDaemonConfig {
     #[must_use]
     pub fn resolve_socket_path(&self, _bin: &str) -> PathBuf {
         PathBuf::new()
+    }
+
+    /// No-op on non-Unix platforms.
+    #[must_use]
+    pub fn with_service_overrides(
+        self,
+        _tool_mask: Option<String>,
+        _confined_dir: Option<PathBuf>,
+    ) -> Self {
+        self
     }
 }
 

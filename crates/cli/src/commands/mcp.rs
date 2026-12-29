@@ -125,7 +125,17 @@ impl SymbolicMcpServer {
             .daemon_idle_timeout_secs
             .max(MIN_RECLAIM_IDLE_TTL_SECS);
         self.call_sites.clear();
-        self.cache.reclaim(action, Duration::from_secs(idle_secs))
+        let (stats, evicted) = self.cache.reclaim(action, Duration::from_secs(idle_secs));
+        #[cfg(all(unix, feature = "mcp-daemon"))]
+        if !evicted.is_empty() {
+            let guard = self.watcher.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(watcher) = guard.as_ref() {
+                watcher.unwatch_roots(evicted);
+            }
+        }
+        #[cfg(not(all(unix, feature = "mcp-daemon")))]
+        let _ = evicted;
+        stats
     }
 
     #[cfg(all(unix, feature = "mcp-daemon"))]

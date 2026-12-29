@@ -17,7 +17,7 @@ rustdoc-args = ["--cfg", "docsrs", "--cap-lints", "warn"]
 [dependencies]
 anyhow.workspace = true
 blake3.workspace = true
-bok = { workspace = true, features = ["builder", "enum-str", "getter"] }
+bok = { workspace = true, features = ["builder", "defaults-toml", "enum-str", "getter"] }
 clap.workspace = true
 ctl-core = { workspace = true, features = [
   "app",

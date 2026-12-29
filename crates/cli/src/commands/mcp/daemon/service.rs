@@ -1,9 +1,6 @@
 //! Service install, removal, and unit rendering for `kiban mcp --daemon`.
 
-use std::{
-    ffi::OsString,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use kiban_core::daemon_os::remove_if_present;
 use unixd_service::{self as service, Service};
@@ -23,7 +20,7 @@ pub fn install_mcp_service(
     let socket_path = config.resolve_socket_path("kiban");
     let svc = config.service("kiban");
     let options = config.resolved_install_options("kiban");
-    let args = service_exec_args();
+    let args = config.service_launch_args();
     service::install(&svc, program, &args, &options)?;
     Ok(McpServiceOutcome::Installed {
         label: svc.label(),
@@ -71,7 +68,7 @@ pub fn render_systemd_unit_set(
     let svc = config.service("kiban");
     let primary = render_primary_socket(&svc, config);
     let options = config.resolved_install_options("kiban");
-    let args = service_exec_args();
+    let args = config.service_launch_args();
     Ok(service::render_systemd_unit_set(
         &svc, &primary, program, &args, &options,
     )?)
@@ -91,7 +88,7 @@ pub fn render_launchd_plist(
     let svc = config.service("kiban");
     let primary = render_primary_socket(&svc, config);
     let options = config.resolved_install_options("kiban");
-    let args = service_exec_args();
+    let args = config.service_launch_args();
     Ok(service::render_launchd_plist(
         &svc, &primary, program, &args, &options,
     )?)
@@ -106,10 +103,6 @@ fn render_primary_socket(svc: &Service, config: &McpDaemonConfig) -> PathBuf {
             |dir| dir.join(format!("{}.sock", svc.label())),
         )
     })
-}
-
-fn service_exec_args() -> [OsString; 2] {
-    [OsString::from("mcp"), OsString::from("--daemon")]
 }
 
 const fn default_platform_mechanism() -> ServiceMechanism {

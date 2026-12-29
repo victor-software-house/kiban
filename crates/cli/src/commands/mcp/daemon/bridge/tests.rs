@@ -18,6 +18,10 @@ use super::DefaultDirReader;
     r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kiban_map","arguments":{"dir":"/explicit"}}}"#,
     Some("/explicit")
 )]
+#[case::resolves_relative_dir_against_default_root(
+    r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"kiban_map","arguments":{"dir":"crates/core"}}}"#,
+    Some("/repo/a/crates/core")
+)]
 #[case::ignores_non_tool_call(r#"{"jsonrpc":"2.0","id":4,"method":"ping","params":{}}"#, None)]
 fn default_dir_reader_rewrites_only_omitted_tool_call_dirs(
     #[case] input_line: &str,

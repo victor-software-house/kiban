@@ -1,6 +1,10 @@
 //! Unix socket bind, lock, and signal setup for `kiban mcp --daemon`.
 
+#[cfg(test)]
+mod tests;
+
 use std::{
+    ffi::OsStr,
     io::{self, Error as IoError, ErrorKind},
     os::{
         fd::AsFd as _,
@@ -68,7 +72,12 @@ pub(super) fn bind_managed_socket(
         source,
     })?;
 
-    let lock_path = parent.join("kiban-mcp.lock");
+    let mut lock_name = socket_path
+        .file_name()
+        .unwrap_or_else(|| OsStr::new("kiban-mcp"))
+        .to_os_string();
+    lock_name.push(".lock");
+    let lock_path = parent.join(lock_name);
     let lock = InstanceLock::try_acquire(&lock_path)
         .map_err(|error| map_lock_error(error, &socket_path, &lock_path))?;
 

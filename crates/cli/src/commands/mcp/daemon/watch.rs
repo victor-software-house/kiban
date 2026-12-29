@@ -34,6 +34,7 @@ pub(super) enum PressureReclaim {
 #[derive(Debug)]
 enum WatchCommand {
     SyncWorkspace { root: PathBuf, paths: Vec<PathBuf> },
+    UnwatchRoots(Vec<PathBuf>),
     Stop,
 }
 
@@ -47,7 +48,7 @@ struct RegisteredWatch {
 #[derive(Debug)]
 pub(in crate::commands::mcp) struct WorkspaceWatcher {
     commands: Arc<Mutex<VecDeque<WatchCommand>>>,
-    wake_write: Mutex<UnixStream>,
+    wake_write: Arc<Mutex<UnixStream>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -63,53 +64,77 @@ impl WorkspaceWatcher {
         wake_read.set_nonblocking(true)?;
         wake_write.set_nonblocking(true)?;
         let commands = Arc::new(Mutex::new(VecDeque::new()));
+        let wake_write = Arc::new(Mutex::new(wake_write));
         let worker_cmds = Arc::clone(&commands);
+        let worker_wake = Arc::clone(&wake_write);
 
         let handle = ThreadBuilder::new()
             .name("kiban-mcp-watch".to_owned())
             .spawn(move || {
-                let mut state =
-                    WatcherLoop::new(cache, call_sites, worker_cmds, max_watched_paths, idle_ttl);
+                let mut state = WatcherLoop::new(
+                    cache,
+                    call_sites,
+                    worker_cmds,
+                    worker_wake,
+                    max_watched_paths,
+                    idle_ttl,
+                );
                 state.run(wake_read, reclaim);
             })?;
 
         Ok(Self {
             commands,
-            wake_write: Mutex::new(wake_write),
+            wake_write,
             thread: Some(handle),
         })
     }
 
     pub(in crate::commands::mcp) fn sync_workspace(&self, root: PathBuf, paths: Vec<PathBuf>) {
-        self.push_command(WatchCommand::SyncWorkspace { root, paths });
+        enqueue_command(
+            &self.commands,
+            &self.wake_write,
+            WatchCommand::SyncWorkspace { root, paths },
+        );
     }
 
-    fn push_command(&self, cmd: WatchCommand) {
-        self.commands
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push_back(cmd);
-        let mut pipe = self
-            .wake_write
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let _ = pipe.write(&[1u8]);
+    pub(in crate::commands::mcp) fn unwatch_roots(&self, roots: Vec<PathBuf>) {
+        if !roots.is_empty() {
+            enqueue_command(
+                &self.commands,
+                &self.wake_write,
+                WatchCommand::UnwatchRoots(roots),
+            );
+        }
     }
 }
 
 impl Drop for WorkspaceWatcher {
     fn drop(&mut self) {
-        self.push_command(WatchCommand::Stop);
+        enqueue_command(&self.commands, &self.wake_write, WatchCommand::Stop);
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
         }
     }
 }
 
+fn enqueue_command(
+    commands: &Mutex<VecDeque<WatchCommand>>,
+    wake_write: &Mutex<UnixStream>,
+    cmd: WatchCommand,
+) {
+    commands
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push_back(cmd);
+    let mut pipe = wake_write.lock().unwrap_or_else(PoisonError::into_inner);
+    let _ = pipe.write(&[1u8]);
+}
+
 struct WatcherLoop {
     cache: Arc<WorkspaceCacheStore>,
     call_sites: Arc<DriftCallSiteCache>,
     commands: Arc<Mutex<VecDeque<WatchCommand>>>,
+    wake_write: Arc<Mutex<UnixStream>>,
     max_watched_paths: usize,
     idle_ttl: Duration,
     next_token: u64,
@@ -122,6 +147,7 @@ impl WatcherLoop {
         cache: Arc<WorkspaceCacheStore>,
         call_sites: Arc<DriftCallSiteCache>,
         commands: Arc<Mutex<VecDeque<WatchCommand>>>,
+        wake_write: Arc<Mutex<UnixStream>>,
         max_watched_paths: usize,
         idle_ttl: Duration,
     ) -> Self {
@@ -129,6 +155,7 @@ impl WatcherLoop {
             cache,
             call_sites,
             commands,
+            wake_write,
             max_watched_paths,
             idle_ttl,
             next_token: FIRST_WATCH_TOKEN,
@@ -150,6 +177,8 @@ impl WatcherLoop {
             let _ = poller.watch_memory_pressure(PRESSURE_TOKEN);
             let cache_cb = Arc::clone(&self.cache);
             let calls_cb = Arc::clone(&self.call_sites);
+            let cmds_cb = Arc::clone(&self.commands);
+            let wake_cb = Arc::clone(&self.wake_write);
             let ttl = self.idle_ttl;
             poller.on_memory_pressure(move |level| {
                 let action = match level {
@@ -157,7 +186,10 @@ impl WatcherLoop {
                     MemoryPressureLevel::Critical => PressureAction::Critical,
                 };
                 calls_cb.clear();
-                let _ = cache_cb.reclaim(action, ttl);
+                let (_stats, evicted) = cache_cb.reclaim(action, ttl);
+                if !evicted.is_empty() {
+                    enqueue_command(&cmds_cb, &wake_cb, WatchCommand::UnwatchRoots(evicted));
+                }
                 reclaim_memory();
             });
         }
@@ -197,6 +229,11 @@ impl WatcherLoop {
                 WatchCommand::Stop => return true,
                 WatchCommand::SyncWorkspace { root, paths } => {
                     self.replace_workspace_watches(poller, &root, &paths);
+                }
+                WatchCommand::UnwatchRoots(roots) => {
+                    for root in roots {
+                        self.clear_workspace_watches(poller, &root);
+                    }
                 }
             }
         }
@@ -239,6 +276,9 @@ impl WatcherLoop {
         self.by_root.insert(root.to_path_buf(), tokens);
         let coverage = if all_ok { WatchCoverage::Complete } else { WatchCoverage::Overflowed };
         self.cache.set_watch_coverage(root, coverage);
+        // Edits between the initial scan and watch registration emit no event,
+        // so force one rescan now that watches are armed.
+        self.cache.mark_dirty(root, ConfigChange::ConfigOrGit);
     }
 
     fn clear_workspace_watches(&mut self, poller: &mut Poller, root: &Path) {
@@ -255,10 +295,18 @@ impl WatcherLoop {
 fn classify_watch_path(root: &Path, path: &Path) -> ConfigChange {
     let rel = path.strip_prefix(root).unwrap_or(path);
     let rel_str = rel.to_string_lossy();
-    let is_config = matches!(
-        rel_str.as_ref(),
-        "kiban.luau" | ".config/kiban.luau" | ".kiban/init.luau" | ".git/HEAD" | ".git/index"
-    );
+    let is_config = rel_str.is_empty()
+        || matches!(
+            rel_str.as_ref(),
+            "kiban.luau"
+                | ".config"
+                | ".config/kiban.luau"
+                | ".kiban"
+                | ".kiban/init.luau"
+                | ".git"
+                | ".git/HEAD"
+                | ".git/index"
+        );
     if is_config { ConfigChange::ConfigOrGit } else { ConfigChange::CodeOnly }
 }
 

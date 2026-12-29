@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use bok::EnumStr;
 use ctl_core::{
-    document::{Document, Fields},
+    document::{Document, doc},
     view::Present,
 };
 use serde::Serialize;
@@ -58,26 +58,28 @@ impl Present for McpServiceOutcome {
                 socket_name,
                 mechanism,
                 status,
-            } => Document::new().fields(
-                Fields::new()
-                    .row("action", "installed")
-                    .row("label", label.clone())
-                    .row("mechanism", mechanism.as_str())
-                    .row("status", status.clone())
-                    .row("socket_name", socket_name.clone())
-                    .row("socket_path", socket_path.display().to_string()),
-            ),
+            } => doc! {
+                fields {
+                    "action" => "installed",
+                    "label" => label.as_str(),
+                    "mechanism" => mechanism.as_str(),
+                    "status" => status.as_str(),
+                    "socket_name" => socket_name.as_str(),
+                    "socket_path" => { #(socket_path.display()) },
+                }
+            },
             Self::Uninstalled {
                 label,
                 socket_path,
                 mechanism,
-            } => Document::new().fields(
-                Fields::new()
-                    .row("action", "uninstalled")
-                    .row("label", label.clone())
-                    .row("mechanism", mechanism.as_str())
-                    .row("socket_path", socket_path.display().to_string()),
-            ),
+            } => doc! {
+                fields {
+                    "action" => "uninstalled",
+                    "label" => label.as_str(),
+                    "mechanism" => mechanism.as_str(),
+                    "socket_path" => { #(socket_path.display()) },
+                }
+            },
         }
     }
 }

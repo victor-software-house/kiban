@@ -407,7 +407,7 @@ fn run_tool_architecture(ctx: &ToolDispatchContext<'_>, args: &Value) -> Result<
     let plan = &ctx.snapshot.plan;
     let index = &ctx.snapshot.corpus.index;
     let refreshed_files = ctx.snapshot.refreshed_files;
-    let mut graph = ctx.cache.module_graph(repo_root, index);
+    let graph = ctx.cache.module_graph(repo_root);
     let want_dsm = args.get("dsm").and_then(Value::as_bool).unwrap_or(false);
     if want_dsm {
         let opts = DsmOptions {
@@ -431,6 +431,8 @@ fn run_tool_architecture(ctx: &ToolDispatchContext<'_>, args: &Value) -> Result<
             }),
         ));
     }
+
+    let mut graph = (*graph).clone();
 
     let entries: Vec<_> = index.entries().cloned().collect();
     let arch_cfg = ArchConfig::from_plan(plan)?;

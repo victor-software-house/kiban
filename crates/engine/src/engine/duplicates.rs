@@ -163,14 +163,31 @@ mod impl_enabled {
             fan_in_by_symbol: &BTreeMap<String, usize>,
             changed_only: Option<&BTreeSet<String>>,
         ) -> Vec<Diagnostic> {
-            let mut baseline_diags = Vec::new();
-            let baseline = load_baseline(repo_root, &mut baseline_diags);
             let slices: Vec<(&str, &[DuplicateFragment])> = per_file
                 .iter()
                 .map(|(path, frags)| (path.as_str(), frags.as_slice()))
                 .collect();
-            let mut out = detect_duplicates_with_fan_in(
+            self.detect_workspace_slices(
+                repo_root,
                 &slices,
+                baseline_errors,
+                fan_in_by_symbol,
+                changed_only,
+            )
+        }
+
+        fn detect_workspace_slices(
+            &self,
+            repo_root: &Path,
+            slices: &[(&str, &[DuplicateFragment])],
+            baseline_errors: BaselineErrors,
+            fan_in_by_symbol: &BTreeMap<String, usize>,
+            changed_only: Option<&BTreeSet<String>>,
+        ) -> Vec<Diagnostic> {
+            let mut baseline_diags = Vec::new();
+            let baseline = load_baseline(repo_root, &mut baseline_diags);
+            let mut out = detect_duplicates_with_fan_in(
+                slices,
                 &self.config,
                 &baseline.duplicates,
                 fan_in_by_symbol,
@@ -323,17 +340,17 @@ mod impl_enabled {
                 return Vec::new();
             }
 
-            let mut per_file: BTreeMap<String, Vec<DuplicateFragment>> = cached_fragments
+            let mut slices: Vec<(&str, &[DuplicateFragment])> = cached_fragments
                 .iter()
                 .filter(|(path, frags)| path.as_str() != target_rel && !frags.is_empty())
-                .map(|(path, frags)| (path.clone(), frags.clone()))
+                .map(|(path, frags)| (path.as_str(), frags.as_slice()))
                 .collect();
-            per_file.insert(virtual_path.clone(), snippet_frags);
+            slices.push((virtual_path.as_str(), snippet_frags.as_slice()));
 
             let changed = BTreeSet::from([virtual_path]);
-            self.detect_workspace_filtered(
+            self.detect_workspace_slices(
                 repo_root,
-                &per_file,
+                &slices,
                 BaselineErrors::Skip,
                 &BTreeMap::new(),
                 Some(&changed),

@@ -163,6 +163,7 @@ mod unixd_daemon_tests {
         io::{self, Cursor, Write},
         os::unix::net::UnixListener,
         path::{Path, PathBuf},
+        process::Stdio,
         sync::{Arc, Mutex, PoisonError},
         thread,
         time::{Duration, Instant},
@@ -178,9 +179,9 @@ mod unixd_daemon_tests {
         core::daemon_os::Shutdown,
         mcp_daemon::{bridge_stdio_io_with_default_dir, is_daemon_socket_live, serve_daemon},
     };
-    use serde_json::{Value, json};
+    use serde_json::Value;
 
-    use crate::common::Suite;
+    use crate::common::{Suite, kiban_cmd};
 
     #[derive(Clone, Default)]
     struct SharedBuf(Arc<Mutex<Vec<u8>>>);
@@ -302,30 +303,35 @@ mod unixd_daemon_tests {
         repo_a
             .file("src/alpha.rs", "pub fn alpha_renamed() -> i32 { 99 }\n")
             .expect("edit alpha.rs");
+        repo_a
+            .file("src/newly_added.rs", "pub fn fresh_symbol() -> i32 { 7 }\n")
+            .expect("create newly_added.rs");
         let deadline = Instant::now() + Duration::from_secs(3);
         let mut observed_rename = false;
+        let mut observed_new_file = false;
+        let check_req = indoc! {r#"
+            {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"kiban_symbols","arguments":{"query":"alpha_renamed"}}}
+            {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"kiban_symbols","arguments":{"query":"fresh_symbol"}}}
+        "#};
         while Instant::now() < deadline {
-            let check_req = format!(
-                "{}\n",
-                json!({
-                    "jsonrpc": "2.0",
-                    "id": 4,
-                    "method": "tools/call",
-                    "params": { "name": "kiban_symbols", "arguments": { "query": "alpha_renamed" } }
-                })
-            );
-            let replies = call_bridge(&daemon_cfg, repo_a.path(), &check_req);
-            if replies.first().is_some_and(|val| {
+            let replies = call_bridge(&daemon_cfg, repo_a.path(), check_req);
+            observed_rename = replies.first().is_some_and(|val| {
                 val["result"]["structuredContent"]["matches"]
                     .as_array()
                     .is_some_and(|arr| arr.iter().any(|m| m["name"] == "alpha_renamed"))
-            }) {
-                observed_rename = true;
+            });
+            observed_new_file = replies.get(1).is_some_and(|val| {
+                val["result"]["structuredContent"]["matches"]
+                    .as_array()
+                    .is_some_and(|arr| arr.iter().any(|m| m["name"] == "fresh_symbol"))
+            });
+            if observed_rename && observed_new_file {
                 break;
             }
             thread::sleep(Duration::from_millis(40));
         }
         assert!(observed_rename, "native watcher must observe live edit");
+        assert!(observed_new_file, "directory watch must observe new file");
 
         shutdown.request();
         srv_thread
@@ -394,18 +400,108 @@ mod unixd_daemon_tests {
     }
 
     #[test]
+    fn cli_daemon_bridges_stdio_rejects_masked_socket_and_exits_on_idle() {
+        let suite = Suite::new("mcp-cli-daemon").expect("suite");
+        let repo = suite.scenario("repo").expect("repo");
+        repo.file("src/lib.rs", "pub fn cli_daemon_sym() -> i32 { 1 }\n")
+            .expect("lib.rs");
+        let sock_dir = suite.scenario("sock").expect("sock");
+        let sock_a = sock_dir.path().join("one.sock");
+        let sock_b = sock_dir.path().join("two.sock");
+        let sock_a_str = sock_a.display().to_string();
+        let sock_b_str = sock_b.display().to_string();
+
+        let mut daemon_a = kiban_cmd()
+            .current_dir(repo.path())
+            .args([
+                "mcp",
+                "--daemon",
+                "--socket",
+                &sock_a_str,
+                "--idle-timeout",
+                "2",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn daemon a");
+        let mut daemon_b = kiban_cmd()
+            .current_dir(repo.path())
+            .args([
+                "mcp",
+                "--daemon",
+                "--socket",
+                &sock_b_str,
+                "--idle-timeout",
+                "1",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn daemon b");
+        wait_until_socket_live(&sock_a);
+        wait_until_socket_live(&sock_b);
+
+        let rejected = kiban_cmd()
+            .current_dir(repo.path())
+            .args(["mcp", "--socket", &sock_a_str, "--tools", "-*,kiban_map"])
+            .stdin(Stdio::null())
+            .output()
+            .expect("masked socket call");
+        assert!(!rejected.status.success());
+
+        let mut client = kiban_cmd()
+            .current_dir(repo.path())
+            .args(["mcp", "--socket", &sock_a_str])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn bridged mcp client");
+        {
+            let mut stdin = client.stdin.take().expect("client stdin");
+            let payload = indoc! {r#"
+                {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kiban_symbols","arguments":{"query":"cli_daemon_sym"}}}
+            "#};
+            stdin.write_all(payload.as_bytes()).expect("write request");
+        }
+        let client_out = client.wait_with_output().expect("client wait");
+        assert!(client_out.status.success());
+        let reply: Value =
+            serde_json::from_str(String::from_utf8(client_out.stdout).expect("utf8").trim())
+                .expect("json reply");
+        assert_eq!(
+            reply["result"]["structuredContent"]["matches"][0]["name"].as_str(),
+            Some("cli_daemon_sym")
+        );
+
+        let out_b = daemon_b.wait_with_output().expect("daemon b idle exit");
+        let out_a = daemon_a.wait_with_output().expect("daemon a idle exit");
+        assert!(out_b.status.success());
+        assert!(out_a.status.success());
+    }
+
+    #[test]
     fn service_unit_renderer_emits_mcp_daemon_activation_units() {
         let cfg = McpDaemonConfig::builder()
             .socket_path(PathBuf::from("/tmp/kiban-test/kiban-mcp.sock"))
-            .build();
+            .service_idle_timeout_secs(900)
+            .build()
+            .with_service_overrides(
+                Some("-*,kiban_map".to_owned()),
+                Some(PathBuf::from("/tmp/repo")),
+            );
         let program = Path::new("/usr/local/bin/kiban");
 
         #[cfg(target_os = "linux")]
         {
             let (sockets, service_unit) =
                 render_systemd_unit_set(program, &cfg).expect("render systemd");
-            let has_exec =
-                service_unit.contains(r#"ExecStart="/usr/local/bin/kiban" "mcp" "--daemon""#);
+            let has_exec = service_unit.contains(
+                r#"ExecStart="/usr/local/bin/kiban" "mcp" "--daemon" "--idle-timeout" "900" "--tools" "-*,kiban_map" "--dir" "/tmp/repo""#,
+            );
             let has_sock = sockets
                 .iter()
                 .any(|(_, body)| body.contains("ListenStream=/tmp/kiban-test/kiban-mcp.sock"));
@@ -420,6 +516,12 @@ mod unixd_daemon_tests {
             let plist = render_launchd_plist(program, &cfg).expect("render launchd");
             let expected = plist.contains("<string>/usr/local/bin/kiban</string>")
                 && plist.contains("<string>--daemon</string>")
+                && plist.contains("<string>--idle-timeout</string>")
+                && plist.contains("<string>900</string>")
+                && plist.contains("<string>--tools</string>")
+                && plist.contains("<string>-*,kiban_map</string>")
+                && plist.contains("<string>--dir</string>")
+                && plist.contains("<string>/tmp/repo</string>")
                 && plist.contains("/tmp/kiban-test/kiban-mcp.sock");
             assert!(expected, "launchd plist missing expected entries: {plist}");
         }

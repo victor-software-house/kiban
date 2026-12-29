@@ -1,0 +1,6 @@
+tool_mask = "*"
+default_page_tokens = 1200
+max_search_results = 50
+daemon_idle_timeout_secs = 1800
+max_watched_paths = 4096
+reclaim_on_pressure = true

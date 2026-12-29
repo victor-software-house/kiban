@@ -157,9 +157,15 @@ fn inject_default_dir_into_call(val: &mut Value, default_dir: &str) -> bool {
                 .or_insert_with(|| Value::Object(Map::new()))
                 .as_object_mut()
         })
-        .filter(|args_obj| !args_obj.contains_key("dir"))
         .is_some_and(|args_obj| {
-            args_obj.insert("dir".to_owned(), Value::String(default_dir.to_owned()));
+            let resolved = match args_obj.get("dir") {
+                None => default_dir.to_owned(),
+                Some(Value::String(raw)) if Path::new(raw).is_relative() => {
+                    Path::new(default_dir).join(raw).display().to_string()
+                }
+                Some(_) => return false,
+            };
+            args_obj.insert("dir".to_owned(), Value::String(resolved));
             true
         })
 }

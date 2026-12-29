@@ -1,8 +1,9 @@
 //! Incremental file sync for cached MCP workspaces.
 
-use std::{collections::BTreeSet, fs, path::Path, time::UNIX_EPOCH};
+use std::{collections::BTreeSet, fs, path::Path, sync::Arc, time::UNIX_EPOCH};
 
 use anyhow::Result;
+use blake3::Hasher;
 use kiban_core::plan::Plan;
 use kiban_engine::{
     duplicates::DuplicateRunner,
@@ -44,6 +45,14 @@ pub(super) fn sync_warm_workspace(
     plan: &Plan,
     ws: &mut WarmWorkspace,
 ) -> Result<usize> {
+    let config_hash = fragment_config_hash(plan);
+    if ws.fragment_config_hash != Some(config_hash) {
+        if !ws.corpus.fragments.is_empty() {
+            Arc::make_mut(&mut ws.corpus).fragments.clear();
+        }
+        ws.fragment_config_hash = Some(config_hash);
+    }
+
     let (discovered, _audit) = discover_and_filter_files(
         repo_root,
         &plan.repo.generated,
@@ -71,13 +80,16 @@ pub(super) fn sync_warm_workspace(
         .filter(|entry| !seen.contains(&entry.path))
         .map(|entry| entry.path.clone())
         .collect();
-    for path in stale {
-        let _ = ws.stamps.remove(&path);
-        let _ = ws.corpus.fragments.remove(&path);
-        ws.edge_cache.invalidate(&path);
-        if ws.corpus.index.remove_file(&path) {
-            ws.graph_stale = true;
-            refreshed += 1;
+    if !stale.is_empty() {
+        let corpus = Arc::make_mut(&mut ws.corpus);
+        for path in stale {
+            let _ = ws.stamps.remove(&path);
+            let _ = corpus.fragments.remove(&path);
+            ws.edge_cache.invalidate(&path);
+            if corpus.index.remove_file(&path) {
+                ws.graph_stale = true;
+                refreshed += 1;
+            }
         }
     }
 
@@ -88,6 +100,19 @@ pub(super) fn sync_warm_workspace(
     }
 
     Ok(refreshed)
+}
+
+fn fragment_config_hash(plan: &Plan) -> [u8; 32] {
+    let mut hasher = Hasher::new();
+    if let Ok(dup_json) = serde_json::to_vec(&plan.overrides.get("duplicates")) {
+        hasher.update(&dup_json);
+    }
+    hasher.update(&[0u8]);
+    if let Ok(disable_json) = serde_json::to_vec(&plan.disable_config) {
+        hasher.update(&disable_json);
+    }
+    hasher.update(&[u8::from(plan.is_strict())]);
+    *hasher.finalize().as_bytes()
 }
 
 fn sync_one_file(
@@ -164,9 +189,10 @@ fn sync_loaded_file_bytes(
     ) {
         (ContentState::Same, FragmentState::Ready, _) => 0,
         (_, _, true) => {
-            ws.corpus.fragments.remove(&file.display_path);
+            let corpus = Arc::make_mut(&mut ws.corpus);
+            corpus.fragments.remove(&file.display_path);
             ws.edge_cache.invalidate(&file.display_path);
-            if ws.corpus.index.remove_file(&file.display_path) {
+            if corpus.index.remove_file(&file.display_path) {
                 ws.graph_stale = true;
                 1
             } else {
@@ -194,9 +220,10 @@ fn parse_and_upsert_file(
         return 0;
     };
     let mut refreshed = 0usize;
+    let corpus = Arc::make_mut(&mut ws.corpus);
     if content_state == ContentState::Changed {
         let entry = extract_file_entry(&file.display_path, lang, &tree, bytes, &tools.idx_cfg);
-        let delta = ws.corpus.index.upsert_entry(entry);
+        let delta = corpus.index.upsert_entry(entry);
         if delta.stub_changed {
             ws.graph_stale = true;
         }
@@ -211,7 +238,7 @@ fn parse_and_upsert_file(
             &tools.plan.disable_config,
         );
         let frags = runner.extract(&file.display_path, lang, &tree, bytes, &suppressions);
-        ws.corpus.fragments.insert(file.display_path.clone(), frags);
+        corpus.fragments.insert(file.display_path.clone(), frags);
     }
     refreshed
 }
