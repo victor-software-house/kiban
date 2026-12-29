@@ -295,6 +295,23 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
     "rust/no-manual-enum-str-match",
     None
 )]
+#[case::manual_enum_str_side_effect_literal_block_clean(
+    indoc! {r#"
+        impl Kind {
+            pub fn parse(s: &str) -> Result<Self, Infallible> {
+                match s {
+                    "a" => { record_use(); Ok(Self::A) }
+                    "b" => Ok(Self::B),
+                    "c" => Ok(Self::C),
+                    "d" => Ok(Self::D),
+                    _ => Err(Infallible),
+                }
+            }
+        }
+    "#},
+    "rust/no-manual-enum-str-match",
+    None
+)]
 #[case::manual_enum_str_explicit_return(
     indoc! {r#"
         impl Encoding {
@@ -412,6 +429,33 @@ use crate::common::{Fixture, Suite, case_settings, run_kiban_bin};
     "#},
     "rust/no-static-toml-lazylock",
     None
+)]
+#[case::static_toml_lazylock_once_cell_lazy_block_clean(
+    indoc! {r#"
+        fn load() {
+            static RAW: once_cell::sync::Lazy<String> = once_cell::sync::Lazy::new(|| {
+                std::fs::read_to_string("/etc/app.toml").unwrap()
+            });
+            static CFG: LazyLock<Cfg> = LazyLock::new(|| {
+                toml::from_str(&RAW).unwrap()
+            });
+        }
+    "#},
+    "rust/no-static-toml-lazylock",
+    None
+)]
+#[case::static_toml_lazylock_shadowing_inner_const(
+    indoc! {r#"
+        static RAW: LazyLock<String> = LazyLock::new(|| String::new());
+        mod inner {
+            const RAW: &str = "a = 1";
+            static CFG: LazyLock<Cfg> = LazyLock::new(|| {
+                toml::from_str(RAW).unwrap()
+            });
+        }
+    "#},
+    "rust/no-static-toml-lazylock",
+    Some(Severity::Warn)
 )]
 fn rust_bok_rules_match_positive_and_negative_cases(
     #[case] src: &str,

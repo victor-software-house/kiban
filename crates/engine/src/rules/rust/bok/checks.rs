@@ -339,16 +339,17 @@ fn classify_str_to_unit_arm(arm: Node<'_>, source: &[u8]) -> StrToUnitArm {
     let Some(pat) = arm.child_by_field_name("pattern") else {
         return StrToUnitArm::Ignored;
     };
-    let val = arm
-        .child_by_field_name("value")
-        .and_then(|node| match node.kind() {
-            "block" => block_tail_expr(node),
-            _ => Some(node),
-        })
-        .and_then(|node| compact_text(node, source));
     let has_guard = pat.child_by_field_name("condition").is_some();
     let is_unguarded_literal = !has_guard && subtree_has_syntax_tag(pat, "string_literal");
-    match (is_unguarded_literal, val.as_deref()) {
+    let (is_pure_expr, expr_node) = match arm.child_by_field_name("value") {
+        Some(node) if node.kind() == "block" => single_body_expr(node).map_or_else(
+            || (false, block_tail_expr(node)),
+            |single| (true, Some(single)),
+        ),
+        other => (true, other),
+    };
+    let val = expr_node.and_then(|node| compact_text(node, source));
+    match (is_unguarded_literal && is_pure_expr, val.as_deref()) {
         (true, Some(text)) if is_wrapped_self_unit_variant(text) => StrToUnitArm::LiteralVariant,
         (true | false, Some(text)) if text.starts_with("Some(") || text.starts_with("Ok(") => {
             StrToUnitArm::NonLiteralSuccess

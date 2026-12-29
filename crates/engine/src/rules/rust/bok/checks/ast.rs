@@ -262,14 +262,24 @@ pub(super) fn is_const_ident(ident: &str) -> bool {
 pub(super) fn is_runtime_static_ident(arg: Node<'_>, ident: &str, source: &[u8]) -> bool {
     let mut cur = arg.parent();
     while let Some(scope) = cur {
-        if matches!(scope.kind(), "source_file" | "declaration_list") {
+        let is_value_scope = matches!(scope.kind(), "source_file" | "block")
+            || (scope.kind() == "declaration_list"
+                && scope
+                    .parent()
+                    .is_some_and(|parent| parent.kind() == "mod_item"));
+        if is_value_scope {
             let mut cursor = scope.walk();
-            if scope
-                .named_children(&mut cursor)
-                .filter(|child| child.kind() == "static_item")
-                .any(|item| static_item_is_runtime_wrapper(item, ident, source))
-            {
-                return true;
+            for item in scope.named_children(&mut cursor) {
+                let declares_ident = matches!(item.kind(), "static_item" | "const_item")
+                    && item
+                        .child_by_field_name("name")
+                        .and_then(|name| name.utf8_text(source).ok())
+                        .map(str::trim)
+                        == Some(ident);
+                if declares_ident {
+                    return item.kind() == "static_item"
+                        && static_item_is_runtime_wrapper(item, source);
+                }
             }
         }
         cur = scope.parent();
@@ -277,19 +287,16 @@ pub(super) fn is_runtime_static_ident(arg: Node<'_>, ident: &str, source: &[u8])
     false
 }
 
-fn static_item_is_runtime_wrapper(item: Node<'_>, ident: &str, source: &[u8]) -> bool {
-    item.child_by_field_name("name")
-        .and_then(|name| name.utf8_text(source).ok())
-        .map(str::trim)
-        == Some(ident)
-        && item
-            .child_by_field_name("type")
-            .and_then(|ty| ty.utf8_text(source).ok())
-            .is_some_and(|ty| {
-                ["LazyLock", "OnceLock", "OnceCell", "Mutex", "RwLock"]
-                    .iter()
-                    .any(|wrapper| has_word(ty, wrapper))
-            })
+fn static_item_is_runtime_wrapper(item: Node<'_>, source: &[u8]) -> bool {
+    item.child_by_field_name("type")
+        .and_then(|ty| ty.utf8_text(source).ok())
+        .is_some_and(|ty| {
+            [
+                "Lazy", "LazyLock", "OnceLock", "OnceCell", "Mutex", "RwLock",
+            ]
+            .iter()
+            .any(|wrapper| has_word(ty, wrapper))
+        })
 }
 
 pub(super) fn subtree_has_syntax_tag(root: Node<'_>, tag: &str) -> bool {
