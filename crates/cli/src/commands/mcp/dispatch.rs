@@ -1,14 +1,14 @@
 //! CLI mode routing for `kiban mcp`.
 
 #[cfg(feature = "mcp-daemon")]
-use std::env;
+use std::{env, path};
 
 use anyhow::{Result, anyhow};
 
 #[cfg(feature = "mcp-daemon")]
 use super::daemon::{
-    McpDaemonConfig, ServeMode, bridge_stdio_with_default_dir, install_mcp_service,
-    is_daemon_socket_live, serve_daemon_until_signal, uninstall_mcp_service,
+    McpDaemonConfig, ServeMode, bridge_stdio_confined, bridge_stdio_with_default_dir,
+    install_mcp_service, is_daemon_socket_live, serve_daemon_until_signal, uninstall_mcp_service,
 };
 use super::{McpConfig, SymbolicMcpServer};
 use crate::{
@@ -53,8 +53,11 @@ fn dispatch_mcp_command(mode: McpCommandMode, args: McpArgs) -> Result<CliOutput
     }
     let restrictive_mask = cfg.tool_mask.trim() != "*";
     let explicit_socket = args.socket.is_some();
+    let service_dir = explicit_dir
+        .then(|| path::absolute(&repo_root))
+        .transpose()?;
     let daemon_cfg = McpDaemonConfig::from_mcp_config(&cfg, args.socket, args.idle_timeout)
-        .with_service_overrides(explicit_tools, explicit_dir.then(|| repo_root.clone()));
+        .with_service_overrides(explicit_tools, service_dir);
     let serve_mode = if args.managed || explicit_socket {
         ServeMode::Managed
     } else {
@@ -92,10 +95,14 @@ fn dispatch_mcp_command(mode: McpCommandMode, args: McpArgs) -> Result<CliOutput
                 ));
             }
             let socket_path = daemon_cfg.resolve_socket_path("kiban");
-            let should_bridge = explicit_socket
-                || (!explicit_dir && !restrictive_mask && is_daemon_socket_live(&socket_path));
+            let should_bridge =
+                explicit_socket || (!restrictive_mask && is_daemon_socket_live(&socket_path));
             if should_bridge {
-                bridge_stdio_with_default_dir(&daemon_cfg, &repo_root)?;
+                if explicit_socket && !explicit_dir {
+                    bridge_stdio_with_default_dir(&daemon_cfg, &repo_root)?;
+                } else {
+                    bridge_stdio_confined(&daemon_cfg, &repo_root)?;
+                }
             } else {
                 SymbolicMcpServer::new(repo_root, cfg).serve_stdio()?;
             }

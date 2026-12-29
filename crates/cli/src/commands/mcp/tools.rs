@@ -407,7 +407,7 @@ fn run_tool_architecture(ctx: &ToolDispatchContext<'_>, args: &Value) -> Result<
     let plan = &ctx.snapshot.plan;
     let index = &ctx.snapshot.corpus.index;
     let refreshed_files = ctx.snapshot.refreshed_files;
-    let graph = ctx.cache.module_graph(repo_root);
+    let graph = ctx.cache.module_graph(repo_root, &ctx.snapshot.corpus);
     let want_dsm = args.get("dsm").and_then(Value::as_bool).unwrap_or(false);
     if want_dsm {
         let opts = DsmOptions {

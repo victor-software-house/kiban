@@ -31,6 +31,8 @@ use serde_json::Value;
 use unixd_mcp::{McpHandler, McpReply, McpRequestContext, McpServerConfig, McpUdsServer};
 
 #[cfg(unix)]
+pub(crate) use self::bridge::bridge_stdio_confined;
+#[cfg(unix)]
 pub use self::bridge::{
     bridge_stdio_io_with_default_dir, bridge_stdio_with_default_dir, is_daemon_socket_live,
 };
@@ -287,6 +289,14 @@ pub const fn is_daemon_socket_live(_socket_path: &Path) -> bool {
 pub fn bridge_stdio_with_default_dir(
     _config: &McpDaemonConfig,
     _default_root: &Path,
+) -> Result<(), McpDaemonError> {
+    Err(McpDaemonError::UnsupportedPlatform)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn bridge_stdio_confined(
+    _config: &McpDaemonConfig,
+    _confined_root: &Path,
 ) -> Result<(), McpDaemonError> {
     Err(McpDaemonError::UnsupportedPlatform)
 }

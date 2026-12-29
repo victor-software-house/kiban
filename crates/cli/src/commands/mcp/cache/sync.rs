@@ -1,6 +1,12 @@
 //! Incremental file sync for cached MCP workspaces.
 
-use std::{collections::BTreeSet, fs, path::Path, sync::Arc, time::UNIX_EPOCH};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::UNIX_EPOCH,
+};
 
 use anyhow::Result;
 use blake3::Hasher;
@@ -73,6 +79,9 @@ pub(super) fn sync_warm_workspace(
         refreshed += sync_one_file(&file, &mut tools, ws, &mut seen);
     }
 
+    ws.watched_dirs = collect_watched_dirs(repo_root);
+    ws.stamps.retain(|path, _| seen.contains(path));
+
     let stale: Vec<String> = ws
         .corpus
         .index
@@ -83,7 +92,6 @@ pub(super) fn sync_warm_workspace(
     if !stale.is_empty() {
         let corpus = Arc::make_mut(&mut ws.corpus);
         for path in stale {
-            let _ = ws.stamps.remove(&path);
             let _ = corpus.fragments.remove(&path);
             ws.edge_cache.invalidate(&path);
             if corpus.index.remove_file(&path) {
@@ -100,6 +108,40 @@ pub(super) fn sync_warm_workspace(
     }
 
     Ok(refreshed)
+}
+
+const MAX_WATCHED_DIRS: usize = 2_048;
+
+fn collect_watched_dirs(repo_root: &Path) -> BTreeSet<PathBuf> {
+    let mut dirs = BTreeSet::new();
+    let mut queue = VecDeque::new();
+    queue.push_back(repo_root.to_path_buf());
+    while let Some(dir) = queue.pop_front() {
+        if dirs.len() >= MAX_WATCHED_DIRS || !dirs.insert(dir.clone()) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if !kind.is_dir() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if matches!(
+                name_str.as_ref(),
+                ".git" | "target" | "node_modules" | ".direnv" | "dist" | "build"
+            ) {
+                continue;
+            }
+            queue.push_back(entry.path());
+        }
+    }
+    dirs
 }
 
 fn fragment_config_hash(plan: &Plan) -> [u8; 32] {

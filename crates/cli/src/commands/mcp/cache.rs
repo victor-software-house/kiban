@@ -8,12 +8,12 @@ mod sync;
 mod tests;
 
 #[cfg(all(unix, feature = "mcp-daemon"))]
-use std::collections::BTreeSet;
+use std::fs;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, PoisonError, TryLockError,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -32,6 +32,8 @@ const CONFIG_WATCH_CANDIDATES: &[&str] = &[
     "kiban.luau",
     ".config",
     ".config/kiban.luau",
+    ".config/kiban",
+    ".config/kiban/init.luau",
     ".kiban",
     ".kiban/init.luau",
     ".git",
@@ -103,10 +105,12 @@ pub(super) struct WorkspaceSnapshot {
 
 #[derive(Debug)]
 pub(super) struct WarmWorkspace {
+    pub(super) loaded_from_disk: bool,
     pub(super) plan: Option<Plan>,
     pub(super) corpus: Arc<IndexedCorpus>,
     pub(super) fragment_config_hash: Option<[u8; 32]>,
     pub(super) stamps: BTreeMap<String, FileStamp>,
+    pub(super) watched_dirs: BTreeSet<PathBuf>,
     pub(super) edge_cache: StubEdgeCache,
     pub(super) graph: Option<Arc<ModuleGraph>>,
     pub(super) graph_stale: bool,
@@ -118,18 +122,14 @@ pub(super) struct WarmWorkspace {
 }
 
 impl WarmWorkspace {
-    fn load_initial(repo_root: &Path) -> Self {
-        let index = default_index_file(repo_root)
-            .as_deref()
-            .map_or_else(WorkspaceIndex::new, WorkspaceIndex::load_cache);
+    fn new_unloaded() -> Self {
         Self {
+            loaded_from_disk: false,
             plan: None,
-            corpus: Arc::new(IndexedCorpus {
-                index,
-                fragments: BTreeMap::new(),
-            }),
+            corpus: Arc::new(IndexedCorpus::default()),
             fragment_config_hash: None,
             stamps: BTreeMap::new(),
+            watched_dirs: BTreeSet::new(),
             edge_cache: StubEdgeCache::default(),
             graph: None,
             graph_stale: true,
@@ -141,28 +141,45 @@ impl WarmWorkspace {
         }
     }
 
+    fn ensure_disk_cache_loaded(&mut self, repo_root: &Path) {
+        if self.loaded_from_disk {
+            return;
+        }
+        self.loaded_from_disk = true;
+        if let Some(cache_path) = default_index_file(repo_root) {
+            Arc::make_mut(&mut self.corpus).index = WorkspaceIndex::load_cache(&cache_path);
+        }
+    }
+
     #[cfg(all(unix, feature = "mcp-daemon"))]
     fn watch_targets(&self, canonical_root: &Path) -> Vec<PathBuf> {
         let mut paths = BTreeSet::new();
         paths.insert(canonical_root.to_path_buf());
+        for dir in &self.watched_dirs {
+            if dir.exists() {
+                paths.insert(dir.clone());
+            }
+        }
         for rel in CONFIG_WATCH_CANDIDATES {
             let candidate = canonical_root.join(rel);
             if candidate.exists() {
                 paths.insert(candidate);
             }
         }
+        for config_dir in [".kiban", ".config/kiban"] {
+            if let Ok(entries) = fs::read_dir(canonical_root.join(config_dir)) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() {
+                        paths.insert(path);
+                    }
+                }
+            }
+        }
         for rel in self.stamps.keys() {
             let full = canonical_root.join(rel);
-            paths.insert(full.clone());
-            let mut ancestor = full.parent();
-            while let Some(dir) = ancestor {
-                if dir == canonical_root || !dir.starts_with(canonical_root) {
-                    break;
-                }
-                if !paths.insert(dir.to_path_buf()) {
-                    break;
-                }
-                ancestor = dir.parent();
+            if full.exists() {
+                paths.insert(full);
             }
         }
         paths.into_iter().collect()
@@ -177,22 +194,34 @@ struct WorkspaceSlot {
 }
 
 impl WorkspaceSlot {
-    fn new(repo_root: &Path) -> Self {
+    fn new_unloaded() -> Self {
         Self {
             dirty_gen: AtomicU64::new(1),
             config_dirty: AtomicBool::new(true),
-            state: Mutex::new(WarmWorkspace::load_initial(repo_root)),
+            state: Mutex::new(WarmWorkspace::new_unloaded()),
         }
     }
 }
 
 #[cfg(all(unix, feature = "mcp-daemon"))]
-fn is_clean_watched(ws: &WarmWorkspace, current_gen: u64, config_dirty: bool) -> bool {
-    ws.watch_coverage == WatchCoverage::Complete && !config_dirty && ws.synced_gen == current_gen
+fn is_fully_watched(ws: &WarmWorkspace) -> bool {
+    ws.watch_coverage == WatchCoverage::Complete
 }
 
 #[cfg(not(all(unix, feature = "mcp-daemon")))]
-const fn is_clean_watched(_ws: &WarmWorkspace, _current_gen: u64, _config_dirty: bool) -> bool {
+const fn is_fully_watched(_ws: &WarmWorkspace) -> bool {
+    false
+}
+
+#[cfg(all(unix, feature = "mcp-daemon"))]
+fn is_clean_watched(ws: &WarmWorkspace, slot: &WorkspaceSlot, current_gen: u64) -> bool {
+    is_fully_watched(ws)
+        && !slot.config_dirty.load(Ordering::Acquire)
+        && ws.synced_gen == current_gen
+}
+
+#[cfg(not(all(unix, feature = "mcp-daemon")))]
+const fn is_clean_watched(_ws: &WarmWorkspace, _slot: &WorkspaceSlot, _current_gen: u64) -> bool {
     false
 }
 
@@ -211,11 +240,10 @@ impl WorkspaceCacheStore {
         Arc::clone(
             guard
                 .entry(canonical.to_path_buf())
-                .or_insert_with(|| Arc::new(WorkspaceSlot::new(canonical))),
+                .or_insert_with(|| Arc::new(WorkspaceSlot::new_unloaded())),
         )
     }
 
-    #[cfg(all(unix, feature = "mcp-daemon"))]
     fn get_slot(&self, canonical: &Path) -> Option<Arc<WorkspaceSlot>> {
         self.workspaces
             .lock()
@@ -234,10 +262,10 @@ impl WorkspaceCacheStore {
         let slot = self.get_or_insert_slot(&canonical);
         let mut ws = slot.state.lock().unwrap_or_else(PoisonError::into_inner);
         ws.last_accessed = Instant::now();
+        ws.ensure_disk_cache_loaded(&canonical);
 
         let gen_before = slot.dirty_gen.load(Ordering::Acquire);
-        let config_dirty = slot.config_dirty.load(Ordering::Acquire);
-        if is_clean_watched(&ws, gen_before, config_dirty)
+        if is_clean_watched(&ws, &slot, gen_before)
             && let Some(plan) = ws.plan.clone()
         {
             return Ok((
@@ -250,7 +278,9 @@ impl WorkspaceCacheStore {
             ));
         }
 
-        let need_reload = slot.config_dirty.swap(false, Ordering::AcqRel) || ws.plan.is_none();
+        let fully_watched = is_fully_watched(&ws);
+        let need_reload =
+            slot.config_dirty.swap(false, Ordering::AcqRel) || !fully_watched || ws.plan.is_none();
         let plan = if need_reload {
             match load_plan_or_default(&canonical) {
                 Ok(loaded) => loaded,
@@ -262,7 +292,13 @@ impl WorkspaceCacheStore {
         } else {
             ws.plan.clone().unwrap_or_default()
         };
-        let refreshed_files = sync_warm_workspace(&canonical, &plan, &mut ws)?;
+        let refreshed_files = match sync_warm_workspace(&canonical, &plan, &mut ws) {
+            Ok(count) => count,
+            Err(err) => {
+                slot.config_dirty.store(true, Ordering::Release);
+                return Err(err);
+            }
+        };
         ws.plan = Some(plan.clone());
         #[cfg(all(unix, feature = "mcp-daemon"))]
         if slot.dirty_gen.load(Ordering::Acquire) == gen_before {
@@ -278,22 +314,32 @@ impl WorkspaceCacheStore {
         ))
     }
 
-    pub(super) fn module_graph(&self, repo_root: &Path) -> Arc<ModuleGraph> {
+    pub(super) fn module_graph(
+        &self,
+        repo_root: &Path,
+        corpus: &Arc<IndexedCorpus>,
+    ) -> Arc<ModuleGraph> {
         let canonical = repo_root
             .canonicalize()
             .unwrap_or_else(|_| repo_root.to_path_buf());
-        let slot = self.get_or_insert_slot(&canonical);
-        let mut ws = slot.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if !ws.graph_stale
-            && let Some(graph) = ws.graph.as_ref()
-        {
-            return Arc::clone(graph);
+        if let Some(slot) = self.get_slot(&canonical) {
+            let mut ws = slot.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if Arc::ptr_eq(&ws.corpus, corpus) {
+                if !ws.graph_stale
+                    && let Some(graph) = ws.graph.as_ref()
+                {
+                    return Arc::clone(graph);
+                }
+                let entries: Vec<_> = corpus.index.entries().cloned().collect();
+                let graph = Arc::new(ModuleGraph::build(&canonical, &entries, &mut ws.edge_cache));
+                ws.graph = Some(Arc::clone(&graph));
+                ws.graph_stale = false;
+                return graph;
+            }
         }
-        let entries: Vec<_> = ws.corpus.index.entries().cloned().collect();
-        let graph = Arc::new(ModuleGraph::build(&canonical, &entries, &mut ws.edge_cache));
-        ws.graph = Some(Arc::clone(&graph));
-        ws.graph_stale = false;
-        graph
+        let entries: Vec<_> = corpus.index.entries().cloned().collect();
+        let mut edge_cache = StubEdgeCache::default();
+        Arc::new(ModuleGraph::build(&canonical, &entries, &mut edge_cache))
     }
 
     #[cfg(all(unix, feature = "mcp-daemon"))]
@@ -351,13 +397,13 @@ impl WorkspaceCacheStore {
                 }
                 PressureAction::Warn => {
                     guard.retain(|root, slot| {
-                        let keep = slot
-                            .state
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .last_accessed
-                            .elapsed()
-                            < idle_ttl;
+                        let keep = match slot.state.try_lock() {
+                            Ok(ws) => ws.last_accessed.elapsed() < idle_ttl,
+                            Err(TryLockError::Poisoned(err)) => {
+                                err.into_inner().last_accessed.elapsed() < idle_ttl
+                            }
+                            Err(TryLockError::WouldBlock) => true,
+                        };
                         if !keep {
                             evicted.push(root.clone());
                         }
@@ -375,6 +421,7 @@ impl WorkspaceCacheStore {
             ws.fragment_config_hash = None;
             Arc::make_mut(&mut ws.corpus).fragments.clear();
             ws.edge_cache = StubEdgeCache::default();
+            drop(ws);
             let _ = slot.dirty_gen.fetch_add(1, Ordering::AcqRel);
         }
 

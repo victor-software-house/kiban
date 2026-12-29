@@ -31,8 +31,14 @@ impl McpConfig {
             return Self::default();
         };
         let defaults = Self::default();
-        let mut cfg: Self =
-            serde_json::from_value(val.clone()).unwrap_or_else(|_| defaults.clone());
+        let mut cfg: Self = serde_json::from_value(val.clone()).unwrap_or_else(|_| {
+            let mut fallback = defaults.clone();
+            // Keep a valid tool_mask; fail closed to deny-all if malformed.
+            if let Some(mask) = val.get("tool_mask") {
+                fallback.tool_mask = mask.as_str().unwrap_or("-*").to_owned();
+            }
+            fallback
+        });
         if cfg.default_page_tokens == 0 {
             cfg.default_page_tokens = defaults.default_page_tokens;
         }

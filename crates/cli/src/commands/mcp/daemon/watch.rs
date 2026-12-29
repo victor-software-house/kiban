@@ -233,6 +233,8 @@ impl WatcherLoop {
                 WatchCommand::UnwatchRoots(roots) => {
                     for root in roots {
                         self.clear_workspace_watches(poller, &root);
+                        self.cache
+                            .set_watch_coverage(&root, WatchCoverage::Unwatched);
                     }
                 }
             }
@@ -296,16 +298,11 @@ fn classify_watch_path(root: &Path, path: &Path) -> ConfigChange {
     let rel = path.strip_prefix(root).unwrap_or(path);
     let rel_str = rel.to_string_lossy();
     let is_config = rel_str.is_empty()
+        || rel.starts_with(".kiban")
+        || rel.starts_with(".config/kiban")
         || matches!(
             rel_str.as_ref(),
-            "kiban.luau"
-                | ".config"
-                | ".config/kiban.luau"
-                | ".kiban"
-                | ".kiban/init.luau"
-                | ".git"
-                | ".git/HEAD"
-                | ".git/index"
+            "kiban.luau" | ".config" | ".config/kiban.luau" | ".git" | ".git/HEAD" | ".git/index"
         );
     if is_config { ConfigChange::ConfigOrGit } else { ConfigChange::CodeOnly }
 }

@@ -1,11 +1,12 @@
-//! Stdio-to-Unix-socket MCP bridge with default `dir` fill for user daemons.
+//! Stdio-to-Unix-socket MCP bridge with default `dir` fill and root
+//! confinement.
 
 #[cfg(test)]
 mod tests;
 
 use std::{
     io::{self, BufRead, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     str,
 };
 
@@ -14,6 +15,18 @@ use serde_json::{Map, Value};
 use unixd_mcp::run_stdio_bridge;
 
 use super::{McpDaemonConfig, McpDaemonError};
+
+const REJECTED_CONFINED_DIR: &str = "\0dir-outside-server-root";
+
+/// How [`DefaultDirReader`] rewrites `arguments.dir` on `tools/call` frames.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum BridgeScope {
+    /// Fill missing `dir` and resolve relative paths against this base
+    /// directory.
+    DefaultDir(PathBuf),
+    /// Confine all `tools/call` requests strictly within this canonical root.
+    Confined(PathBuf),
+}
 
 /// Returns `true` when `socket_path` exists and accepts connections.
 #[must_use]
@@ -24,7 +37,7 @@ pub fn is_daemon_socket_live(socket_path: &Path) -> bool {
 /// Bridges `stdin`/`stdout` JSON-RPC frames to the MCP daemon.
 ///
 /// Fills `default_root` as `arguments.dir` on `tools/call` frames that omit
-/// `dir`.
+/// `dir` and resolves relative `dir` values against `default_root`.
 ///
 /// # Errors
 ///
@@ -38,9 +51,34 @@ pub fn bridge_stdio_with_default_dir(
     bridge_stdio_io_with_default_dir(config, default_root, stdin.lock(), stdout)
 }
 
+/// Bridges `stdin`/`stdout` JSON-RPC frames to the MCP daemon while enforcing
+/// repository confinement inside `confined_root`.
+///
+/// # Errors
+///
+/// Returns [`McpDaemonError::Bridge`] on read, connect, or frame errors.
+pub(crate) fn bridge_stdio_confined(
+    config: &McpDaemonConfig,
+    confined_root: &Path,
+) -> Result<(), McpDaemonError> {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let bridge = config.bridge_config("kiban");
+    let canonical = confined_root
+        .canonicalize()
+        .unwrap_or_else(|_| confined_root.to_path_buf());
+    let wrapped = DefaultDirReader::new(
+        stdin.lock(),
+        BridgeScope::Confined(canonical),
+        bridge.limits.max_body_bytes,
+    );
+    Ok(run_stdio_bridge(&bridge, wrapped, stdout)?)
+}
+
 /// Bridges custom `reader`/`writer` streams to the MCP daemon.
 ///
-/// Fills `default_root` on `tools/call` frames that omit `dir`.
+/// Fills `default_root` on `tools/call` frames that omit `dir` and resolves
+/// relative `dir` values against `default_root`.
 ///
 /// # Errors
 ///
@@ -57,16 +95,16 @@ pub fn bridge_stdio_io_with_default_dir<R: BufRead, W: Write + Send + 'static>(
         .unwrap_or_else(|_| default_root.to_path_buf());
     let wrapped = DefaultDirReader::new(
         reader,
-        canonical.display().to_string(),
+        BridgeScope::DefaultDir(canonical),
         bridge.limits.max_body_bytes,
     );
     Ok(run_stdio_bridge(&bridge, wrapped, writer)?)
 }
 
-/// Line-based [`BufRead`] adapter filling `dir` on `tools/call` frames.
+/// Line-based [`BufRead`] adapter normalizing `dir` on `tools/call` frames.
 pub(crate) struct DefaultDirReader<R> {
     inner: R,
-    default_dir: String,
+    scope: BridgeScope,
     max_parse_bytes: usize,
     raw_line: Vec<u8>,
     out_buf: Vec<u8>,
@@ -74,10 +112,10 @@ pub(crate) struct DefaultDirReader<R> {
 }
 
 impl<R> DefaultDirReader<R> {
-    pub(crate) const fn new(inner: R, default_dir: String, max_parse_bytes: usize) -> Self {
+    pub(crate) const fn new(inner: R, scope: BridgeScope, max_parse_bytes: usize) -> Self {
         Self {
             inner,
-            default_dir,
+            scope,
             max_parse_bytes,
             raw_line: Vec::new(),
             out_buf: Vec::new(),
@@ -110,7 +148,7 @@ impl<R: BufRead> BufRead for DefaultDirReader<R> {
         if read > 0 {
             rewrite_tools_call_dir(
                 &self.raw_line,
-                &self.default_dir,
+                &self.scope,
                 self.max_parse_bytes,
                 &mut self.out_buf,
             );
@@ -125,7 +163,7 @@ impl<R: BufRead> BufRead for DefaultDirReader<R> {
 
 fn rewrite_tools_call_dir(
     raw: &[u8],
-    default_dir: &str,
+    scope: &BridgeScope,
     max_parse_bytes: usize,
     out: &mut Vec<u8>,
 ) {
@@ -134,7 +172,7 @@ fn rewrite_tools_call_dir(
         .then(|| str::from_utf8(raw).ok())
         .flatten()
         .and_then(|text| serde_json::from_str::<Value>(text.trim()).ok())
-        .and_then(|mut val| inject_default_dir_into_call(&mut val, default_dir).then_some(val))
+        .and_then(|mut val| rewrite_dir_in_call(&mut val, scope).then_some(val))
         .and_then(|val| serde_json::to_vec(&val).ok());
     match rewritten {
         Some(mut bytes) => {
@@ -147,7 +185,7 @@ fn rewrite_tools_call_dir(
     }
 }
 
-fn inject_default_dir_into_call(val: &mut Value, default_dir: &str) -> bool {
+fn rewrite_dir_in_call(val: &mut Value, scope: &BridgeScope) -> bool {
     val.as_object_mut()
         .filter(|obj| obj.get("method").and_then(Value::as_str) == Some("tools/call"))
         .and_then(|obj| obj.get_mut("params").and_then(Value::as_object_mut))
@@ -158,14 +196,43 @@ fn inject_default_dir_into_call(val: &mut Value, default_dir: &str) -> bool {
                 .as_object_mut()
         })
         .is_some_and(|args_obj| {
-            let resolved = match args_obj.get("dir") {
-                None => default_dir.to_owned(),
-                Some(Value::String(raw)) if Path::new(raw).is_relative() => {
-                    Path::new(default_dir).join(raw).display().to_string()
-                }
-                Some(_) => return false,
+            let Some(resolved) = resolve_bridge_dir(args_obj.get("dir"), scope) else {
+                return false;
             };
             args_obj.insert("dir".to_owned(), Value::String(resolved));
             true
         })
+}
+
+fn resolve_bridge_dir(current: Option<&Value>, scope: &BridgeScope) -> Option<String> {
+    match scope {
+        BridgeScope::DefaultDir(base) => match current {
+            None => Some(base.display().to_string()),
+            Some(Value::String(raw)) if Path::new(raw).is_relative() => {
+                Some(base.join(raw).display().to_string())
+            }
+            Some(_) => None,
+        },
+        BridgeScope::Confined(base) => match current {
+            None => Some(base.display().to_string()),
+            Some(Value::String(raw)) => {
+                let raw_path = Path::new(raw);
+                let candidate = if raw_path.is_absolute() {
+                    raw_path.to_path_buf()
+                } else {
+                    base.join(raw_path)
+                };
+                let confined = candidate
+                    .canonicalize()
+                    .ok()
+                    .filter(|canonical| canonical.starts_with(base))
+                    .map_or_else(
+                        || REJECTED_CONFINED_DIR.to_owned(),
+                        |canonical| canonical.display().to_string(),
+                    );
+                Some(confined)
+            }
+            Some(_) => Some(REJECTED_CONFINED_DIR.to_owned()),
+        },
+    }
 }

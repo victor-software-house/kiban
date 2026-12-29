@@ -40,14 +40,14 @@ fn cache_store_warms_module_graph_handles_deletions_and_reclaims() {
     assert_eq!(snap1.refreshed_files, 2);
     assert!(snap1.corpus.index.get_by_path("src/gen.rs").is_none());
 
-    let graph1 = store.module_graph(&canonical);
+    let graph1 = store.module_graph(&canonical, &snap1.corpus);
     assert_eq!(graph1.nodes.len(), 2);
     let stats_warm = store.stats();
     assert_eq!(stats_warm.workspaces, 1);
     assert_eq!(stats_warm.cached_graphs, 1);
     assert_eq!(stats_warm.fragment_files, 2);
 
-    let graph2 = store.module_graph(&canonical);
+    let graph2 = store.module_graph(&canonical, &snap1.corpus);
     assert_eq!(graph2.nodes.len(), graph1.nodes.len());
 
     fs::remove_file(repo.path().join("src/extra.rs")).expect("remove extra");
@@ -98,4 +98,15 @@ fn mcp_config_from_plan_decodes_partial_overrides_and_clamps_zeros() {
     assert_eq!(parsed.daemon_idle_timeout_secs, 45);
     assert_eq!(parsed.max_watched_paths, 128);
     assert!(!parsed.reclaim_on_pressure);
+
+    // Keep the tool mask when another field is bad.
+    plan.overrides.insert(
+        "mcp".to_owned(),
+        json!({
+            "tool_mask": "-*,kiban_map",
+            "default_page_tokens": -1
+        }),
+    );
+    let preserved = McpConfig::from_plan(&plan);
+    assert_eq!(preserved.tool_mask, "-*,kiban_map");
 }
