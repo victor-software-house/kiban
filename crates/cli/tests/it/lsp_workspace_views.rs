@@ -135,11 +135,14 @@ fn lsp_workspace_duplicates_and_cluster_compare_return_holes_and_extractability(
     client.shutdown().expect("shutdown lsp");
 }
 
-#[test]
-fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip() {
-    let suite = Suite::new("lsp-views-arch").expect("suite");
-    let repo = suite.scenario("repo").expect("scenario");
-    let xdg = create_xdg_sandbox(repo.path().parent().expect("parent")).expect("xdg");
+fn setup_arch_and_trust_repo(name: &str) -> IoResult<(Suite, Scenario, PathBuf)> {
+    let suite = Suite::new(name)?;
+    let repo = suite.scenario("repo")?;
+    let parent = repo
+        .path()
+        .parent()
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "repo parent missing"))?;
+    let xdg = create_xdg_sandbox(parent)?;
 
     repo.file(
         ".kiban/init.luau",
@@ -154,8 +157,7 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
               },
             }
         "#},
-    )
-    .expect("init.luau");
+    )?;
     repo.file(
         ".kiban/checks/audit.luau",
         indoc! {r#"
@@ -163,25 +165,27 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
               run = function(_ctx) end,
             }
         "#},
-    )
-    .expect("audit.luau");
+    )?;
     repo.file(
         "src/ui/view.ts",
         indoc! {r#"
             import { coreRun } from "../core/run";
             export function render() { return coreRun(); }
         "#},
-    )
-    .expect("view.ts");
+    )?;
     repo.file(
         "src/core/run.ts",
         indoc! {r#"
             import { render } from "../ui/view";
             export function coreRun() { return render(); }
         "#},
-    )
-    .expect("run.ts");
+    )?;
+    Ok((suite, repo, xdg))
+}
 
+#[test]
+fn lsp_architecture_overview_reports_cycles_layers_and_dsm_edges() {
+    let (_suite, repo, xdg) = setup_arch_and_trust_repo("lsp-views-arch").expect("setup repo");
     let mut client = LspTestClient::spawn_with_xdg(repo.path(), &xdg).expect("spawn lsp");
     let _rev = wait_for_workspace_state(&mut client, "architecture").expect("arch warmup");
 
@@ -218,15 +222,15 @@ fn lsp_architecture_overview_and_trust_status_report_cycles_edges_and_trust_flip
             .is_some_and(|html| html.contains("<table>"))
     );
 
-    assert_trust_flip_and_closed_file_refresh(&mut client, &repo, &xdg);
     client.shutdown().expect("shutdown lsp");
 }
 
-fn assert_trust_flip_and_closed_file_refresh(
-    client: &mut LspTestClient,
-    repo: &Scenario,
-    xdg: &Path,
-) {
+#[test]
+fn lsp_trust_flip_and_closed_file_refresh_update_views() {
+    let (_suite, repo, xdg) = setup_arch_and_trust_repo("lsp-views-trust").expect("setup repo");
+    let mut client = LspTestClient::spawn_with_xdg(repo.path(), &xdg).expect("spawn lsp");
+    let _rev = wait_for_workspace_state(&mut client, "architecture").expect("arch warmup");
+
     let untrusted_resp = client
         .request("kiban/trustStatus", &json!({}))
         .expect("trustStatus untrusted");
@@ -285,4 +289,6 @@ fn assert_trust_flip_and_closed_file_refresh(
         json!([]),
         "removing upward import in closed file must clear layer violations: {refreshed_arch}"
     );
+
+    client.shutdown().expect("shutdown lsp");
 }
