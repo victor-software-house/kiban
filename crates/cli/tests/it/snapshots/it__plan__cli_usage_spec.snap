@@ -278,7 +278,7 @@ cmd mcp display_order=12 args_override_self=#false help="Start the MCP server ov
         conflicts "--no-daemon" "--install-service" "--uninstall-service"
     }
     flag --no-daemon help="Run MCP directly in-process over stdio without bridging to a daemon" {
-        conflicts "--daemon" "--socket" "--idle-timeout" "--managed" "--install-service" "--uninstall-service"
+        conflicts "--daemon" "--managed" "--install-service" "--uninstall-service"
     }
     flag --socket help="Explicit private Unix socket path for daemon or bridge mode" {
         arg <PATH>

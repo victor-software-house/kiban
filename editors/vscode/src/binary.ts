@@ -139,12 +139,35 @@ const PackslipStatementSchema = z.object({
 	),
 });
 
-const PackslipEnvelopeSchema = z.object({
-	dsseEnvelope: z.object({
-		payloadType: z.literal('application/vnd.in-toto+json'),
-		payload: z.string().min(1),
-	}),
-});
+const JsonValueSchema = z.json();
+type JsonValue = z.infer<typeof JsonValueSchema>;
+
+function parseJsonOrNever(raw: string, ctx: z.RefinementCtx): JsonValue {
+	try {
+		return JsonValueSchema.parse(JSON.parse(raw));
+	} catch {
+		ctx.addIssue({ code: 'custom', message: 'invalid JSON' });
+		return z.NEVER;
+	}
+}
+
+const PackslipBundleSchema = z
+	.string()
+	.transform(parseJsonOrNever)
+	.pipe(
+		z.object({
+			dsseEnvelope: z.object({
+				payloadType: z.literal('application/vnd.in-toto+json'),
+				payload: z
+					.string()
+					.min(1)
+					.transform((encoded, ctx) =>
+						parseJsonOrNever(Buffer.from(encoded, 'base64').toString('utf8'), ctx),
+					)
+					.pipe(PackslipStatementSchema),
+			}),
+		}),
+	);
 
 /**
  * Reads the SHA-256 digest for `assetName` from `packslip.sigstore.json`.
@@ -157,28 +180,11 @@ export function findExpectedSha256InPackslip(
 	assetName: string,
 	expectedTag: string,
 ): string | null {
-	let rawBundle: unknown;
-	try {
-		rawBundle = JSON.parse(bundleText);
-	} catch {
+	const parsed = PackslipBundleSchema.safeParse(bundleText);
+	if (!parsed.success) {
 		return null;
 	}
-	const envelope = PackslipEnvelopeSchema.safeParse(rawBundle);
-	if (!envelope.success) {
-		return null;
-	}
-	let rawStatement: unknown;
-	try {
-		const decoded = Buffer.from(envelope.data.dsseEnvelope.payload, 'base64').toString('utf8');
-		rawStatement = JSON.parse(decoded);
-	} catch {
-		return null;
-	}
-	const statementParsed = PackslipStatementSchema.safeParse(rawStatement);
-	if (!statementParsed.success) {
-		return null;
-	}
-	const statement = statementParsed.data;
+	const statement = parsed.data.dsseEnvelope.payload;
 	if (statement.predicate.source.tag !== expectedTag) {
 		return null;
 	}

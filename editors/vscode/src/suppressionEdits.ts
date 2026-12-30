@@ -272,6 +272,8 @@ export function upsertDuplicateBaselineToml(
 	};
 }
 
+const GLOB_META_RE = /[*?[\]{}]/g;
+
 /** Cleans a folder path for `.kibanignore`. */
 export function normalizeIgnorePath(rawPath: string): string {
 	let cleaned = rawPath.trim().replaceAll('\\', '/');
@@ -284,6 +286,33 @@ export function normalizeIgnorePath(rawPath: string): string {
 	return cleaned;
 }
 
+/** Escapes glob metacharacters and anchors root-level paths for `.kibanignore`. */
+export function formatIgnorePattern(rawPath: string): string {
+	const cleaned = normalizeIgnorePath(rawPath);
+	if (cleaned.length === 0) {
+		return '';
+	}
+	const escaped = cleaned.replaceAll(GLOB_META_RE, (ch) => `[${ch}]`);
+	const needsAnchor = !escaped.includes('/') || escaped.startsWith('#') || escaped.startsWith('!');
+	return needsAnchor ? `/${escaped}` : escaped;
+}
+
+function canonicalizeExistingIgnorePattern(rawLine: string): string {
+	let cleaned = rawLine.trim().replaceAll('\\', '/');
+	while (cleaned.startsWith('./')) {
+		cleaned = cleaned.slice(2);
+	}
+	if (cleaned.startsWith('/')) {
+		const rest = cleaned.replace(/^\/+/, '');
+		if (rest.length === 0) {
+			return '';
+		}
+		const keepAnchor = !rest.includes('/') || rest.startsWith('#') || rest.startsWith('!');
+		return keepAnchor ? `/${rest}` : rest;
+	}
+	return cleaned;
+}
+
 function collectExistingIgnorePatterns(content: string): Set<string> {
 	const existing = new Set<string>();
 	for (const rawLine of content.replaceAll('\r\n', '\n').split('\n')) {
@@ -291,7 +320,10 @@ function collectExistingIgnorePatterns(content: string): Set<string> {
 		if (trimmed.length === 0 || trimmed.startsWith('#') || trimmed.startsWith('!')) {
 			continue;
 		}
-		existing.add(normalizeIgnorePath(trimmed));
+		const pattern = canonicalizeExistingIgnorePattern(trimmed);
+		if (pattern.length > 0) {
+			existing.add(pattern);
+		}
 	}
 	return existing;
 }
@@ -308,12 +340,12 @@ export function appendKibanIgnorePaths(
 	const addedPaths: Array<string> = [];
 
 	for (const candidate of validated.paths) {
-		const norm = normalizeIgnorePath(candidate);
-		if (norm.length === 0 || existingPatterns.has(norm)) {
+		const pattern = formatIgnorePattern(candidate);
+		if (pattern.length === 0 || existingPatterns.has(pattern)) {
 			continue;
 		}
-		existingPatterns.add(norm);
-		addedPaths.push(norm);
+		existingPatterns.add(pattern);
+		addedPaths.push(pattern);
 	}
 
 	if (addedPaths.length === 0) {

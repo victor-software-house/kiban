@@ -1,0 +1,65 @@
+name: VS Code Release
+
+# Copier owns release.yml, and workflow lint forbids workflow_run with write access.
+# Run this workflow by tag after a release until automated dispatch lands.
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the packaged VSIX to (for example v0.1.0-rc.12).
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+  MISE_ENV: ci
+
+concurrency:
+  group: vscode-release-${{ github.event.inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish-vscode:
+    name: Package and attach VS Code VSIX
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      id-token: write
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.inputs.tag || github.event.release.tag_name }}
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-29
+        with:
+          version: 2026.12.20
+          working_directory: editors/vscode
+          install_args: bun node
+          mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
+          cache_save: false
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Verify extension
+        run: bun run verify
+      - name: Package VSIX
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.event.release.tag_name }}
+        run: bun run package --out "kiban-vscode-${RELEASE_TAG#v}.vsix"
+      - name: Attach VSIX to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" "kiban-vscode-${RELEASE_TAG#v}.vsix" --clobber

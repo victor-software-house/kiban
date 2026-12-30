@@ -2,7 +2,8 @@
 
 use std::{collections::BTreeMap, path::Path};
 
-use indoc::indoc;
+use ctl_core::fixture::Suite;
+use indoc::{formatdoc, indoc};
 use kiban_arch::{DsmOptions, ModuleGraph, StubEdgeCache};
 use kiban_core::{
     diagnostic::{Diagnostic, Span},
@@ -10,19 +11,24 @@ use kiban_core::{
     trust::TrustLevel,
 };
 use kiban_duplicates::{CloneIdentity, ClusterSite, SiteMetrics};
+use kiban_engine::duplicates::DuplicateRunner;
 use kiban_index::{IndexConfig, WorkspaceIndex, extract_file_entry};
-use kiban_syntax::{Parser, lang::Language};
+use kiban_syntax::{Parser, dynamic::DynamicGrammarRegistry, lang::Language};
 use rstest::rstest;
 use serde_json::json;
 
 use super::{
-    CloneClusterView, CloneSiteView, DuplicateGroupBy, SiteLines,
+    CloneClusterView, CloneSiteView, DuplicateGroupBy, SiteLines, ViewContext,
+    WorkspaceDuplicatesParams,
     arch::{ArchFindingDto, build_dsm_with_edges},
-    build_trust_status_response,
+    build_trust_status_response, build_workspace_duplicates_response,
     compare::compute_holes_and_gaps,
     enclosing_symbol_name, sort_cluster_views,
 };
-use crate::lsp::proto::{Position, Range, Uri};
+use crate::lsp::{
+    proto::{Position, Range, Uri},
+    workspace::{SyntaxErrorPolicy, WorkspacePool},
+};
 
 fn site_for_body(path: &str, src: &str, start_pat: &str, end_pat: &str) -> ClusterSite {
     let byte_start = src.find(start_pat).expect("start pat");
@@ -320,4 +326,88 @@ fn enclosing_symbol_ignores_preceding_finished_declaration() {
         enclosing_symbol_name(&index, "src/lib.rs", between_decls),
         None
     );
+}
+
+#[test]
+fn workspace_duplicates_filters_baselined_clusters_until_overgrown() {
+    let suite = Suite::new("lsp-duplicates-baseline");
+    let repo = suite.scenario("repo");
+    let clone_body = indoc! {"
+        pub fn compute_total(raw: &str, tax_bps: u32, discount: u32) -> u64 {
+            let trimmed = raw.trim();
+            let base = trimmed.parse::<u64>().unwrap_or(0);
+            let reduced = base.saturating_sub(u64::from(discount));
+            let tax = reduced.saturating_mul(u64::from(tax_bps)) / 10_000;
+            let subtotal = reduced.saturating_add(tax);
+            if subtotal > 1_000 {
+                subtotal.saturating_sub(25)
+            } else {
+                subtotal
+            }
+        }
+    "};
+    let _ = repo.file("src/a.rs", clone_body);
+    let _ = repo.file("src/b.rs", clone_body);
+
+    let mut plan = Plan::default();
+    plan.packs.push("@std/rust".to_owned());
+    let runner = DuplicateRunner::from_plan(&plan, &[])
+        .expect("runner")
+        .expect("duplicates active");
+    let empty_grammars = DynamicGrammarRegistry::empty();
+    let mut pool = WorkspacePool::new();
+    for path in ["src/a.rs", "src/b.rs"] {
+        let _ = pool.update_buffer(
+            &plan,
+            Some(&runner),
+            &empty_grammars,
+            path,
+            clone_body,
+            SyntaxErrorPolicy::IncludePeers,
+        );
+    }
+
+    let ctx = ViewContext {
+        repo_root: repo.path(),
+        plan: &plan,
+        pool: &pool,
+        duplicates_enabled: true,
+    };
+    let initial = build_workspace_duplicates_response(&ctx, &WorkspaceDuplicatesParams::default());
+    assert_eq!(initial.clusters.len(), 1);
+    let fp = initial.clusters[0].identity.fingerprint.clone();
+
+    let _ = repo.file(
+        ".kiban/baseline.toml",
+        formatdoc! {r#"
+            [duplicates]
+            "{fp}" = 2
+        "#},
+    );
+    let baselined =
+        build_workspace_duplicates_response(&ctx, &WorkspaceDuplicatesParams::default());
+    assert!(
+        baselined.clusters.is_empty(),
+        "baselined cluster at cap must be hidden from workspace duplicates view"
+    );
+
+    let _ = repo.file("src/c.rs", clone_body);
+    let _ = pool.update_buffer(
+        &plan,
+        Some(&runner),
+        &empty_grammars,
+        "src/c.rs",
+        clone_body,
+        SyntaxErrorPolicy::IncludePeers,
+    );
+    let grown_ctx = ViewContext {
+        repo_root: repo.path(),
+        plan: &plan,
+        pool: &pool,
+        duplicates_enabled: true,
+    };
+    let overgrown =
+        build_workspace_duplicates_response(&grown_ctx, &WorkspaceDuplicatesParams::default());
+    assert_eq!(overgrown.clusters.len(), 1);
+    assert_eq!(overgrown.clusters[0].sites.len(), 3);
 }

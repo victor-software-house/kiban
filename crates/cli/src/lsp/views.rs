@@ -16,7 +16,7 @@ use kiban_core::{
     trust::TrustLevel,
 };
 use kiban_duplicates::{CloneCluster, CloneIdentity, ClusterSite, SiteMetrics};
-use kiban_engine::duplicates::DuplicateRunner;
+use kiban_engine::{duplicates::DuplicateRunner, structure::load_baseline_optional};
 use kiban_index::WorkspaceIndex;
 use kiban_syntax::dynamic::DynamicGrammarRegistry;
 use lsp_server::{Request, RequestId, Response};
@@ -193,8 +193,18 @@ pub(super) fn build_workspace_duplicates_response(
     } else {
         Vec::new()
     };
+    let baseline_caps = if raw_clusters.is_empty() {
+        BTreeMap::new()
+    } else {
+        load_baseline_optional(ctx.repo_root).duplicates
+    };
     let mut clusters: Vec<CloneClusterView> = raw_clusters
         .into_iter()
+        .filter(|cluster| {
+            baseline_caps
+                .get(&cluster.identity.fingerprint)
+                .is_none_or(|&cap| cluster.sites.len() > cap)
+        })
         .filter_map(|cluster| {
             build_cluster_view(
                 ctx.repo_root,

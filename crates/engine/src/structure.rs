@@ -28,7 +28,7 @@ use self::{
     manifest::{evaluate_integration_binaries, manifest_crate_roots},
 };
 pub use self::{
-    limits::BaselineFile,
+    limits::{BaselineFile, load_baseline_optional},
     polyglot::{CODE_STRUCTURE_RULE, evaluate_polyglot_structure},
 };
 use crate::{

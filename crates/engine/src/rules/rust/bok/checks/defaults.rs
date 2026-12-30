@@ -3,8 +3,9 @@
 use kiban_syntax::Node;
 
 use super::ast::{
-    has_word, is_bok_required_attr, is_const_ident, is_option_field, is_plain_bok_default_attr,
-    is_runtime_static_ident, preceding_attr_texts, subtree_has_include_str,
+    has_word, is_bok_required_attr, is_const_ident, is_plain_bok_default_attr,
+    is_runtime_static_ident, is_struct_bok_required_for_option, option_field_signature,
+    preceding_attr_texts, subtree_has_include_str,
 };
 use crate::rules::rust::{
     bok::{RepeatedBokDefaultDefaults, StaticTomlLazyLockDefaults, finding::BokFinding},
@@ -37,12 +38,19 @@ pub(in crate::rules::rust::bok) fn check_no_redundant_bok_default_option(
     node: Node<'_>,
     source: &[u8],
 ) -> Option<BokFinding<'static>> {
-    if !is_option_field(node, source) {
-        return None;
-    }
+    let field_ty_compact = option_field_signature(node, source)?;
     let attrs = preceding_attr_texts(node, source);
     let has_plain_default = attrs.iter().any(|attr| is_plain_bok_default_attr(attr));
-    let has_required = attrs.iter().any(|attr| is_bok_required_attr(attr));
+    let struct_has_required = node
+        .parent()
+        .and_then(|body| body.parent())
+        .filter(|item| item.kind() == "struct_item")
+        .is_some_and(|item| {
+            preceding_attr_texts(item, source)
+                .iter()
+                .any(|attr| is_struct_bok_required_for_option(attr, &field_ty_compact))
+        });
+    let has_required = struct_has_required || attrs.iter().any(|attr| is_bok_required_attr(attr));
     (has_plain_default && !has_required).then_some(BokFinding::RedundantBokDefaultOption)
 }
 

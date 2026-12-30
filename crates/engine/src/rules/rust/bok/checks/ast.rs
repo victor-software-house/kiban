@@ -110,19 +110,148 @@ fn has_bok_required_arg(args: &str) -> bool {
     })
 }
 
-pub(super) fn is_option_field(field_decl: Node<'_>, source: &[u8]) -> bool {
-    field_decl
+pub(super) fn is_struct_bok_required_for_option(attr: &str, field_ty_compact: &str) -> bool {
+    let inner_ty = field_ty_compact
+        .strip_prefix("Option<")
+        .and_then(|rest| rest.strip_suffix('>'));
+    bok_attr_inner(attr)
+        .is_some_and(|inner| has_struct_bok_required_for_option(inner, field_ty_compact, inner_ty))
+}
+
+fn has_struct_bok_required_for_option(
+    args: &str,
+    field_ty_compact: &str,
+    inner_ty: Option<&str>,
+) -> bool {
+    split_top_level_args(args).into_iter().any(|part| {
+        let Some((head, rest)) = part
+            .split_once('(')
+            .and_then(|(h, r)| r.strip_suffix(')').map(|body| (h.trim(), body)))
+        else {
+            return false;
+        };
+        match head {
+            "on" => split_first_type_arg(rest).is_some_and(|(first, tail)| {
+                has_bok_required_arg(tail) && {
+                    let pat: String = first.chars().filter(|ch| !ch.is_whitespace()).collect();
+                    type_pattern_matches(&pat, field_ty_compact)
+                        || inner_ty.is_some_and(|inner| type_pattern_matches(&pat, inner))
+                }
+            }),
+            scope
+                if !scope.is_empty()
+                    && !scope.contains('=')
+                    && scope
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') =>
+            {
+                has_struct_bok_required_for_option(rest, field_ty_compact, inner_ty)
+            }
+            _ => false,
+        }
+    })
+}
+
+fn top_level_type_commas(input: &str) -> Vec<usize> {
+    let bytes = input.as_bytes();
+    let (mut paren, mut bracket, mut brace, mut angle) = (0usize, 0usize, 0usize, 0usize);
+    let mut commas = Vec::new();
+    for (idx, &byte) in bytes.iter().enumerate() {
+        match byte {
+            b'(' => paren += 1,
+            b')' => paren = paren.saturating_sub(1),
+            b'[' => bracket += 1,
+            b']' => bracket = bracket.saturating_sub(1),
+            b'{' => brace += 1,
+            b'}' => brace = brace.saturating_sub(1),
+            b'<' => angle += 1,
+            b'>' if idx == 0 || bytes.get(idx - 1) != Some(&b'-') => {
+                angle = angle.saturating_sub(1);
+            }
+            b',' if (paren | bracket | brace | angle) == 0 => commas.push(idx),
+            _ => {}
+        }
+    }
+    commas
+}
+
+fn split_first_type_arg(input: &str) -> Option<(&str, &str)> {
+    let idx = *top_level_type_commas(input).first()?;
+    Some((input.get(..idx)?.trim(), input.get(idx + 1..)?.trim()))
+}
+
+fn split_type_args(input: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for idx in top_level_type_commas(input) {
+        if let Some(piece) = input.get(start..idx) {
+            out.push(piece.trim());
+        }
+        start = idx + 1;
+    }
+    if let Some(tail) = input.get(start..).map(str::trim)
+        && !tail.is_empty()
+    {
+        out.push(tail);
+    }
+    out
+}
+
+fn type_pattern_matches(pat: &str, actual: &str) -> bool {
+    let norm_pat = normalize_option_type_path(pat);
+    let norm_actual = normalize_option_type_path(actual);
+    if norm_pat == "_" || norm_pat == norm_actual {
+        return true;
+    }
+    match (
+        split_generic_head_args(norm_pat),
+        split_generic_head_args(norm_actual),
+    ) {
+        (Some((pat_head, pat_args)), Some((actual_head, actual_args)))
+            if normalize_option_type_path(pat_head) == normalize_option_type_path(actual_head)
+                && pat_args.len() == actual_args.len() =>
+        {
+            pat_args
+                .iter()
+                .zip(actual_args)
+                .all(|(p, a)| type_pattern_matches(p, a))
+        }
+        _ => false,
+    }
+}
+
+fn split_generic_head_args(ty: &str) -> Option<(&str, Vec<&str>)> {
+    let open = ty.find('<')?;
+    Some((
+        ty.get(..open)?,
+        split_type_args(ty.get(open + 1..)?.strip_suffix('>')?),
+    ))
+}
+
+pub(super) fn option_field_signature(field_decl: Node<'_>, source: &[u8]) -> Option<String> {
+    let ty = field_decl
         .child_by_field_name("type")
-        .filter(|ty| ty.kind() == "generic_type")
-        .and_then(|ty| ty.child_by_field_name("type"))
-        .and_then(|base| compact_text(base, source))
-        .is_some_and(|name| {
-            let trimmed = name.strip_prefix("::").unwrap_or(&name);
-            matches!(
-                trimmed,
-                "Option" | "core::option::Option" | "std::option::Option"
-            )
-        })
+        .filter(|ty| ty.kind() == "generic_type")?;
+    let base = ty
+        .child_by_field_name("type")
+        .and_then(|node| compact_text(node, source))?;
+    let trimmed_base = base.strip_prefix("::").unwrap_or(&base);
+    if !matches!(
+        trimmed_base,
+        "Option" | "core::option::Option" | "std::option::Option"
+    ) {
+        return None;
+    }
+    let full = compact_text(ty, source)?;
+    Some(normalize_option_type_path(&full).to_owned())
+}
+
+fn normalize_option_type_path(raw: &str) -> &str {
+    let trimmed = raw.strip_prefix("::").unwrap_or(raw);
+    trimmed
+        .strip_prefix("std::option::")
+        .or_else(|| trimmed.strip_prefix("core::option::"))
+        .unwrap_or(trimmed)
 }
 
 pub(super) fn has_word(haystack: &str, needle: &str) -> bool {

@@ -7,8 +7,10 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(unix, feature = "mcp-daemon"))]
+use std::iter;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -17,8 +19,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-#[cfg(all(unix, feature = "mcp-daemon"))]
-use std::{collections::BTreeSet, iter};
 
 use anyhow::Result;
 use blake3::Hasher;
@@ -133,6 +133,7 @@ pub(super) struct WarmWorkspace {
     pub(super) edge_cache: StubEdgeCache,
     pub(super) graph: Option<Arc<ModuleGraph>>,
     pub(super) graph_manifest_hash: Option<[u8; 32]>,
+    pub(super) graph_validated_gen: Option<u64>,
     pub(super) graph_stale: bool,
     #[cfg(all(unix, feature = "mcp-daemon"))]
     pub(super) synced_gen: u64,
@@ -156,6 +157,7 @@ impl WarmWorkspace {
             edge_cache: StubEdgeCache::default(),
             graph: None,
             graph_manifest_hash: None,
+            graph_validated_gen: None,
             graph_stale: true,
             #[cfg(all(unix, feature = "mcp-daemon"))]
             synced_gen: 0,
@@ -394,20 +396,35 @@ impl WorkspaceCacheStore {
         if let Some(slot) = self.get_slot(&canonical) {
             let mut ws = slot.state.lock().unwrap_or_else(PoisonError::into_inner);
             if Arc::ptr_eq(&ws.corpus, corpus) {
-                let manifest_hash = graph_manifest_hash(&canonical, &corpus.index);
-                if !ws.graph_stale
-                    && ws.graph_manifest_hash == Some(manifest_hash)
-                    && let Some(graph) = ws.graph.as_ref()
-                {
+                let current_gen = slot.dirty_gen.load(Ordering::Acquire);
+                let mut manifest_hash = None;
+                let fast_reuse = !ws.graph_stale
+                    && ws.graph.is_some()
+                    && is_clean_watched(&ws, &slot, current_gen)
+                    && ws.graph_validated_gen == Some(current_gen);
+                if fast_reuse && let Some(graph) = ws.graph.as_ref() {
                     return Arc::clone(graph);
                 }
-                if ws.graph_manifest_hash != Some(manifest_hash) {
+                if !ws.graph_stale && ws.graph.is_some() {
+                    let hash = graph_manifest_hash(&canonical, &corpus.index);
+                    manifest_hash = Some(hash);
+                    if ws.graph_manifest_hash == Some(hash) {
+                        ws.graph_validated_gen = Some(current_gen);
+                        if let Some(graph) = ws.graph.as_ref() {
+                            return Arc::clone(graph);
+                        }
+                    }
+                }
+                let hash =
+                    manifest_hash.unwrap_or_else(|| graph_manifest_hash(&canonical, &corpus.index));
+                if ws.graph_manifest_hash != Some(hash) {
                     ws.edge_cache = StubEdgeCache::default();
                 }
                 let entries: Vec<_> = corpus.index.entries().cloned().collect();
                 let graph = Arc::new(ModuleGraph::build(&canonical, &entries, &mut ws.edge_cache));
                 ws.graph = Some(Arc::clone(&graph));
-                ws.graph_manifest_hash = Some(manifest_hash);
+                ws.graph_manifest_hash = Some(hash);
+                ws.graph_validated_gen = Some(current_gen);
                 ws.graph_stale = false;
                 drop(ws);
                 return graph;
@@ -497,6 +514,7 @@ impl WorkspaceCacheStore {
             let mut ws = slot.state.lock().unwrap_or_else(PoisonError::into_inner);
             ws.graph = None;
             ws.graph_manifest_hash = None;
+            ws.graph_validated_gen = None;
             ws.graph_stale = true;
             ws.fragment_config_hash = None;
             ws.clear_fragments();
@@ -534,17 +552,17 @@ impl WorkspaceCacheStore {
 }
 
 fn graph_manifest_hash(canonical_root: &Path, index: &WorkspaceIndex) -> [u8; 32] {
-    let mut dirs = BTreeMap::<PathBuf, ()>::new();
-    dirs.insert(PathBuf::new(), ());
+    let mut dirs = BTreeSet::<PathBuf>::new();
+    dirs.insert(PathBuf::new());
     for entry in index.entries() {
         let mut cur = Path::new(&entry.path).parent();
         while let Some(rel_dir) = cur {
-            dirs.insert(rel_dir.to_path_buf(), ());
+            dirs.insert(rel_dir.to_path_buf());
             cur = rel_dir.parent();
         }
     }
     let mut hasher = Hasher::new();
-    for rel_dir in dirs.keys() {
+    for rel_dir in &dirs {
         for name in ["Cargo.toml", "go.mod"] {
             let full = canonical_root.join(rel_dir).join(name);
             if let Ok(bytes) = fs::read(&full) {
