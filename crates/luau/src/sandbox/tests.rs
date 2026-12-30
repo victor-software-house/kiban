@@ -1,12 +1,7 @@
 mod examples;
 mod fixture;
 
-use std::{
-    env, fs, iter,
-    path::PathBuf,
-    process,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::iter;
 
 use indoc::indoc;
 use insta::{Settings, assert_snapshot};
@@ -98,21 +93,16 @@ fn luau_configure_history_rejects_out_of_range_settings(#[case] luau: &str) {
     );
 }
 
-static SEQ: AtomicU64 = AtomicU64::new(0);
-
-fn temp_repo(name: &str, init_luau: &str) -> PathBuf {
-    let id = SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = env::temp_dir().join(format!("kiban-luau-sandbox-{name}-{}-{id}", process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join(".kiban")).expect("create .kiban dir");
-    fs::write(dir.join(".kiban/init.luau"), init_luau).expect("write init.luau");
+fn sandbox_with_init(name: &str, init_luau: &str) -> SandboxDir {
+    let dir = SandboxDir::new(name);
+    let _ = dir.write(".kiban/init.luau", init_luau);
     dir
 }
 
 #[test]
 fn ignore_block_parses_all_nested_knobs_and_defaults() {
-    let default_dir = temp_repo("defaults", "repo { default_branch = \"main\" }\n");
-    let default_plan = evaluate_plan(&default_dir, &BuiltinPackSource).expect("default plan");
+    let default_dir = sandbox_with_init("defaults", "repo { default_branch = \"main\" }\n");
+    let default_plan = evaluate_plan(default_dir.path(), &BuiltinPackSource).expect("default plan");
     assert!(
         default_plan.ignore.nested_enabled,
         "nested walking enabled by default"
@@ -128,9 +118,8 @@ fn ignore_block_parses_all_nested_knobs_and_defaults() {
         default_plan.ignore.nested_metadata_keys,
         vec!["reason", "task", "on-unused"]
     );
-    let _ = fs::remove_dir_all(&default_dir);
 
-    let custom_dir = temp_repo(
+    let custom_dir = sandbox_with_init(
         "custom",
         indoc! {r#"
             ignore {
@@ -146,7 +135,7 @@ fn ignore_block_parses_all_nested_knobs_and_defaults() {
             }
         "#},
     );
-    let plan = evaluate_plan(&custom_dir, &BuiltinPackSource).expect("custom plan");
+    let plan = evaluate_plan(custom_dir.path(), &BuiltinPackSource).expect("custom plan");
     assert!(!plan.ignore.nested_enabled);
     assert_eq!(plan.ignore.nested_filename, ".lintignore");
     assert_eq!(plan.ignore.max_nested_depth, Some(4));
@@ -161,12 +150,11 @@ fn ignore_block_parses_all_nested_knobs_and_defaults() {
     );
     assert_eq!(plan.ignore.on_unused_ignore, AuditLevel::Warn);
     assert_eq!(plan.ignore.on_missing_reason, AuditLevel::Error);
-    let _ = fs::remove_dir_all(&custom_dir);
 }
 
 #[test]
 fn configure_ignore_overrides_nested_knobs() {
-    let dir = temp_repo(
+    let dir = sandbox_with_init(
         "configure-ignore",
         indoc! {r#"
             configure "ignore" {
@@ -178,13 +166,12 @@ fn configure_ignore_overrides_nested_knobs() {
             }
         "#},
     );
-    let plan = evaluate_plan(&dir, &BuiltinPackSource).expect("configure ignore plan");
+    let plan = evaluate_plan(dir.path(), &BuiltinPackSource).expect("configure ignore plan");
     assert_eq!(plan.ignore.nested_filename, ".customignore");
     assert_eq!(plan.ignore.max_nested_depth, Some(2));
     assert_eq!(plan.ignore.nested_on_unused, Some(AuditLevel::Error));
     assert_eq!(plan.ignore.nested_on_missing_reason, Some(AuditLevel::Warn));
     assert_eq!(plan.ignore.nested_metadata_keys, vec!["reason", "ticket"]);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[rstest]
@@ -195,9 +182,8 @@ fn configure_ignore_overrides_nested_knobs() {
 #[case::empty_metadata_keys("ignore { nested_metadata_keys = {} }")]
 #[case::bad_metadata_key(r#"ignore { nested_metadata_keys = { "bad:key" } }"#)]
 fn ignore_block_rejects_invalid_nested_settings(#[case] luau: &str) {
-    let dir = temp_repo("invalid", luau);
-    let result = evaluate_plan(&dir, &BuiltinPackSource);
-    let _ = fs::remove_dir_all(&dir);
+    let dir = sandbox_with_init("invalid", luau);
+    let result = evaluate_plan(dir.path(), &BuiltinPackSource);
     assert!(
         result.is_err(),
         "invalid nested ignore config must fail: {luau}"
@@ -206,13 +192,12 @@ fn ignore_block_rejects_invalid_nested_settings(#[case] luau: &str) {
 
 #[test]
 fn evaluate_plan_loads_refactor_extract_to_file_overrides() {
-    let dir = temp_repo(
+    let dir = sandbox_with_init(
         "extract-file-cfg",
         r#"configure "refactor" { roi_multiplier = 1.5, extract_to_file = { preserve_headers = false, header_patterns = { go = { "^//go:build\\b", "^// Copyright" } }, reexport_at_origin = "public_only", visibility_promotion = "none", update_callers = false, enforce_boundaries = "warn", allow_existing_target = false } }"#,
     );
 
-    let plan = evaluate_plan(&dir, &BuiltinPackSource).expect("evaluate plan");
-    let _ = fs::remove_dir_all(&dir);
+    let plan = evaluate_plan(dir.path(), &BuiltinPackSource).expect("evaluate plan");
     let cfg = plan
         .resolve_extract_to_file_config()
         .expect("resolve extract_to_file config");
@@ -230,13 +215,12 @@ fn evaluate_plan_loads_refactor_extract_to_file_overrides() {
 
 #[test]
 fn evaluate_plan_layers_dotted_extract_to_file_override() {
-    let dir = temp_repo(
+    let dir = sandbox_with_init(
         "extract-file-dotted",
         r#"configure "refactor.extract_to_file" { reexport_at_origin = "always", enforce_boundaries = "ignore", header_patterns = { "^// SPDX-License-Identifier:" } }"#,
     );
 
-    let plan = evaluate_plan(&dir, &BuiltinPackSource).expect("evaluate plan");
-    let _ = fs::remove_dir_all(&dir);
+    let plan = evaluate_plan(dir.path(), &BuiltinPackSource).expect("evaluate plan");
     let cfg = plan
         .resolve_extract_to_file_config()
         .expect("resolve dotted config");
@@ -351,7 +335,7 @@ fn task_queue_block_and_phase2_resolver_parse_and_execute() {
 
 #[test]
 fn configure_task_queue_accepts_flat_schema_and_empty_tables() {
-    let dir = temp_repo(
+    let dir = sandbox_with_init(
         "configure-task-queue",
         indoc! {r#"
             configure "task_queue" {
@@ -363,13 +347,12 @@ fn configure_task_queue_accepts_flat_schema_and_empty_tables() {
             }
         "#},
     );
-    let plan = evaluate_plan(&dir, &BuiltinPackSource).expect("configure task_queue plan");
+    let plan = evaluate_plan(dir.path(), &BuiltinPackSource).expect("configure task_queue plan");
     assert!(plan.task_queue.is_enabled());
     assert_eq!(plan.task_queue.schema.id_field, "key");
     assert_eq!(plan.task_queue.schema.status_field, "state");
     assert!(plan.task_queue.schema.is_open_status("active"));
     assert_eq!(plan.task_queue.require_task_for_rules, Vec::<String>::new());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[rstest]
@@ -378,9 +361,8 @@ fn configure_task_queue_accepts_flat_schema_and_empty_tables() {
 #[case::bad_audit(r#"task_queue { on_closed_task = "fatal" }"#)]
 #[case::empty_source(r#"task_queue { sources = { "" } }"#)]
 fn task_queue_block_rejects_invalid_settings(#[case] luau: &str) {
-    let dir = temp_repo("invalid-tq", luau);
-    let result = evaluate_plan(&dir, &BuiltinPackSource);
-    let _ = fs::remove_dir_all(&dir);
+    let dir = sandbox_with_init("invalid-tq", luau);
+    let result = evaluate_plan(dir.path(), &BuiltinPackSource);
     assert!(
         result.is_err(),
         "invalid task_queue config must fail: {luau}"
@@ -425,7 +407,7 @@ fn grammars_block_and_configure_parse_target_maps_and_empty_tables() {
     assert_eq!(sql.ignored_nodes, vec!["comment"]);
     assert_eq!(sql.skipped_nodes, vec!["import_statement"]);
 
-    let cfg_dir = temp_repo(
+    let cfg_dir = sandbox_with_init(
         "configure-grammars",
         indoc! {r#"
             configure "grammars" {
@@ -441,7 +423,8 @@ fn grammars_block_and_configure_parse_target_maps_and_empty_tables() {
             }
         "#},
     );
-    let cfg_plan = evaluate_plan(&cfg_dir, &BuiltinPackSource).expect("configure grammars plan");
+    let cfg_plan =
+        evaluate_plan(cfg_dir.path(), &BuiltinPackSource).expect("configure grammars plan");
     let cfg_resolved = cfg_plan
         .resolve_grammars_config(&GrammarsCliOverrides::default())
         .expect("resolved configure grammars");
@@ -449,7 +432,6 @@ fn grammars_block_and_configure_parse_target_maps_and_empty_tables() {
     assert_eq!(cfg_resolved.on_missing, AuditLevel::Ignore);
     let zig = cfg_resolved.dynamic.get("zig").expect("zig dynamic entry");
     assert_eq!(zig.effective_symbol("zig"), "tree_sitter_zig_custom");
-    let _ = fs::remove_dir_all(&cfg_dir);
 }
 
 #[rstest]
@@ -457,8 +439,7 @@ fn grammars_block_and_configure_parse_target_maps_and_empty_tables() {
 #[case::unknown_field("grammars { bogus = true }")]
 #[case::bad_on_missing(r#"grammars { on_missing = "fatal" }"#)]
 fn grammars_block_rejects_invalid_config(#[case] luau: &str) {
-    let dir = temp_repo("grammars-bad", luau);
-    let result = evaluate_plan(&dir, &BuiltinPackSource);
-    let _ = fs::remove_dir_all(&dir);
+    let dir = sandbox_with_init("grammars-bad", luau);
+    let result = evaluate_plan(dir.path(), &BuiltinPackSource);
     assert!(result.is_err(), "invalid grammars config must fail: {luau}");
 }

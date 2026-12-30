@@ -183,16 +183,20 @@ pub(super) fn check_no_contains_chain_assert(
     };
 
     let mut count = 0usize;
+    let mut has_compound = false;
     let mut cursor = body.walk();
     for stmt in body.named_children(&mut cursor) {
-        if let Some(mac) = direct_macro_invocation(stmt)
-            && is_assert_contains_macro(mac, source)
-        {
-            count += 1;
+        let Some(mac) = direct_macro_invocation(stmt) else {
+            continue;
+        };
+        let calls = assert_non_ansi_contains_count(mac, source);
+        if calls >= 2 {
+            has_compound = true;
         }
+        count += calls;
     }
 
-    if count >= config.min_asserts {
+    if has_compound || count >= config.min_asserts {
         out.push(Diagnostic {
             rule_id: NO_CONTAINS_CHAIN_ASSERT_RULE.to_owned(),
             path: path.to_owned(),
@@ -328,47 +332,83 @@ fn direct_macro_invocation(stmt: Node<'_>) -> Option<Node<'_>> {
     }
 }
 
-fn is_assert_contains_macro(mac: Node<'_>, source: &[u8]) -> bool {
+#[derive(Clone, Copy)]
+enum CommaBoundary {
+    StopAtTopLevel,
+    Continue,
+}
+
+fn assert_non_ansi_contains_count(mac: Node<'_>, source: &[u8]) -> usize {
     let is_assert = mac
         .child_by_field_name("macro")
-        .and_then(|name_node| name_node.utf8_text(source).ok())
-        .is_some_and(|raw_name| {
-            let compact: String = raw_name.chars().filter(|ch| !ch.is_whitespace()).collect();
+        .and_then(|name_node| compact_text(name_node, source))
+        .is_some_and(|name| {
             matches!(
-                compact.trim_start_matches("::"),
+                name.trim_start_matches("::"),
                 "assert" | "std::assert" | "core::assert"
             )
         });
     if !is_assert {
-        return false;
+        return 0;
     }
     let mut cursor = mac.walk();
     mac.children(&mut cursor)
         .find(|child| child.kind() == "token_tree")
-        .is_some_and(|token_tree| token_tree_has_contains_call(token_tree, source))
+        .map_or(0, |token_tree| {
+            count_non_ansi_contains_calls(token_tree, source, CommaBoundary::StopAtTopLevel)
+        })
 }
 
-fn token_tree_has_contains_call(tree: Node<'_>, source: &[u8]) -> bool {
+fn count_non_ansi_contains_calls(tree: Node<'_>, source: &[u8], boundary: CommaBoundary) -> usize {
     let mut cursor = tree.walk();
     let children: Vec<Node<'_>> = tree.children(&mut cursor).collect();
-    for (idx, child) in children.iter().enumerate() {
-        let nested_contains =
-            child.kind() == "token_tree" && token_tree_has_contains_call(*child, source);
-        let direct_contains = child.kind() == "identifier"
-            && child.utf8_text(source).is_ok_and(|text| text == "contains")
+    let mut total = 0usize;
+    let mut idx = 0usize;
+    while let Some(child) = children.get(idx) {
+        if matches!(boundary, CommaBoundary::StopAtTopLevel)
+            && child.utf8_text(source).ok() == Some(",")
+        {
+            break;
+        }
+        if child.kind() == "token_tree" {
+            total += count_non_ansi_contains_calls(*child, source, CommaBoundary::Continue);
+            idx += 1;
+            continue;
+        }
+        let is_contains_call = child.kind() == "identifier"
+            && child.utf8_text(source).ok() == Some("contains")
             && idx
                 .checked_sub(1)
                 .and_then(|prev| children.get(prev))
-                .is_some_and(|prev| prev.utf8_text(source).is_ok_and(|text| text == "."))
-            && children.get(idx + 1).is_some_and(|args| {
+                .and_then(|prev| prev.utf8_text(source).ok())
+                == Some(".");
+        if is_contains_call
+            && let Some(args) = children.get(idx + 1).filter(|args| {
                 args.kind() == "token_tree"
                     && args
                         .utf8_text(source)
                         .is_ok_and(|text| text.starts_with('('))
-            });
-        if nested_contains || direct_contains {
-            return true;
+            })
+        {
+            if !is_ansi_escape_args(*args, source) {
+                total += 1;
+            }
+            idx += 2;
+            continue;
         }
+        idx += 1;
     }
-    false
+    total
+}
+
+fn is_ansi_escape_args(args: Node<'_>, source: &[u8]) -> bool {
+    let Some(raw) = args.utf8_text(source).ok() else {
+        return false;
+    };
+    let inner = raw
+        .trim()
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .map(str::trim);
+    matches!(inner, Some(r"'\x1b'" | r"'\u{1b}'" | "&0x1b" | "ESC"))
 }

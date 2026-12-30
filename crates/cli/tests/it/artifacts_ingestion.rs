@@ -1,4 +1,4 @@
-use std::{fs, io, path::Path, process::ExitCode};
+use std::process::ExitCode;
 
 use indoc::indoc;
 use insta::assert_snapshot;
@@ -6,14 +6,6 @@ use kiban_index::scip::symbol_role;
 use serde_json::{Value, json};
 
 use crate::common::{Suite, repo_filtered_settings, run_kiban_bin};
-
-fn write_binary_fixture(root: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
-    let full = root.join(rel);
-    if let Some(parent) = full.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&full, bytes)
-}
 
 fn push_varint(out: &mut Vec<u8>, mut value: u64) {
     loop {
@@ -90,7 +82,8 @@ fn fresh_scip_ingests_cleanly_and_stale_respects_cli_override() {
     repo.file("src/lib.rs", src).expect("src/lib.rs");
 
     let scip_bytes = build_scip_fixture("src/lib.rs", src, "pkg/Engine#", "pkg/Runner#");
-    write_binary_fixture(repo.path(), "index.scip", &scip_bytes).expect("write index.scip");
+    repo.file("index.scip", &scip_bytes)
+        .expect("write index.scip");
 
     let dir_str = repo.path().display().to_string();
     let (code, stdout, stderr) =
@@ -215,7 +208,8 @@ fn oversized_artifact_triggers_clear_size_cap_error() {
     .expect("init.luau");
     repo.file("src/lib.rs", src).expect("src/lib.rs");
     let scip_bytes = build_scip_fixture("src/lib.rs", src, "pkg/Big#", "pkg/T#");
-    write_binary_fixture(repo.path(), "index.scip", &scip_bytes).expect("write oversized scip");
+    repo.file("index.scip", &scip_bytes)
+        .expect("write oversized scip");
 
     let dir_str = repo.path().display().to_string();
     let (code, _stdout, stderr) = run_kiban_bin(&["check", "--dir", &dir_str, "--no-cache"]);
@@ -402,7 +396,8 @@ fn arch_scip_raises_reachability_confidence_and_stale_fails_require_evidence() {
 
     // With a fresh verified index, orphaned module lifts 70 -> 90 (>= 75).
     let scip_bytes = build_scip_fixture("src/orphan.rs", orphan_src, "pkg/orphan_fn().", "pkg/T#");
-    write_binary_fixture(repo.path(), "index.scip", &scip_bytes).expect("write index.scip");
+    repo.file("index.scip", &scip_bytes)
+        .expect("write index.scip");
 
     let (scip_code, scip_out, scip_err) = run_kiban_bin(&[
         "arch",

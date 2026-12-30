@@ -3,6 +3,7 @@ use std::process::ExitCode;
 use indoc::indoc;
 use insta::assert_snapshot;
 use kiban::core::plan::Severity;
+use rstest::rstest;
 
 use crate::common::{
     Fixture, ReportExt as _, Suite, check_dir, fixture_dir, render_diagnostics, run_kiban_bin,
@@ -179,4 +180,59 @@ fn std_rust_declarative_test_rules_respect_configure_and_disable() {
         Severity::Error,
         "2 assert!(...contains(...))",
     );
+}
+
+#[derive(Clone, Copy)]
+enum ContainsOutcome {
+    Clean,
+    Flagged,
+}
+
+#[rstest]
+#[case::ansi_escape_checks_exempt(
+    indoc! {r#"
+        #[test]
+        fn ansi_only_checks() {
+            assert!(!out.contains('\x1b'), "plain output must omit ANSI");
+            assert!(ansi.contains('\u{1b}'), "styled output must keep ANSI");
+            assert!(!bytes.contains(&0x1b));
+            assert!(!md.contains(ESC));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::compound_contains_flagged(
+    indoc! {r#"
+        #[test]
+        fn compound_contains() {
+            assert!(out.contains("alpha") && out.contains("beta"));
+        }
+    "#},
+    ContainsOutcome::Flagged
+)]
+#[case::format_message_contains_not_counted(
+    indoc! {r#"
+        #[test]
+        fn message_args_not_counted() {
+            assert!(out.contains("alpha"), "check {}", other.contains("x"));
+            assert!(out.contains("beta"), "check {}", other.contains("y"));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+fn std_rust_contains_chain_handles_ansi_and_compound_asserts(
+    #[case] src: &str,
+    #[case] expected: ContainsOutcome,
+) {
+    let report = Fixture::rust("contains-chain-parity")
+        .file("tests/it/spec.rs", src)
+        .check();
+    match expected {
+        ContainsOutcome::Flagged => report.assert_single_rule(
+            "rust/no-contains-chain-assert",
+            Severity::Error,
+            "assert!(...contains(...))",
+        ),
+        ContainsOutcome::Clean => report.assert_no_rule("rust/no-contains-chain-assert"),
+    }
 }

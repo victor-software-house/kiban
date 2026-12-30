@@ -31,12 +31,6 @@ pub const MISSING_TASK_LINK_RULE: &str = "kiban/missing-task-link";
 /// Rule ID emitted when an open task lacks expected removal criteria.
 pub const MISSING_REMOVAL_CRITERIA_RULE: &str = "kiban/missing-removal-criteria";
 
-/// Rule ID emitted when a configured task manifest file does not exist.
-pub const MISSING_TASK_SOURCE_RULE: &str = "kiban/missing-task-source";
-
-/// Rule ID emitted when a configured task manifest fails to parse or decode.
-pub const INVALID_TASK_MANIFEST_RULE: &str = "kiban/invalid-task-manifest";
-
 /// Where a suppression site was declared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SuppressionOrigin {

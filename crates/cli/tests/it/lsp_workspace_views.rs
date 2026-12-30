@@ -1,16 +1,18 @@
 //! Integration tests for custom `kiban/*` LSP workspace views.
 
 use std::{
-    env, fs,
+    env,
     io::{Error, ErrorKind, Result as IoResult},
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 use indoc::indoc;
 use serde_json::{Value, json};
 
 use crate::common::{
-    Scenario, Suite, kiban_cmd,
+    Scenario, Suite,
+    env::create_xdg_sandbox,
+    kiban_cmd,
     lsp::{LspTestClient, file_uri},
 };
 
@@ -27,14 +29,6 @@ fn wait_for_workspace_state(client: &mut LspTestClient, target_kind: &str) -> Io
         ErrorKind::TimedOut,
         format!("did not receive kiban/workspaceStateChanged for {target_kind}"),
     ))
-}
-
-fn create_xdg_sandbox(root: &Path) -> IoResult<PathBuf> {
-    let xdg = root.join(".test-xdg");
-    for sub in ["cache", "config", "data", "state"] {
-        fs::create_dir_all(xdg.join(sub))?;
-    }
-    Ok(xdg)
 }
 
 #[test]

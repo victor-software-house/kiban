@@ -1,37 +1,15 @@
-use std::{
-    env, fs,
-    path::{Path, PathBuf},
-    process,
-    sync::atomic::{AtomicU64, Ordering},
-};
+mod fixture;
 
 use indoc::indoc;
 use kiban_core::plan::{AuditLevel, IgnoreConfig, IgnoreEntry, Severity};
 use rstest::rstest;
 
+use self::fixture::TempRepo;
 use super::{
     INVALID_IGNORE_TAG_RULE, IgnoreAuditScope, IgnoreStack, MISSING_IGNORE_REASON_RULE,
     UNUSED_IGNORE_RULE, discover_and_filter_files, filter_ignored_paths, parse_nested_ignore_file,
 };
 use crate::files::FileScope;
-
-static SEQ: AtomicU64 = AtomicU64::new(0);
-
-fn temp_repo(name: &str) -> PathBuf {
-    let id = SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = env::temp_dir().join(format!("kiban-ignore-eval-{name}-{}-{id}", process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("create temp repo");
-    dir
-}
-
-fn write_file(root: &Path, rel: &str, body: &str) {
-    let path = root.join(rel);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
-    }
-    fs::write(path, body).expect("write file");
-}
 
 fn default_keys() -> Vec<String> {
     vec![
@@ -176,29 +154,27 @@ fn parser_handles_contiguous_blocks_blank_line_resets_negation_and_bad_tags() {
 
 #[test]
 fn deepest_wins_multi_level_negation_and_sibling_bounds() {
-    let repo = temp_repo("deepest-wins");
-    write_file(&repo, "fixtures/other.rs", "// skip\n");
-    write_file(
-        &repo,
+    let repo = TempRepo::new();
+    repo.write("fixtures/other.rs", "// skip\n");
+    repo.write(
         "fixtures/gold/.kibanignore",
         indoc! {"
             # reason: golden valid fixture must be checked
             !valid.rs
         "},
     );
-    write_file(&repo, "fixtures/gold/valid.rs", "// check\n");
-    write_file(&repo, "fixtures/gold/bad.rs", "// skip\n");
-    write_file(
-        &repo,
+    repo.write("fixtures/gold/valid.rs", "// check\n");
+    repo.write("fixtures/gold/bad.rs", "// skip\n");
+    repo.write(
         "crates/a/.kibanignore",
         indoc! {"
             # reason: temp generated files in crate a
             *.tmp.rs
         "},
     );
-    write_file(&repo, "crates/a/sample.tmp.rs", "// skip\n");
-    write_file(&repo, "crates/a/keep.rs", "// check\n");
-    write_file(&repo, "crates/b/sample.tmp.rs", "// check\n");
+    repo.write("crates/a/sample.tmp.rs", "// skip\n");
+    repo.write("crates/a/keep.rs", "// check\n");
+    repo.write("crates/b/sample.tmp.rs", "// check\n");
 
     let cfg = IgnoreConfig {
         entries: vec![IgnoreEntry {
@@ -212,9 +188,8 @@ fn deepest_wins_multi_level_negation_and_sibling_bounds() {
         ..IgnoreConfig::default()
     };
 
-    let (kept, diags) =
-        discover_and_filter_files(&repo, &[], &cfg, &FileScope::All).expect("discover and filter");
-    let _ = fs::remove_dir_all(&repo);
+    let (kept, diags) = discover_and_filter_files(repo.path(), &[], &cfg, &FileScope::All)
+        .expect("discover and filter");
 
     let kept_paths: Vec<&str> = kept.iter().map(|f| f.display_path.as_str()).collect();
     assert_eq!(
@@ -240,17 +215,16 @@ fn max_nested_depth_bounds_negation_lookahead(
     #[case] max_depth: Option<usize>,
     #[case] expected_kept: Vec<&str>,
 ) {
-    let repo = temp_repo("depth-cap");
-    write_file(&repo, "fixtures/other.rs", "// skip\n");
-    write_file(
-        &repo,
+    let repo = TempRepo::new();
+    repo.write("fixtures/other.rs", "// skip\n");
+    repo.write(
         "fixtures/gold/.kibanignore",
         indoc! {"
             # reason: check golden file
             !valid.rs
         "},
     );
-    write_file(&repo, "fixtures/gold/valid.rs", "// keep when depth >= 2\n");
+    repo.write("fixtures/gold/valid.rs", "// keep when depth >= 2\n");
 
     let cfg = IgnoreConfig {
         entries: vec![IgnoreEntry {
@@ -264,8 +238,7 @@ fn max_nested_depth_bounds_negation_lookahead(
     };
 
     let (kept, _diags) =
-        discover_and_filter_files(&repo, &[], &cfg, &FileScope::All).expect("discover");
-    let _ = fs::remove_dir_all(&repo);
+        discover_and_filter_files(repo.path(), &[], &cfg, &FileScope::All).expect("discover");
 
     let kept_paths: Vec<&str> = kept.iter().map(|f| f.display_path.as_str()).collect();
     assert_eq!(kept_paths, expected_kept);
@@ -273,9 +246,8 @@ fn max_nested_depth_bounds_negation_lookahead(
 
 #[test]
 fn audits_report_exact_file_line_severity_and_skip_out_of_scope_folders() {
-    let repo = temp_repo("audits");
-    write_file(
-        &repo,
+    let repo = TempRepo::new();
+    repo.write(
         "pkg/.kibanignore",
         indoc! {"
             legacy/*.ts
@@ -285,9 +257,9 @@ fn audits_report_exact_file_line_severity_and_skip_out_of_scope_folders() {
             dead/*.ts
         "},
     );
-    write_file(&repo, "pkg/legacy/a.ts", "export const a = 1;\n");
-    write_file(&repo, "other/.kibanignore", "ghost/*.ts\n");
-    write_file(&repo, "other/keep.ts", "export const b = 2;\n");
+    repo.write("pkg/legacy/a.ts", "export const a = 1;\n");
+    repo.write("other/.kibanignore", "ghost/*.ts\n");
+    repo.write("other/keep.ts", "export const b = 2;\n");
 
     let cfg = IgnoreConfig {
         on_unused_ignore: AuditLevel::Error,
@@ -296,7 +268,9 @@ fn audits_report_exact_file_line_severity_and_skip_out_of_scope_folders() {
     };
 
     let mut stack = IgnoreStack::new(cfg, &[]).expect("stack");
-    stack.discover_nested_files(&repo).expect("discover nested");
+    stack
+        .discover_nested_files(repo.path())
+        .expect("discover nested");
     assert!(stack.evaluate_path_loaded("pkg/legacy/a.ts"));
     assert!(!stack.evaluate_path_loaded("other/keep.ts"));
 
@@ -343,23 +317,19 @@ fn audits_report_exact_file_line_severity_and_skip_out_of_scope_folders() {
         )],
         "scoped run skips out-of-scope folders and unused-rule noise"
     );
-
-    let _ = fs::remove_dir_all(&repo);
 }
 
 #[test]
 fn subtree_cache_invalidation_preserves_sibling_frames() {
-    let repo = temp_repo("cache-subtree");
-    write_file(
-        &repo,
+    let repo = TempRepo::new();
+    repo.write(
         "crates/a/.kibanignore",
         indoc! {"
             # reason: skip a
             *.gen.rs
         "},
     );
-    write_file(
-        &repo,
+    repo.write(
         "crates/b/.kibanignore",
         indoc! {"
             # reason: skip b
@@ -370,12 +340,12 @@ fn subtree_cache_invalidation_preserves_sibling_frames() {
     let mut stack = IgnoreStack::new(IgnoreConfig::default(), &[]).expect("stack");
     assert!(
         stack
-            .is_path_ignored_live(&repo, "crates/a/foo.gen.rs")
+            .is_path_ignored_live(repo.path(), "crates/a/foo.gen.rs")
             .expect("check a")
     );
     assert!(
         stack
-            .is_path_ignored_live(&repo, "crates/b/bar.gen.rs")
+            .is_path_ignored_live(repo.path(), "crates/b/bar.gen.rs")
             .expect("check b")
     );
     let compiled_initial = stack.frames_compiled();
@@ -384,12 +354,12 @@ fn subtree_cache_invalidation_preserves_sibling_frames() {
     // A repeat run with no edits hits the cache.
     assert!(
         stack
-            .is_path_ignored_live(&repo, "crates/a/foo.gen.rs")
+            .is_path_ignored_live(repo.path(), "crates/a/foo.gen.rs")
             .expect("recheck a")
     );
     assert!(
         stack
-            .is_path_ignored_live(&repo, "crates/b/bar.gen.rs")
+            .is_path_ignored_live(repo.path(), "crates/b/bar.gen.rs")
             .expect("recheck b")
     );
     assert_eq!(
@@ -413,7 +383,7 @@ fn subtree_cache_invalidation_preserves_sibling_frames() {
     assert_eq!(evicted, 1, "only crates/a evicted");
     assert!(
         !stack
-            .is_path_ignored_live(&repo, "crates/a/foo.gen.rs")
+            .is_path_ignored_live(repo.path(), "crates/a/foo.gen.rs")
             .expect("recheck updated a")
     );
     assert_eq!(
@@ -423,7 +393,7 @@ fn subtree_cache_invalidation_preserves_sibling_frames() {
     );
     assert!(
         stack
-            .is_path_ignored_live(&repo, "crates/b/bar.gen.rs")
+            .is_path_ignored_live(repo.path(), "crates/b/bar.gen.rs")
             .expect("recheck sibling b")
     );
     assert_eq!(
@@ -431,23 +401,20 @@ fn subtree_cache_invalidation_preserves_sibling_frames() {
         compiled_initial + 1,
         "sibling crates/b must remain cached with zero recompiles"
     );
-
-    let _ = fs::remove_dir_all(&repo);
 }
 
 #[test]
 fn generated_globs_stay_ignored_and_pruning_preserves_unused_audits() {
-    let repo = temp_repo("gen-and-prune");
-    write_file(
-        &repo,
+    let repo = TempRepo::new();
+    repo.write(
         "pkg/.kibanignore",
         indoc! {"
             # reason: broad negation must not override repo.generated
             !*.rs
         "},
     );
-    write_file(&repo, "pkg/auto.gen.rs", "fn gen() {}\n");
-    write_file(&repo, "pkg/keep.rs", "fn keep() {}\n");
+    repo.write("pkg/auto.gen.rs", "fn gen() {}\n");
+    repo.write("pkg/keep.rs", "fn keep() {}\n");
 
     let cfg = IgnoreConfig {
         entries: vec![IgnoreEntry {
@@ -460,7 +427,7 @@ fn generated_globs_stay_ignored_and_pruning_preserves_unused_audits() {
         ..IgnoreConfig::default()
     };
     let mut stack = IgnoreStack::new(cfg, &["**/*.gen.rs".to_owned()]).expect("build stack");
-    stack.discover_nested_files(&repo).expect("discover");
+    stack.discover_nested_files(repo.path()).expect("discover");
 
     assert!(
         stack.evaluate_path_loaded("pkg/auto.gen.rs"),
@@ -479,11 +446,10 @@ fn generated_globs_stay_ignored_and_pruning_preserves_unused_audits() {
     // Cached lookup avoids disk re-reads until subtree is dropped.
     assert!(
         !stack
-            .is_path_ignored_cached(&repo, "pkg/keep.rs")
+            .is_path_ignored_cached(repo.path(), "pkg/keep.rs")
             .expect("cached lookup")
     );
-    write_file(
-        &repo,
+    repo.write(
         "pkg/.kibanignore",
         indoc! {"
             # reason: disk change unseen until invalidated
@@ -492,15 +458,13 @@ fn generated_globs_stay_ignored_and_pruning_preserves_unused_audits() {
     );
     assert!(
         !stack
-            .is_path_ignored_cached(&repo, "pkg/keep.rs")
+            .is_path_ignored_cached(repo.path(), "pkg/keep.rs")
             .expect("still cached")
     );
     let _ = stack.invalidate_subtree("pkg");
     assert!(
         stack
-            .is_path_ignored_cached(&repo, "pkg/keep.rs")
+            .is_path_ignored_cached(repo.path(), "pkg/keep.rs")
             .expect("reloaded after drop")
     );
-
-    let _ = fs::remove_dir_all(&repo);
 }

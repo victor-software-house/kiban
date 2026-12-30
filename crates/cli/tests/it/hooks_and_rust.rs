@@ -1,5 +1,5 @@
 use std::{
-    env, fs,
+    env,
     io::{self, Error, Write as _},
     path::Path,
     process::{Command, ExitCode, Output, Stdio},
@@ -23,7 +23,8 @@ use kiban::{
 use rstest::rstest;
 
 use crate::common::{
-    Suite, check_dir_with_selectors, kiban_cmd, render_diagnostics, run_kiban_bin,
+    Suite, check_dir_with_selectors, env::write_stub_mise, kiban_cmd, render_diagnostics,
+    run_kiban_bin,
 };
 
 fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
@@ -48,41 +49,6 @@ fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
 fn init_git_repo(dir: &Path) -> io::Result<()> {
     let _ = git(dir, &["init", "-b", "main"])?;
     let _ = git(dir, &["config", "commit.gpgsign", "false"])?;
-    Ok(())
-}
-
-#[expect(
-    clippy::literal_string_with_formatting_args,
-    reason = "shell parameter expansion uses braces"
-)]
-fn write_stub_mise(bin_dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(bin_dir)?;
-    let stub_mise = bin_dir.join("mise");
-    fs::write(
-        &stub_mise,
-        indoc! {r#"
-            #!/usr/bin/env sh
-            set -eu
-            if [ "${1:-}" = "settings" ] && [ "${2:-}" = "get" ]; then
-              printf '["linux-x64"]\n'
-              exit 0
-            fi
-            if [ "${1:-}" = "lock" ]; then
-              if grep -q "drift = true" mise.toml 2>/dev/null; then
-                printf 'drifted = true\n' > mise.lock
-              fi
-              exit 0
-            fi
-            exit 1
-        "#},
-    )?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut perms = fs::metadata(&stub_mise)?.permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&stub_mise, perms)?;
-    }
     Ok(())
 }
 

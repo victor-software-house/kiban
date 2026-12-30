@@ -3,6 +3,7 @@
 mod extract;
 mod lang_parse;
 mod merge;
+mod model;
 mod sort;
 #[cfg(test)]
 mod tests;
@@ -16,16 +17,16 @@ use kiban_core::{
 };
 use kiban_syntax::{Parser, Tree, lang::Language};
 
+use self::{
+    extract::{collect_used_identifiers, extract_import_region},
+    merge::organize_region,
+};
 pub use self::{
-    extract::{
+    model::{
         ImportBindings, ImportEntry, ImportGroup, ImportOrigin, ImportRegion, ImportSpan,
         TsSpecifier, TsStatementSyntax,
     },
     sort::{SortDetectionReport, compare_paths, count_inversions, detect_sort_comparator},
-};
-use self::{
-    extract::{collect_used_identifiers, extract_import_region},
-    merge::organize_region,
 };
 
 /// Rule ID for import sort checks and edits.
