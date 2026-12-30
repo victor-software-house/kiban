@@ -95,6 +95,35 @@ fn confined_bridge_reader_allows_subtrees_and_blocks_escapes(
     );
 }
 
+#[rstest]
+#[case::null_arguments(json!(null))]
+#[case::scalar_arguments(json!(42))]
+#[case::array_arguments(json!(["bad"]))]
+fn confined_bridge_replaces_non_object_arguments_with_confined_root(#[case] raw_args: Value) {
+    let suite = Suite::new("bridge-non-object-args");
+    let repo = suite.scenario("repo");
+    let canonical_repo = repo.path().canonicalize().expect("canonical repo");
+    let msg = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": { "name": "kiban_map", "arguments": raw_args }
+    });
+    let payload = format!("{msg}\n");
+    let mut reader = DefaultDirReader::new(
+        Cursor::new(payload),
+        BridgeScope::Confined(canonical_repo.clone()),
+        64 * 1024,
+    );
+    let mut line = String::new();
+    let _ = reader.read_line(&mut line).expect("read");
+    let parsed: Value = serde_json::from_str(line.trim()).expect("json");
+    assert_eq!(
+        parsed["params"]["arguments"]["dir"].as_str(),
+        Some(canonical_repo.display().to_string().as_str())
+    );
+}
+
 #[test]
 fn default_dir_reader_passes_invalid_json_and_oversized_lines_unchanged() {
     let raw = "not-json\n";

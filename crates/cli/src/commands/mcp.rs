@@ -26,6 +26,8 @@ use std::{
 use anyhow::Result;
 use serde_json::{Value, json};
 
+#[cfg(all(unix, feature = "mcp-daemon"))]
+use self::cache::WatchTracking;
 pub(crate) use self::dispatch::run_mcp_cmd;
 use self::{
     cache::WorkspaceCacheStore,
@@ -147,10 +149,18 @@ impl SymbolicMcpServer {
     fn attach_watcher(&self, watcher: WorkspaceWatcher) {
         let mut guard = self.watcher.lock().unwrap_or_else(PoisonError::into_inner);
         *guard = Some(watcher);
+        drop(guard);
+        let tracking = if self.config.max_watched_paths > 0 {
+            WatchTracking::Enabled
+        } else {
+            WatchTracking::Disabled
+        };
+        self.cache.set_watch_tracking(tracking);
     }
 
     #[cfg(all(unix, feature = "mcp-daemon"))]
     fn detach_watcher(&self) {
+        self.cache.set_watch_tracking(WatchTracking::Disabled);
         let old = {
             let mut guard = self.watcher.lock().unwrap_or_else(PoisonError::into_inner);
             guard.take()
@@ -336,10 +346,10 @@ impl SymbolicMcpServer {
         let targets = (refreshed_files > 0 || self.cache.needs_watch_registration(canonical))
             .then(|| self.cache.collect_watch_targets(canonical))
             .flatten();
-        if let Some(paths) = targets {
+        if let Some(targets) = targets {
             let guard = self.watcher.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(watcher) = guard.as_ref() {
-                watcher.sync_workspace(canonical.to_path_buf(), paths);
+                watcher.sync_workspace(canonical.to_path_buf(), targets);
             }
         }
     }

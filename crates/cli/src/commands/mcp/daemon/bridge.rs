@@ -186,15 +186,19 @@ fn rewrite_tools_call_dir(
 }
 
 fn rewrite_dir_in_call(val: &mut Value, scope: &BridgeScope) -> bool {
-    val.as_object_mut()
+    let Some(params) = val
+        .as_object_mut()
         .filter(|obj| obj.get("method").and_then(Value::as_str) == Some("tools/call"))
         .and_then(|obj| obj.get_mut("params").and_then(Value::as_object_mut))
-        .and_then(|params| {
-            params
-                .entry("arguments")
-                .or_insert_with(|| Value::Object(Map::new()))
-                .as_object_mut()
-        })
+    else {
+        return false;
+    };
+    if params.get("arguments").is_none_or(|args| !args.is_object()) {
+        params.insert("arguments".to_owned(), Value::Object(Map::new()));
+    }
+    params
+        .get_mut("arguments")
+        .and_then(Value::as_object_mut)
         .is_some_and(|args_obj| {
             let Some(resolved) = resolve_bridge_dir(args_obj.get("dir"), scope) else {
                 return false;

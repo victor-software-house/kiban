@@ -406,18 +406,18 @@ mod unixd_daemon_tests {
         repo.file("src/lib.rs", "pub fn cli_daemon_sym() -> i32 { 1 }\n")
             .expect("lib.rs");
         let sock_dir = suite.scenario("sock").expect("sock");
-        let sock_a = sock_dir.path().join("one.sock");
-        let sock_b = sock_dir.path().join("two.sock");
-        let sock_a_str = sock_a.display().to_string();
-        let sock_b_str = sock_b.display().to_string();
+        let primary_path = sock_dir.path().join("one.sock");
+        let idle_path = sock_dir.path().join("two.sock");
+        let primary_sock = primary_path.display().to_string();
+        let idle_sock = idle_path.display().to_string();
 
-        let mut daemon_a = kiban_cmd()
+        let daemon_primary = kiban_cmd()
             .current_dir(repo.path())
             .args([
                 "mcp",
                 "--daemon",
                 "--socket",
-                &sock_a_str,
+                &primary_sock,
                 "--idle-timeout",
                 "2",
             ])
@@ -426,13 +426,14 @@ mod unixd_daemon_tests {
             .stderr(Stdio::piped())
             .spawn()
             .expect("spawn daemon a");
-        let mut daemon_b = kiban_cmd()
+        wait_until_socket_live(&primary_path);
+        let daemon_idle = kiban_cmd()
             .current_dir(repo.path())
             .args([
                 "mcp",
                 "--daemon",
                 "--socket",
-                &sock_b_str,
+                &idle_sock,
                 "--idle-timeout",
                 "1",
             ])
@@ -441,12 +442,11 @@ mod unixd_daemon_tests {
             .stderr(Stdio::piped())
             .spawn()
             .expect("spawn daemon b");
-        wait_until_socket_live(&sock_a);
-        wait_until_socket_live(&sock_b);
+        wait_until_socket_live(&idle_path);
 
         let rejected = kiban_cmd()
             .current_dir(repo.path())
-            .args(["mcp", "--socket", &sock_a_str, "--tools", "-*,kiban_map"])
+            .args(["mcp", "--socket", &primary_sock, "--tools", "-*,kiban_map"])
             .stdin(Stdio::null())
             .output()
             .expect("masked socket call");
@@ -454,7 +454,7 @@ mod unixd_daemon_tests {
 
         let mut client = kiban_cmd()
             .current_dir(repo.path())
-            .args(["mcp", "--socket", &sock_a_str])
+            .args(["mcp", "--socket", &primary_sock])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -477,10 +477,12 @@ mod unixd_daemon_tests {
             Some("cli_daemon_sym")
         );
 
-        let out_b = daemon_b.wait_with_output().expect("daemon b idle exit");
-        let out_a = daemon_a.wait_with_output().expect("daemon a idle exit");
-        assert!(out_b.status.success());
-        assert!(out_a.status.success());
+        let out_idle = daemon_idle.wait_with_output().expect("daemon b idle exit");
+        let out_primary = daemon_primary
+            .wait_with_output()
+            .expect("daemon a idle exit");
+        assert!(out_idle.status.success());
+        assert!(out_primary.status.success());
     }
 
     #[test]

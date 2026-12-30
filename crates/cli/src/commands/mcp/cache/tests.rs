@@ -1,4 +1,4 @@
-use std::{fs, time::Duration};
+use std::{fs, path::PathBuf, time::Duration};
 
 use ctl_core::fixture::Suite;
 use indoc::indoc;
@@ -61,7 +61,7 @@ fn cache_store_warms_module_graph_handles_deletions_and_reclaims() {
     assert_eq!(after_warn.workspaces, 1);
     assert_eq!(after_warn.cached_graphs, 0);
     assert_eq!(after_warn.fragment_files, 0);
-    assert!(evicted_warn.is_empty());
+    assert_eq!(evicted_warn, Vec::<PathBuf>::new());
 
     let (after_crit, evicted_crit) =
         store.reclaim(PressureAction::Critical, Duration::from_secs(60));
@@ -99,14 +99,114 @@ fn mcp_config_from_plan_decodes_partial_overrides_and_clamps_zeros() {
     assert_eq!(parsed.max_watched_paths, 128);
     assert!(!parsed.reclaim_on_pressure);
 
-    // Keep the tool mask when another field is bad.
+    // Keep valid fields when another field fails to deserialize, and fail
+    // closed when tool_mask itself is malformed.
     plan.overrides.insert(
         "mcp".to_owned(),
         json!({
             "tool_mask": "-*,kiban_map",
-            "default_page_tokens": -1
+            "default_page_tokens": -1,
+            "daemon_idle_timeout_secs": 0,
+            "reclaim_on_pressure": false
         }),
     );
     let preserved = McpConfig::from_plan(&plan);
     assert_eq!(preserved.tool_mask, "-*,kiban_map");
+    assert_eq!(preserved.daemon_idle_timeout_secs, 0);
+    assert!(!preserved.reclaim_on_pressure);
+    assert_eq!(
+        preserved.default_page_tokens,
+        McpConfig::default().default_page_tokens
+    );
+
+    plan.overrides.insert(
+        "mcp".to_owned(),
+        json!({
+            "tool_mask": 42,
+            "daemon_idle_timeout_secs": 15
+        }),
+    );
+    let fail_closed = McpConfig::from_plan(&plan);
+    assert_eq!(fail_closed.tool_mask, "-*");
+    assert_eq!(fail_closed.daemon_idle_timeout_secs, 15);
+}
+
+#[test]
+fn cache_reclaim_keeps_held_snapshot_and_clears_fragments_without_full_clone() {
+    let suite = Suite::new("mcp-cache-shared-arc");
+    let repo = suite.scenario("repo");
+    let _ = repo.file("src/lib.rs", "pub fn alpha() -> i32 { 1 }\n");
+
+    let store = WorkspaceCacheStore::default();
+    let (held_snapshot, _) = store.refresh_workspace(repo.path()).expect("refresh");
+    assert_eq!(held_snapshot.corpus.fragments.len(), 1);
+
+    let (stats, _) = store.reclaim(PressureAction::Warn, Duration::from_secs(60));
+    assert_eq!(stats.fragment_files, 0);
+    assert_eq!(held_snapshot.corpus.fragments.len(), 1);
+}
+
+#[cfg(all(unix, feature = "mcp-daemon"))]
+#[test]
+fn watch_dirs_include_src_build_reset_coverage_on_growth_and_flag_truncation() {
+    use kiban_engine::ignore_eval::discover_watch_dirs;
+
+    use super::{ConfigChange, WatchCoverage, WatchTargets, WatchTracking};
+
+    let suite = Suite::new("mcp-watch-dirs");
+    let repo = suite.scenario("repo");
+    let _ = repo.file("src/lib.rs", "pub fn root() -> i32 { 1 }\n");
+    let _ = repo.file("src/build/helper.rs", "pub fn helper() -> i32 { 2 }\n");
+
+    let full_scan =
+        discover_watch_dirs(repo.path(), &[], &Plan::default().ignore, 64).expect("full scan");
+    assert!(!full_scan.truncated);
+    let rel_dirs: Vec<String> = full_scan
+        .dirs
+        .iter()
+        .filter_map(|p| p.strip_prefix(repo.path()).ok())
+        .map(|p| p.display().to_string())
+        .collect();
+    assert_eq!(rel_dirs, vec!["", "src", "src/build"]);
+
+    let capped_scan =
+        discover_watch_dirs(repo.path(), &[], &Plan::default().ignore, 2).expect("capped scan");
+    assert!(capped_scan.truncated);
+
+    let store = WorkspaceCacheStore::default();
+    store.set_watch_tracking(WatchTracking::Enabled);
+    let (_, canonical) = store.refresh_workspace(repo.path()).expect("initial");
+    store.set_watch_coverage(&canonical, WatchCoverage::Complete);
+    assert!(!store.needs_watch_registration(&canonical));
+
+    let _ = repo.file("src/new_dir/mod.rs", "pub fn added() -> i32 { 3 }\n");
+    store.mark_dirty(&canonical, ConfigChange::CodeOnly);
+    let _ = store.refresh_workspace(repo.path()).expect("after add");
+    assert!(
+        store.needs_watch_registration(&canonical),
+        "growing watch dirs/files must reset Complete coverage to Unwatched"
+    );
+    let WatchTargets::Paths(targets) = store
+        .collect_watch_targets(&canonical)
+        .expect("watch targets")
+    else {
+        panic!("expected non-truncated watch targets");
+    };
+    let rel_targets: Vec<String> = targets
+        .iter()
+        .filter_map(|p| p.strip_prefix(&canonical).ok())
+        .map(|p| p.display().to_string())
+        .collect();
+    assert_eq!(
+        rel_targets,
+        vec![
+            "",
+            "src",
+            "src/build",
+            "src/build/helper.rs",
+            "src/lib.rs",
+            "src/new_dir",
+            "src/new_dir/mod.rs",
+        ]
+    );
 }

@@ -16,7 +16,7 @@ use kiban_core::daemon_os::{
 };
 
 use crate::commands::mcp::{
-    cache::{ConfigChange, PressureAction, WatchCoverage, WorkspaceCacheStore},
+    cache::{ConfigChange, PressureAction, WatchCoverage, WatchTargets, WorkspaceCacheStore},
     callers::DriftCallSiteCache,
 };
 
@@ -33,7 +33,10 @@ pub(super) enum PressureReclaim {
 
 #[derive(Debug)]
 enum WatchCommand {
-    SyncWorkspace { root: PathBuf, paths: Vec<PathBuf> },
+    SyncWorkspace {
+        root: PathBuf,
+        targets: WatchTargets,
+    },
     UnwatchRoots(Vec<PathBuf>),
     Stop,
 }
@@ -89,11 +92,11 @@ impl WorkspaceWatcher {
         })
     }
 
-    pub(in crate::commands::mcp) fn sync_workspace(&self, root: PathBuf, paths: Vec<PathBuf>) {
+    pub(in crate::commands::mcp) fn sync_workspace(&self, root: PathBuf, targets: WatchTargets) {
         enqueue_command(
             &self.commands,
             &self.wake_write,
-            WatchCommand::SyncWorkspace { root, paths },
+            WatchCommand::SyncWorkspace { root, targets },
         );
     }
 
@@ -227,8 +230,8 @@ impl WatcherLoop {
         for cmd in pending {
             match cmd {
                 WatchCommand::Stop => return true,
-                WatchCommand::SyncWorkspace { root, paths } => {
-                    self.replace_workspace_watches(poller, &root, &paths);
+                WatchCommand::SyncWorkspace { root, targets } => {
+                    self.replace_workspace_watches(poller, &root, &targets);
                 }
                 WatchCommand::UnwatchRoots(roots) => {
                     for root in roots {
@@ -242,14 +245,26 @@ impl WatcherLoop {
         false
     }
 
-    fn replace_workspace_watches(&mut self, poller: &mut Poller, root: &Path, paths: &[PathBuf]) {
+    fn replace_workspace_watches(
+        &mut self,
+        poller: &mut Poller,
+        root: &Path,
+        targets: &WatchTargets,
+    ) {
         self.clear_workspace_watches(poller, root);
         let remaining_budget = self.max_watched_paths.saturating_sub(self.by_token.len());
-        if self.max_watched_paths == 0 || paths.len() > remaining_budget {
+        let Some(paths) = (match targets {
+            WatchTargets::Paths(paths)
+                if self.max_watched_paths > 0 && paths.len() <= remaining_budget =>
+            {
+                Some(paths.as_slice())
+            }
+            WatchTargets::Paths(_) | WatchTargets::Truncated => None,
+        }) else {
             self.cache
                 .set_watch_coverage(root, WatchCoverage::Overflowed);
             return;
-        }
+        };
 
         let opts = WatchOptions::default().with_debounce(Duration::from_millis(WATCH_DEBOUNCE_MS));
         let mut tokens = Vec::with_capacity(paths.len());

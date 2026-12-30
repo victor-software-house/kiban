@@ -1,16 +1,12 @@
 //! Incremental file sync for cached MCP workspaces.
 
-use std::{
-    collections::{BTreeSet, VecDeque},
-    fs,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::UNIX_EPOCH,
-};
+use std::{collections::BTreeSet, fs, path::Path, sync::Arc, time::UNIX_EPOCH};
 
 use anyhow::Result;
 use blake3::Hasher;
 use kiban_core::plan::Plan;
+#[cfg(all(unix, feature = "mcp-daemon"))]
+use kiban_engine::ignore_eval::discover_watch_dirs;
 use kiban_engine::{
     duplicates::DuplicateRunner,
     files::{DiscoveredFile, FileScope},
@@ -24,7 +20,9 @@ use kiban_syntax::{
     lang::Language,
 };
 
-use super::{DiskFileMeta, FileStamp, WarmWorkspace};
+#[cfg(all(unix, feature = "mcp-daemon"))]
+use super::WatchCoverage;
+use super::{DiskFileMeta, FileStamp, WarmWorkspace, WatchTracking};
 
 struct SyncTools<'a> {
     plan: &'a Plan,
@@ -50,12 +48,11 @@ pub(super) fn sync_warm_workspace(
     repo_root: &Path,
     plan: &Plan,
     ws: &mut WarmWorkspace,
+    tracking: WatchTracking,
 ) -> Result<usize> {
     let config_hash = fragment_config_hash(plan);
     if ws.fragment_config_hash != Some(config_hash) {
-        if !ws.corpus.fragments.is_empty() {
-            Arc::make_mut(&mut ws.corpus).fragments.clear();
-        }
+        ws.clear_fragments();
         ws.fragment_config_hash = Some(config_hash);
     }
 
@@ -65,6 +62,11 @@ pub(super) fn sync_warm_workspace(
         &plan.ignore,
         &FileScope::All,
     )?;
+    #[cfg(all(unix, feature = "mcp-daemon"))]
+    let stamps_before: BTreeSet<String> = match tracking {
+        WatchTracking::Enabled => ws.stamps.keys().cloned().collect(),
+        WatchTracking::Disabled => BTreeSet::new(),
+    };
     let mut tools = SyncTools {
         plan,
         gen_cfg: GeneratedFilterConfig::default(),
@@ -75,11 +77,16 @@ pub(super) fn sync_warm_workspace(
     let mut seen = BTreeSet::new();
     let mut refreshed = 0usize;
 
-    for file in discovered {
-        refreshed += sync_one_file(&file, &mut tools, ws, &mut seen);
+    for file in &discovered {
+        refreshed += sync_one_file(file, &mut tools, ws, &mut seen);
     }
 
-    ws.watched_dirs = collect_watched_dirs(repo_root);
+    #[cfg(all(unix, feature = "mcp-daemon"))]
+    if tracking == WatchTracking::Enabled {
+        refresh_watch_dirs(repo_root, plan, &discovered, &stamps_before, &seen, ws)?;
+    }
+    #[cfg(not(all(unix, feature = "mcp-daemon")))]
+    let _ = tracking;
     ws.stamps.retain(|path, _| seen.contains(path));
 
     let stale: Vec<String> = ws
@@ -110,38 +117,56 @@ pub(super) fn sync_warm_workspace(
     Ok(refreshed)
 }
 
+#[cfg(all(unix, feature = "mcp-daemon"))]
 const MAX_WATCHED_DIRS: usize = 2_048;
 
-fn collect_watched_dirs(repo_root: &Path) -> BTreeSet<PathBuf> {
-    let mut dirs = BTreeSet::new();
-    let mut queue = VecDeque::new();
-    queue.push_back(repo_root.to_path_buf());
-    while let Some(dir) = queue.pop_front() {
-        if dirs.len() >= MAX_WATCHED_DIRS || !dirs.insert(dir.clone()) {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if !kind.is_dir() {
-                continue;
+#[cfg(all(unix, feature = "mcp-daemon"))]
+fn refresh_watch_dirs(
+    repo_root: &Path,
+    plan: &Plan,
+    discovered: &[DiscoveredFile],
+    stamps_before: &BTreeSet<String>,
+    seen: &BTreeSet<String>,
+    ws: &mut WarmWorkspace,
+) -> Result<()> {
+    let mut scan = discover_watch_dirs(
+        repo_root,
+        &plan.repo.generated,
+        &plan.ignore,
+        MAX_WATCHED_DIRS,
+    )?;
+    for file in discovered {
+        let mut cursor = file.path.parent();
+        while let Some(parent) = cursor {
+            if !parent.starts_with(repo_root) {
+                break;
             }
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            if matches!(
-                name_str.as_ref(),
-                ".git" | "target" | "node_modules" | ".direnv" | "dist" | "build"
-            ) {
-                continue;
+            if !scan.dirs.contains(parent) {
+                if scan.dirs.len() >= MAX_WATCHED_DIRS {
+                    scan.truncated = true;
+                    break;
+                }
+                scan.dirs.insert(parent.to_path_buf());
             }
-            queue.push_back(entry.path());
+            if parent == repo_root {
+                break;
+            }
+            cursor = parent.parent();
         }
     }
-    dirs
+
+    let was_truncated = ws.watch_dirs_truncated;
+    ws.watch_dirs_truncated = scan.truncated;
+    if scan.truncated {
+        ws.watch_coverage = WatchCoverage::Overflowed;
+    } else if (ws.watch_coverage == WatchCoverage::Complete
+        && (scan.dirs != ws.watched_dirs || seen.iter().any(|path| !stamps_before.contains(path))))
+        || was_truncated
+    {
+        ws.watch_coverage = WatchCoverage::Unwatched;
+    }
+    ws.watched_dirs = scan.dirs;
+    Ok(())
 }
 
 fn fragment_config_hash(plan: &Plan) -> [u8; 32] {

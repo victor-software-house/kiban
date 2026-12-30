@@ -1,6 +1,11 @@
 //! File discovery with [`IgnoreStack`] look-ahead pruning and audits.
 
-use std::{fs, path::Path, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use ignore::WalkBuilder;
 use kiban_core::{diagnostic::Diagnostic, error::KibanError, plan::IgnoreConfig};
@@ -105,6 +110,74 @@ pub fn discover_and_filter_with_suppressions(
         diagnostics,
         suppression_sites,
     })
+}
+
+/// Result of scanning watchable directories in a repository.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct WatchDirScan {
+    /// Directories to watch for new files or subdirectories.
+    pub dirs: BTreeSet<PathBuf>,
+    /// `true` when `max_dirs` was reached or a directory could not be read,
+    /// meaning watch coverage is incomplete.
+    pub truncated: bool,
+}
+
+/// Discovers watchable directories using the same ignore rules as
+/// [`discover_and_filter_files`], bounded by `max_dirs`.
+///
+/// # Errors
+///
+/// Fails with [`KibanError`] on invalid ignore or generated globs.
+pub fn discover_watch_dirs(
+    repo_root: &Path,
+    generated_globs: &[String],
+    config: &IgnoreConfig,
+    max_dirs: usize,
+) -> Result<WatchDirScan, KibanError> {
+    let mut stack = IgnoreStack::new(config.clone(), generated_globs)?;
+    let is_git = repo_root.join(".git").exists();
+    if !is_git {
+        stack.discover_nested_files(repo_root)?;
+    }
+    let shared_stack = Arc::new(stack);
+    let root_buf = repo_root.to_path_buf();
+    let filter_stack = Arc::clone(&shared_stack);
+    let walker = WalkBuilder::new(repo_root)
+        .hidden(false)
+        .git_ignore(true)
+        .git_exclude(is_git)
+        .git_global(is_git)
+        .filter_entry(move |entry| {
+            let name = entry.file_name().to_str();
+            let skipped = name == Some(".git")
+                || (!is_git && matches!(name, Some(".pm" | "target" | "node_modules")));
+            entry.depth() == 0
+                || (entry.file_type().is_some_and(|ft| ft.is_dir())
+                    && !skipped
+                    && entry.path().strip_prefix(&root_buf).is_ok_and(|rel| {
+                        let rel_str = rel.to_string_lossy().replace('\\', "/");
+                        !filter_stack.is_dir_prunable(&rel_str)
+                    }))
+        })
+        .build();
+
+    let mut dirs = BTreeSet::new();
+    let mut truncated = false;
+    for entry_res in walker {
+        let Ok(entry) = entry_res else {
+            truncated = true;
+            continue;
+        };
+        if !entry.file_type().is_some_and(|ft| ft.is_dir()) {
+            continue;
+        }
+        if dirs.len() >= max_dirs {
+            truncated = true;
+            break;
+        }
+        dirs.insert(entry.into_path());
+    }
+    Ok(WatchDirScan { dirs, truncated })
 }
 
 fn walk_non_git_with_lookahead(repo_root: &Path, stack: &Arc<IgnoreStack>) -> Vec<DiscoveredFile> {

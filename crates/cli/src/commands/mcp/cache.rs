@@ -7,10 +7,8 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(unix, feature = "mcp-daemon"))]
-use std::fs;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError, TryLockError,
@@ -18,6 +16,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
+#[cfg(all(unix, feature = "mcp-daemon"))]
+use std::{collections::BTreeSet, fs};
 
 use anyhow::Result;
 use kiban_arch::{ModuleGraph, StubEdgeCache};
@@ -54,6 +54,20 @@ pub(super) enum WatchCoverage {
 pub(super) enum ConfigChange {
     CodeOnly,
     ConfigOrGit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WatchTracking {
+    Disabled,
+    #[cfg(all(unix, feature = "mcp-daemon"))]
+    Enabled,
+}
+
+#[cfg(all(unix, feature = "mcp-daemon"))]
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::commands::mcp) enum WatchTargets {
+    Paths(Vec<PathBuf>),
+    Truncated,
 }
 
 /// Cache trim level on OS memory pressure.
@@ -110,7 +124,10 @@ pub(super) struct WarmWorkspace {
     pub(super) corpus: Arc<IndexedCorpus>,
     pub(super) fragment_config_hash: Option<[u8; 32]>,
     pub(super) stamps: BTreeMap<String, FileStamp>,
+    #[cfg(all(unix, feature = "mcp-daemon"))]
     pub(super) watched_dirs: BTreeSet<PathBuf>,
+    #[cfg(all(unix, feature = "mcp-daemon"))]
+    pub(super) watch_dirs_truncated: bool,
     pub(super) edge_cache: StubEdgeCache,
     pub(super) graph: Option<Arc<ModuleGraph>>,
     pub(super) graph_stale: bool,
@@ -129,7 +146,10 @@ impl WarmWorkspace {
             corpus: Arc::new(IndexedCorpus::default()),
             fragment_config_hash: None,
             stamps: BTreeMap::new(),
+            #[cfg(all(unix, feature = "mcp-daemon"))]
             watched_dirs: BTreeSet::new(),
+            #[cfg(all(unix, feature = "mcp-daemon"))]
+            watch_dirs_truncated: false,
             edge_cache: StubEdgeCache::default(),
             graph: None,
             graph_stale: true,
@@ -138,6 +158,18 @@ impl WarmWorkspace {
             #[cfg(all(unix, feature = "mcp-daemon"))]
             watch_coverage: WatchCoverage::Unwatched,
             last_accessed: Instant::now(),
+        }
+    }
+
+    pub(super) fn clear_fragments(&mut self) {
+        if let Some(corpus) = Arc::get_mut(&mut self.corpus) {
+            corpus.fragments.clear();
+        } else if !self.corpus.fragments.is_empty() {
+            let index = self.corpus.index.clone();
+            self.corpus = Arc::new(IndexedCorpus {
+                index,
+                fragments: BTreeMap::new(),
+            });
         }
     }
 
@@ -229,9 +261,30 @@ const fn is_clean_watched(_ws: &WarmWorkspace, _slot: &WorkspaceSlot, _current_g
 #[derive(Debug, Default)]
 pub(super) struct WorkspaceCacheStore {
     workspaces: Mutex<BTreeMap<PathBuf, Arc<WorkspaceSlot>>>,
+    #[cfg(all(unix, feature = "mcp-daemon"))]
+    watch_enabled: AtomicBool,
+}
+
+#[cfg(all(unix, feature = "mcp-daemon"))]
+fn watch_tracking_for(store: &WorkspaceCacheStore) -> WatchTracking {
+    if store.watch_enabled.load(Ordering::Acquire) {
+        WatchTracking::Enabled
+    } else {
+        WatchTracking::Disabled
+    }
+}
+
+#[cfg(not(all(unix, feature = "mcp-daemon")))]
+const fn watch_tracking_for(_store: &WorkspaceCacheStore) -> WatchTracking {
+    WatchTracking::Disabled
 }
 
 impl WorkspaceCacheStore {
+    #[cfg(all(unix, feature = "mcp-daemon"))]
+    pub(super) fn set_watch_tracking(&self, tracking: WatchTracking) {
+        self.watch_enabled
+            .store(tracking == WatchTracking::Enabled, Ordering::Release);
+    }
     fn get_or_insert_slot(&self, canonical: &Path) -> Arc<WorkspaceSlot> {
         let mut guard = self
             .workspaces
@@ -292,7 +345,8 @@ impl WorkspaceCacheStore {
         } else {
             ws.plan.clone().unwrap_or_default()
         };
-        let refreshed_files = match sync_warm_workspace(&canonical, &plan, &mut ws) {
+        let tracking = watch_tracking_for(self);
+        let refreshed_files = match sync_warm_workspace(&canonical, &plan, &mut ws, tracking) {
             Ok(count) => count,
             Err(err) => {
                 slot.config_dirty.store(true, Ordering::Release);
@@ -334,6 +388,7 @@ impl WorkspaceCacheStore {
                 let graph = Arc::new(ModuleGraph::build(&canonical, &entries, &mut ws.edge_cache));
                 ws.graph = Some(Arc::clone(&graph));
                 ws.graph_stale = false;
+                drop(ws);
                 return graph;
             }
         }
@@ -343,17 +398,20 @@ impl WorkspaceCacheStore {
     }
 
     #[cfg(all(unix, feature = "mcp-daemon"))]
-    pub(super) fn collect_watch_targets(&self, canonical_root: &Path) -> Option<Vec<PathBuf>> {
+    pub(super) fn collect_watch_targets(&self, canonical_root: &Path) -> Option<WatchTargets> {
         let slot = self.get_slot(canonical_root)?;
         let ws = slot.state.lock().unwrap_or_else(PoisonError::into_inner);
-        Some(ws.watch_targets(canonical_root))
+        if ws.watch_dirs_truncated {
+            return Some(WatchTargets::Truncated);
+        }
+        Some(WatchTargets::Paths(ws.watch_targets(canonical_root)))
     }
 
     #[cfg(all(unix, feature = "mcp-daemon"))]
     pub(super) fn needs_watch_registration(&self, canonical_root: &Path) -> bool {
         self.get_slot(canonical_root).is_some_and(|slot| {
             let ws = slot.state.lock().unwrap_or_else(PoisonError::into_inner);
-            ws.watch_coverage == WatchCoverage::Unwatched
+            ws.watch_coverage == WatchCoverage::Unwatched || ws.watch_dirs_truncated
         })
     }
 
@@ -419,7 +477,7 @@ impl WorkspaceCacheStore {
             ws.graph = None;
             ws.graph_stale = true;
             ws.fragment_config_hash = None;
-            Arc::make_mut(&mut ws.corpus).fragments.clear();
+            ws.clear_fragments();
             ws.edge_cache = StubEdgeCache::default();
             drop(ws);
             let _ = slot.dirty_gen.fetch_add(1, Ordering::AcqRel);

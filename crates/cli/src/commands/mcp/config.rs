@@ -3,6 +3,7 @@
 use bok::Defaults;
 use kiban_core::plan::Plan;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// Configurable settings for `kiban mcp` (`configure "mcp" { ... }`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Defaults)]
@@ -31,14 +32,8 @@ impl McpConfig {
             return Self::default();
         };
         let defaults = Self::default();
-        let mut cfg: Self = serde_json::from_value(val.clone()).unwrap_or_else(|_| {
-            let mut fallback = defaults.clone();
-            // Keep a valid tool_mask; fail closed to deny-all if malformed.
-            if let Some(mask) = val.get("tool_mask") {
-                fallback.tool_mask = mask.as_str().unwrap_or("-*").to_owned();
-            }
-            fallback
-        });
+        let mut cfg = serde_json::from_value::<Self>(val.clone())
+            .unwrap_or_else(|_| Self::from_partial_object(val, &defaults));
         if cfg.default_page_tokens == 0 {
             cfg.default_page_tokens = defaults.default_page_tokens;
         }
@@ -46,6 +41,24 @@ impl McpConfig {
             cfg.max_search_results = defaults.max_search_results;
         }
         cfg
+    }
+
+    fn from_partial_object(val: &Value, defaults: &Self) -> Self {
+        let Some(entries) = val.as_object() else {
+            return defaults.clone();
+        };
+        let mut valid = Map::with_capacity(entries.len());
+        for (key, value) in entries {
+            let mut probe = Map::with_capacity(1);
+            probe.insert(key.clone(), value.clone());
+            if serde_json::from_value::<Self>(Value::Object(probe)).is_ok() {
+                valid.insert(key.clone(), value.clone());
+            } else if key == "tool_mask" {
+                // Fail closed to deny-all when tool_mask itself is malformed.
+                valid.insert(key.clone(), Value::String("-*".to_owned()));
+            }
+        }
+        serde_json::from_value::<Self>(Value::Object(valid)).unwrap_or_else(|_| defaults.clone())
     }
 }
 

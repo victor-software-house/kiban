@@ -18,9 +18,12 @@ use std::{
     io::{self, Error as IoError},
     mem::DropGuard,
     os::unix::net::{UnixListener, UnixStream},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+    },
     thread::{self, Builder as ThreadBuilder},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[cfg(unix)]
@@ -56,13 +59,60 @@ use self::{
 use super::SymbolicMcpServer;
 
 #[cfg(unix)]
+struct IdleActivity {
+    origin: Instant,
+    in_flight: AtomicUsize,
+    last_activity_ms: AtomicU64,
+}
+
+#[cfg(unix)]
+impl IdleActivity {
+    fn new() -> Self {
+        Self {
+            origin: Instant::now(),
+            in_flight: AtomicUsize::new(0),
+            last_activity_ms: AtomicU64::new(0),
+        }
+    }
+
+    fn touch(&self) {
+        let elapsed_ms = u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.last_activity_ms.store(elapsed_ms, Ordering::Release);
+    }
+
+    fn enter(&self) -> impl Drop + '_ {
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+        self.touch();
+        DropGuard::new(self, |tracker| {
+            tracker.touch();
+            tracker.in_flight.fetch_sub(1, Ordering::AcqRel);
+        })
+    }
+
+    fn next_wait(&self, idle: Duration) -> Option<Duration> {
+        match (idle.is_zero(), self.in_flight.load(Ordering::Acquire) > 0) {
+            (true, _) => None,
+            (false, true) => Some(idle),
+            (false, false) => {
+                let now_ms = u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let last_ms = self.last_activity_ms.load(Ordering::Acquire);
+                let elapsed = Duration::from_millis(now_ms.saturating_sub(last_ms));
+                Some(idle.saturating_sub(elapsed))
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
 struct DaemonMcpHandler {
     server: Arc<SymbolicMcpServer>,
+    activity: Option<Arc<IdleActivity>>,
 }
 
 #[cfg(unix)]
 impl McpHandler for DaemonMcpHandler {
     fn handle_message(&self, message: &Value, _context: &McpRequestContext) -> McpReply {
+        let _active = self.activity.as_deref().map(IdleActivity::enter);
         self.server
             .handle_message(message)
             .map_or(McpReply::Accepted, McpReply::Json)
@@ -92,7 +142,7 @@ pub fn serve_unixd(
     config: &McpServerConfig,
     shutdown: &Shutdown,
 ) -> io::Result<()> {
-    serve_unixd_shared(Arc::new(server), listener, config, shutdown)
+    serve_unixd_shared(Arc::new(server), listener, config, shutdown, None)
 }
 
 #[cfg(unix)]
@@ -101,8 +151,10 @@ fn serve_unixd_shared(
     listener: &UnixListener,
     config: &McpServerConfig,
     shutdown: &Shutdown,
+    activity: Option<Arc<IdleActivity>>,
 ) -> io::Result<()> {
-    McpUdsServer::new(DaemonMcpHandler { server }, config.clone()).serve(listener, shutdown)
+    McpUdsServer::new(DaemonMcpHandler { server, activity }, config.clone())
+        .serve(listener, shutdown)
 }
 
 /// Serves the shared MCP daemon using socket activation ([`ServeMode::Auto`])
@@ -119,27 +171,48 @@ pub fn serve_daemon(
     mode: ServeMode,
     shutdown: &Shutdown,
 ) -> Result<(), McpDaemonError> {
+    serve_daemon_with_activity(server, config, mode, shutdown, None)
+}
+
+#[cfg(unix)]
+fn serve_daemon_with_activity(
+    server: SymbolicMcpServer,
+    config: &McpDaemonConfig,
+    mode: ServeMode,
+    shutdown: &Shutdown,
+    activity: Option<Arc<IdleActivity>>,
+) -> Result<(), McpDaemonError> {
     let shared = Arc::new(server);
     let _watcher_guard = start_workspace_watcher(&shared);
 
     if mode == ServeMode::Auto
         && let Some(activated) = try_adopt_activated_socket(config)?
     {
-        return serve_unixd_shared(shared, &activated, config.server_config(), shutdown).map_err(
-            |source| McpDaemonError::Io {
-                context: "serving activated MCP socket",
-                source,
-            },
-        );
+        return serve_unixd_shared(
+            shared,
+            &activated,
+            config.server_config(),
+            shutdown,
+            activity,
+        )
+        .map_err(|source| McpDaemonError::Io {
+            context: "serving activated MCP socket",
+            source,
+        });
     }
 
     let managed = bind_managed_socket(config)?;
-    serve_unixd_shared(shared, &managed.listener, config.server_config(), shutdown).map_err(
-        |source| McpDaemonError::Io {
-            context: "serving managed MCP socket",
-            source,
-        },
+    serve_unixd_shared(
+        shared,
+        &managed.listener,
+        config.server_config(),
+        shutdown,
+        activity,
     )
+    .map_err(|source| McpDaemonError::Io {
+        context: "serving managed MCP socket",
+        source,
+    })
 }
 
 /// Runs [`serve_daemon`] until `SIGINT`, `SIGTERM`, or idle timeout.
@@ -154,6 +227,8 @@ pub fn serve_daemon_until_signal(
     mode: ServeMode,
 ) -> Result<(), McpDaemonError> {
     let shutdown = Shutdown::new();
+    let activity = Arc::new(IdleActivity::new());
+    let idle = config.server_config().limits.idle_timeout;
     let (wake_read, wake_write) = UnixStream::pair().map_err(|source| McpDaemonError::Io {
         context: "creating MCP signal wakeup pipe",
         source,
@@ -173,13 +248,20 @@ pub fn serve_daemon_until_signal(
 
     thread::scope(|scope| {
         let server_shutdown = shutdown.clone();
+        let server_activity = Arc::clone(&activity);
         let server_handle = ThreadBuilder::new()
             .name("kiban-mcp-server".to_owned())
             .spawn_scoped(scope, move || {
                 let _signal_done = DropGuard::new(server_shutdown.clone(), |flag| {
                     flag.request();
                 });
-                serve_daemon(server, config, mode, &server_shutdown)
+                serve_daemon_with_activity(
+                    server,
+                    config,
+                    mode,
+                    &server_shutdown,
+                    Some(server_activity),
+                )
             })
             .map_err(|source| McpDaemonError::Io {
                 context: "spawning MCP daemon server thread",
@@ -188,8 +270,13 @@ pub fn serve_daemon_until_signal(
 
         let mut events: Vec<Event> = Vec::with_capacity(4);
         while !shutdown.is_requested() {
+            let wait_for = activity.next_wait(idle);
+            if wait_for == Some(Duration::ZERO) {
+                shutdown.request();
+                break;
+            }
             events.clear();
-            if poller.wait(&mut events, None).is_err() {
+            if poller.wait(&mut events, wait_for).is_err() {
                 shutdown.request();
                 break;
             }
