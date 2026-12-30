@@ -1,5 +1,12 @@
 # Changelog
 
+## kiban [0.1.0-rc.13](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.12...v0.1.0-rc.13) - 2026-12-30
+
+- Drop repeated header text from the skill stub and guide ([`f404b83`](https://github.com/victor-software-house/kiban/commit/f404b8312cc219393f40e7497391e0c2f9ff16d1)).
+- Borrow static Tree-sitter node kinds on hot paths and match nested wildcard types in `bok` rules ([`c5e682e`](https://github.com/victor-software-house/kiban/commit/c5e682ec33146a81c75742bb629ebcfaf0141caf)).
+- Flag only zero-arg calls in `rust/no-imperative-text-builder` so calls like `Document::new(source, style)` pass ([`b3c9133`](https://github.com/victor-software-house/kiban/commit/b3c913338a00f2d743da608755ac0e3d11cb5b89)).
+- Package and attach the editor add-on `.vsix` through `verctl` before the release seals ([`46e68f9`](https://github.com/victor-software-house/kiban/commit/46e68f9f8772dadd8b60087f28f5c8c4fbdcba40)).
+
 ## kiban [0.1.0-rc.12](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.11...v0.1.0-rc.12) - 2026-12-30
 
 - Keep closed-file retry tracking in `kiban lsp` when files drop out and come back on disk.
