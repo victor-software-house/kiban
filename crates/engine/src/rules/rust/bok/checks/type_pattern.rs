@@ -76,8 +76,8 @@ fn top_level_delimiters(input: &str, target: u8) -> Vec<usize> {
             b']' => bracket = bracket.saturating_sub(1),
             b'{' => brace += 1,
             b'}' => brace = brace.saturating_sub(1),
-            b'<' => angle += 1,
-            b'>' if idx == 0 || bytes.get(idx - 1) != Some(&b'-') => {
+            b'<' if (bracket | brace) == 0 => angle += 1,
+            b'>' if (bracket | brace) == 0 && (idx == 0 || bytes.get(idx - 1) != Some(&b'-')) => {
                 angle = angle.saturating_sub(1);
             }
             b if b == target && (paren | bracket | brace | angle) == 0 => positions.push(idx),
@@ -114,6 +114,15 @@ fn split_top_level_semicolon(input: &str) -> Option<(&str, &str)> {
     Some((input.get(..idx)?.trim(), input.get(idx + 1..)?.trim()))
 }
 
+fn strip_keyword_prefix<'a>(input: &'a str, keyword: &str) -> Option<&'a str> {
+    input.strip_prefix(keyword).filter(|after| {
+        after
+            .as_bytes()
+            .first()
+            .is_none_or(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
+    })
+}
+
 fn split_reference_parts(ty: &str) -> Option<(Option<&str>, bool, &str)> {
     let mut rest = ty.trim().strip_prefix('&')?.trim_start();
     let lifetime = if let Some(after_tick) = rest.strip_prefix('\'') {
@@ -127,18 +136,20 @@ fn split_reference_parts(ty: &str) -> Option<(Option<&str>, bool, &str)> {
     } else {
         None
     };
-    let is_mut = if let Some(after_mut) = rest.strip_prefix("mut")
-        && after_mut
-            .as_bytes()
-            .first()
-            .is_none_or(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
-    {
+    let is_mut = if let Some(after_mut) = strip_keyword_prefix(rest, "mut") {
         rest = after_mut.trim_start();
         true
     } else {
         false
     };
     Some((lifetime, is_mut, rest.trim()))
+}
+
+fn split_pointer_parts(ty: &str) -> Option<(bool, &str)> {
+    let rest = ty.trim().strip_prefix('*')?.trim_start();
+    strip_keyword_prefix(rest, "const")
+        .map(|after| (false, after.trim()))
+        .or_else(|| strip_keyword_prefix(rest, "mut").map(|after| (true, after.trim())))
 }
 
 fn strip_option_path_prefix(raw: &str) -> &str {
@@ -157,7 +168,7 @@ fn compact_path(raw: &str) -> String {
 
 fn split_generic_head_args(ty: &str) -> Option<(&str, Vec<&str>)> {
     let trimmed = ty.trim();
-    if trimmed.starts_with(['&', '(', '[']) {
+    if trimmed.starts_with(['&', '*', '(', '[']) {
         return None;
     }
     let open = trimmed.find('<')?;
@@ -192,11 +203,22 @@ fn match_reference_pattern(pat: &str, actual: &str) -> bool {
     p_mut == a_mut && lt_ok && type_pattern_matches(p_inner, a_inner)
 }
 
+fn match_pointer_pattern(pat: &str, actual: &str) -> bool {
+    split_pointer_parts(pat)
+        .zip(split_pointer_parts(actual))
+        .is_some_and(|((p_mut, p_inner), (a_mut, a_inner))| {
+            p_mut == a_mut && type_pattern_matches(p_inner, a_inner)
+        })
+}
+
 fn match_tuple_pattern(pat: &str, actual: &str) -> bool {
     strip_delimited(pat, actual, '(', ')').is_some_and(|(p_inner, a_inner)| {
         let p_args = split_type_args(p_inner);
         let a_args = split_type_args(a_inner);
+        let single_trailing_comma_matches = p_args.len() != 1
+            || (p_inner.trim_end().ends_with(',') == a_inner.trim_end().ends_with(','));
         p_args.len() == a_args.len()
+            && single_trailing_comma_matches
             && p_args
                 .iter()
                 .zip(a_args)
@@ -211,7 +233,8 @@ fn match_bracket_pattern(pat: &str, actual: &str) -> bool {
             split_top_level_semicolon(a_inner),
         ) {
             (Some((p_elem, p_len)), Some((a_elem, a_len))) => {
-                (p_len == "_" || p_len == a_len) && type_pattern_matches(p_elem, a_elem)
+                (p_len == "_" || compact_path(p_len) == compact_path(a_len))
+                    && type_pattern_matches(p_elem, a_elem)
             }
             (None, None) => type_pattern_matches(p_inner, a_inner),
             _ => false,
@@ -237,6 +260,7 @@ pub(super) fn type_pattern_matches(pat: &str, actual: &str) -> bool {
     let actual = actual.trim();
     pat == "_"
         || match_reference_pattern(pat, actual)
+        || match_pointer_pattern(pat, actual)
         || match_tuple_pattern(pat, actual)
         || match_bracket_pattern(pat, actual)
         || match_generic_pattern(pat, actual)

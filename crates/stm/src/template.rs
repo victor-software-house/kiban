@@ -36,15 +36,15 @@ pub enum PatternNode {
     },
     /// Literal leaf token.
     Literal {
-        /// Tree-sitter node kind name.
-        node_name: &'static str,
+        /// Tree-sitter numeric ID for this node's kind.
+        kind_id: u16,
         /// Exact leaf text.
         text: String,
     },
     /// Branch node with ordered children.
     Branch {
-        /// Tree-sitter node kind name.
-        node_name: &'static str,
+        /// Tree-sitter numeric ID for this node's kind.
+        kind_id: u16,
         /// Ordered child nodes.
         children: Vec<Self>,
     },
@@ -154,14 +154,11 @@ pub fn compile_template_with_registry(
         PatternNode::SingleSlot { name: _ }
         | PatternNode::Wildcard
         | PatternNode::VariadicSlot { name: _, bounds: _ } => None,
-        PatternNode::Literal {
-            node_name: _,
-            text: _,
-        }
+        PatternNode::Literal { kind_id, text: _ }
         | PatternNode::Branch {
-            node_name: _,
+            kind_id,
             children: _,
-        } => Some(root_node.kind_id()),
+        } => Some(*kind_id),
     };
 
     Ok(CompiledTemplate {
@@ -301,12 +298,11 @@ fn build_pattern_node(
     // expr.
     parse_placeholder_slot(raw, config, variadic_overrides).unwrap_or_else(|| {
         if node.child_count() == 0 {
-            let node_name = node.kind();
-            if is_indexable_literal(node_name, raw) {
+            if is_indexable_literal(node.kind(), raw) {
                 required_literals.push(raw.to_owned());
             }
             PatternNode::Literal {
-                node_name,
+                kind_id: node.kind_id(),
                 text: raw.to_owned(),
             }
         } else {
@@ -336,7 +332,7 @@ fn build_pattern_node(
             }
 
             PatternNode::Branch {
-                node_name: node.kind(),
+                kind_id: node.kind_id(),
                 children,
             }
         }

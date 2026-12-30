@@ -2,6 +2,7 @@ use std::path::Path;
 
 use indoc::indoc;
 use rstest::rstest;
+use tree_sitter::Parser;
 
 use super::Language;
 
@@ -113,4 +114,37 @@ fn parse_str_recognizes_javascript_and_jsx_aliases(
 #[case::plain_text("hello world\n", None)]
 fn from_shebang_detects_python_and_shell(#[case] src: &str, #[case] expected: Option<Language>) {
     assert_eq!(Language::from_shebang(src.as_bytes()), expected);
+}
+
+#[rstest]
+#[case::rust(Language::Rust, "fn main() {}")]
+#[case::bash(Language::Bash, "echo ok")]
+#[case::nix(Language::Nix, "{}")]
+#[case::toml(Language::Toml, "a = 1")]
+#[case::yaml(Language::Yaml, "a: 1")]
+#[case::luau(Language::Luau, "local x = 1")]
+#[case::swift(Language::Swift, "let x = 1")]
+#[case::go(Language::Go, "package main")]
+#[case::python(Language::Python, "x = 1")]
+#[case::typescript(Language::TypeScript, "const x = 1;")]
+#[case::tsx(Language::Tsx, "const x = <div/>;")]
+fn static_grammar_node_kind_name_matches_parsed_root(#[case] lang: Language, #[case] src: &str) {
+    let Some(grammar) = lang.static_grammar() else {
+        assert!(
+            !lang.is_grammar_enabled(),
+            "enabled language {lang:?} must expose a static grammar"
+        );
+        return;
+    };
+    let mut parser = Parser::new();
+    parser
+        .set_language(grammar)
+        .expect("set static grammar on parser");
+    let tree = parser.parse(src, None).expect("parse sample snippet");
+    let root = tree.root_node();
+    assert_eq!(
+        lang.node_kind_name(root.kind_id()),
+        Some(root.kind()),
+        "static node_kind_name must match Tree-sitter node.kind() for {lang:?}"
+    );
 }

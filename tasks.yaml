@@ -23,7 +23,7 @@ archive:
       crates/duplicates/src/refactor/anti_unify/leaves.rs borrow &str instead of calling node.kind().to_owned().
     completed: 2026-12-29T23:10:42
     evidence:
-      - Switched PatternNode, TokenLeaf, and LeafToken node_name fields to &'static str with zero node.kind().to_owned() calls remaining.
+      - Switched PatternNode to numeric Tree-sitter kind_id and TokenLeaf/LeafToken to static node_kind_name lookups with zero node.kind().to_owned() calls remaining.
     disposition: completed
 horizon:
   - id: KIBAN-003

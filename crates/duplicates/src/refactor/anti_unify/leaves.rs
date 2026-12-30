@@ -29,6 +29,7 @@ fn has_template_substitution(node: Node<'_>) -> bool {
 }
 
 pub(super) fn collect_range_leaves(
+    lang: Language,
     root: Node<'_>,
     source: &[u8],
     range_start: usize,
@@ -49,7 +50,7 @@ pub(super) fn collect_range_leaves(
                 .and_then(|b| str::from_utf8(b).ok())
         {
             leaves.push(TokenLeaf {
-                node_name: node.kind(),
+                node_name: lang.node_kind_name(node.kind_id()).unwrap_or(""),
                 text: text.to_owned(),
                 byte_start: node.start_byte().saturating_sub(range_start),
                 byte_end: node.end_byte().saturating_sub(range_start),

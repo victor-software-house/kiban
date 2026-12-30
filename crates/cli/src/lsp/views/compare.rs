@@ -322,6 +322,7 @@ fn extract_site_leaves(lang: Language, source: &str, site: &ClusterSite) -> Vec<
         return Vec::new();
     };
     collect_leaves_in_range(
+        lang,
         tree.root_node(),
         source.as_bytes(),
         site.span.byte_start,
@@ -330,6 +331,7 @@ fn extract_site_leaves(lang: Language, source: &str, site: &ClusterSite) -> Vec<
 }
 
 fn collect_leaves_in_range(
+    lang: Language,
     root: Node<'_>,
     bytes: &[u8],
     range_start: usize,
@@ -356,7 +358,7 @@ fn collect_leaves_in_range(
                 .and_then(|slice| str::from_utf8(slice).ok())
         {
             out.push(LeafToken {
-                node_name: node.kind(),
+                node_name: lang.node_kind_name(node.kind_id()).unwrap_or(""),
                 text: text.to_owned(),
                 byte_start: node.start_byte(),
                 byte_end: node.end_byte(),

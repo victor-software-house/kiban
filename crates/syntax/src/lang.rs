@@ -1,10 +1,42 @@
 //! Static Tree-sitter grammars and language detection.
 
+#[cfg(any(
+    feature = "rust",
+    feature = "bash",
+    feature = "nix",
+    feature = "toml",
+    feature = "yaml",
+    feature = "luau",
+    feature = "swift",
+    feature = "go",
+    feature = "python",
+    feature = "typescript",
+))]
+use std::sync::OnceLock;
 use std::{fmt, path::Path};
 
 use bok::EnumStr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tree_sitter::Language as TsLanguage;
+
+#[cfg(any(
+    feature = "rust",
+    feature = "bash",
+    feature = "nix",
+    feature = "toml",
+    feature = "yaml",
+    feature = "luau",
+    feature = "swift",
+    feature = "go",
+    feature = "python",
+    feature = "typescript",
+))]
+macro_rules! cached_grammar {
+    ($lang_fn:expr) => {{
+        static GRAMMAR: OnceLock<TsLanguage> = OnceLock::new();
+        Some(GRAMMAR.get_or_init(|| TsLanguage::from($lang_fn)))
+    }};
+}
 
 /// Source language backed by a compiled-in Tree-sitter C grammar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, EnumStr)]
@@ -136,8 +168,9 @@ impl Language {
         }
     }
 
-    /// Returns the static Tree-sitter grammar for this language when its
-    /// Cargo feature is enabled, or `None` when omitted from a minimal build.
+    /// Returns a cached `'static` reference to the Tree-sitter grammar for this
+    /// language when its Cargo feature is enabled, or `None` when omitted from
+    /// a minimal build.
     #[cfg_attr(
         all(
             feature = "rust",
@@ -157,55 +190,67 @@ impl Language {
         )
     )]
     #[must_use]
-    pub fn try_grammar(self) -> Option<TsLanguage> {
+    pub fn static_grammar(self) -> Option<&'static TsLanguage> {
         match self {
             #[cfg(feature = "rust")]
-            Self::Rust => Some(TsLanguage::from(tree_sitter_rust::LANGUAGE)),
+            Self::Rust => cached_grammar!(tree_sitter_rust::LANGUAGE),
             #[cfg(not(feature = "rust"))]
             Self::Rust => None,
             #[cfg(feature = "bash")]
-            Self::Bash => Some(TsLanguage::from(tree_sitter_bash::LANGUAGE)),
+            Self::Bash => cached_grammar!(tree_sitter_bash::LANGUAGE),
             #[cfg(not(feature = "bash"))]
             Self::Bash => None,
             #[cfg(feature = "nix")]
-            Self::Nix => Some(TsLanguage::from(tree_sitter_nix::LANGUAGE)),
+            Self::Nix => cached_grammar!(tree_sitter_nix::LANGUAGE),
             #[cfg(not(feature = "nix"))]
             Self::Nix => None,
             #[cfg(feature = "toml")]
-            Self::Toml => Some(TsLanguage::from(tree_sitter_toml_ng::LANGUAGE)),
+            Self::Toml => cached_grammar!(tree_sitter_toml_ng::LANGUAGE),
             #[cfg(not(feature = "toml"))]
             Self::Toml => None,
             #[cfg(feature = "yaml")]
-            Self::Yaml => Some(TsLanguage::from(tree_sitter_yaml::LANGUAGE)),
+            Self::Yaml => cached_grammar!(tree_sitter_yaml::LANGUAGE),
             #[cfg(not(feature = "yaml"))]
             Self::Yaml => None,
             #[cfg(feature = "luau")]
-            Self::Luau => Some(TsLanguage::from(tree_sitter_luau::LANGUAGE)),
+            Self::Luau => cached_grammar!(tree_sitter_luau::LANGUAGE),
             #[cfg(not(feature = "luau"))]
             Self::Luau => None,
             #[cfg(feature = "swift")]
-            Self::Swift => Some(TsLanguage::from(tree_sitter_swift::LANGUAGE)),
+            Self::Swift => cached_grammar!(tree_sitter_swift::LANGUAGE),
             #[cfg(not(feature = "swift"))]
             Self::Swift => None,
             #[cfg(feature = "go")]
-            Self::Go => Some(TsLanguage::from(tree_sitter_go::LANGUAGE)),
+            Self::Go => cached_grammar!(tree_sitter_go::LANGUAGE),
             #[cfg(not(feature = "go"))]
             Self::Go => None,
             #[cfg(feature = "python")]
-            Self::Python => Some(TsLanguage::from(tree_sitter_python::LANGUAGE)),
+            Self::Python => cached_grammar!(tree_sitter_python::LANGUAGE),
             #[cfg(not(feature = "python"))]
             Self::Python => None,
             #[cfg(feature = "typescript")]
-            Self::TypeScript => Some(TsLanguage::from(
-                tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
-            )),
+            Self::TypeScript => cached_grammar!(tree_sitter_typescript::LANGUAGE_TYPESCRIPT),
             #[cfg(not(feature = "typescript"))]
             Self::TypeScript => None,
             #[cfg(feature = "typescript")]
-            Self::Tsx => Some(TsLanguage::from(tree_sitter_typescript::LANGUAGE_TSX)),
+            Self::Tsx => cached_grammar!(tree_sitter_typescript::LANGUAGE_TSX),
             #[cfg(not(feature = "typescript"))]
             Self::Tsx => None,
         }
+    }
+
+    /// Returns the static Tree-sitter grammar for this language when its
+    /// Cargo feature is enabled, or `None` when omitted from a minimal build.
+    #[must_use]
+    pub fn try_grammar(self) -> Option<TsLanguage> {
+        self.static_grammar().cloned()
+    }
+
+    /// Resolves a Tree-sitter `kind_id` to its static grammar node name
+    /// without allocating.
+    #[must_use]
+    pub fn node_kind_name(self, kind_id: u16) -> Option<&'static str> {
+        self.static_grammar()?.node_kind_for_id(kind_id)
     }
 
     /// Returns the static Tree-sitter grammar for this language when all
