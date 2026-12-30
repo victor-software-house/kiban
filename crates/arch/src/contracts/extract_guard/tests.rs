@@ -2,21 +2,22 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use indoc::indoc;
 use insta::assert_snapshot;
-use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan, Severity};
+use kiban_core::plan::{ByteEdit, EditPlan, FileEditPlan};
 
 use super::simulate_extract_boundaries;
-use crate::config::{ArchConfig, LayerSpec, RuleExamples};
+use crate::config::{ArchConfig, LayerSpec, RuleExamples, RuleMeta};
 
 fn layer_arch_config() -> ArchConfig {
     ArchConfig {
         layers: vec![LayerSpec {
-            name: "app-layers".to_owned(),
+            meta: RuleMeta::builder()
+                .name("app-layers")
+                .because("core must not depend on cli")
+                .build(),
             layers: vec!["src/cli".to_owned(), "src/core".to_owned()],
             container: None,
             ignore_imports: Vec::new(),
-            because: Some("core must not depend on cli".to_owned()),
             examples: RuleExamples::default(),
-            severity: Severity::Error,
         }],
         ..ArchConfig::default()
     }

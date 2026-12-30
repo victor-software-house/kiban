@@ -151,6 +151,16 @@ fn arch_config_parses_all_sections_and_rejects_unknown_keys() {
     );
     assert_eq!(cfg.line_anchor.severity, Severity::Warn, "anchor severity");
     assert_eq!(cfg.line_anchor.ignore, vec!["openspec/archive/**"]);
+
+    assert_eq!(cfg.layers[0].meta.name, "core-stack");
+    assert_eq!(
+        cfg.layers[0].meta.because.as_deref(),
+        Some("Core stays independent.")
+    );
+    assert_eq!(cfg.layers[0].meta.severity, Severity::Error);
+    assert_eq!(cfg.protected[0].meta.name, "auth-facade");
+    assert_eq!(cfg.protected[0].meta.severity, Severity::Warn);
+    assert_eq!(cfg.containment.rules[0].meta.name, "auth-verifier");
 }
 
 #[rstest]

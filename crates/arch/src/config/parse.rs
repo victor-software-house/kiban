@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use super::{
     CargoFeatureConfig, ContainmentRule, DiffGuardConfig, FanCapOverride, ForbiddenRule,
     IndependenceRule, LayerSpec, ObservedConfig, ProtectedRule, RequiredRule, RuleExamples,
+    RuleMeta,
 };
 
 pub(super) fn as_obj<'a>(raw: &'a Value, ctx: &str) -> Result<&'a Map<String, Value>, KibanError> {
@@ -67,14 +68,13 @@ pub(super) fn parse_str_list(raw: &Value, key: &str) -> Result<Vec<String>, Kiba
     let arr = raw
         .as_array()
         .ok_or_else(|| KibanError::invalid_option("architecture", key, "must be a string list"))?;
-    let mut out = Vec::with_capacity(arr.len());
-    for entry in arr {
-        let s = entry.as_str().ok_or_else(|| {
-            KibanError::invalid_option("architecture", key, "entries must be strings")
-        })?;
-        out.push(s.to_owned());
-    }
-    Ok(out)
+    arr.iter()
+        .map(|entry| {
+            entry.as_str().map(str::to_owned).ok_or_else(|| {
+                KibanError::invalid_option("architecture", key, "entries must be strings")
+            })
+        })
+        .collect()
 }
 
 fn parse_edge_pair(raw: &Value, key: &str) -> Result<(String, String), KibanError> {
@@ -120,6 +120,92 @@ fn parse_examples(raw: Option<&Value>) -> Result<RuleExamples, KibanError> {
     Ok(RuleExamples { allow, deny })
 }
 
+fn parse_rule_list<T>(
+    raw: &Value,
+    section: &str,
+    mut parse_entry: impl FnMut(usize, &Map<String, Value>) -> Result<T, KibanError>,
+) -> Result<Vec<T>, KibanError> {
+    let arr = raw
+        .as_array()
+        .ok_or_else(|| KibanError::invalid_option("architecture", section, "must be a list"))?;
+    let entry_ctx = format!("{section}[]");
+    arr.iter()
+        .enumerate()
+        .map(|(idx, entry)| parse_entry(idx, as_obj(entry, &entry_ctx)?))
+        .collect()
+}
+
+fn parse_rule_meta(
+    obj: &Map<String, Value>,
+    section: &str,
+    default_prefix: &str,
+    idx: usize,
+) -> Result<RuleMeta, KibanError> {
+    let name = obj
+        .get("name")
+        .and_then(Value::as_str)
+        .map_or_else(|| format!("{default_prefix}-{idx}"), str::to_owned);
+    let because = obj
+        .get("because")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let severity = obj.get("severity").map_or(Ok(Severity::Error), |v| {
+        parse_severity(v, &format!("{section}[].severity"))
+    })?;
+    Ok(RuleMeta {
+        name,
+        because,
+        severity,
+    })
+}
+
+fn required_str(
+    obj: &Map<String, Value>,
+    section: &str,
+    field: &str,
+) -> Result<String, KibanError> {
+    obj.get(field)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            KibanError::invalid_option("architecture", format!("{section}[].{field}"), "required")
+        })
+}
+
+fn required_str_list(
+    obj: &Map<String, Value>,
+    section: &str,
+    field: &str,
+) -> Result<Vec<String>, KibanError> {
+    let key = format!("{section}[].{field}");
+    obj.get(field)
+        .ok_or_else(|| KibanError::invalid_option("architecture", key.as_str(), "required"))
+        .and_then(|v| parse_str_list(v, &key))
+}
+
+fn optional_str_list(
+    obj: &Map<String, Value>,
+    section: &str,
+    field: &str,
+) -> Result<Vec<String>, KibanError> {
+    let key = format!("{section}[].{field}");
+    obj.get(field)
+        .map_or(Ok(Vec::new()), |v| parse_str_list(v, &key))
+}
+
+fn optional_ignore_imports(
+    obj: &Map<String, Value>,
+    section: &str,
+) -> Result<Vec<(String, String)>, KibanError> {
+    let key = format!("{section}[].ignore_imports");
+    obj.get("ignore_imports")
+        .map_or(Ok(Vec::new()), |v| parse_edge_pairs(v, &key))
+}
+
+fn optional_str(obj: &Map<String, Value>, field: &str) -> Option<String> {
+    obj.get(field).and_then(Value::as_str).map(str::to_owned)
+}
+
 pub(super) fn parse_layers_list(raw: &Value) -> Result<Vec<LayerSpec>, KibanError> {
     let arr = raw
         .as_array()
@@ -127,247 +213,85 @@ pub(super) fn parse_layers_list(raw: &Value) -> Result<Vec<LayerSpec>, KibanErro
     // Allow shorthand list of strings for a single anonymous layer stack.
     if arr.iter().all(Value::is_string) && !arr.is_empty() {
         return Ok(vec![LayerSpec {
-            name: "layers".to_owned(),
+            meta: RuleMeta::builder().name("layers").build(),
             layers: parse_str_list(raw, "layers")?,
             container: None,
             ignore_imports: Vec::new(),
-            because: None,
             examples: RuleExamples::default(),
-            severity: Severity::Error,
         }]);
     }
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, entry) in arr.iter().enumerate() {
-        let obj = as_obj(entry, "layers[]")?;
-        let name = obj
-            .get("name")
-            .and_then(Value::as_str)
-            .map_or_else(|| format!("layers-{idx}"), str::to_owned);
-        let layers = obj
-            .get("layers")
-            .ok_or_else(|| KibanError::Plan("layers[].layers required".to_owned()))
-            .and_then(|v| parse_str_list(v, "layers[].layers"))?;
-        let container = obj
-            .get("container")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let ignore_imports = obj.get("ignore_imports").map_or(Ok(Vec::new()), |v| {
-            parse_edge_pairs(v, "layers[].ignore_imports")
-        })?;
-        let because = obj
-            .get("because")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let examples = parse_examples(obj.get("examples"))?;
-        let severity = obj.get("severity").map_or(Ok(Severity::Error), |v| {
-            parse_severity(v, "layers[].severity")
-        })?;
-        out.push(LayerSpec {
-            name,
-            layers,
-            container,
-            ignore_imports,
-            because,
-            examples,
-            severity,
-        });
-    }
-    Ok(out)
+    parse_rule_list(raw, "layers", |idx, obj| {
+        Ok(LayerSpec {
+            meta: parse_rule_meta(obj, "layers", "layers", idx)?,
+            layers: required_str_list(obj, "layers", "layers")?,
+            container: optional_str(obj, "container"),
+            ignore_imports: optional_ignore_imports(obj, "layers")?,
+            examples: parse_examples(obj.get("examples"))?,
+        })
+    })
 }
 
 pub(super) fn parse_forbidden_list(raw: &Value) -> Result<Vec<ForbiddenRule>, KibanError> {
-    let arr = raw
-        .as_array()
-        .ok_or_else(|| KibanError::Plan("forbidden must be a list".to_owned()))?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, entry) in arr.iter().enumerate() {
-        let obj = as_obj(entry, "forbidden[]")?;
-        let name = obj
-            .get("name")
-            .and_then(Value::as_str)
-            .map_or_else(|| format!("forbidden-{idx}"), str::to_owned);
-        let from = obj
-            .get("from")
-            .ok_or_else(|| KibanError::Plan("forbidden[].from required".to_owned()))
-            .and_then(|v| parse_str_list(v, "forbidden[].from"))?;
-        let to = obj
-            .get("to")
-            .ok_or_else(|| KibanError::Plan("forbidden[].to required".to_owned()))
-            .and_then(|v| parse_str_list(v, "forbidden[].to"))?;
-        let allow_indirect_imports = obj
-            .get("allow_indirect_imports")
-            .map_or(Ok(false), |v| parse_bool(v, "allow_indirect_imports"))?;
-        let ignore_imports = obj.get("ignore_imports").map_or(Ok(Vec::new()), |v| {
-            parse_edge_pairs(v, "forbidden[].ignore_imports")
-        })?;
-        let because = obj
-            .get("because")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let examples = parse_examples(obj.get("examples"))?;
-        let severity = obj.get("severity").map_or(Ok(Severity::Error), |v| {
-            parse_severity(v, "forbidden[].severity")
-        })?;
-        out.push(ForbiddenRule {
-            name,
-            from,
-            to,
-            allow_indirect_imports,
-            ignore_imports,
-            because,
-            examples,
-            severity,
-        });
-    }
-    Ok(out)
+    parse_rule_list(raw, "forbidden", |idx, obj| {
+        Ok(ForbiddenRule {
+            meta: parse_rule_meta(obj, "forbidden", "forbidden", idx)?,
+            from: required_str_list(obj, "forbidden", "from")?,
+            to: required_str_list(obj, "forbidden", "to")?,
+            allow_indirect_imports: obj
+                .get("allow_indirect_imports")
+                .map_or(Ok(false), |v| parse_bool(v, "allow_indirect_imports"))?,
+            ignore_imports: optional_ignore_imports(obj, "forbidden")?,
+            examples: parse_examples(obj.get("examples"))?,
+        })
+    })
 }
 
 pub(super) fn parse_independence_list(raw: &Value) -> Result<Vec<IndependenceRule>, KibanError> {
-    let arr = raw
-        .as_array()
-        .ok_or_else(|| KibanError::Plan("independence must be a list".to_owned()))?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, entry) in arr.iter().enumerate() {
-        let obj = as_obj(entry, "independence[]")?;
-        let name = obj
-            .get("name")
-            .and_then(Value::as_str)
-            .map_or_else(|| format!("independence-{idx}"), str::to_owned);
-        let modules = obj.get("modules").map_or(Ok(Vec::new()), |v| {
-            parse_str_list(v, "independence[].modules")
-        })?;
-        let slice_pattern = obj
-            .get("slice_pattern")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let ignore_imports = obj.get("ignore_imports").map_or(Ok(Vec::new()), |v| {
-            parse_edge_pairs(v, "independence[].ignore_imports")
-        })?;
-        let because = obj
-            .get("because")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let examples = parse_examples(obj.get("examples"))?;
-        let severity = obj.get("severity").map_or(Ok(Severity::Error), |v| {
-            parse_severity(v, "independence[].severity")
-        })?;
-        out.push(IndependenceRule {
-            name,
-            modules,
-            slice_pattern,
-            ignore_imports,
-            because,
-            examples,
-            severity,
-        });
-    }
-    Ok(out)
+    parse_rule_list(raw, "independence", |idx, obj| {
+        Ok(IndependenceRule {
+            meta: parse_rule_meta(obj, "independence", "independence", idx)?,
+            modules: optional_str_list(obj, "independence", "modules")?,
+            slice_pattern: optional_str(obj, "slice_pattern"),
+            ignore_imports: optional_ignore_imports(obj, "independence")?,
+            examples: parse_examples(obj.get("examples"))?,
+        })
+    })
 }
 
 pub(super) fn parse_protected_list(raw: &Value) -> Result<Vec<ProtectedRule>, KibanError> {
-    let arr = raw
-        .as_array()
-        .ok_or_else(|| KibanError::Plan("protected must be a list".to_owned()))?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, entry) in arr.iter().enumerate() {
-        let obj = as_obj(entry, "protected[]")?;
-        let name = obj
-            .get("name")
-            .and_then(Value::as_str)
-            .map_or_else(|| format!("protected-{idx}"), str::to_owned);
-        let root = obj
-            .get("root")
-            .and_then(Value::as_str)
-            .ok_or_else(|| KibanError::Plan("protected[].root required".to_owned()))?
-            .to_owned();
-        let facade = obj
-            .get("facade")
-            .ok_or_else(|| KibanError::Plan("protected[].facade required".to_owned()))
-            .and_then(|v| parse_str_list(v, "protected[].facade"))?;
-        let ignore_imports = obj.get("ignore_imports").map_or(Ok(Vec::new()), |v| {
-            parse_edge_pairs(v, "protected[].ignore_imports")
-        })?;
-        let because = obj
-            .get("because")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let examples = parse_examples(obj.get("examples"))?;
-        let severity = obj.get("severity").map_or(Ok(Severity::Error), |v| {
-            parse_severity(v, "protected[].severity")
-        })?;
-        out.push(ProtectedRule {
-            name,
-            root,
-            facade,
-            ignore_imports,
-            because,
-            examples,
-            severity,
-        });
-    }
-    Ok(out)
+    parse_rule_list(raw, "protected", |idx, obj| {
+        Ok(ProtectedRule {
+            meta: parse_rule_meta(obj, "protected", "protected", idx)?,
+            root: required_str(obj, "protected", "root")?,
+            facade: required_str_list(obj, "protected", "facade")?,
+            ignore_imports: optional_ignore_imports(obj, "protected")?,
+            examples: parse_examples(obj.get("examples"))?,
+        })
+    })
 }
 
 pub(super) fn parse_required_list(raw: &Value) -> Result<Vec<RequiredRule>, KibanError> {
-    let arr = raw
-        .as_array()
-        .ok_or_else(|| KibanError::Plan("required must be a list".to_owned()))?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, entry) in arr.iter().enumerate() {
-        let obj = as_obj(entry, "required[]")?;
-        let name = obj
-            .get("name")
-            .and_then(Value::as_str)
-            .map_or_else(|| format!("required-{idx}"), str::to_owned);
-        let from = obj
-            .get("from")
-            .ok_or_else(|| KibanError::Plan("required[].from required".to_owned()))
-            .and_then(|v| parse_str_list(v, "required[].from"))?;
-        let must_import = obj
-            .get("must_import")
-            .ok_or_else(|| KibanError::Plan("required[].must_import required".to_owned()))
-            .and_then(|v| parse_str_list(v, "required[].must_import"))?;
-        let because = obj
-            .get("because")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let examples = parse_examples(obj.get("examples"))?;
-        let severity = obj.get("severity").map_or(Ok(Severity::Error), |v| {
-            parse_severity(v, "required[].severity")
-        })?;
-        out.push(RequiredRule {
-            name,
-            from,
-            must_import,
-            because,
-            examples,
-            severity,
-        });
-    }
-    Ok(out)
+    parse_rule_list(raw, "required", |idx, obj| {
+        Ok(RequiredRule {
+            meta: parse_rule_meta(obj, "required", "required", idx)?,
+            from: required_str_list(obj, "required", "from")?,
+            must_import: required_str_list(obj, "required", "must_import")?,
+            examples: parse_examples(obj.get("examples"))?,
+        })
+    })
 }
 
 pub(super) fn parse_fan_overrides(raw: &Value) -> Result<Vec<FanCapOverride>, KibanError> {
-    let arr = raw
-        .as_array()
-        .ok_or_else(|| KibanError::Plan("max_fan_out_overrides must be a list".to_owned()))?;
-    let mut out = Vec::with_capacity(arr.len());
-    for entry in arr {
-        let obj = as_obj(entry, "max_fan_out_overrides[]")?;
-        let glob = obj
-            .get("glob")
-            .and_then(Value::as_str)
-            .ok_or_else(|| KibanError::Plan("max_fan_out_overrides[].glob required".to_owned()))?
-            .to_owned();
+    parse_rule_list(raw, "max_fan_out_overrides", |_, obj| {
+        let glob = required_str(obj, "max_fan_out_overrides", "glob")?;
         let max_fan_out = obj
             .get("max_fan_out")
             .ok_or_else(|| {
                 KibanError::Plan("max_fan_out_overrides[].max_fan_out required".to_owned())
             })
             .and_then(|v| parse_usize(v, "max_fan_out"))?;
-        out.push(FanCapOverride { glob, max_fan_out });
-    }
-    Ok(out)
+        Ok(FanCapOverride { glob, max_fan_out })
+    })
 }
 
 pub(super) fn apply_cargo_features(
@@ -420,83 +344,47 @@ pub(super) fn apply_diff_guard(cfg: &mut DiffGuardConfig, raw: &Value) -> Result
     Ok(())
 }
 
-pub(super) fn parse_containment_rules(raw: &Value) -> Result<Vec<ContainmentRule>, KibanError> {
-    let arr = raw
-        .as_array()
-        .ok_or_else(|| KibanError::Plan("containment.rules must be a list".to_owned()))?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (idx, entry) in arr.iter().enumerate() {
-        let obj = as_obj(entry, "containment.rules[]")?;
-        let name = obj
-            .get("name")
-            .and_then(Value::as_str)
-            .map_or_else(|| format!("containment-{idx}"), str::to_owned);
-        let code = obj
-            .get("code")
-            .and_then(Value::as_str)
-            .ok_or_else(|| KibanError::Plan("containment.rules[].code required".to_owned()))?
-            .to_owned();
-        let not_in = obj
-            .get("not_in")
-            .ok_or_else(|| KibanError::Plan("containment.rules[].not_in required".to_owned()))
-            .and_then(|v| parse_str_list(v, "containment.rules[].not_in"))?;
-        let allow = obj.get("allow").map_or(Ok(Vec::new()), |v| {
-            parse_str_list(v, "containment.rules[].allow")
-        })?;
-        let tiers = if let Some(val) = obj.get("tiers") {
-            let list = val.as_array().ok_or_else(|| {
-                KibanError::invalid_option(
-                    "containment.rules[]",
-                    "tiers",
-                    "must be a list of 1..=3",
-                )
+fn parse_containment_tiers(raw: &Value) -> Result<Vec<u8>, KibanError> {
+    let list = raw.as_array().ok_or_else(|| {
+        KibanError::invalid_option("containment.rules[]", "tiers", "must be a list of 1..=3")
+    })?;
+    list.iter()
+        .map(|entry| {
+            let n = entry.as_u64().ok_or_else(|| {
+                KibanError::invalid_option("containment.rules[]", "tiers", "must be 1, 2, or 3")
             })?;
-            let mut parsed = Vec::with_capacity(list.len());
-            for t in list {
-                let n = t.as_u64().ok_or_else(|| {
-                    KibanError::invalid_option("containment.rules[]", "tiers", "must be 1, 2, or 3")
-                })?;
-                if !(1..=3).contains(&n) {
-                    return Err(KibanError::out_of_range(
-                        "containment.rules[].tiers",
-                        n,
-                        "must be 1, 2, or 3",
-                    ));
-                }
-                parsed.push(u8::try_from(n).unwrap_or(1));
-            }
-            parsed
-        } else {
-            vec![1, 2, 3]
-        };
+            u8::try_from(n)
+                .ok()
+                .filter(|tier| (1..=3).contains(tier))
+                .ok_or_else(|| {
+                    KibanError::out_of_range("containment.rules[].tiers", n, "must be 1, 2, or 3")
+                })
+        })
+        .collect()
+}
+
+pub(super) fn parse_containment_rules(raw: &Value) -> Result<Vec<ContainmentRule>, KibanError> {
+    parse_rule_list(raw, "containment.rules", |idx, obj| {
         let min_similarity = obj
             .get("min_similarity")
             .map_or(Ok(0.75), |v| {
                 parse_pos_f64(v, "containment.rules[]", "min_similarity")
             })?
             .clamp(0.05, 1.0);
-        let because = obj
-            .get("because")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
         let on_idle = obj
             .get("on_idle")
             .map(|v| parse_severity(v, "containment.rules[].on_idle"))
             .transpose()?;
-        let severity = obj.get("severity").map_or(Ok(Severity::Error), |v| {
-            parse_severity(v, "containment.rules[].severity")
-        })?;
-        out.push(ContainmentRule {
-            name,
-            code,
-            not_in,
-            allow,
-            tiers,
+        Ok(ContainmentRule {
+            meta: parse_rule_meta(obj, "containment.rules", "containment", idx)?,
+            code: required_str(obj, "containment.rules", "code")?,
+            not_in: required_str_list(obj, "containment.rules", "not_in")?,
+            allow: optional_str_list(obj, "containment.rules", "allow")?,
+            tiers: obj
+                .get("tiers")
+                .map_or_else(|| Ok(vec![1, 2, 3]), parse_containment_tiers)?,
             min_similarity,
-            because,
             on_idle,
-            severity,
-        });
-    }
-    Ok(out)
+        })
+    })
 }

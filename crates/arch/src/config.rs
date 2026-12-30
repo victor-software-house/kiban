@@ -4,6 +4,7 @@ mod parse;
 #[cfg(test)]
 mod tests;
 
+use bok::Builder;
 use kiban_core::{
     error::KibanError,
     plan::{HealthConfig, HistoryConfig, Plan, Severity},
@@ -28,30 +29,39 @@ pub struct RuleExamples {
     pub deny: Vec<(String, String)>,
 }
 
+/// Shared identity, rationale, and severity metadata for architecture and
+/// containment rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Builder)]
+pub struct RuleMeta {
+    /// Rule name shown in output.
+    pub name: String,
+    /// Optional rationale note.
+    pub because: Option<String>,
+    /// Diagnostic severity.
+    #[bok(builder(default = Severity::Error))]
+    pub severity: Severity,
+}
+
 /// Ordered layer stack supporting `|` siblings and `:` groups.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayerSpec {
-    /// Rule name shown in output.
-    pub name: String,
+    /// Shared rule name, rationale, and severity.
+    pub meta: RuleMeta,
     /// Ordered layers from top down to base.
     pub layers: Vec<String>,
     /// Optional prefix such as `crates`.
     pub container: Option<String>,
     /// Waived edge globs (`source -> target`).
     pub ignore_imports: Vec<(String, String)>,
-    /// Optional reason text.
-    pub because: Option<String>,
     /// Edge examples checked on load.
     pub examples: RuleExamples,
-    /// Rule severity.
-    pub severity: Severity,
 }
 
 /// Direct or indirect blocked-import rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForbiddenRule {
-    /// Rule name.
-    pub name: String,
+    /// Shared rule name, rationale, and severity.
+    pub meta: RuleMeta,
     /// Source globs.
     pub from: Vec<String>,
     /// Blocked target globs.
@@ -60,67 +70,51 @@ pub struct ForbiddenRule {
     pub allow_indirect_imports: bool,
     /// Waived edges (`source -> target`).
     pub ignore_imports: Vec<(String, String)>,
-    /// Optional reason text.
-    pub because: Option<String>,
     /// Edge examples checked on load.
     pub examples: RuleExamples,
-    /// Rule severity.
-    pub severity: Severity,
 }
 
 /// Mutual independence or `$1` slice isolation contract.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndependenceRule {
-    /// Rule name.
-    pub name: String,
+    /// Shared rule name, rationale, and severity.
+    pub meta: RuleMeta,
     /// Independent module globs (mutually forbidden).
     pub modules: Vec<String>,
     /// Optional regex with one capture group to split slices (`$1`).
     pub slice_pattern: Option<String>,
     /// Explicit import waivers (`source -> target`).
     pub ignore_imports: Vec<(String, String)>,
-    /// Optional rationale note.
-    pub because: Option<String>,
     /// Inline policy examples.
     pub examples: RuleExamples,
-    /// Diagnostic severity.
-    pub severity: Severity,
 }
 
 /// Facade encapsulation rule blocking direct imports into protected internals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProtectedRule {
-    /// Rule name.
-    pub name: String,
+    /// Shared rule name, rationale, and severity.
+    pub meta: RuleMeta,
     /// Protected module or directory prefix glob.
     pub root: String,
     /// Allowed public facade module globs.
     pub facade: Vec<String>,
     /// Explicit import waivers (`source -> target`).
     pub ignore_imports: Vec<(String, String)>,
-    /// Optional rationale note.
-    pub because: Option<String>,
     /// Inline policy examples.
     pub examples: RuleExamples,
-    /// Diagnostic severity.
-    pub severity: Severity,
 }
 
 /// Positive invariant asserting matching entry points import required targets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequiredRule {
-    /// Rule name.
-    pub name: String,
+    /// Shared rule name, rationale, and severity.
+    pub meta: RuleMeta,
     /// Matching entry-point module globs.
     pub from: Vec<String>,
     /// Target modules that every matching source must import.
     pub must_import: Vec<String>,
-    /// Optional rationale note.
-    pub because: Option<String>,
     /// Inline policy examples.
     pub examples: RuleExamples,
-    /// Diagnostic severity.
-    pub severity: Severity,
 }
 
 /// Per-glob fan-out cap override.
@@ -218,8 +212,8 @@ impl Default for DiffGuardConfig {
 /// Plane B zero-import containment rule.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ContainmentRule {
-    /// Rule name.
-    pub name: String,
+    /// Shared rule name, rationale, and severity.
+    pub meta: RuleMeta,
     /// Protected target (`path#symbol_glob` or file path).
     pub code: String,
     /// Globs where matching copies are forbidden.
@@ -230,12 +224,8 @@ pub struct ContainmentRule {
     pub tiers: Vec<u8>,
     /// Minimum similarity score for Tier 2/3 hits.
     pub min_similarity: f64,
-    /// Optional rationale note.
-    pub because: Option<String>,
     /// Per-rule idle severity override.
     pub on_idle: Option<Severity>,
-    /// Violation severity.
-    pub severity: Severity,
 }
 
 /// Plane B containment section.
