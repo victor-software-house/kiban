@@ -1,5 +1,11 @@
 # Changelog
 
+## kiban [0.1.0-rc.17](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.16...v0.1.0-rc.17) - 2026-12-30
+
+- Match whole words and skip comments and strings when scanning drift wrapper tags.
+  Count Rust `Result` tail returns and safe helpers as error checks in outlier scans.
+  Require a store handle or SQL text before tagging `insert` and `update` as table writes ([`dcdf49e`](https://github.com/victor-software-house/kiban/commit/dcdf49eb7d0340ccf202159b948b13a852dc071c)).
+
 ## kiban [0.1.0-rc.16](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.15...v0.1.0-rc.16) - 2026-12-30
 
 - Check extensionless Python scripts with `#!` shebangs even when Bash rules are off.
