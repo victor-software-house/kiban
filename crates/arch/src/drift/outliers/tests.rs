@@ -196,6 +196,11 @@ fn clustering_caps_ubiquitous_symbols_with_too_many_distinct_tag_buckets() {
     r#"fn f() { let q = '"'; mu.lock(); }"#,
     "WRAP:lock"
 )]
+#[case::swift_string_interpolation_keeps_timeout(
+    Language::Swift,
+    r#"func f() { log("waiting \(withTimeout())") }"#,
+    "WRAP:timeout"
+)]
 fn wrapper_tag_scan_detects_cross_language_guards(
     #[case] lang: Language,
     #[case] snippet: &str,
@@ -443,6 +448,11 @@ fn non_auth_names_and_helper_local_error_checks_do_not_propagate_false_guards() 
             call();
         }
     "#},
+    "WRAP:lock"
+)]
+#[case::swift_string_literal_ignored(
+    Language::Swift,
+    r#"func f() { log("waiting for lock timeout") }"#,
     "WRAP:lock"
 )]
 fn wrapper_tag_scan_avoids_substring_and_comment_false_positives(

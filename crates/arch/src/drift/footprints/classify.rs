@@ -79,17 +79,20 @@ pub(super) fn classify_builtin_resources(
     let (sql_table, sql_is_write) = extract_sql_table(call_text)
         .map_or((None, false), |(name, is_write)| (Some(name), is_write));
     let is_generic = is_generic_db_method(callee);
-    let db_receiver_ok = match receiver {
-        Some(recv) => !is_non_db_receiver(recv) && (!is_generic || is_db_receiver(recv)),
-        None => !is_generic,
-    };
+    let db_receiver_ok = receiver.map_or(!is_generic, |recv| {
+        !is_non_db_receiver(recv) && (!is_generic || is_db_receiver(recv))
+    });
     let is_db_callee = matches!(
         callee,
         "query" | "execute" | "insert" | "update" | "delete" | "save" | "upsert" | "table" | "from"
     ) || callee.contains("sql")
         || callee.contains("db_");
-    let is_db_call = is_db_callee
-        && (db_receiver_ok || (sql_table.is_some() && !receiver.is_some_and(is_non_db_receiver)));
+    let has_sql_on_db_receiver = sql_table.is_some()
+        && receiver.is_some_and(|recv| is_db_receiver(recv) && !is_non_db_receiver(recv));
+    let is_db_call = has_sql_on_db_receiver
+        || (is_db_callee
+            && (db_receiver_ok
+                || (sql_table.is_some() && receiver.is_none_or(|recv| !is_non_db_receiver(recv)))));
     if is_db_call
         && let Some(table_name) = sql_table.or_else(|| arg_lit.and_then(valid_fallback_table_name))
     {
@@ -233,34 +236,55 @@ fn split_receiver_words(ident: &str) -> Vec<String> {
 
 fn extract_sql_table(text: &str) -> Option<(String, bool)> {
     let lower = text.to_ascii_lowercase();
-    for kw in ["insert into ", "delete from "] {
-        if let Some(pos) = lower.find(kw)
-            && let Some(rest) = lower.get(pos + kw.len()..)
-            && let Some(name) = parse_sql_ident(rest)
-        {
-            return Some((name, true));
-        }
-    }
-    for (pos, _) in lower.match_indices("update ") {
-        if let Some(rest) = lower.get(pos + "update ".len()..)
-            && let Some((name, after)) = parse_sql_ident_with_rest(rest)
-            && after
+    for (first, second) in [("insert", "into"), ("delete", "from")] {
+        for after_first in keyword_positions(&lower, first) {
+            if let Some(after_second) = after_first
                 .trim_start()
-                .strip_prefix("set")
-                .is_some_and(|tail| tail.starts_with(char::is_whitespace))
+                .strip_prefix(second)
+                .filter(|tail| tail.starts_with(char::is_whitespace))
+                && let Some(name) = parse_sql_ident(after_second)
+            {
+                return Some((name, true));
+            }
+        }
+    }
+    for after_update in keyword_positions(&lower, "update") {
+        if let Some((name, after_table)) = parse_sql_ident_with_rest(after_update)
+            && has_sql_set_clause(after_table)
         {
             return Some((name, true));
         }
     }
-    if let Some(select_pos) = lower.find("select ")
-        && let Some(after_select) = lower.get(select_pos + "select ".len()..)
-        && let Some(from_pos) = after_select.find("from ")
-        && let Some(rest) = after_select.get(from_pos + "from ".len()..)
-        && let Some(name) = parse_sql_ident(rest)
-    {
-        return Some((name, false));
+    for after_select in keyword_positions(&lower, "select") {
+        for after_from in keyword_positions(after_select, "from") {
+            if let Some(name) = parse_sql_ident(after_from) {
+                return Some((name, false));
+            }
+        }
     }
     None
+}
+
+fn keyword_positions<'a>(lower: &'a str, kw: &'static str) -> impl Iterator<Item = &'a str> {
+    let bytes = lower.as_bytes();
+    lower.match_indices(kw).filter_map(move |(pos, matched)| {
+        let left_ok = pos
+            .checked_sub(1)
+            .and_then(|idx| bytes.get(idx))
+            .is_none_or(|&b| !b.is_ascii_alphanumeric() && b != b'_');
+        let tail = lower.get(pos + matched.len()..)?;
+        (left_ok && tail.starts_with(char::is_whitespace)).then_some(tail)
+    })
+}
+
+fn has_sql_set_clause(after_table: &str) -> bool {
+    let mut words = after_table.split_whitespace();
+    match words.next() {
+        Some("set") => true,
+        Some("as") => words.nth(1) == Some("set"),
+        Some(_) => words.next() == Some("set"),
+        None => false,
+    }
 }
 
 fn parse_sql_ident(rest: &str) -> Option<String> {

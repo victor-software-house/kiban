@@ -109,7 +109,10 @@ fn collect_non_trivia_code(scope: Node<'_>, bytes: &[u8]) -> String {
 
 fn is_comment_or_string_node(node: Node<'_>) -> bool {
     let kind = node.kind();
-    if matches!(kind, "string" | "template_string") {
+    if matches!(
+        kind,
+        "string" | "template_string" | "raw_string_literal" | "heredoc_body"
+    ) {
         return !has_string_interpolation(node);
     }
     matches!(
@@ -118,20 +121,31 @@ fn is_comment_or_string_node(node: Node<'_>) -> bool {
             | "line_comment"
             | "block_comment"
             | "multiline_comment"
+            | "comment_content"
             | "string_literal"
-            | "raw_string_literal"
             | "char_literal"
             | "rune_literal"
             | "interpreted_string_literal"
+            | "ansi_c_string"
             | "string_content"
             | "string_fragment"
             | "string_start"
             | "string_end"
+            | "line_str_text"
+            | "multi_line_str_text"
+            | "str_escaped_char"
+            | "raw_str_part"
+            | "raw_str_end_part"
+            | "raw_str_continuing_indicator"
             | "raw_string_literal_content"
             | "escape_sequence"
-            | "heredoc_body"
+            | "dollar_escape"
+            | "heredoc_content"
+            | "heredoc_start"
+            | "heredoc_end"
             | "raw_string"
             | "regex_pattern"
+            | "regex_literal"
     )
 }
 
@@ -142,7 +156,10 @@ fn has_string_interpolation(node: Node<'_>) -> bool {
             child.kind(),
             "template_substitution"
                 | "interpolation"
+                | "interpolated_expression"
+                | "raw_str_interpolation"
                 | "command_substitution"
+                | "arithmetic_expansion"
                 | "expansion"
                 | "simple_expansion"
         )
@@ -261,9 +278,9 @@ fn is_direct_result_return(node: Node<'_>, bytes: &[u8]) -> bool {
                 }
             }
             "match_arm" => {
-                if !parent
+                if parent
                     .child_by_field_name("value")
-                    .is_some_and(|val| val.id() == cur.id())
+                    .is_none_or(|val| val.id() != cur.id())
                 {
                     return false;
                 }

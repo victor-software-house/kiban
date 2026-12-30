@@ -280,6 +280,54 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     &["table:orders"],
     &["table:orders"]
 )]
+#[case::go_db_exec_insert_records_write(
+    Language::Go,
+    "pkg/orders.go",
+    indoc! {r#"
+        package orders
+        func createOrder(db *DB, row Row) {
+            db.Exec("INSERT INTO orders VALUES ($1)", row)
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_conn_prepare_multiline_select_records_read(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn load_order(conn: &Conn) {
+            conn.prepare("SELECT
+                id
+            FROM
+                orders");
+        }
+    "#},
+    &["table:orders"],
+    &[]
+)]
+#[case::rust_db_aliased_update_records_write(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE orders AS o SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_db_short_aliased_update_records_write(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE orders o SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
 fn db_calls_emit_table_resources_and_written_tables(
     #[case] lang: Language,
     #[case] path: &str,
