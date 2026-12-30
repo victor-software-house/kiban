@@ -102,6 +102,9 @@ pub(super) fn classify_builtin_resources(
                 | "manyornone"
                 | "any"
                 | "none"
+                | "result"
+                | "multi"
+                | "multiresult"
         );
     let has_sql_on_db_receiver = sql_table.is_some()
         && is_sql_exec_callee

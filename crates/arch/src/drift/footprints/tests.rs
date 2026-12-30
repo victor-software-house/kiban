@@ -402,6 +402,28 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     &["table:orders"],
     &["table:orders"]
 )]
+#[case::rust_db_update_only_tight_parenthesized_table(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE ONLY(orders) SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_db_update_only_spaced_parenthesized_table(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE ONLY ( orders ) SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
 #[case::ts_pg_promise_one_select(
     Language::TypeScript,
     "src/orders.ts",
@@ -430,6 +452,17 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     indoc! {"
         function markPaid(db: Db) {
           db.none('UPDATE orders SET status = $1');
+        }
+    "},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::ts_pg_promise_result_update(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function archiveOrders(db: Db) {
+          db.result('UPDATE orders SET status = $1');
         }
     "},
     &["table:orders"],
