@@ -1,5 +1,11 @@
 # Changelog
 
+## kiban [0.1.0-rc.15](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.14...v0.1.0-rc.15) - 2026-12-30
+
+- Skip ANSI escape checks in `rust/no-contains-chain-assert` and flag compound `&&` contains chains.
+  Break two module cycles in `kiban-engine` and clean up regex and test helper issues found by self-checks ([`cf25091`](https://github.com/victor-software-house/kiban/commit/cf25091dde265957fe50523467bf1fdf013730ac)).
+- Upgrade `unixd-mcp`, `unixd-os`, and `unixd-service` to `0.1.0-rc.4` and remove the local idle-timeout tracker in `kiban mcp --daemon` ([`12ad29e`](https://github.com/victor-software-house/kiban/commit/12ad29eef5c1681e95e3315071968bd80e5283d7)).
+
 ## kiban [0.1.0-rc.14](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.13...v0.1.0-rc.14) - 2026-12-30
 
 - Speed up clone hashing and Tier-3 checks with inline tables and `#[optimize(speed)]` ([`5a4105f`](https://github.com/victor-software-house/kiban/commit/5a4105f53a0729c1fbeb2c7890aada5e7acf1ba4)).
