@@ -332,7 +332,7 @@ fn enclosing_symbol_ignores_preceding_finished_declaration() {
 fn workspace_duplicates_filters_baselined_clusters_until_overgrown() {
     let suite = Suite::new("lsp-duplicates-baseline");
     let repo = suite.scenario("repo");
-    let clone_body = indoc! {r#"
+    let clone_body = indoc! {"
         pub fn compute_total(raw: &str, tax_bps: u32, discount: u32) -> u64 {
             let trimmed = raw.trim();
             let base = trimmed.parse::<u64>().unwrap_or(0);
@@ -345,7 +345,7 @@ fn workspace_duplicates_filters_baselined_clusters_until_overgrown() {
                 subtotal
             }
         }
-    "#};
+    "};
     let _ = repo.file("src/a.rs", clone_body);
     let _ = repo.file("src/b.rs", clone_body);
 
@@ -379,7 +379,7 @@ fn workspace_duplicates_filters_baselined_clusters_until_overgrown() {
 
     let _ = repo.file(
         ".kiban/baseline.toml",
-        &formatdoc! {r#"
+        formatdoc! {r#"
             [duplicates]
             "{fp}" = 2
         "#},
