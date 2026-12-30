@@ -1473,10 +1473,11 @@ checksum = "2734a9ebeb5b6c72e53d2d1ef57ad41d1a4a9940fc87439f194d6f007da1bc34"
 
 [[package]]
 name = "unixd-mcp"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71d227cacde4d5acd062d887575f23d28acce45b089e115c71eda49f1aba5ad9"
+checksum = "d53bef85d9720710c845a976b3d25bb24dd5a841dd1f6b0bc4d8f8116d85251a"
 dependencies = [
+ "bok",
  "cc",
  "document-features",
  "memchr",
@@ -1489,9 +1490,9 @@ dependencies = [
 
 [[package]]
 name = "unixd-os"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f10eb8695bc6e6ad347f14c36feeb7a6f7aae14420dc0ee7eb17bb8a7b418e4"
+checksum = "a1307163ee8f0a47ce31f646859b0379301c07de6fae72c8a6c4f13483e05d6c"
 dependencies = [
  "document-features",
  "rustix",
@@ -1500,9 +1501,9 @@ dependencies = [
 
 [[package]]
 name = "unixd-protocol"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0e986c996d6c721d926cc6bb7a787e8e471491022db5f3f3e9b9783f36adb20"
+checksum = "163cced6edfcef606936df9b3079d2ea142c9c23bb726b01cfccd6f2baef0d15"
 dependencies = [
  "document-features",
  "memchr",
@@ -1513,9 +1514,9 @@ dependencies = [
 
 [[package]]
 name = "unixd-secrets"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb31bef26e5d24df24c2b18bb0de238d687dec9952c3ced217b2ea2bf28bdd26"
+checksum = "9837f228253a2724e605f759d269f3b35ff80288a27dcc791576379066368db3"
 dependencies = [
  "document-features",
  "rustix",
@@ -1525,10 +1526,11 @@ dependencies = [
 
 [[package]]
 name = "unixd-service"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bcab779c76546571aef116e3eba085e85fe5ef5e32189e8fb153ef2202e9c10"
+checksum = "752009ef5ecc5cef33efe52d7887f703547377a684deaad8c1450cdcf4262769"
 dependencies = [
+ "bok",
  "cc",
  "document-features",
  "indoc",
