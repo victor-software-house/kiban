@@ -213,6 +213,7 @@ fn watch_dirs_include_src_build_reset_coverage_on_growth_and_flag_truncation() {
 #[cfg(all(unix, feature = "mcp-daemon"))]
 #[test]
 fn cache_fast_path_config_watch_git_ignore_and_scoped_roots() {
+    use kiban_core::error::KibanError;
     use kiban_engine::ignore_eval::discover_watch_dirs;
 
     use super::{ConfigChange, WatchCoverage, WatchTargets, WatchTracking};
@@ -264,7 +265,19 @@ fn cache_fast_path_config_watch_git_ignore_and_scoped_roots() {
 
     store.mark_dirty(&canonical, ConfigChange::ConfigOrGit);
     let _ = repo.file(".kiban/init.luau", "invalid luau syntax (((\n");
-    assert!(store.refresh_workspace(repo.path()).is_err());
+    let err = store
+        .refresh_workspace(repo.path())
+        .expect_err("invalid luau config fails refresh");
+    assert!(
+        matches!(
+            err.downcast_ref::<KibanError>(),
+            Some(KibanError::Luau {
+                path: _,
+                message: _,
+            })
+        ),
+        "expected Luau config error, got: {err:?}"
+    );
 
     let _ = repo.file(".kiban/init.luau", "use { \"@std/rust\" }\n");
     let _ = store.refresh_workspace(repo.path()).expect("recovered");
