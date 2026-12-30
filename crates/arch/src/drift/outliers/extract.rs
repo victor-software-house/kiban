@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs, mem,
+    fs,
     path::Path,
 };
 
@@ -17,8 +17,10 @@ use super::{
     tags::{call_handles_or_propagates_error, collect_wrapper_tags_from_node},
 };
 use crate::drift::{
+    call_head_name,
     config::DriftConfig,
     footprints::{CallGuardNode, propagate_guard_tags},
+    slice_text, split_ident_words,
 };
 
 /// Reads call-site context bags for every call in `entries`.
@@ -232,7 +234,7 @@ fn collect_call_bags(
             fn_index.insert(node.id(), idx);
         }
         if is_call_node(node.kind())
-            && let Some(callee) = extract_callee_name(node, bytes)
+            && let Some(callee) = call_head_name(node, bytes)
         {
             let owner_idx = enclosing_fn_id(node).and_then(|id| fn_index.get(&id).copied());
             if let Some(idx) = owner_idx
@@ -295,30 +297,6 @@ pub(super) fn is_auth_guard_callee(callee: &str) -> bool {
                 | "jwt"
         )
     })
-}
-
-pub(crate) fn split_ident_words(ident: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut cur = String::new();
-    let mut prev_lower = false;
-    for ch in ident.chars() {
-        if !ch.is_ascii_alphanumeric() {
-            if !cur.is_empty() {
-                words.push(mem::take(&mut cur));
-            }
-            prev_lower = false;
-            continue;
-        }
-        if ch.is_ascii_uppercase() && prev_lower && !cur.is_empty() {
-            words.push(mem::take(&mut cur));
-        }
-        prev_lower = ch.is_ascii_lowercase();
-        cur.push(ch.to_ascii_lowercase());
-    }
-    if !cur.is_empty() {
-        words.push(cur);
-    }
-    words
 }
 
 fn is_fn_node(kind: &str) -> bool {
@@ -415,23 +393,6 @@ fn is_call_node(kind: &str) -> bool {
     matches!(kind, "call_expression" | "function_call" | "call")
 }
 
-fn extract_callee_name(node: Node<'_>, bytes: &[u8]) -> Option<String> {
-    let target = node
-        .child_by_field_name("function")
-        .or_else(|| node.named_child(0))?;
-    let raw = slice_text(target, bytes)?.trim();
-    let tail = raw
-        .rsplit(['.', ':'])
-        .next()
-        .unwrap_or(raw)
-        .trim_end_matches('!');
-    let clean: String = tail
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-        .collect();
-    (!clean.is_empty()).then_some(clean)
-}
-
 const USAGE_PATTERNS: &[(&[&str], &str)] = &[
     (&["return"], "return"),
     (&["assign", "let"], "assign"),
@@ -464,10 +425,4 @@ fn classify_context(kind: &str) -> Option<&'static str> {
             .any(|needle| kind.contains(needle))
             .then_some(label)
     })
-}
-
-pub(super) fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
-    bytes
-        .get(node.start_byte()..node.end_byte())
-        .and_then(|s| str::from_utf8(s).ok())
 }

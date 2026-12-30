@@ -26,6 +26,7 @@ pub use self::peers::{
 use super::{
     config::DriftConfig,
     footprints::{FunctionFootprint, ResourceCluster},
+    slice_text,
 };
 
 /// Rule ID for `(k - 1) / k` axis coverage omissions.
@@ -522,10 +523,4 @@ fn collect_init_fields(struct_node: Node<'_>, bytes: &[u8]) -> Option<BTreeSet<S
         }
     }
     Some(fields)
-}
-
-fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
-    bytes
-        .get(node.start_byte()..node.end_byte())
-        .and_then(|s| str::from_utf8(s).ok())
 }

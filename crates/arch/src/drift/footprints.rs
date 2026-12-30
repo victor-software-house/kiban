@@ -27,7 +27,7 @@ use self::{
     classify::{classify_axes, classify_builtin_resources, classify_custom_resources},
     propagate::{extract_enclosing_traits, scan_error_paths},
 };
-use super::config::DriftConfig;
+use super::{call_head_name, config::DriftConfig, slice_text};
 
 /// Resource side effects and guard axes observed inside one function.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,19 +403,6 @@ fn call_receiver_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
     (!ident.is_empty()).then_some(ident)
 }
 
-pub(super) fn call_head_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
-    let target = call_node
-        .child_by_field_name("function")
-        .or_else(|| call_node.named_child(0))?;
-    let raw = slice_text(target, bytes)?.trim();
-    let tail = raw.rsplit(['.', ':']).next().unwrap_or(raw);
-    let clean: String = tail
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-        .collect();
-    (!clean.is_empty()).then_some(clean)
-}
-
 fn is_function_node(kind: &str) -> bool {
     matches!(
         kind,
@@ -474,12 +461,6 @@ fn avg_name_similarity(members: &[usize], footprints: &[FunctionFootprint]) -> f
         }
     }
     if pairs == 0 { 0.0 } else { sum / usize_to_f64(pairs) }
-}
-
-pub(super) fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
-    bytes
-        .get(node.start_byte()..node.end_byte())
-        .and_then(|s| str::from_utf8(s).ok())
 }
 
 fn usize_to_f64(n: usize) -> f64 {

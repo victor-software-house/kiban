@@ -5,10 +5,11 @@ pub mod footprints;
 pub mod outliers;
 pub mod symmetry;
 
-use std::path::Path;
+use std::{mem, path::Path};
 
 use kiban_core::diagnostic::Diagnostic;
 use kiban_index::FileIndexEntry;
+use kiban_syntax::Node;
 use serde::{Deserialize, Serialize};
 
 pub use self::{
@@ -72,4 +73,47 @@ pub fn analyze_intent_drift(
         resource_clusters,
         diagnostics,
     }
+}
+
+pub(in crate::drift) fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
+    bytes
+        .get(node.start_byte()..node.end_byte())
+        .and_then(|s| str::from_utf8(s).ok())
+}
+
+pub(in crate::drift) fn call_head_name(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
+    let target = call_node
+        .child_by_field_name("function")
+        .or_else(|| call_node.named_child(0))?;
+    let raw = slice_text(target, bytes)?.trim();
+    let tail = raw.rsplit(['.', ':']).next().unwrap_or(raw);
+    let clean: String = tail
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    (!clean.is_empty()).then_some(clean)
+}
+
+pub(in crate::drift) fn split_ident_words(ident: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut prev_lower_or_digit = false;
+    for ch in ident.chars() {
+        if !ch.is_ascii_alphanumeric() {
+            if !current.is_empty() {
+                words.push(mem::take(&mut current));
+            }
+            prev_lower_or_digit = false;
+            continue;
+        }
+        if prev_lower_or_digit && ch.is_ascii_uppercase() && !current.is_empty() {
+            words.push(mem::take(&mut current));
+        }
+        prev_lower_or_digit = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+        current.push(ch.to_ascii_lowercase());
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
 }
