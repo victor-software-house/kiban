@@ -21,8 +21,8 @@ use kiban_syntax::{
 };
 
 #[cfg(all(unix, feature = "mcp-daemon"))]
-use super::WatchCoverage;
-use super::{DiskFileMeta, FileStamp, WarmWorkspace, WatchTracking};
+use super::state::WatchCoverage;
+use super::state::{DiskFileMeta, FileStamp, WarmWorkspace, WatchTracking};
 
 struct SyncTools<'a> {
     plan: &'a Plan,
