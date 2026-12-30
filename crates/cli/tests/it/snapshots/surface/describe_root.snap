@@ -4695,10 +4695,6 @@ expression: __ctl_rendered
             "uninstall-service"
           ],
           [
-            "idle-timeout",
-            "no-daemon"
-          ],
-          [
             "install-service",
             "no-daemon"
           ],
@@ -4709,10 +4705,6 @@ expression: __ctl_rendered
           [
             "managed",
             "no-daemon"
-          ],
-          [
-            "no-daemon",
-            "socket"
           ],
           [
             "no-daemon",

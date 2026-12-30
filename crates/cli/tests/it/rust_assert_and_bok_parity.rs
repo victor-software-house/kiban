@@ -186,6 +186,26 @@ use crate::common::{Fixture, ReportExt as _};
     "rust/no-redundant-bok-default-option",
     None
 )]
+#[case::redundant_bok_default_struct_on_generic_required_clean(
+    "src/lib.rs",
+    indoc! {"
+        #[derive(bok::Builder)]
+        #[bok(on(HashMap<String, u32>, required))]
+        pub struct MapRequiredOpts {
+            #[bok(default)]
+            pub m: Option<HashMap<String, u32>>,
+        }
+
+        #[derive(bok::Builder)]
+        #[bok(on(Vec<_>, required))]
+        pub struct VecRequiredOpts {
+            #[bok(default)]
+            pub v: Option<Vec<u8>>,
+        }
+    "},
+    "rust/no-redundant-bok-default-option",
+    None
+)]
 #[case::redundant_bok_default_mismatched_struct_on_type_flagged(
     "src/lib.rs",
     indoc! {"

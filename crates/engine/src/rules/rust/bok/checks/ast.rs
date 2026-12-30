@@ -131,17 +131,13 @@ fn has_struct_bok_required_for_option(
             return false;
         };
         match head {
-            "on" => split_top_level_args(rest)
-                .split_first()
-                .is_some_and(|(&first, tail)| {
-                    !tail.is_empty() && tail.iter().copied().any(has_bok_required_arg) && {
-                        let pat: String = first.chars().filter(|ch| !ch.is_whitespace()).collect();
-                        let norm = normalize_option_type_path(&pat);
-                        matches!(norm, "_" | "Option<_>")
-                            || norm == field_ty_compact
-                            || inner_ty.is_some_and(|inner| norm == inner)
-                    }
-                }),
+            "on" => split_first_type_arg(rest).is_some_and(|(first, tail)| {
+                has_bok_required_arg(tail) && {
+                    let pat: String = first.chars().filter(|ch| !ch.is_whitespace()).collect();
+                    type_pattern_matches(&pat, field_ty_compact)
+                        || inner_ty.is_some_and(|inner| type_pattern_matches(&pat, inner))
+                }
+            }),
             scope
                 if !scope.is_empty()
                     && !scope.contains('=')
@@ -154,6 +150,82 @@ fn has_struct_bok_required_for_option(
             _ => false,
         }
     })
+}
+
+fn top_level_type_commas(input: &str) -> Vec<usize> {
+    let bytes = input.as_bytes();
+    let (mut paren, mut bracket, mut brace, mut angle) = (0usize, 0usize, 0usize, 0usize);
+    let mut commas = Vec::new();
+    for (idx, &byte) in bytes.iter().enumerate() {
+        match byte {
+            b'(' => paren += 1,
+            b')' => paren = paren.saturating_sub(1),
+            b'[' => bracket += 1,
+            b']' => bracket = bracket.saturating_sub(1),
+            b'{' => brace += 1,
+            b'}' => brace = brace.saturating_sub(1),
+            b'<' => angle += 1,
+            b'>' if idx == 0 || bytes.get(idx - 1) != Some(&b'-') => {
+                angle = angle.saturating_sub(1);
+            }
+            b',' if (paren | bracket | brace | angle) == 0 => commas.push(idx),
+            _ => {}
+        }
+    }
+    commas
+}
+
+fn split_first_type_arg(input: &str) -> Option<(&str, &str)> {
+    let idx = *top_level_type_commas(input).first()?;
+    Some((input.get(..idx)?.trim(), input.get(idx + 1..)?.trim()))
+}
+
+fn split_type_args(input: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for idx in top_level_type_commas(input) {
+        if let Some(piece) = input.get(start..idx) {
+            out.push(piece.trim());
+        }
+        start = idx + 1;
+    }
+    if let Some(tail) = input.get(start..).map(str::trim)
+        && !tail.is_empty()
+    {
+        out.push(tail);
+    }
+    out
+}
+
+fn type_pattern_matches(pat: &str, actual: &str) -> bool {
+    let norm_pat = normalize_option_type_path(pat);
+    let norm_actual = normalize_option_type_path(actual);
+    if norm_pat == "_" || norm_pat == norm_actual {
+        return true;
+    }
+    match (
+        split_generic_head_args(norm_pat),
+        split_generic_head_args(norm_actual),
+    ) {
+        (Some((pat_head, pat_args)), Some((actual_head, actual_args)))
+            if normalize_option_type_path(pat_head) == normalize_option_type_path(actual_head)
+                && pat_args.len() == actual_args.len() =>
+        {
+            pat_args
+                .iter()
+                .zip(actual_args)
+                .all(|(p, a)| type_pattern_matches(p, a))
+        }
+        _ => false,
+    }
+}
+
+fn split_generic_head_args(ty: &str) -> Option<(&str, Vec<&str>)> {
+    let open = ty.find('<')?;
+    Some((
+        ty.get(..open)?,
+        split_type_args(ty.get(open + 1..)?.strip_suffix('>')?),
+    ))
 }
 
 pub(super) fn option_field_signature(field_decl: Node<'_>, source: &[u8]) -> Option<String> {
