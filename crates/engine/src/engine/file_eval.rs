@@ -236,10 +236,39 @@ fn evaluate_parsed_file(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImportOrganizeState {
+    Inactive,
+    Active,
+}
+
+struct ShebangPeek {
+    buf: [u8; SHEBANG_PEEK_BYTES],
+    len: usize,
+}
+
+impl ShebangPeek {
+    #[cfg(test)]
+    fn from_bytes(bytes: &[u8]) -> Self {
+        let len = bytes.len().min(SHEBANG_PEEK_BYTES);
+        let mut buf = [0u8; SHEBANG_PEEK_BYTES];
+        if let Some(dst) = buf.get_mut(..len)
+            && let Some(src) = bytes.get(..len)
+        {
+            dst.copy_from_slice(src);
+        }
+        Self { buf, len }
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        self.buf.get(..self.len).unwrap_or_default()
+    }
+}
+
 fn is_builtin_language_active(
     lang: Language,
     display_path: &str,
-    organize_active: bool,
+    organize_state: ImportOrganizeState,
     ctx: &FileEvalContext<'_>,
 ) -> bool {
     let lang_id = LanguageId::Builtin(lang);
@@ -251,16 +280,16 @@ fn is_builtin_language_active(
         || ctx
             .duplicate_runner
             .is_some_and(|runner| runner.accepts(lang, display_path))
-        || (organize_active && supports_import_organization(lang))
+        || (organize_state == ImportOrganizeState::Active && supports_import_organization(lang))
 }
 
-fn read_shebang_peek(path: &Path) -> Result<Vec<u8>, KibanError> {
+fn read_shebang_peek(path: &Path) -> Result<ShebangPeek, KibanError> {
     let mut handle = File::open(path).map_err(|err| KibanError::io(path, err))?;
     let mut buf = [0u8; SHEBANG_PEEK_BYTES];
-    let n = handle
+    let len = handle
         .read(&mut buf)
         .map_err(|err| KibanError::io(path, err))?;
-    Ok(buf.get(..n).unwrap_or_default().to_vec())
+    Ok(ShebangPeek { buf, len })
 }
 
 fn detect_active_language(
@@ -278,14 +307,19 @@ fn detect_active_language_with_peek<F>(
     peek_shebang: F,
 ) -> Result<Option<LanguageId>, KibanError>
 where
-    F: FnOnce() -> Result<Vec<u8>, KibanError>,
+    F: FnOnce() -> Result<ShebangPeek, KibanError>,
 {
-    let organize_active = ctx.organize_cfg.enabled
+    let organize_state = if ctx.organize_cfg.enabled
         && (ctx.selectors.is_empty()
             || ctx
                 .selectors
                 .iter()
-                .any(|sel| sel.matches_id(ORGANIZE_IMPORTS_RULE)));
+                .any(|sel| sel.matches_id(ORGANIZE_IMPORTS_RULE)))
+    {
+        ImportOrganizeState::Active
+    } else {
+        ImportOrganizeState::Inactive
+    };
     let detected = Language::from_path(path)
         .map(LanguageId::Builtin)
         .or_else(|| {
@@ -297,7 +331,7 @@ where
     if let Some(lang_id) = detected {
         let active = match &lang_id {
             LanguageId::Builtin(lang) => {
-                is_builtin_language_active(*lang, display_path, organize_active, ctx)
+                is_builtin_language_active(*lang, display_path, organize_state, ctx)
             }
             LanguageId::Dynamic(_) => {
                 ctx.task_scan_mode == TaskScanMode::Enabled
@@ -313,13 +347,13 @@ where
     } else {
         let shebang_needed = Language::SHEBANG_LANGUAGES
             .iter()
-            .any(|lang| is_builtin_language_active(*lang, display_path, organize_active, ctx));
+            .any(|lang| is_builtin_language_active(*lang, display_path, organize_state, ctx));
         if path.extension().is_some() || !shebang_needed {
             return Ok(None);
         }
-        let bytes = peek_shebang()?;
-        Ok(Language::from_shebang(&bytes)
-            .filter(|lang| is_builtin_language_active(*lang, display_path, organize_active, ctx))
+        let peek = peek_shebang()?;
+        Ok(Language::from_shebang(peek.as_bytes())
+            .filter(|lang| is_builtin_language_active(*lang, display_path, organize_state, ctx))
             .map(LanguageId::Builtin))
     }
 }

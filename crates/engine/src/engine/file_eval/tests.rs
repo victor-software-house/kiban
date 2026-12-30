@@ -14,7 +14,7 @@ use kiban_syntax::{
 };
 use rstest::rstest;
 
-use super::{FileEvalContext, TaskScanMode, detect_active_language_with_peek};
+use super::{FileEvalContext, ShebangPeek, TaskScanMode, detect_active_language_with_peek};
 use crate::{
     engine::options::{DuplicateMode, StructureMode},
     rules::CompiledRules,
@@ -151,7 +151,7 @@ fn shebang_detection_gates_each_supported_language(
     let peeked = Cell::new(false);
     let detected = detect_active_language_with_peek(Path::new(file_name), file_name, &ctx, || {
         peeked.set(true);
-        Ok(content.as_bytes().to_vec())
+        Ok(ShebangPeek::from_bytes(content.as_bytes()))
     })
     .expect("detect active language");
 
