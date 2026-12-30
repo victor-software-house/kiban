@@ -215,7 +215,7 @@ pub(super) fn check_no_contains_chain_assert(
             continue;
         };
         let summary = analyze_assert_contains(mac, source);
-        if summary.calls >= 2 && summary.has_top_level_and {
+        if summary.and_operands_with_contains >= 2 {
             compound = CompoundAnd::Present;
         }
         count += summary.calls;
@@ -366,7 +366,7 @@ enum CommaBoundary {
 #[derive(Default, Clone, Copy)]
 struct AssertContainsSummary {
     calls: usize,
-    has_top_level_and: bool,
+    and_operands_with_contains: usize,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -420,8 +420,19 @@ fn starts_closure_params(children: &[Node<'_>], idx: usize, source: &[u8]) -> bo
         return true;
     };
     match prev.kind() {
-        "token_tree" | "integer_literal" | "float_literal" | "char_literal" | "string_literal"
-        | "raw_string_literal" => false,
+        "token_tree"
+        | "integer_literal"
+        | "float_literal"
+        | "char_literal"
+        | "byte_literal"
+        | "string_literal"
+        | "raw_string_literal"
+        | "byte_string_literal"
+        | "raw_byte_string_literal"
+        | "boolean_literal"
+        | "primitive_type"
+        | "self"
+        | "?" => false,
         "identifier" => matches!(
             prev.utf8_text(source).ok(),
             Some("move" | "async" | "static" | "return" | "in")
@@ -499,27 +510,34 @@ fn scan_contains_tokens(
     let mut cursor = tree.walk();
     let children: Vec<Node<'_>> = tree.children(&mut cursor).collect();
     let mut summary = AssertContainsSummary::default();
+    let mut current_operand_calls = 0usize;
     let mut state = TokenScanState::default();
     let mut idx = 0usize;
     while let Some(&child) = children.get(idx) {
         match classify_token_step(&children, idx, child, source, boundary, &mut state) {
             TokenStep::Stop => break,
             TokenStep::TopLevelAnd => {
-                summary.has_top_level_and = true;
+                summary.and_operands_with_contains += usize::from(current_operand_calls > 0);
+                current_operand_calls = 0;
                 idx += 1;
             }
             TokenStep::Recurse(nested) => {
-                summary.calls +=
+                let nested_calls =
                     scan_contains_tokens(nested, source, CommaBoundary::Continue).calls;
+                summary.calls += nested_calls;
+                current_operand_calls += nested_calls;
                 idx += 1;
             }
             TokenStep::ContainsArgs(args) => {
-                summary.calls += usize::from(!is_ansi_escape_args(args, source));
+                let added = usize::from(!is_ansi_escape_args(args, source));
+                summary.calls += added;
+                current_operand_calls += added;
                 idx += 2;
             }
             TokenStep::Skip => idx += 1,
         }
     }
+    summary.and_operands_with_contains += usize::from(current_operand_calls > 0);
     summary
 }
 
@@ -532,17 +550,36 @@ fn is_ansi_escape_args(args: Node<'_>, source: &[u8]) -> bool {
     else {
         return false;
     };
+    let lowered = inner.to_ascii_lowercase();
+    let literal = lowered.strip_prefix('&').unwrap_or(&lowered).trim_start();
     inner == "ESC"
-        || matches!(
-            inner.to_ascii_lowercase().as_str(),
-            r"'\x1b'"
-                | r"'\u{1b}'"
-                | r#""\x1b""#
-                | r#""\x1b[""#
-                | r#""\u{1b}""#
-                | r#"b"\x1b""#
-                | r#"b"\x1b[""#
-                | "&0x1b"
-                | "0x1b"
-        )
+        || literal == "0x1b"
+        || is_ansi_quoted_escape(literal.strip_prefix('b').unwrap_or(literal))
+}
+
+fn is_ansi_quoted_escape(literal: &str) -> bool {
+    ['\'', '"'].into_iter().any(|quote| {
+        literal
+            .strip_prefix(quote)
+            .and_then(|text| text.strip_suffix(quote))
+            .and_then(|text| {
+                text.strip_prefix(r"\x1b")
+                    .or_else(|| text.strip_prefix(r"\u{1b}"))
+            })
+            .is_some_and(|rest| rest.is_empty() || is_pure_csi_tail(rest))
+    })
+}
+
+fn is_pure_csi_tail(rest: &str) -> bool {
+    let Some(after_bracket) = rest.strip_prefix('[') else {
+        return false;
+    };
+    after_bracket.is_empty()
+        || after_bracket
+            .strip_suffix(|ch: char| ch.is_ascii_alphabetic())
+            .is_some_and(|params| {
+                params
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || matches!(byte, b';' | b'?'))
+            })
 }

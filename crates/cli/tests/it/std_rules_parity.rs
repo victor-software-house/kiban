@@ -196,7 +196,9 @@ enum ContainsOutcome {
             assert!(!out.contains('\x1b'), "plain output must omit ANSI");
             assert!(ansi.contains('\u{1B}'), "styled output must keep ANSI");
             assert!(!bytes.contains(&0x1B));
+            assert!(!bytes.contains(&b'\x1b'));
             assert!(!raw.contains("\x1b["));
+            assert!(!raw.contains("\u{1b}[31m"));
             assert!(!md.contains(ESC));
         }
     "#},
@@ -215,7 +217,19 @@ enum ContainsOutcome {
     indoc! {r#"
         #[test]
         fn or_alternative() {
-            assert!(out.contains("alpha") || out.contains("beta"));
+            assert!(ready && (out.contains("alpha") || out.contains("beta")));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::bitwise_or_after_primitive_or_self_keeps_comma_boundary(
+    indoc! {r#"
+        #[test]
+        fn bitwise_or_boundary() {
+            assert!(x as u8 | y == 1, "msg {}", a.contains("one"));
+            assert!(self | mask == 1, "msg {}", b.contains("two"));
+            assert!(out.contains("alpha"));
+            assert!(out.contains("beta"));
         }
     "#},
     ContainsOutcome::Clean
