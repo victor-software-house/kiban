@@ -3,12 +3,7 @@ use std::{fs, io, path::PathBuf, process::Output};
 use indoc::indoc;
 use serde_json::{Value, json};
 
-use crate::common::{
-    Scenario, Suite,
-    env::EnvSandbox,
-    kiban_cmd,
-    lsp::{LspTestClient, file_uri},
-};
+use crate::common::{Scenario, Suite, env::EnvSandbox, kiban_cmd, lsp::file_uri};
 
 fn run_kiban(sandbox: &EnvSandbox, args: &[&str]) -> io::Result<Output> {
     let mut cmd = kiban_cmd();

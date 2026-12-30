@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use indoc::indoc;
+use indoc::{formatdoc, indoc};
 use insta::assert_snapshot;
 use kiban::core::plan::Severity;
 use rstest::rstest;
@@ -241,6 +241,24 @@ enum ContainsOutcome {
     "#},
     ContainsOutcome::Clean
 )]
+#[case::multi_way_or_counted_as_one_assert(
+    indoc! {r#"
+        #[test]
+        fn multi_way_or() {
+            assert!(out.contains("alpha") || out.contains("beta") || out.contains("gamma"));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::negated_and_group_not_compound_bypass(
+    indoc! {r#"
+        #[test]
+        fn negated_and_group() {
+            assert!(!(out.contains("alpha") && out.contains("beta")));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
 #[case::bitwise_or_after_primitive_or_self_keeps_comma_boundary(
     indoc! {r#"
         #[test]
@@ -291,24 +309,36 @@ fn std_rust_contains_chain_handles_ansi_and_compound_asserts(
     }
 }
 
-#[test]
-fn std_rust_contains_chain_explicit_min_asserts_overrides_compound_default() {
+#[rstest]
+#[case::above_floor_stays_clean(5, ContainsOutcome::Clean)]
+#[case::at_floor_flags_compound_and(2, ContainsOutcome::Flagged)]
+fn std_rust_contains_chain_explicit_min_asserts_counts_conjunctive_operands(
+    #[case] min_asserts: usize,
+    #[case] expected: ContainsOutcome,
+) {
     let report = Fixture::with_luau(
         "contains-chain-explicit-min",
-        indoc! {r#"
-            use { "@std/rust" }
-            configure "rust/no-contains-chain-assert" { min_asserts = 5 }
+        &formatdoc! {r#"
+            use {{ "@std/rust" }}
+            configure "rust/no-contains-chain-assert" {{ min_asserts = {min_asserts} }}
         "#},
     )
     .file(
         "tests/it/spec.rs",
         indoc! {r#"
             #[test]
-            fn explicit_floor_honored() {
+            fn explicit_floor_case() {
                 assert!(out.contains("alpha") && out.contains("beta"));
             }
         "#},
     )
     .check();
-    report.assert_no_rule("rust/no-contains-chain-assert");
+    match expected {
+        ContainsOutcome::Flagged => report.assert_single_rule(
+            "rust/no-contains-chain-assert",
+            Severity::Error,
+            "2 assert!(...contains(...))",
+        ),
+        ContainsOutcome::Clean => report.assert_no_rule("rust/no-contains-chain-assert"),
+    }
 }

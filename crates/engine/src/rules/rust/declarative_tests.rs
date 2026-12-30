@@ -218,7 +218,7 @@ pub(super) fn check_no_contains_chain_assert(
         if summary.max_and_operands >= 2 {
             compound = CompoundAnd::Present;
         }
-        count += summary.calls;
+        count += usize::from(summary.calls > 0).max(summary.max_and_operands);
     }
 
     if config.threshold.is_violation(count, compound) {
@@ -471,7 +471,7 @@ fn is_grouping_parens(children: &[Node<'_>], idx: usize, child: Node<'_>, source
             .checked_sub(1)
             .and_then(|prev| children.get(prev))
             .is_none_or(|prev| {
-                !matches!(prev.kind(), "identifier" | "token_tree" | ">" | ">>")
+                !matches!(prev.kind(), "identifier" | "token_tree" | ">" | ">>" | "!")
                     || matches!(
                         prev.utf8_text(source).ok(),
                         Some("if" | "while" | "match" | "return")
