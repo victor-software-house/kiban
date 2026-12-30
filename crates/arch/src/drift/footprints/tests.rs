@@ -124,6 +124,51 @@ fn footprints_for(lang: Language, path: &str, src: &str) -> Vec<FunctionFootprin
         }
     "#}
 )]
+#[case::collection_field_insert_stays_non_db(
+    Language::Rust,
+    "src/exits.rs",
+    indoc! {r#"
+        fn record_return(scan: &mut ExitScan) {
+            scan.jumps.insert("return".to_owned());
+        }
+    "#}
+)]
+#[case::logger_info_from_phrase_emits_no_table(
+    Language::Rust,
+    "src/log.rs",
+    indoc! {r#"
+        fn boot(logger: &Logger) {
+            logger.info("loaded config from disk");
+        }
+    "#}
+)]
+#[case::logger_info_update_phrase_emits_no_table(
+    Language::Rust,
+    "src/log.rs",
+    indoc! {r#"
+        fn notify(logger: &Logger) {
+            logger.info("update available");
+        }
+    "#}
+)]
+#[case::session_state_insert_stays_non_db(
+    Language::Rust,
+    "src/session.rs",
+    indoc! {r#"
+        fn remember(session_state: &mut State, id: &str) {
+            session_state.insert("user_id", id);
+        }
+    "#}
+)]
+#[case::execute_english_from_phrase_emits_no_table(
+    Language::Rust,
+    "src/cli.rs",
+    indoc! {r#"
+        fn run(runner: &Runner) {
+            runner.execute("loaded config from disk");
+        }
+    "#}
+)]
 fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     #[case] lang: Language,
     #[case] path: &str,
@@ -221,6 +266,65 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
           stateDb.update('orders', row);
         }
     "},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_conn_insert_is_db_table_write(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn write_order(conn: &Conn, row: &Row) {
+            conn.insert("orders", row);
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::go_db_exec_insert_records_write(
+    Language::Go,
+    "pkg/orders.go",
+    indoc! {r#"
+        package orders
+        func createOrder(db *DB, row Row) {
+            db.Exec("INSERT INTO orders VALUES ($1)", row)
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_conn_prepare_multiline_select_records_read(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn load_order(conn: &Conn) {
+            conn.prepare("SELECT
+                id
+            FROM
+                orders");
+        }
+    "#},
+    &["table:orders"],
+    &[]
+)]
+#[case::rust_db_aliased_update_records_write(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE orders AS o SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_db_short_aliased_update_records_write(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE orders o SET status = ?");
+        }
+    "#},
     &["table:orders"],
     &["table:orders"]
 )]

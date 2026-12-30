@@ -6,7 +6,7 @@ use kiban_syntax::lang::Language;
 use rstest::rstest;
 
 use super::{
-    CallSiteBag, MAX_CLUSTER_BUCKETS, collect_wrapper_tags, complete_linkage_cluster,
+    CallSiteBag, MAX_CLUSTER_BUCKETS, collect_wrapper_tags_for_lang, complete_linkage_cluster,
     compute_idf_weights, detect_call_site_outliers, extract::extract_call_site_bags_from_sources,
 };
 use crate::drift::DriftConfig;
@@ -141,15 +141,74 @@ fn clustering_caps_ubiquitous_symbols_with_too_many_distinct_tag_buckets() {
 }
 
 #[rstest]
-#[case::timeout_mixed_case("with_TIMEOUT(call())", "WRAP:timeout")]
-#[case::retry_backoff("run_Backoff(call())", "WRAP:retry")]
-#[case::mutex_lock("Mutex::lock(call())", "WRAP:lock")]
-#[case::auth_check("CHECK_PERM(call())", "WRAP:auth")]
-#[case::go_err_check("if err != nil { return }", "WRAP:error_check")]
-fn wrapper_tag_scan_is_ascii_case_insensitive(#[case] snippet: &str, #[case] expected: &str) {
+#[case::timeout_mixed_case(Language::Rust, "fn f() { with_TIMEOUT(call()); }", "WRAP:timeout")]
+#[case::retry_backoff(Language::Rust, "fn f() { run_Backoff(call()); }", "WRAP:retry")]
+#[case::mutex_lock(Language::Rust, "fn f() { Mutex::lock(call()); }", "WRAP:lock")]
+#[case::auth_check(Language::Rust, "fn f() { CHECK_PERM(call()); }", "WRAP:auth")]
+#[case::go_err_check(
+    Language::Go,
+    indoc! {"
+        package p
+        func f() { if err != nil { return } }
+    "},
+    "WRAP:error_check"
+)]
+#[case::go_rlock(
+    Language::Go,
+    indoc! {"
+        package p
+        func f(mu *sync.RWMutex) { mu.RLock() }
+    "},
+    "WRAP:lock"
+)]
+#[case::ts_single_quoted_url_keeps_timeout(
+    Language::TypeScript,
+    "fetch('https://api.example.com', { timeout: 5000 })",
+    "WRAP:timeout"
+)]
+#[case::ts_template_interpolation_keeps_timeout(
+    Language::TypeScript,
+    "const s = `lock ${withTimeout(call())}`;",
+    "WRAP:timeout"
+)]
+#[case::py_floor_div_keeps_lock(
+    Language::Python,
+    indoc! {"
+        n = total // 2
+        with lock:
+            call()
+    "},
+    "WRAP:lock"
+)]
+#[case::rust_multiline_string_keeps_following_lock(
+    Language::Rust,
+    indoc! {r#"
+        fn f() {
+            let s = "hello
+        world";
+            mu.lock();
+        }
+    "#},
+    "WRAP:lock"
+)]
+#[case::rust_quote_char_keeps_following_lock(
+    Language::Rust,
+    r#"fn f() { let q = '"'; mu.lock(); }"#,
+    "WRAP:lock"
+)]
+#[case::swift_string_interpolation_keeps_timeout(
+    Language::Swift,
+    r#"func f() { log("waiting \(withTimeout())") }"#,
+    "WRAP:timeout"
+)]
+fn wrapper_tag_scan_detects_cross_language_guards(
+    #[case] lang: Language,
+    #[case] snippet: &str,
+    #[case] expected: &str,
+) {
     let mut tags = BTreeSet::new();
-    collect_wrapper_tags(snippet, &mut tags);
-    assert!(tags.contains(expected), "tags={tags:?}");
+    collect_wrapper_tags_for_lang(lang, snippet, &mut tags);
+    assert!(tags.contains(expected), "tags={tags:?} for {snippet:?}");
 }
 
 #[rstest]
@@ -337,5 +396,147 @@ fn non_auth_names_and_helper_local_error_checks_do_not_propagate_false_guards() 
         word_outliers.len(),
         1,
         "authorization/authentication guards must establish WRAP:auth consensus: {word_outliers:?}"
+    );
+}
+
+#[rstest]
+#[case::block_does_not_match_lock(Language::Rust, "fn f() { retry_block(|| run()); }", "WRAP:lock")]
+#[case::lockfile_does_not_match_lock(
+    Language::Rust,
+    "fn f() { check_lockfile(path); }",
+    "WRAP:lock"
+)]
+#[case::migration_guard_does_not_match_lock(
+    Language::Rust,
+    "fn f() { migration_guard(cfg); }",
+    "WRAP:lock"
+)]
+#[case::string_literal_ignored(
+    Language::Rust,
+    r#"fn f() { log("timeout retry lock auth"); }"#,
+    "WRAP:lock"
+)]
+#[case::line_comment_ignored(
+    Language::Rust,
+    indoc! {"
+        fn f() {
+            // acquire mutex lock with timeout
+            call();
+        }
+    "},
+    "WRAP:lock"
+)]
+#[case::python_hash_comment_ignored(
+    Language::Python,
+    indoc! {"
+        # acquire lock with timeout
+        call()
+    "},
+    "WRAP:lock"
+)]
+#[case::ts_template_fragment_ignored(
+    Language::TypeScript,
+    "const s = `lock ${withTimeout(call())}`;",
+    "WRAP:lock"
+)]
+#[case::rust_multiline_string_ignored(
+    Language::Rust,
+    indoc! {r#"
+        fn f() {
+            let s = "lock
+        mutex";
+            call();
+        }
+    "#},
+    "WRAP:lock"
+)]
+#[case::swift_string_literal_ignored(
+    Language::Swift,
+    r#"func f() { log("waiting for lock timeout") }"#,
+    "WRAP:lock"
+)]
+fn wrapper_tag_scan_avoids_substring_and_comment_false_positives(
+    #[case] lang: Language,
+    #[case] snippet: &str,
+    #[case] forbidden: &str,
+) {
+    let mut tags = BTreeSet::new();
+    collect_wrapper_tags_for_lang(lang, snippet, &mut tags);
+    assert!(
+        !tags.contains(forbidden),
+        "unexpected {forbidden} in tags={tags:?} for {snippet:?}"
+    );
+}
+
+#[rstest]
+#[case::tail_return_propagates_result(
+    indoc! {"
+        fn f5() -> Result<u32, Err> { parse_item() }
+    "},
+    0
+)]
+#[case::explicit_return_propagates_result(
+    indoc! {"
+        fn f5(flag: bool) -> Result<u32, Err> {
+            if flag { return parse_item(); }
+            Ok(0)
+        }
+    "},
+    0
+)]
+#[case::ok_combinator_handles_result(
+    indoc! {"
+        fn f5() -> Option<u32> { parse_item().ok() }
+    "},
+    0
+)]
+#[case::match_handles_result(
+    indoc! {"
+        fn f5() -> u32 { match parse_item() { Ok(v) => v, Err(_) => 0 } }
+    "},
+    0
+)]
+#[case::let_else_handles_result(
+    indoc! {"
+        fn f5() -> u32 { let Ok(v) = parse_item() else { return 0; }; v }
+    "},
+    0
+)]
+#[case::await_combinator_handles_result(
+    indoc! {"
+        async fn f5() -> Result<u32, Err> { parse_item().await.map_err(|e| e) }
+    "},
+    0
+)]
+#[case::infallible_match_does_not_count_as_error_check(
+    indoc! {"
+        fn f5() -> u32 { match parse_item() { Kind::A => 1, _ => 2 } }
+    "},
+    1
+)]
+#[case::dropped_result_still_flagged(
+    indoc! {"
+        fn f5() { parse_item(); }
+    "},
+    1
+)]
+fn rust_result_propagation_and_combinators_avoid_false_try_outliers(
+    #[case] fifth_fn: &str,
+    #[case] expected_outliers: usize,
+) {
+    let peers = indoc! {"
+        fn f1() -> Result<u32, Err> { let v = parse_item()?; Ok(v) }
+        fn f2() -> Result<u32, Err> { let v = parse_item()?; Ok(v) }
+        fn f3() -> Result<u32, Err> { let v = parse_item()?; Ok(v) }
+        fn f4() -> Result<u32, Err> { let v = parse_item()?; Ok(v) }
+    "};
+    let src = [peers, fifth_fn].concat();
+    let cfg = DriftConfig::default();
+    let bags = extract_call_site_bags_from_sources(&[("src/parse.rs", Language::Rust, &src)], &cfg);
+    let outliers = detect_call_site_outliers(&bags, &cfg);
+    assert_eq!(
+        outliers.len(),
+        expected_outliers,
+        "unexpected outliers for {fifth_fn:?}: {outliers:?}"
     );
 }

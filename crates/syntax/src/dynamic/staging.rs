@@ -29,7 +29,7 @@ const STALE_STAGE_SWEEP_LIMIT: usize = 64;
 
 /// Private temp folder and staged shared library removed on drop.
 pub(super) struct StagedLibrary {
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
     pub(super) file: PathBuf,
     #[cfg(not(unix))]
     keep_loaded: bool,

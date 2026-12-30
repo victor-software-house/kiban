@@ -5,7 +5,36 @@ use std::mem;
 use super::FunctionFootprint;
 use crate::drift::config::DriftConfig;
 
-const DB_RECEIVER_TOKENS: &[&str] = &["db", "database", "sql", "sqlite", "postgres", "mysql"];
+const STRONG_DB_RECEIVER_TOKENS: &[&str] = &[
+    "db",
+    "database",
+    "sql",
+    "sqlite",
+    "postgres",
+    "pg",
+    "mysql",
+    "conn",
+    "connection",
+    "tx",
+    "txn",
+    "transaction",
+    "pool",
+    "repo",
+    "repository",
+    "table",
+    "schema",
+    "orm",
+    "dao",
+    "prisma",
+    "knex",
+    "drizzle",
+    "gorm",
+    "mongo",
+    "dynamo",
+    "supabase",
+];
+
+const BROAD_DB_RECEIVER_TOKENS: &[&str] = &["store", "storage", "client", "session"];
 
 const AMBIGUOUS_NON_DB_TOKENS: &[&str] = &["writer", "state", "cursor"];
 
@@ -47,33 +76,29 @@ pub(super) fn classify_builtin_resources(
     let key = arg_lit.map(normalize_key).filter(|s| !s.is_empty());
 
     // Database table reads/writes (`table:*`).
-    let skip_non_db = is_generic_db_method(callee) && receiver.is_some_and(is_non_db_receiver);
-    let is_db_call = !skip_non_db
-        && (matches!(
-            callee,
-            "query"
-                | "execute"
-                | "insert"
-                | "update"
-                | "delete"
-                | "save"
-                | "upsert"
-                | "table"
-                | "from"
-        ) || callee.contains("sql")
-            || callee.contains("db_"));
+    let (sql_table, sql_is_write) = extract_sql_table(call_text)
+        .map_or((None, false), |(name, is_write)| (Some(name), is_write));
+    let is_generic = is_generic_db_method(callee);
+    let db_receiver_ok = receiver.map_or(!is_generic, |recv| {
+        !is_non_db_receiver(recv) && (!is_generic || is_db_receiver(recv))
+    });
+    let is_db_callee = matches!(
+        callee,
+        "query" | "execute" | "insert" | "update" | "delete" | "save" | "upsert" | "table" | "from"
+    ) || callee.contains("sql")
+        || callee.contains("db_");
+    let has_sql_on_db_receiver = sql_table.is_some()
+        && receiver.is_some_and(|recv| is_db_receiver(recv) && !is_non_db_receiver(recv));
+    let is_db_call = has_sql_on_db_receiver
+        || (is_db_callee
+            && (db_receiver_ok
+                || (sql_table.is_some() && receiver.is_none_or(|recv| !is_non_db_receiver(recv)))));
     if is_db_call
-        && let Some(table_name) =
-            extract_sql_table(call_text).or_else(|| arg_lit.and_then(valid_fallback_table_name))
+        && let Some(table_name) = sql_table.or_else(|| arg_lit.and_then(valid_fallback_table_name))
     {
         let tag = format!("table:{table_name}");
         fp.resources.insert(tag.clone());
-        let lower_call = call_text.to_ascii_lowercase();
-        if matches!(callee, "insert" | "update" | "delete" | "save" | "upsert")
-            || lower_call.contains("insert into ")
-            || lower_call.contains("update ")
-            || lower_call.contains("delete from ")
-        {
+        if matches!(callee, "insert" | "update" | "delete" | "save" | "upsert") || sql_is_write {
             fp.written_tables.insert(tag);
         }
     }
@@ -149,11 +174,24 @@ fn is_generic_db_method(callee: &str) -> bool {
     matches!(callee, "update" | "insert" | "delete" | "from" | "save")
 }
 
+fn is_db_receiver(receiver: &str) -> bool {
+    let lower = receiver.to_ascii_lowercase();
+    let is_db_token = |token: &str| {
+        matches_token_list(token, STRONG_DB_RECEIVER_TOKENS)
+            || matches_token_list(token, BROAD_DB_RECEIVER_TOKENS)
+    };
+    is_db_token(&lower)
+        || split_receiver_words(receiver)
+            .iter()
+            .map(String::as_str)
+            .any(is_db_token)
+}
+
 fn is_non_db_receiver(receiver: &str) -> bool {
     let words = split_receiver_words(receiver);
     if words
         .iter()
-        .any(|word| matches_token_list(word, DB_RECEIVER_TOKENS))
+        .any(|word| matches_token_list(word, STRONG_DB_RECEIVER_TOKENS))
     {
         return words.iter().any(|word| {
             matches_token_list(word, NON_DB_RECEIVER_TOKENS)
@@ -196,22 +234,71 @@ fn split_receiver_words(ident: &str) -> Vec<String> {
     words
 }
 
-fn extract_sql_table(text: &str) -> Option<String> {
+fn extract_sql_table(text: &str) -> Option<(String, bool)> {
     let lower = text.to_ascii_lowercase();
-    for kw in ["insert into ", "update ", "delete from ", "from "] {
-        if let Some(pos) = lower.find(kw) {
-            let rest = lower.get(pos + kw.len()..)?;
-            let name: String = rest
+    for (first, second) in [("insert", "into"), ("delete", "from")] {
+        for after_first in keyword_positions(&lower, first) {
+            if let Some(after_second) = after_first
                 .trim_start()
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if !name.is_empty() {
-                return Some(name);
+                .strip_prefix(second)
+                .filter(|tail| tail.starts_with(char::is_whitespace))
+                && let Some(name) = parse_sql_ident(after_second)
+            {
+                return Some((name, true));
+            }
+        }
+    }
+    for after_update in keyword_positions(&lower, "update") {
+        if let Some((name, after_table)) = parse_sql_ident_with_rest(after_update)
+            && has_sql_set_clause(after_table)
+        {
+            return Some((name, true));
+        }
+    }
+    for after_select in keyword_positions(&lower, "select") {
+        for after_from in keyword_positions(after_select, "from") {
+            if let Some(name) = parse_sql_ident(after_from) {
+                return Some((name, false));
             }
         }
     }
     None
+}
+
+fn keyword_positions<'a>(lower: &'a str, kw: &'static str) -> impl Iterator<Item = &'a str> {
+    let bytes = lower.as_bytes();
+    lower.match_indices(kw).filter_map(move |(pos, matched)| {
+        let left_ok = pos
+            .checked_sub(1)
+            .and_then(|idx| bytes.get(idx))
+            .is_none_or(|&b| !b.is_ascii_alphanumeric() && b != b'_');
+        let tail = lower.get(pos + matched.len()..)?;
+        (left_ok && tail.starts_with(char::is_whitespace)).then_some(tail)
+    })
+}
+
+fn has_sql_set_clause(after_table: &str) -> bool {
+    let mut words = after_table.split_whitespace();
+    match words.next() {
+        Some("set") => true,
+        Some("as") => words.nth(1) == Some("set"),
+        Some(_) => words.next() == Some("set"),
+        None => false,
+    }
+}
+
+fn parse_sql_ident(rest: &str) -> Option<String> {
+    parse_sql_ident_with_rest(rest).map(|(name, _)| name)
+}
+
+fn parse_sql_ident_with_rest(rest: &str) -> Option<(String, &str)> {
+    let trimmed = rest.trim_start();
+    let end = trimmed
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.')))
+        .unwrap_or(trimmed.len());
+    let name = trimmed.get(..end)?.trim_end_matches('.');
+    let tail = trimmed.get(end..)?;
+    (!name.is_empty()).then(|| (name.to_owned(), tail))
 }
 
 fn valid_fallback_table_name(raw: &str) -> Option<String> {

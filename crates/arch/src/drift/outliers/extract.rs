@@ -12,7 +12,10 @@ use kiban_index::FileIndexEntry;
 use kiban_syntax::lang::Language;
 use kiban_syntax::{Node, Parser, path::is_test_path};
 
-use super::CallSiteBag;
+use super::{
+    CallSiteBag,
+    tags::{call_handles_or_propagates_error, collect_wrapper_tags_from_node},
+};
 use crate::drift::{
     config::DriftConfig,
     footprints::{CallGuardNode, propagate_guard_tags},
@@ -270,7 +273,7 @@ fn collect_call_bags(
     }
 }
 
-fn is_auth_guard_callee(callee: &str) -> bool {
+pub(super) fn is_auth_guard_callee(callee: &str) -> bool {
     split_ident_words(callee).into_iter().any(|word| {
         matches!(
             word.as_str(),
@@ -398,49 +401,14 @@ fn build_context_tags(node: Node<'_>, bytes: &[u8]) -> BTreeSet<String> {
         ancestor = cur.parent();
         depth += 1;
     }
-    if let Some(scope) = outermost_scope
-        && let Some(text) = slice_text(scope, bytes)
-    {
-        collect_wrapper_tags(text, &mut tags);
-    }
-    tags
-}
-
-pub(super) fn collect_wrapper_tags(text: &str, tags: &mut BTreeSet<String>) {
-    if contains_ascii_ci(text, b"timeout") || contains_ascii_ci(text, b"deadline") {
-        tags.insert("WRAP:timeout".to_owned());
-    }
-    if contains_ascii_ci(text, b"retry") || contains_ascii_ci(text, b"backoff") {
-        tags.insert("WRAP:retry".to_owned());
-    }
-    if contains_ascii_ci(text, b"lock")
-        || contains_ascii_ci(text, b"mutex")
-        || contains_ascii_ci(text, b"guard")
-    {
-        tags.insert("WRAP:lock".to_owned());
-    }
-    if text_has_auth_word(text) || contains_ascii_ci(text, b"check_perm") {
-        tags.insert("WRAP:auth".to_owned());
-    }
-    if contains_ascii_ci(text, b"err != nil")
-        || contains_ascii_ci(text, b"catch")
-        || contains_ascii_ci(text, b"except")
-    {
+    if call_handles_or_propagates_error(node, bytes) {
+        tags.insert("CONTEXT:try".to_owned());
         tags.insert("WRAP:error_check".to_owned());
     }
-}
-
-fn text_has_auth_word(text: &str) -> bool {
-    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
-        .any(is_auth_guard_callee)
-}
-
-fn contains_ascii_ci(haystack: &str, needle: &[u8]) -> bool {
-    !needle.is_empty()
-        && haystack
-            .as_bytes()
-            .windows(needle.len())
-            .any(|win| win.eq_ignore_ascii_case(needle))
+    if let Some(scope) = outermost_scope {
+        collect_wrapper_tags_from_node(scope, bytes, &mut tags);
+    }
+    tags
 }
 
 fn is_call_node(kind: &str) -> bool {
@@ -498,7 +466,7 @@ fn classify_context(kind: &str) -> Option<&'static str> {
     })
 }
 
-fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
+pub(super) fn slice_text<'a>(node: Node<'_>, bytes: &'a [u8]) -> Option<&'a str> {
     bytes
         .get(node.start_byte()..node.end_byte())
         .and_then(|s| str::from_utf8(s).ok())

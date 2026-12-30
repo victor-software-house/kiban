@@ -1,6 +1,7 @@
 //! Outlier call-site grouping with weighted Jaccard distance.
 
 mod extract;
+mod tags;
 #[cfg(test)]
 mod tests;
 
@@ -14,13 +15,13 @@ use kiban_core::{
 use kiban_syntax::path::is_test_path;
 use serde::{Deserialize, Serialize};
 
-#[cfg(test)]
-use self::extract::collect_wrapper_tags;
 pub(crate) use self::extract::split_ident_words;
 pub use self::extract::{
     FileCallSiteExtraction, extract_call_site_bags, extract_call_site_bags_for_config,
     extract_file_call_sites, finalize_extracted_call_bags,
 };
+#[cfg(test)]
+use self::tags::collect_wrapper_tags_for_lang;
 use super::config::DriftConfig;
 
 /// Rule ID emitted for outlier call sites.
