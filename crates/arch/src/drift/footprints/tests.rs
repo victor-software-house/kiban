@@ -124,6 +124,15 @@ fn footprints_for(lang: Language, path: &str, src: &str) -> Vec<FunctionFootprin
         }
     "#}
 )]
+#[case::collection_field_insert_stays_non_db(
+    Language::Rust,
+    "src/exits.rs",
+    indoc! {r#"
+        fn record_return(scan: &mut ExitScan) {
+            scan.jumps.insert("return".to_owned());
+        }
+    "#}
+)]
 fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     #[case] lang: Language,
     #[case] path: &str,
@@ -221,6 +230,17 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
           stateDb.update('orders', row);
         }
     "},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_conn_insert_is_db_table_write(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn write_order(conn: &Conn, row: &Row) {
+            conn.insert("orders", row);
+        }
+    "#},
     &["table:orders"],
     &["table:orders"]
 )]

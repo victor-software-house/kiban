@@ -5,7 +5,38 @@ use std::mem;
 use super::FunctionFootprint;
 use crate::drift::config::DriftConfig;
 
-const DB_RECEIVER_TOKENS: &[&str] = &["db", "database", "sql", "sqlite", "postgres", "mysql"];
+const DB_RECEIVER_TOKENS: &[&str] = &[
+    "db",
+    "database",
+    "sql",
+    "sqlite",
+    "postgres",
+    "pg",
+    "mysql",
+    "conn",
+    "connection",
+    "tx",
+    "txn",
+    "transaction",
+    "pool",
+    "repo",
+    "repository",
+    "store",
+    "storage",
+    "table",
+    "schema",
+    "orm",
+    "dao",
+    "prisma",
+    "knex",
+    "drizzle",
+    "gorm",
+    "mongo",
+    "dynamo",
+    "supabase",
+    "client",
+    "session",
+];
 
 const AMBIGUOUS_NON_DB_TOKENS: &[&str] = &["writer", "state", "cursor"];
 
@@ -47,24 +78,29 @@ pub(super) fn classify_builtin_resources(
     let key = arg_lit.map(normalize_key).filter(|s| !s.is_empty());
 
     // Database table reads/writes (`table:*`).
-    let skip_non_db = is_generic_db_method(callee) && receiver.is_some_and(is_non_db_receiver);
-    let is_db_call = !skip_non_db
-        && (matches!(
-            callee,
-            "query"
-                | "execute"
-                | "insert"
-                | "update"
-                | "delete"
-                | "save"
-                | "upsert"
-                | "table"
-                | "from"
-        ) || callee.contains("sql")
-            || callee.contains("db_"));
+    let sql_table = extract_sql_table(call_text);
+    let is_generic = is_generic_db_method(callee);
+    let db_receiver_ok = match receiver {
+        Some(recv) => !is_non_db_receiver(recv) && (!is_generic || is_db_receiver(recv)),
+        None => !is_generic,
+    };
+    let is_db_call = (sql_table.is_some() && !receiver.is_some_and(is_non_db_receiver))
+        || (db_receiver_ok
+            && (matches!(
+                callee,
+                "query"
+                    | "execute"
+                    | "insert"
+                    | "update"
+                    | "delete"
+                    | "save"
+                    | "upsert"
+                    | "table"
+                    | "from"
+            ) || callee.contains("sql")
+                || callee.contains("db_")));
     if is_db_call
-        && let Some(table_name) =
-            extract_sql_table(call_text).or_else(|| arg_lit.and_then(valid_fallback_table_name))
+        && let Some(table_name) = sql_table.or_else(|| arg_lit.and_then(valid_fallback_table_name))
     {
         let tag = format!("table:{table_name}");
         fp.resources.insert(tag.clone());
@@ -147,6 +183,14 @@ pub(super) fn classify_custom_resources(
 
 fn is_generic_db_method(callee: &str) -> bool {
     matches!(callee, "update" | "insert" | "delete" | "from" | "save")
+}
+
+fn is_db_receiver(receiver: &str) -> bool {
+    let lower = receiver.to_ascii_lowercase();
+    matches_token_list(&lower, DB_RECEIVER_TOKENS)
+        || split_receiver_words(receiver)
+            .iter()
+            .any(|word| matches_token_list(word, DB_RECEIVER_TOKENS))
 }
 
 fn is_non_db_receiver(receiver: &str) -> bool {

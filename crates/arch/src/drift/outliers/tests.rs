@@ -339,3 +339,82 @@ fn non_auth_names_and_helper_local_error_checks_do_not_propagate_false_guards() 
         "authorization/authentication guards must establish WRAP:auth consensus: {word_outliers:?}"
     );
 }
+
+#[rstest]
+#[case::block_does_not_match_lock("retry_block(|| run())", "WRAP:lock")]
+#[case::lockfile_does_not_match_lock("check_lockfile(path)", "WRAP:lock")]
+#[case::migration_guard_does_not_match_lock("migration_guard(cfg)", "WRAP:lock")]
+#[case::string_literal_ignored(r#"log("timeout retry lock auth")"#, "WRAP:lock")]
+#[case::line_comment_ignored(
+    indoc! {"
+        // acquire mutex lock with timeout
+        call()
+    "},
+    "WRAP:lock"
+)]
+fn wrapper_tag_scan_avoids_substring_and_comment_false_positives(
+    #[case] snippet: &str,
+    #[case] forbidden: &str,
+) {
+    let mut tags = BTreeSet::new();
+    collect_wrapper_tags(snippet, &mut tags);
+    assert!(
+        !tags.contains(forbidden),
+        "unexpected {forbidden} in tags={tags:?} for {snippet:?}"
+    );
+}
+
+#[rstest]
+#[case::tail_return_propagates_result(
+    indoc! {"
+        fn f5() -> Result<u32, Err> { parse_item() }
+    "},
+    0
+)]
+#[case::explicit_return_propagates_result(
+    indoc! {"
+        fn f5(flag: bool) -> Result<u32, Err> {
+            if flag { return parse_item(); }
+            Ok(0)
+        }
+    "},
+    0
+)]
+#[case::ok_combinator_handles_result(
+    indoc! {"
+        fn f5() -> Option<u32> { parse_item().ok() }
+    "},
+    0
+)]
+#[case::match_handles_result(
+    indoc! {"
+        fn f5() -> u32 { match parse_item() { Ok(v) => v, Err(_) => 0 } }
+    "},
+    0
+)]
+#[case::dropped_result_still_flagged(
+    indoc! {"
+        fn f5() { parse_item(); }
+    "},
+    1
+)]
+fn rust_result_propagation_and_combinators_avoid_false_try_outliers(
+    #[case] fifth_fn: &str,
+    #[case] expected_outliers: usize,
+) {
+    let peers = indoc! {"
+        fn f1() -> Result<u32, Err> { let v = parse_item()?; Ok(v) }
+        fn f2() -> Result<u32, Err> { let v = parse_item()?; Ok(v) }
+        fn f3() -> Result<u32, Err> { let v = parse_item()?; Ok(v) }
+        fn f4() -> Result<u32, Err> { let v = parse_item()?; Ok(v) }
+    "};
+    let src = [peers, fifth_fn].concat();
+    let cfg = DriftConfig::default();
+    let bags = extract_call_site_bags_from_sources(&[("src/parse.rs", Language::Rust, &src)], &cfg);
+    let outliers = detect_call_site_outliers(&bags, &cfg);
+    assert_eq!(
+        outliers.len(),
+        expected_outliers,
+        "unexpected outliers for {fifth_fn:?}: {outliers:?}"
+    );
+}
