@@ -5,6 +5,7 @@
 
 mod ast;
 mod defaults;
+mod type_pattern;
 
 use kiban_syntax::Node;
 

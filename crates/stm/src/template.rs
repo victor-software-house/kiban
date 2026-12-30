@@ -37,14 +37,14 @@ pub enum PatternNode {
     /// Literal leaf token.
     Literal {
         /// Tree-sitter node kind name.
-        node_name: String,
+        node_name: &'static str,
         /// Exact leaf text.
         text: String,
     },
     /// Branch node with ordered children.
     Branch {
         /// Tree-sitter node kind name.
-        node_name: String,
+        node_name: &'static str,
         /// Ordered child nodes.
         children: Vec<Self>,
     },
@@ -301,8 +301,8 @@ fn build_pattern_node(
     // expr.
     parse_placeholder_slot(raw, config, variadic_overrides).unwrap_or_else(|| {
         if node.child_count() == 0 {
-            let node_name = node.kind().to_owned();
-            if is_indexable_literal(&node_name, raw) {
+            let node_name = node.kind();
+            if is_indexable_literal(node_name, raw) {
                 required_literals.push(raw.to_owned());
             }
             PatternNode::Literal {
@@ -336,7 +336,7 @@ fn build_pattern_node(
             }
 
             PatternNode::Branch {
-                node_name: node.kind().to_owned(),
+                node_name: node.kind(),
                 children,
             }
         }

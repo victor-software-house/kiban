@@ -393,13 +393,13 @@ fn match_node(
             }
         }
         PatternNode::Literal { node_name, text } => {
-            node.kind() == node_name && node_text(node, source) == *text
+            node.kind() == *node_name && node_text(node, source) == *text
         }
         PatternNode::Branch {
             node_name,
             children,
         } => {
-            if node.kind() != node_name {
+            if node.kind() != *node_name {
                 return false;
             }
             let actual = collect_non_punct_children(node, source);

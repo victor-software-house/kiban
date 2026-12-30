@@ -206,6 +206,26 @@ use crate::common::{Fixture, ReportExt as _};
     "rust/no-redundant-bok-default-option",
     None
 )]
+#[case::redundant_bok_default_struct_on_non_generic_required_clean(
+    "src/lib.rs",
+    indoc! {"
+        #[derive(bok::Builder)]
+        #[bok(on((_, _), required))]
+        pub struct PairOpts {
+            #[bok(default)]
+            pub pair: Option<(u8, u16)>,
+        }
+
+        #[derive(bok::Builder)]
+        #[bok(on([_; 4], required))]
+        pub struct ArrayOpts {
+            #[bok(default)]
+            pub bytes: Option<[u8; 4]>,
+        }
+    "},
+    "rust/no-redundant-bok-default-option",
+    None
+)]
 #[case::redundant_bok_default_mismatched_struct_on_type_flagged(
     "src/lib.rs",
     indoc! {"

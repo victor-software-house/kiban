@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use kiban_syntax::{Node, lang::Language};
 
 pub(in crate::refactor) struct TokenLeaf {
-    pub(in crate::refactor) node_name: String,
+    pub(in crate::refactor) node_name: &'static str,
     pub(in crate::refactor) text: String,
     pub(in crate::refactor) byte_start: usize,
     pub(in crate::refactor) byte_end: usize,
@@ -49,7 +49,7 @@ pub(super) fn collect_range_leaves(
                 .and_then(|b| str::from_utf8(b).ok())
         {
             leaves.push(TokenLeaf {
-                node_name: node.kind().to_owned(),
+                node_name: node.kind(),
                 text: text.to_owned(),
                 byte_start: node.start_byte().saturating_sub(range_start),
                 byte_end: node.end_byte().saturating_sub(range_start),
@@ -116,7 +116,7 @@ pub(super) fn collect_multiline_literal_spans(
 pub(super) fn is_parameterizable_at(stream: &[TokenLeaf], pos: usize) -> bool {
     stream.get(pos).is_some_and(|tok| {
         matches!(
-            tok.node_name.as_str(),
+            tok.node_name,
             "string_content"
                 | "string_literal"
                 | "raw_string_literal"
@@ -153,7 +153,7 @@ pub(super) fn infer_divergence_annotation(
     leaf_streams: &[Vec<TokenLeaf>],
     pos: usize,
 ) -> Option<String> {
-    let first_kind = leaf_streams.first()?.get(pos)?.node_name.as_str();
+    let first_kind = leaf_streams.first()?.get(pos)?.node_name;
     let all_same_kind = leaf_streams
         .iter()
         .all(|s| s.get(pos).is_some_and(|t| t.node_name == first_kind));
