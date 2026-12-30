@@ -1,35 +1,39 @@
 //! Plane A boundary rules, policy examples, waivers, and coupling metrics.
 
+mod coupling;
 mod examples;
 pub mod extract_guard;
+mod forbidden;
+mod predicates;
 #[cfg(test)]
 mod tests;
 
-use std::{
-    cell::RefCell,
-    collections::{BTreeMap, BTreeSet, VecDeque},
-};
+use std::collections::BTreeSet;
 
-use globset::{Glob, GlobMatcher};
 use kiban_core::{
     diagnostic::{Diagnostic, RelatedLocation},
     error::KibanError,
     plan::Severity,
 };
-use regex::Regex;
 
+pub(crate) use self::predicates::{matches_any_pattern, pattern_matches, protected_violates};
+use self::{
+    coupling::{evaluate_coupling_and_sdp, evaluate_disjoint_packages},
+    forbidden::evaluate_forbidden,
+    predicates::{compile_slice_regex, independence_violates, layer_edge_violates, matches_waiver},
+};
 pub use self::{
     examples::validate_policy_examples,
     extract_guard::{BoundaryCheckResult, simulate_extract_boundaries},
 };
 use crate::{
-    config::{ArchConfig, ForbiddenRule, IndependenceRule, LayerSpec, ProtectedRule},
+    config::ArchConfig,
     graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole},
     line_span,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum EvidenceState {
+pub(super) enum EvidenceState {
     Complete,
     Incomplete,
 }
@@ -156,141 +160,6 @@ fn evaluate_layers(
             degraded,
             diags,
         );
-    }
-}
-
-fn evaluate_forbidden(
-    graph: &ModuleGraph,
-    config: &ArchConfig,
-    diags: &mut Vec<Diagnostic>,
-    evidence: EvidenceState,
-    degraded: &mut Vec<String>,
-) {
-    let has_transitive_rule = config
-        .forbidden
-        .iter()
-        .any(|rule| rule.severity != Severity::Off && !rule.allow_indirect_imports);
-    let direct_pairs: BTreeSet<(usize, usize)> = if has_transitive_rule {
-        graph.edges.iter().map(|e| (e.from, e.to)).collect()
-    } else {
-        BTreeSet::new()
-    };
-    let prod_adj = if has_transitive_rule { build_prod_adj(graph) } else { Vec::new() };
-    let mut reach_cache: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
-
-    for rule in &config.forbidden {
-        if rule.severity == Severity::Off {
-            continue;
-        }
-        let mut used_waivers = BTreeSet::new();
-        for edge in &graph.edges {
-            if edge.is_dev || (rule.allow_indirect_imports && edge.is_indirect) {
-                continue;
-            }
-            let (Some(src), Some(dst)) = (graph.nodes.get(edge.from), graph.nodes.get(edge.to))
-            else {
-                continue;
-            };
-            if !(matches_any_pattern(&rule.from, &src.path)
-                && matches_any_pattern(&rule.to, &dst.path))
-            {
-                continue;
-            }
-            if let Some(w_idx) = matches_waiver(&rule.ignore_imports, &src.path, &dst.path) {
-                used_waivers.insert(w_idx);
-                continue;
-            }
-            diags.push(edge_diag(
-                "arch/forbidden",
-                rule.severity,
-                src,
-                dst,
-                edge,
-                format!(
-                    "forbidden contract {:?} blocks {} importing {}",
-                    rule.name, src.path, dst.path
-                ),
-                rule.because.as_deref(),
-            ));
-        }
-
-        // Check transitive paths when indirect imports are forbidden.
-        if !rule.allow_indirect_imports {
-            evaluate_forbidden_transitive(
-                graph,
-                rule,
-                &direct_pairs,
-                &prod_adj,
-                &mut reach_cache,
-                &mut used_waivers,
-                diags,
-            );
-        }
-
-        emit_stale_waivers(
-            &rule.name,
-            &rule.ignore_imports,
-            &used_waivers,
-            config.on_stale_waiver,
-            evidence,
-            degraded,
-            diags,
-        );
-    }
-}
-
-fn evaluate_forbidden_transitive(
-    graph: &ModuleGraph,
-    rule: &ForbiddenRule,
-    direct_pairs: &BTreeSet<(usize, usize)>,
-    prod_adj: &[Vec<usize>],
-    reach_cache: &mut BTreeMap<usize, BTreeSet<usize>>,
-    used_waivers: &mut BTreeSet<usize>,
-    diags: &mut Vec<Diagnostic>,
-) {
-    for src in &graph.nodes {
-        if src.role == ModuleRole::External
-            || src.role == ModuleRole::Test
-            || !matches_any_pattern(&rule.from, &src.path)
-        {
-            continue;
-        }
-        let reachable = reach_cache
-            .entry(src.id)
-            .or_insert_with(|| reachable_prod_nodes(prod_adj, src.id));
-        for &dst_id in reachable.iter() {
-            if direct_pairs.contains(&(src.id, dst_id)) {
-                continue;
-            }
-            let Some(dst) = graph.nodes.get(dst_id) else {
-                continue;
-            };
-            if !matches_any_pattern(&rule.to, &dst.path) {
-                continue;
-            }
-            if let Some(w_idx) = matches_waiver(&rule.ignore_imports, &src.path, &dst.path) {
-                used_waivers.insert(w_idx);
-                continue;
-            }
-            diags.push(
-                Diagnostic::builder()
-                    .rule_id("arch/forbidden")
-                    .severity(rule.severity)
-                    .path(src.path.as_str())
-                    .span(line_span(1))
-                    .message(format!(
-                        "forbidden contract {:?} blocks transitive path {} -> {}",
-                        rule.name, src.path, dst.path
-                    ))
-                    .maybe_note(rule.because.clone())
-                    .related(vec![RelatedLocation {
-                        path: dst.path.clone(),
-                        span: line_span(1),
-                        message: "forbidden transitive target".to_owned(),
-                    }])
-                    .build(),
-            );
-        }
     }
 }
 
@@ -445,258 +314,7 @@ fn evaluate_required(
     }
 }
 
-fn evaluate_coupling_and_sdp(
-    graph: &ModuleGraph,
-    config: &ArchConfig,
-    diags: &mut Vec<Diagnostic>,
-) {
-    for node in &graph.nodes {
-        if node.role == ModuleRole::External || node.role == ModuleRole::Test {
-            continue;
-        }
-        let (ca, ce, _) = graph.martin_metrics(node.id);
-        if let Some(cap) = config.max_fan_in
-            && ca > cap
-        {
-            diags.push(Diagnostic {
-                rule_id: "arch/fan-in".to_owned(),
-                severity: Severity::Warn,
-                path: node.path.clone(),
-                span: line_span(1),
-                message: format!("fan-in Ca={ca} exceeds cap {cap}"),
-                note: Some("split shared responsibilities or adjust max_fan_in".to_owned()),
-                fix: None,
-                related: Vec::new(),
-                rich_message: None,
-                rich_note: None,
-            });
-        }
-        let effective_fan_out = config
-            .max_fan_out_overrides
-            .iter()
-            .find(|ov| pattern_matches(&ov.glob, &node.path))
-            .map_or(config.max_fan_out, |ov| Some(ov.max_fan_out));
-        if let Some(cap) = effective_fan_out
-            && ce > cap
-        {
-            diags.push(Diagnostic {
-                rule_id: "arch/fan-out".to_owned(),
-                severity: Severity::Warn,
-                path: node.path.clone(),
-                span: line_span(1),
-                message: format!("fan-out Ce={ce} exceeds cap {cap}"),
-                note: Some(
-                    "reduce direct dependencies or add a max_fan_out_overrides glob".to_owned(),
-                ),
-                fix: None,
-                related: Vec::new(),
-                rich_message: None,
-                rich_note: None,
-            });
-        }
-    }
-
-    if config.enforce_sdp {
-        for edge in &graph.edges {
-            if edge.is_dev {
-                continue;
-            }
-            let (Some(src), Some(dst)) = (graph.nodes.get(edge.from), graph.nodes.get(edge.to))
-            else {
-                continue;
-            };
-            if src.role == ModuleRole::External || dst.role == ModuleRole::External {
-                continue;
-            }
-            let (_, _, i_src) = graph.martin_metrics(src.id);
-            let (_, _, i_dst) = graph.martin_metrics(dst.id);
-            if i_dst > i_src + 0.05 {
-                diags.push(edge_diag(
-                    "arch/sdp",
-                    Severity::Warn,
-                    src,
-                    dst,
-                    edge,
-                    format!(
-                        "stable module {} (I={i_src:.2}) depends on less stable {} (I={i_dst:.2})",
-                        src.path, dst.path
-                    ),
-                    Some("depend in the direction of stability (I_src >= I_dst)"),
-                ));
-            }
-        }
-    }
-}
-
-fn evaluate_disjoint_packages(graph: &ModuleGraph, diags: &mut Vec<Diagnostic>) {
-    let mut owners: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for node in &graph.nodes {
-        if node.role != ModuleRole::External && node.role != ModuleRole::Test {
-            owners.entry(node.owner.clone()).or_default().push(node.id);
-        }
-    }
-    for (owner, members) in owners {
-        if members.len() < 2 {
-            continue;
-        }
-        let member_set: BTreeSet<usize> = members.iter().copied().collect();
-        let mut seen = BTreeSet::new();
-        let mut components = 0usize;
-        for &start in &members {
-            if !seen.insert(start) {
-                continue;
-            }
-            components += 1;
-            let mut queue = VecDeque::from([start]);
-            while let Some(cur) = queue.pop_front() {
-                for &nxt in graph.neighbors(cur).iter().chain(graph.rev_neighbors(cur)) {
-                    if member_set.contains(&nxt) && seen.insert(nxt) {
-                        queue.push_back(nxt);
-                    }
-                }
-            }
-        }
-        if components > 1
-            && let Some(first_path) = members
-                .first()
-                .and_then(|&id| graph.nodes.get(id).map(|n| n.path.clone()))
-        {
-            diags.push(Diagnostic {
-                rule_id: "arch/disjoint-package".to_owned(),
-                severity: Severity::Warn,
-                path: first_path,
-                span: line_span(1),
-                message: format!(
-                    "package {owner:?} splits into {components} disconnected module components"
-                ),
-                note: Some(
-                    "consider splitting unrelated modules into separate packages".to_owned(),
-                ),
-                fix: None,
-                related: Vec::new(),
-                rich_message: None,
-                rich_note: None,
-            });
-        }
-    }
-}
-
-pub(super) fn layer_edge_violates(spec: &LayerSpec, src: &str, dst: &str) -> bool {
-    // Rank 0 is highest layer; higher rank is lower foundation layer.
-    // Lower layer (larger rank) must not import higher layer (smaller rank).
-    matches!(
-        (layer_rank(spec, src), layer_rank(spec, dst)),
-        (Some(src_rank), Some(dst_rank)) if src_rank > dst_rank
-    )
-}
-
-fn layer_rank(spec: &LayerSpec, path: &str) -> Option<usize> {
-    let normalized = path.replace('\\', "/");
-    for (rank, entry) in spec.layers.iter().enumerate() {
-        for raw_group in entry.split('|') {
-            let token = raw_group.trim().trim_start_matches(':');
-            let full = match &spec.container {
-                Some(container) if !container.is_empty() => {
-                    format!("{}/{token}", container.trim_end_matches('/'))
-                }
-                Some(_) | None => token.to_owned(),
-            };
-            if pattern_matches(&full, &normalized)
-                || normalized == full
-                || normalized.starts_with(&format!("{full}/"))
-                || normalized.contains(&format!("/{full}/"))
-            {
-                return Some(rank);
-            }
-        }
-    }
-    None
-}
-
-pub(super) fn compile_slice_regex(rule: &IndependenceRule) -> Result<Option<Regex>, KibanError> {
-    rule.slice_pattern
-        .as_deref()
-        .map(|pat| {
-            Regex::new(pat).map_err(|err| KibanError::invalid_pattern("slice_pattern", pat, err))
-        })
-        .transpose()
-}
-
-pub(super) fn independence_violates(
-    rule: &IndependenceRule,
-    slice_re: Option<&Regex>,
-    src: &str,
-    dst: &str,
-) -> bool {
-    if let Some(re) = slice_re {
-        let src_slice = re
-            .captures(src)
-            .and_then(|caps| caps.get(1))
-            .map(|m| m.as_str());
-        let dst_slice = re
-            .captures(dst)
-            .and_then(|caps| caps.get(1))
-            .map(|m| m.as_str());
-        if let (Some(a), Some(b)) = (src_slice, dst_slice)
-            && a != b
-        {
-            return true;
-        }
-    }
-    let src_idx = rule
-        .modules
-        .iter()
-        .position(|pat| pattern_matches(pat, src));
-    let dst_idx = rule
-        .modules
-        .iter()
-        .position(|pat| pattern_matches(pat, dst));
-    matches!((src_idx, dst_idx), (Some(a), Some(b)) if a != b)
-}
-
-pub(crate) fn protected_violates(rule: &ProtectedRule, src: &str, dst: &str) -> bool {
-    let root_dir = format!("{}/", rule.root.trim_end_matches('/'));
-    let is_inside = |path: &str| {
-        pattern_matches(&rule.root, path) || path == rule.root || path.starts_with(&root_dir)
-    };
-    is_inside(dst) && !is_inside(src) && !matches_any_pattern(&rule.facade, dst)
-}
-
-fn build_prod_adj(graph: &ModuleGraph) -> Vec<Vec<usize>> {
-    let mut adj = vec![Vec::new(); graph.nodes.len()];
-    for edge in &graph.edges {
-        if !edge.is_dev
-            && let Some(row) = adj.get_mut(edge.from)
-        {
-            row.push(edge.to);
-        }
-    }
-    adj
-}
-
-fn reachable_prod_nodes(prod_adj: &[Vec<usize>], start: usize) -> BTreeSet<usize> {
-    let mut visited = BTreeSet::new();
-    let mut queue = VecDeque::new();
-    if let Some(first_hops) = prod_adj.get(start) {
-        for &nxt in first_hops {
-            if visited.insert(nxt) {
-                queue.push_back(nxt);
-            }
-        }
-    }
-    while let Some(cur) = queue.pop_front() {
-        if let Some(neighbors) = prod_adj.get(cur) {
-            for &nxt in neighbors {
-                if visited.insert(nxt) {
-                    queue.push_back(nxt);
-                }
-            }
-        }
-    }
-    visited
-}
-
-fn emit_stale_waivers(
+pub(super) fn emit_stale_waivers(
     rule_name: &str,
     waivers: &[(String, String)],
     used: &BTreeSet<usize>,
@@ -731,42 +349,7 @@ fn emit_stale_waivers(
     }
 }
 
-pub(super) fn matches_waiver(waivers: &[(String, String)], src: &str, dst: &str) -> Option<usize> {
-    waivers
-        .iter()
-        .position(|(w_src, w_dst)| pattern_matches(w_src, src) && pattern_matches(w_dst, dst))
-}
-
-pub(crate) fn matches_any_pattern(patterns: &[String], text: &str) -> bool {
-    patterns.iter().any(|pat| pattern_matches(pat, text))
-}
-
-thread_local! {
-    static GLOB_CACHE: RefCell<BTreeMap<String, Option<GlobMatcher>>> =
-        const { RefCell::new(BTreeMap::new()) };
-}
-
-pub(crate) fn pattern_matches(pattern: &str, text: &str) -> bool {
-    if pattern == text {
-        return true;
-    }
-    let glob_hit = GLOB_CACHE.with(|cache| {
-        let mut map = cache.borrow_mut();
-        if !map.contains_key(pattern) {
-            let compiled = Glob::new(pattern).ok().map(|g| g.compile_matcher());
-            map.insert(pattern.to_owned(), compiled);
-        }
-        map.get(pattern)
-            .and_then(Option::as_ref)
-            .is_some_and(|matcher| matcher.is_match(text))
-    });
-    glob_hit || {
-        let trimmed = pattern.trim_end_matches('/');
-        !trimmed.is_empty() && text.starts_with(&format!("{trimmed}/"))
-    }
-}
-
-fn edge_diag(
+pub(super) fn edge_diag(
     rule_id: &str,
     severity: Severity,
     src: &ModuleNode,
