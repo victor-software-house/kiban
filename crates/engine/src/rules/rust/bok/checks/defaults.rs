@@ -2,10 +2,12 @@
 
 use kiban_syntax::Node;
 
-use super::ast::{
-    has_word, is_bok_required_attr, is_const_ident, is_plain_bok_default_attr,
-    is_runtime_static_ident, is_struct_bok_required_for_option, option_field_signature,
-    preceding_attr_texts, subtree_has_include_str,
+use super::{
+    ast::{
+        has_word, is_bok_required_attr, is_const_ident, is_plain_bok_default_attr,
+        is_runtime_static_ident, preceding_attr_texts, subtree_has_include_str,
+    },
+    type_pattern::{is_struct_bok_required_for_option, option_field_signature},
 };
 use crate::rules::rust::{
     bok::{RepeatedBokDefaultDefaults, StaticTomlLazyLockDefaults, finding::BokFinding},

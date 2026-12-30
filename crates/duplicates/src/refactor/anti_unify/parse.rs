@@ -78,6 +78,7 @@ pub(super) fn extract_and_parse_sites<'a>(
             );
         }
         leaf_streams.push(collect_range_leaves(
+            lang,
             tree.root_node(),
             code_bytes,
             wrapped.start,

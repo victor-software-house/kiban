@@ -3,7 +3,7 @@ schema_version: 6
 prefix: KIBAN
 style:
   timezone: "-03:00"
-active: null
+active: KIBAN-001
 queue:
   - id: KIBAN-001
     title: Complete shared repository template cutover (S9)
@@ -14,17 +14,17 @@ queue:
     blocked_by: []
     acceptance:
       - All S9 steps in docs/template-cutover.md pass without fallback scripts.
-
+archive:
   - id: KIBAN-002
     title: Borrow static Tree-sitter node kinds on hot AST paths
     scope: perf
     outcome: >-
       crates/stm/src/template.rs and
       crates/duplicates/src/refactor/anti_unify/leaves.rs borrow &str instead of calling node.kind().to_owned().
-    blocked_by: []
-    acceptance:
-      - Zero node.kind().to_owned() calls remain in either module and allocation tests pass.
-archive: []
+    completed: 2026-12-29T23:10:42
+    evidence:
+      - Switched PatternNode to numeric Tree-sitter kind_id and TokenLeaf/LeafToken to static node_kind_name lookups with zero node.kind().to_owned() calls remaining.
+    disposition: completed
 horizon:
   - id: KIBAN-003
     title: "Evaluate #[optimize(speed)] on hot AST and MinHash kernels"
