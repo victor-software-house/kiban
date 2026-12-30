@@ -145,30 +145,12 @@ impl<'a> IdTable<'a> {
     fn intern(&mut self, raw: &'a [u8]) -> u32 {
         match self {
             Self::Inline { entries, len } => {
-                match entries
-                    .get(..*len)
-                    .and_then(|active| active.iter().position(|entry| *entry == raw))
-                {
-                    Some(pos) => u32::try_from(pos).unwrap_or(0),
-                    None => match entries.get_mut(*len) {
-                        Some(slot) => {
-                            *slot = raw;
-                            let id = u32::try_from(*len).unwrap_or(0);
-                            *len += 1;
-                            id
-                        }
-                        None => {
-                            let mut map = HashMap::with_capacity(INLINE_NAME_SLOTS * 2);
-                            for (idx, &entry) in entries.iter().enumerate() {
-                                map.insert(entry, u32::try_from(idx).unwrap_or(0));
-                            }
-                            let id = u32::try_from(INLINE_NAME_SLOTS).unwrap_or(0);
-                            map.insert(raw, id);
-                            *self = Self::Overflow(map);
-                            id
-                        }
-                    },
+                if let Some(id) = find_or_insert_inline(entries, len, raw) {
+                    return id;
                 }
+                let (map, id) = promote_to_overflow(entries, raw);
+                *self = Self::Overflow(map);
+                id
             }
             Self::Overflow(map) => {
                 let next = u32::try_from(map.len()).unwrap_or(u32::MAX);
@@ -176,6 +158,37 @@ impl<'a> IdTable<'a> {
             }
         }
     }
+}
+
+fn find_or_insert_inline<'a>(
+    entries: &mut [&'a [u8]; INLINE_NAME_SLOTS],
+    len: &mut usize,
+    raw: &'a [u8],
+) -> Option<u32> {
+    if let Some(pos) = entries
+        .get(..*len)
+        .and_then(|active| active.iter().position(|entry| *entry == raw))
+    {
+        return Some(u32::try_from(pos).unwrap_or(0));
+    }
+    let slot = entries.get_mut(*len)?;
+    *slot = raw;
+    let id = u32::try_from(*len).unwrap_or(0);
+    *len += 1;
+    Some(id)
+}
+
+fn promote_to_overflow<'a>(
+    entries: &[&'a [u8]; INLINE_NAME_SLOTS],
+    extra: &'a [u8],
+) -> (HashMap<&'a [u8], u32>, u32) {
+    let mut map = HashMap::with_capacity(INLINE_NAME_SLOTS * 2);
+    for (idx, &entry) in entries.iter().enumerate() {
+        map.insert(entry, u32::try_from(idx).unwrap_or(0));
+    }
+    let id = u32::try_from(INLINE_NAME_SLOTS).unwrap_or(0);
+    map.insert(extra, id);
+    (map, id)
 }
 
 #[optimize(speed)]

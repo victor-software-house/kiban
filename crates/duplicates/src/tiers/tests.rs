@@ -392,6 +392,8 @@ fn tier3_min_sim_above_uncertain_band_is_strictly_enforced(
 #[case::zero_ratio(0.0, 10, 0)]
 #[case::negative_ratio(-0.5, 10, 0)]
 #[case::nan_ratio(f64::NAN, 10, 0)]
+#[case::pos_inf(f64::INFINITY, 10, usize::try_from(u32::MAX).unwrap_or(usize::MAX))]
+#[case::large_clamped(2.0, usize::try_from(u32::MAX).unwrap_or(usize::MAX), usize::try_from(u32::MAX).unwrap_or(usize::MAX))]
 #[case::zero_len(0.75, 0, 0)]
 #[case::exact_half(0.5, 8, 4)]
 #[case::fractional_ceil(0.65, 10, 7)]

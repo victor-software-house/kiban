@@ -124,18 +124,17 @@ pub(crate) fn detect_tier3_near_miss<'a>(
         pos = end;
     }
 
-    let mut ordered_units: Vec<Vec<u64>> = Vec::with_capacity(units.len());
+    let mut ordered_units: Vec<Vec<(usize, u64)>> = Vec::with_capacity(units.len());
     for &(_, frag) in &units {
-        let mut sorted: Vec<u64> = frag
+        let mut sorted: Vec<(usize, u64)> = frag
             .subtree_hashes
             .iter()
-            .map(|&h| mix_lang_hash(&frag.language, h))
+            .map(|&h| {
+                let lang_hash = mix_lang_hash(&frag.language, h);
+                (lookup_freq(&doc_freq, lang_hash), lang_hash)
+            })
             .collect();
-        sorted.sort_unstable_by(|a, b| {
-            let fa = lookup_freq(&doc_freq, *a);
-            let fb = lookup_freq(&doc_freq, *b);
-            fa.cmp(&fb).then_with(|| a.cmp(b))
-        });
+        sorted.sort_unstable();
         ordered_units.push(sorted);
     }
 
@@ -151,7 +150,7 @@ pub(crate) fn detect_tier3_near_miss<'a>(
 #[optimize(speed)]
 fn match_tier3_candidates<'a>(
     units: &[(&'a str, &'a DuplicateFragment)],
-    ordered_units: &[Vec<u64>],
+    ordered_units: &[Vec<(usize, u64)>],
     threshold: f64,
     config: &DuplicateConfig,
 ) -> Vec<(usize, usize, f64)> {
@@ -161,7 +160,7 @@ fn match_tier3_candidates<'a>(
         let min_overlap = ceil_mul(threshold, sorted.len());
         let prefix_len = sorted.len().saturating_sub(min_overlap) + 1;
         let mut prev_tok: Option<u64> = None;
-        for (pos, &tok) in sorted.iter().take(prefix_len).enumerate() {
+        for (pos, &(_, tok)) in sorted.iter().take(prefix_len).enumerate() {
             if prev_tok != Some(tok) {
                 inverted.push((tok, unit_idx, pos));
                 prev_tok = Some(tok);
@@ -303,15 +302,11 @@ fn ast_feature_verify(a: &DuplicateFragment, b: &DuplicateFragment) -> bool {
 }
 
 #[optimize(speed)]
-fn multiset_overlap_sim(a: &[u64], b: &[u64]) -> f64 {
-    let mut sa = a.to_vec();
-    let mut sb = b.to_vec();
-    sa.sort_unstable();
-    sb.sort_unstable();
+fn multiset_overlap_sim(a: &[(usize, u64)], b: &[(usize, u64)]) -> f64 {
     let mut i = 0usize;
     let mut j = 0usize;
     let mut overlap = 0usize;
-    while let (Some(&va), Some(&vb)) = (sa.get(i), sb.get(j)) {
+    while let (Some(&va), Some(&vb)) = (a.get(i), b.get(j)) {
         match va.cmp(&vb) {
             Ordering::Equal => {
                 overlap += 1;
@@ -336,7 +331,7 @@ fn lookup_freq(doc_freq: &[(u64, usize)], key: u64) -> usize {
 fn ceil_mul(ratio: f64, len: usize) -> usize {
     let n = f64::from(u32::try_from(len).unwrap_or(u32::MAX));
     let raw = (ratio * n).ceil();
-    if !raw.is_finite() || raw <= 0.0 {
+    if raw.is_nan() || raw <= 0.0 {
         return 0;
     }
     let clamped = raw.min(f64::from(u32::MAX));
