@@ -1,4 +1,5 @@
-//! Parity tests for Rust text macros, test asserts, and `bok` defaults.
+//! Parity tests for `rust/no-indoc-assert-eq` and
+//! `rust/no-redundant-bok-default-option`.
 
 use indoc::{formatdoc, indoc};
 use kiban::core::plan::Severity;
@@ -7,150 +8,6 @@ use rstest::rstest;
 use crate::common::{Fixture, ReportExt as _};
 
 #[rstest]
-#[case::format_in_text_macro(
-    "src/lib.rs",
-    indoc! {r#"
-        pub fn msg(x: u32) {
-            let _ = text! { "count: " #(format!("{x}")) };
-        }
-    "#},
-    "rust/no-format-in-text-dsl",
-    Some(Severity::Error)
-)]
-#[case::format_in_qualified_doc_macro(
-    "src/lib.rs",
-    indoc! {r#"
-        pub fn msg(x: u32) {
-            let _ = ctl_core::document::doc! { p { #(std::format!("{x}")) } };
-        }
-    "#},
-    "rust/no-format-in-text-dsl",
-    Some(Severity::Error)
-)]
-#[case::format_in_skill_macro(
-    "src/lib.rs",
-    indoc! {r#"
-        pub fn msg(x: u32) {
-            let _ = skill! { section("S") { p { #(alloc::format!("{x}")) } } };
-        }
-    "#},
-    "rust/no-format-in-text-dsl",
-    Some(Severity::Error)
-)]
-#[case::format_in_topic_macro(
-    "src/lib.rs",
-    indoc! {r#"
-        pub fn msg(x: u32) {
-            let _ = topic! { p { #(format!("{x}")) } };
-        }
-    "#},
-    "rust/no-format-in-text-dsl",
-    Some(Severity::Error)
-)]
-#[case::format_in_text_plain_call(
-    "src/lib.rs",
-    indoc! {r#"
-        pub fn msg(x: u32) {
-            let _ = Text::plain(format!("{x}"));
-        }
-    "#},
-    "rust/no-format-in-text-dsl",
-    Some(Severity::Error)
-)]
-#[case::format_in_qualified_text_plain_alloc(
-    "src/lib.rs",
-    indoc! {r#"
-        pub fn msg(x: u32) {
-            let _ = ctl_core::document::Text::plain(::alloc::format!("{x}"));
-        }
-    "#},
-    "rust/no-format-in-text-dsl",
-    Some(Severity::Error)
-)]
-#[case::format_in_text_dsl_clean_splice_and_prose(
-    "src/lib.rs",
-    indoc! {r#"
-        pub fn msg(x: u32) {
-            let _ = text! { "Avoid format!(...) here " code("format!(...)") #(x) };
-            let _ = Text::plain("literal");
-            let _ = MyText::plain(format!("{x}"));
-            let _ = Text::plain(&format!("{x}"));
-            let _ = Text::plain(my::format!("{x}"));
-        }
-    "#},
-    "rust/no-format-in-text-dsl",
-    None
-)]
-#[case::imperative_text_new(
-    "src/lib.rs",
-    indoc! {"
-        pub fn build() {
-            let mut buf = Text::new();
-            let _ = buf;
-        }
-    "},
-    "rust/no-imperative-text-builder",
-    Some(Severity::Warn)
-)]
-#[case::imperative_typed_text_chain(
-    "src/lib.rs",
-    indoc! {r#"
-        pub fn build() {
-            let mut buf: Text = Text::new().push("a");
-            let _ = buf;
-        }
-    "#},
-    "rust/no-imperative-text-builder",
-    Some(Severity::Warn)
-)]
-#[case::imperative_qualified_document_new(
-    "src/lib.rs",
-    indoc! {"
-        pub fn build() {
-            let mut doc = ctl_core::document::Document::new();
-            let _ = doc;
-        }
-    "},
-    "rust/no-imperative-text-builder",
-    Some(Severity::Warn)
-)]
-#[case::imperative_list_bullets(
-    "src/lib.rs",
-    indoc! {"
-        pub fn build() {
-            let mut items = List::bullets();
-            let _ = items;
-        }
-    "},
-    "rust/no-imperative-text-builder",
-    Some(Severity::Warn)
-)]
-#[case::imperative_list_numbered_spaced(
-    "src/lib.rs",
-    indoc! {"
-        pub fn build() {
-            let mut items = List::numbered ();
-            let _ = items;
-        }
-    "},
-    "rust/no-imperative-text-builder",
-    Some(Severity::Warn)
-)]
-#[case::imperative_text_builder_clean_cases(
-    "src/lib.rs",
-    indoc! {r#"
-        pub fn build() {
-            let buf = Text::new();
-            let mut other = MyText::new();
-            let mut plain = Text::plain("hi");
-            let mut cap = Text::new_with_cap(4);
-            let mut vec = Vec::new();
-            let _ = (buf, other, plain, cap, vec);
-        }
-    "#},
-    "rust/no-imperative-text-builder",
-    None
-)]
 #[case::indoc_assert_eq_in_test_fn(
     "src/lib.rs",
     indoc! {r#"
@@ -217,7 +74,7 @@ use crate::common::{Fixture, ReportExt as _};
     "rust/no-indoc-assert-eq",
     None
 )]
-#[case::indoc_assert_eq_clean_nested_and_assert_ne(
+#[case::indoc_assert_eq_clean_nested_message_and_assert_ne(
     "src/lib.rs",
     indoc! {r#"
         #[test]
@@ -225,6 +82,7 @@ use crate::common::{Fixture, ReportExt as _};
             assert_eq!(parse(indoc! { "input" }), 1);
             assert_eq!(got, Some(indoc! { "nested" }));
             assert_eq!(got, "indoc! {}");
+            assert_eq!(a, b, "{}", formatdoc! { "context {x}" });
             assert_ne!(got, indoc! { "other" });
         }
     "#},
@@ -304,6 +162,13 @@ use crate::common::{Fixture, ReportExt as _};
             #[bok(default)]
             pub c: Option<String>,
         }
+
+        #[derive(bok::Builder)]
+        #[bok(on(_, required))]
+        pub struct StrictOpts {
+            #[bok(default)]
+            pub d: Option<String>,
+        }
     "},
     "rust/no-redundant-bok-default-option",
     None
@@ -325,14 +190,14 @@ use crate::common::{Fixture, ReportExt as _};
     "rust/no-redundant-bok-default-option",
     None
 )]
-fn rust_dsl_and_assert_rules_match_positive_and_negative_cases(
+fn rust_assert_and_bok_rules_match_positive_and_negative_cases(
     #[case] rel_path: &str,
     #[case] src: &str,
     #[case] rule_id: &str,
     #[case] expected: Option<Severity>,
 ) {
     let report = Fixture::with_luau(
-        "rust-dsl-assert-parity",
+        "rust-assert-bok-parity",
         indoc! {r#"
             use { "@std/rust" }
             disable { "duplicates", "rust/structure" }
@@ -358,41 +223,19 @@ fn rust_dsl_and_assert_rules_match_positive_and_negative_cases(
 }
 
 #[test]
-fn rust_dsl_and_assert_rules_honor_disable_severity_allow_and_overrides() {
+fn rust_assert_and_bok_rules_honor_disable_severity_allow_and_overrides() {
     let report = Fixture::with_luau(
-        "rust-dsl-assert-config",
+        "rust-assert-bok-config",
         indoc! {r#"
             use { "@std/rust" }
             disable { "duplicates", "rust/structure" }
-            configure "rust/no-format-in-text-dsl" {
-                severity = "warn",
-                macros = { "custom_text" },
-                plain_fns = { "CustomText::plain" },
-                allow = { "allowed_fmt" },
-            }
-            configure "rust/no-imperative-text-builder" {
-                severity = "error",
-                constructors = { "CustomBuf::new" },
-                allow = { "allowed_buf" },
-            }
             configure "rust/no-indoc-assert-eq" { severity = "error", fixture_support_globs = { "**/custom_support/**" } }
             configure "rust/no-redundant-bok-default-option" { severity = "warn", allow = { "exempt_opt" } }
         "#},
     )
     .file(
         "src/lib.rs",
-        indoc! {r#"
-            pub fn run(x: u32) {
-                let _ = text! { #(format!("{x}")) };
-                let _ = custom_text! { #(format!("{x}")) };
-                let _ = custom_text! { #(format!("{allowed_fmt}")) };
-                let _ = CustomText::plain(format!("{x}"));
-                let mut ignored_text = Text::new();
-                let mut hit_buf = CustomBuf::new();
-                let mut allowed_buf = CustomBuf::new();
-                let _ = (ignored_text, hit_buf, allowed_buf);
-            }
-
+        indoc! {"
             #[derive(bok::Builder)]
             pub struct Opts {
                 #[bok(default)]
@@ -400,7 +243,7 @@ fn rust_dsl_and_assert_rules_honor_disable_severity_allow_and_overrides() {
                 #[bok(default)]
                 pub flagged_opt: Option<u32>,
             }
-        "#},
+        "},
     )
     .file(
         "tests/it/common.rs",
@@ -433,25 +276,7 @@ fn rust_dsl_and_assert_rules_honor_disable_severity_allow_and_overrides() {
         vec![
             (
                 "src/lib.rs",
-                3,
-                Severity::Warn,
-                "rust/no-format-in-text-dsl"
-            ),
-            (
-                "src/lib.rs",
-                5,
-                Severity::Warn,
-                "rust/no-format-in-text-dsl"
-            ),
-            (
-                "src/lib.rs",
-                7,
-                Severity::Error,
-                "rust/no-imperative-text-builder",
-            ),
-            (
-                "src/lib.rs",
-                17,
+                6,
                 Severity::Warn,
                 "rust/no-redundant-bok-default-option",
             ),
@@ -466,29 +291,22 @@ fn rust_dsl_and_assert_rules_honor_disable_severity_allow_and_overrides() {
 }
 
 #[test]
-fn rust_dsl_and_assert_rules_honor_disable_and_severity_off() {
+fn rust_assert_and_bok_rules_honor_disable_and_severity_off() {
     let report = Fixture::with_luau(
-        "rust-dsl-assert-disable",
+        "rust-assert-bok-disable",
         indoc! {r#"
             use { "@std/rust" }
             disable {
                 "duplicates",
                 "rust/structure",
-                "rust/no-format-in-text-dsl",
                 "rust:no-indoc-assert-eq",
             }
-            configure "rust/no-imperative-text-builder" { severity = "off" }
             configure "rust/no-redundant-bok-default-option" { severity = "off" }
         "#},
     )
     .file(
         "src/lib.rs",
         indoc! {r#"
-            pub fn run(x: u32) {
-                let _ = text! { #(format!("{x}")) };
-                let mut buf = Text::new();
-                let _ = buf;
-            }
             #[derive(bok::Builder)]
             pub struct Opts {
                 #[bok(default)]
@@ -531,23 +349,17 @@ fn redundant_bok_default_option_emits_rich_diagnostic_spans() {
 }
 
 #[rstest]
-#[case::format_unknown(r#"configure "rust/no-format-in-text-dsl" { unknown_flag = true }"#)]
-#[case::builder_unknown(r#"configure "rust/no-imperative-text-builder" { unknown_flag = true }"#)]
 #[case::indoc_unknown(r#"configure "rust/no-indoc-assert-eq" { unknown_flag = true }"#)]
 #[case::bok_default_unknown(
     r#"configure "rust/no-redundant-bok-default-option" { unknown_flag = true }"#
-)]
-#[case::format_bad_severity(r#"configure "rust/no-format-in-text-dsl" { severity = "bogus" }"#)]
-#[case::builder_bad_severity(
-    r#"configure "rust/no-imperative-text-builder" { severity = "bogus" }"#
 )]
 #[case::indoc_bad_severity(r#"configure "rust/no-indoc-assert-eq" { severity = "bogus" }"#)]
 #[case::bok_default_bad_severity(
     r#"configure "rust/no-redundant-bok-default-option" { severity = "bogus" }"#
 )]
-fn rust_dsl_and_assert_rules_reject_invalid_overrides(#[case] config_line: &str) {
+fn rust_assert_and_bok_rules_reject_invalid_overrides(#[case] config_line: &str) {
     let err = Fixture::with_luau(
-        "rust-dsl-assert-invalid",
+        "rust-assert-bok-invalid",
         &formatdoc! {r#"
             use {{ "@std/rust" }}
             {config_line}

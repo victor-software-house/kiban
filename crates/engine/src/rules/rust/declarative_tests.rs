@@ -254,16 +254,24 @@ fn macro_has_direct_indoc_bang(mac: Node<'_>, source: &[u8]) -> bool {
         .find(|child| child.kind() == "token_tree")
         .is_some_and(|tree| {
             let mut tc = tree.walk();
-            tree.children(&mut tc).any(|child| {
-                child.kind() == "identifier"
-                    && child
-                        .utf8_text(source)
-                        .is_ok_and(|text| matches!(text, "indoc" | "formatdoc"))
-                    && child
-                        .next_sibling()
-                        .and_then(|sib| sib.utf8_text(source).ok())
-                        == Some("!")
-            })
+            let mut commas = 0usize;
+            tree.children(&mut tc)
+                .take_while(|child| {
+                    if child.utf8_text(source).ok() == Some(",") {
+                        commas += 1;
+                    }
+                    commas < 2
+                })
+                .any(|child| {
+                    child.kind() == "identifier"
+                        && child
+                            .utf8_text(source)
+                            .is_ok_and(|text| matches!(text, "indoc" | "formatdoc"))
+                        && child
+                            .next_sibling()
+                            .and_then(|sib| sib.utf8_text(source).ok())
+                            == Some("!")
+                })
         })
 }
 

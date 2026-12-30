@@ -174,13 +174,20 @@ fn parse_baseline_toml(raw: &str) -> Result<BaselineFile, String> {
     Ok(parsed)
 }
 
-/// Loads the `[diagnostics]` cap map from `.kiban/baseline.toml` if present.
-pub(crate) fn load_diagnostic_baselines(repo_root: &Path) -> BTreeMap<String, usize> {
+/// Loads `.kiban/baseline.toml` when present and valid, returning defaults
+/// otherwise.
+#[must_use]
+pub fn load_baseline_optional(repo_root: &Path) -> BaselineFile {
     let baseline_path = repo_root.join(BASELINE_REL_PATH);
     fs::read_to_string(&baseline_path)
         .ok()
         .and_then(|raw| parse_baseline_toml(&raw).ok())
-        .map_or_default(|parsed| parsed.diagnostics)
+        .unwrap_or_default()
+}
+
+/// Loads the `[diagnostics]` cap map from `.kiban/baseline.toml` if present.
+pub(crate) fn load_diagnostic_baselines(repo_root: &Path) -> BTreeMap<String, usize> {
+    load_baseline_optional(repo_root).diagnostics
 }
 
 /// Scope of line-limit evaluation (production source files vs test files).

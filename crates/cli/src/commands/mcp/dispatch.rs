@@ -123,7 +123,7 @@ fn dispatch_mcp_command(mode: McpCommandMode, args: McpArgs) -> Result<CliOutput
             "MCP daemon transport requires building kiban with `--features mcp-daemon`"
         )),
         McpCommandMode::StdioDirect | McpCommandMode::StdioAuto => {
-            if args.socket.is_some() {
+            if matches!(mode, McpCommandMode::StdioAuto) && args.socket.is_some() {
                 return Err(anyhow!(
                     "--socket requires building kiban with `--features mcp-daemon`"
                 ));

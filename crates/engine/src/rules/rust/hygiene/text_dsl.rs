@@ -224,6 +224,7 @@ fn token_tree_contains_format_bang(root: Node<'_>, source: &[u8]) -> bool {
                 .next_sibling()
                 .and_then(|sib| sib.utf8_text(source).ok())
                 == Some("!")
+            && has_std_format_qualifier(cur, source)
         {
             return true;
         }
@@ -233,6 +234,23 @@ fn token_tree_contains_format_bang(root: Node<'_>, source: &[u8]) -> bool {
         }
     }
     false
+}
+
+fn has_std_format_qualifier(ident: Node<'_>, source: &[u8]) -> bool {
+    let Some(sep) = ident
+        .prev_sibling()
+        .filter(|prev| prev.utf8_text(source).ok() == Some("::"))
+    else {
+        return true;
+    };
+    sep.prev_sibling()
+        .filter(|root| matches!(root.utf8_text(source).ok(), Some("std" | "alloc")))
+        .is_some_and(|root| {
+            root.prev_sibling()
+                .filter(|prev| prev.utf8_text(source).ok() == Some("::"))
+                .and_then(|prev| prev.prev_sibling())
+                .is_none_or(|prev| prev.kind() != "identifier")
+        })
 }
 
 fn is_std_format_macro(arg: Node<'_>, source: &[u8]) -> bool {

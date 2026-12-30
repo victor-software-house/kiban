@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
 	appendKibanIgnorePaths,
 	extractIgnorePathsForNode,
+	formatIgnorePattern,
 	normalizeIgnorePath,
 	parseDuplicateNodeArg,
 	upsertDuplicateBaselineToml,
@@ -147,6 +148,46 @@ describe('baseline.toml and .kibanignore edit helpers', () => {
 		const noOp = appendKibanIgnorePaths(appended.content, ['src/orders.rs'], 'Duplicate entry');
 		expect(noOp.addedPaths).toEqual([]);
 		expect(noOp.content).toBe(appended.content);
+	});
+
+	it('anchors root-level files and escapes glob metacharacters in .kibanignore patterns', () => {
+		expect(formatIgnorePattern('build.rs')).toBe('/build.rs');
+		expect(formatIgnorePattern('/build.rs')).toBe('/build.rs');
+		expect(formatIgnorePattern('app/[id]/page.tsx')).toBe('app/[[]id[]]/page.tsx');
+		expect(formatIgnorePattern('[slug]*?{a}.tsx')).toBe('/[[]slug[]][*][?][{]a[}].tsx');
+
+		const existing = [
+			'# reason: Unanchored name elsewhere',
+			'build.rs',
+			'app/[id]/page.tsx',
+			'',
+		].join('\n');
+		const added = appendKibanIgnorePaths(
+			existing,
+			['build.rs', 'app/[id]/page.tsx'],
+			'Root build script and dynamic route',
+		);
+		expect(added.addedPaths).toEqual(['/build.rs', 'app/[[]id[]]/page.tsx']);
+		expect(added.content).toBe(
+			[
+				'# reason: Unanchored name elsewhere',
+				'build.rs',
+				'app/[id]/page.tsx',
+				'',
+				'# reason: Root build script and dynamic route',
+				'/build.rs',
+				'app/[[]id[]]/page.tsx',
+				'',
+			].join('\n'),
+		);
+
+		const deduped = appendKibanIgnorePaths(
+			added.content,
+			['./build.rs', 'app/[id]/page.tsx'],
+			'Already anchored and escaped',
+		);
+		expect(deduped.addedPaths).toEqual([]);
+		expect(deduped.content).toBe(added.content);
 	});
 
 	it('validates duplicate node args with Zod and deduplicates ignore paths', () => {

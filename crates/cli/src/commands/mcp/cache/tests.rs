@@ -148,7 +148,6 @@ fn cache_reclaim_keeps_held_snapshot_and_clears_fragments_without_full_clone() {
 #[cfg(all(unix, feature = "mcp-daemon"))]
 #[test]
 fn watch_dirs_include_src_build_reset_coverage_on_growth_and_flag_truncation() {
-    use kiban_core::error::KibanError;
     use kiban_engine::ignore_eval::discover_watch_dirs;
 
     use super::{ConfigChange, WatchCoverage, WatchTargets, WatchTracking};
@@ -225,16 +224,37 @@ fn cache_fast_path_reloads_config_watches_ignores_and_refreshes_manifests() {
     let _ = repo.file(
         "Cargo.toml",
         indoc! {r#"
+            [workspace]
+            members = ["crates/pkg"]
+        "#},
+    );
+    let _ = repo.file(
+        "crates/pkg/Cargo.toml",
+        indoc! {r#"
             [package]
             name = "alpha"
             version = "0.1.0"
         "#},
     );
-    let _ = repo.file("src/lib.rs", "pub fn ok() -> i32 { 1 }\n");
+    let _ = repo.file("crates/pkg/src/lib.rs", "pub fn ok() -> i32 { 1 }\n");
 
     let store = WorkspaceCacheStore::default();
     store.set_watch_tracking(WatchTracking::Enabled);
     let (snap1, canonical) = store.refresh_workspace(repo.path()).expect("initial");
+
+    let graph1 = store.module_graph(&canonical, &snap1.corpus);
+    assert!(graph1.nodes.iter().any(|n| n.owner == "alpha"));
+    let _ = repo.file(
+        "crates/pkg/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "beta"
+            version = "0.1.0"
+        "#},
+    );
+    let graph2 = store.module_graph(&canonical, &snap1.corpus);
+    assert!(graph2.nodes.iter().any(|n| n.owner == "beta"));
+
     store.set_watch_coverage(&canonical, WatchCoverage::Complete);
 
     let (fast_snap, _) = store.refresh_workspace(repo.path()).expect("fast path");
@@ -257,23 +277,13 @@ fn cache_fast_path_reloads_config_watches_ignores_and_refreshes_manifests() {
             ".kiban/init.luau",
             ".kibanignore",
             "Cargo.toml",
-            "src",
-            "src/lib.rs",
+            "crates",
+            "crates/pkg",
+            "crates/pkg/Cargo.toml",
+            "crates/pkg/src",
+            "crates/pkg/src/lib.rs",
         ]
     );
-
-    let graph1 = store.module_graph(&canonical, &snap1.corpus);
-    assert!(graph1.nodes.iter().any(|n| n.owner == "alpha"));
-    let _ = repo.file(
-        "Cargo.toml",
-        indoc! {r#"
-            [package]
-            name = "beta"
-            version = "0.1.0"
-        "#},
-    );
-    let graph2 = store.module_graph(&canonical, &snap1.corpus);
-    assert!(graph2.nodes.iter().any(|n| n.owner == "beta"));
 
     store.mark_dirty(&canonical, ConfigChange::ConfigOrGit);
     let _ = repo.file(".kiban/init.luau", "invalid luau syntax (((\n");
@@ -295,7 +305,7 @@ fn cache_fast_path_reloads_config_watches_ignores_and_refreshes_manifests() {
     let _ = store.refresh_workspace(repo.path()).expect("recovered");
     let _ = store.reclaim(PressureAction::Warn, Duration::from_secs(60));
     let stale_graph = store.module_graph(&canonical, &snap1.corpus);
-    assert_eq!(stale_graph.nodes.len(), 2);
+    assert_eq!(stale_graph.nodes.len(), 3);
 }
 
 #[cfg(all(unix, feature = "mcp-daemon"))]

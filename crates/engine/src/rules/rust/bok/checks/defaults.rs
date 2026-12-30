@@ -42,7 +42,16 @@ pub(in crate::rules::rust::bok) fn check_no_redundant_bok_default_option(
     }
     let attrs = preceding_attr_texts(node, source);
     let has_plain_default = attrs.iter().any(|attr| is_plain_bok_default_attr(attr));
-    let has_required = attrs.iter().any(|attr| is_bok_required_attr(attr));
+    let struct_has_required = node
+        .parent()
+        .and_then(|body| body.parent())
+        .filter(|item| item.kind() == "struct_item")
+        .is_some_and(|item| {
+            preceding_attr_texts(item, source)
+                .iter()
+                .any(|attr| is_bok_required_attr(attr))
+        });
+    let has_required = struct_has_required || attrs.iter().any(|attr| is_bok_required_attr(attr));
     (has_plain_default && !has_required).then_some(BokFinding::RedundantBokDefaultOption)
 }
 

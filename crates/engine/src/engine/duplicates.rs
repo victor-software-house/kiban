@@ -356,7 +356,7 @@ mod impl_enabled {
                 .flat_map(|frag| frag.subtree_hashes.iter().copied())
                 .collect();
 
-            let mut ranked: Vec<(usize, &str, &[DuplicateFragment])> = cached_fragments
+            let mut ranked: Vec<((bool, usize), &str, &[DuplicateFragment])> = cached_fragments
                 .iter()
                 .filter(|(path, frags)| {
                     path.as_str() != target_rel
@@ -369,8 +369,7 @@ mod impl_enabled {
                         .iter()
                         .filter(|frag| frag.language == lang_key)
                         .map(|frag| {
-                            let digest_hits =
-                                usize::from(snippet_digests.contains(frag.digest.as_str())) * 8;
+                            let has_digest = snippet_digests.contains(frag.digest.as_str());
                             let stmt_hits = frag
                                 .stmt_hashes
                                 .iter()
@@ -382,10 +381,11 @@ mod impl_enabled {
                                 .iter()
                                 .filter(|hash| snippet_subtrees.contains(hash))
                                 .count();
-                            digest_hits + stmt_hits + subtree_hits
+                            (has_digest, stmt_hits + subtree_hits)
                         })
-                        .sum::<usize>();
-                    (score > 0).then_some((score, path.as_str(), frags.as_slice()))
+                        .max()
+                        .unwrap_or((false, 0));
+                    (score.0 || score.1 > 0).then_some((score, path.as_str(), frags.as_slice()))
                 })
                 .collect();
             ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
