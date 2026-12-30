@@ -18,7 +18,7 @@ import { ArchitectureTreeProvider } from '@/views/architectureTree';
 import { DuplicatesTreeProvider } from '@/views/duplicatesTree';
 import { HotspotsTreeProvider } from '@/views/hotspotsTree';
 
-const FALLBACK_EXTENSION_VERSION = '0.1.0-rc.12';
+const FALLBACK_EXTENSION_VERSION = '0.1.0-rc.13';
 
 const ExtensionManifestSchema = z.object({
 	version: z.string().min(1),
