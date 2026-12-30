@@ -21,18 +21,16 @@ pub(super) fn check_include_placement(
         && !macro_token_tree_text(node, source)
             .is_some_and(|tokens| starts_with_concat_env(tokens, "OUT_DIR"))
     {
-        out.push(Diagnostic {
-            rule_id: "rust/include-placement".to_owned(),
-            path: path.to_owned(),
-            span: node_span(node),
-            severity: Severity::Error,
-            message: "file embed macro used outside an asset module or test code".to_owned(),
-            note: Some("Move static embeds into src/assets.rs as named constants.".to_owned()),
-            fix: None,
-            related: Vec::new(),
-            rich_message: None,
-            rich_note: None,
-        });
+        out.push(
+            Diagnostic::builder()
+                .rule_id("rust/include-placement")
+                .path(path)
+                .span(node_span(node))
+                .severity(Severity::Error)
+                .message("file embed macro used outside an asset module or test code")
+                .note("Move static embeds into src/assets.rs as named constants.")
+                .build(),
+        );
     }
 }
 
@@ -46,22 +44,20 @@ pub(super) fn check_include_parent_path(
         && let Some(tokens) = macro_token_tree_text(node, source)
         && !is_safe_include_tokens(tokens)
     {
-        out.push(Diagnostic {
-            rule_id: "rust/include-parent-path".to_owned(),
-            path: path.to_owned(),
-            span: node_span(node),
-            severity: Severity::Error,
-            message: "include path climbs with .., uses backslashes, is absolute, or is computed"
-                .to_owned(),
-            note: Some(
-                r#"Pass a relative forward-slash literal or concat!(env!("OUT_DIR"), "...")."#
-                    .to_owned(),
-            ),
-            fix: None,
-            related: Vec::new(),
-            rich_message: None,
-            rich_note: None,
-        });
+        out.push(
+            Diagnostic::builder()
+                .rule_id("rust/include-parent-path")
+                .path(path)
+                .span(node_span(node))
+                .severity(Severity::Error)
+                .message(
+                    "include path climbs with .., uses backslashes, is absolute, or is computed",
+                )
+                .note(
+                    r#"Pass a relative forward-slash literal or concat!(env!("OUT_DIR"), "...")."#,
+                )
+                .build(),
+        );
     }
 }
 
@@ -77,20 +73,43 @@ pub(super) fn check_concat_manifest_dir(
     if macro_token_tree_text(node, source)
         .is_some_and(|tokens| starts_with_concat_env(tokens, "CARGO_MANIFEST_DIR"))
     {
-        out.push(Diagnostic {
-            rule_id: "rust/concat-manifest-dir".to_owned(),
-            path: path.to_owned(),
-            span: node_span(node),
-            severity: Severity::Error,
-            message: "CARGO_MANIFEST_DIR include path used outside test code".to_owned(),
-            note: Some(
-                "Move production embedded files under src/assets/ with a relative path.".to_owned(),
-            ),
-            fix: None,
-            related: Vec::new(),
-            rich_message: None,
-            rich_note: None,
-        });
+        out.push(
+            Diagnostic::builder()
+                .rule_id("rust/concat-manifest-dir")
+                .path(path)
+                .span(node_span(node))
+                .severity(Severity::Error)
+                .message("CARGO_MANIFEST_DIR include path used outside test code")
+                .note("Move production embedded files under src/assets/ with a relative path.")
+                .build(),
+        );
+    }
+}
+
+pub(super) fn check_concat_macro(
+    path: &str,
+    node: Node<'_>,
+    source: &[u8],
+    out: &mut Vec<Diagnostic>,
+) {
+    let is_concat = node
+        .child_by_field_name("macro")
+        .and_then(|mac| mac.utf8_text(source).ok())
+        .is_some_and(|name| name.rsplit("::").next() == Some("concat"));
+    let allowed_env = node.utf8_text(source).is_ok_and(|full_text| {
+        full_text.contains("OUT_DIR") || full_text.contains("CARGO_MANIFEST_DIR")
+    });
+    if is_concat && !allowed_env {
+        out.push(
+            Diagnostic::builder()
+                .rule_id("rust/concat-macro")
+                .path(path)
+                .span(node_span(node))
+                .severity(Severity::Error)
+                .message("concat! joins strings inline instead of using indoc! or formatdoc!")
+                .note("Replace concat! with indoc!, formatdoc!, or a fixture file.")
+                .build(),
+        );
     }
 }
 

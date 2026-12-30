@@ -57,7 +57,7 @@ struct ProjectionConfig {
 }
 
 /// Compiled Rust field copy rule.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct ProjectionRules {
     no_manual_field_projection: Option<ProjectionConfig>,
 }
@@ -85,12 +85,6 @@ impl ProjectionRules {
         Ok(Self {
             no_manual_field_projection,
         })
-    }
-
-    pub(super) const fn disabled() -> Self {
-        Self {
-            no_manual_field_projection: None,
-        }
     }
 
     pub(super) const fn is_active(&self) -> bool {

@@ -56,7 +56,7 @@ struct MaxPathSegmentsConfig {
 }
 
 /// Compiled Rust path, import, and call rules.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct HygieneRules {
     max_path_segments: Option<MaxPathSegmentsConfig>,
     no_super_super: Option<Severity>,
@@ -125,17 +125,6 @@ impl HygieneRules {
             no_passthrough_wrapper,
             text_dsl,
         })
-    }
-
-    pub(super) const fn disabled() -> Self {
-        Self {
-            max_path_segments: None,
-            no_super_super: None,
-            no_repeated_use_prefix: None,
-            no_stringly_error_format: None,
-            no_passthrough_wrapper: None,
-            text_dsl: TextDslRules::disabled(),
-        }
     }
 
     pub(super) const fn is_active(&self) -> bool {
