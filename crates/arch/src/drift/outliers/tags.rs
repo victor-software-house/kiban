@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 
 use kiban_syntax::Node;
+#[cfg(test)]
+use kiban_syntax::{Parser, lang::Language};
 
 use super::extract::{is_auth_guard_callee, slice_text, split_ident_words};
 
@@ -19,10 +21,35 @@ const ERROR_COMBINATOR_METHODS: &[&str] = &[
     "inspect_err",
 ];
 
-/// Scans non-string, non-comment code text for safety wrapper words.
-pub(crate) fn collect_wrapper_tags(text: &str, tags: &mut BTreeSet<String>) {
-    let code = strip_strings_and_comments(text);
-    if contains_ascii_ci(&code, b"err != nil") {
+/// Parses `source` with `lang` and scans code tokens for wrapper tags.
+#[cfg(test)]
+pub(super) fn collect_wrapper_tags_for_lang(
+    lang: Language,
+    source: &str,
+    tags: &mut BTreeSet<String>,
+) {
+    let mut parser = Parser::new();
+    if let Some(grammar) = lang.try_grammar()
+        && parser.set_language(&grammar).is_ok()
+        && let Some(tree) = parser.parse(source, None)
+    {
+        collect_wrapper_tags_from_node(tree.root_node(), source.as_bytes(), tags);
+    }
+}
+
+/// Scans Tree-sitter code tokens under `scope`, skipping string and comment
+/// syntax nodes cleanly across all languages.
+pub(super) fn collect_wrapper_tags_from_node(
+    scope: Node<'_>,
+    bytes: &[u8],
+    tags: &mut BTreeSet<String>,
+) {
+    let code = collect_non_trivia_code(scope, bytes);
+    scan_code_for_wrapper_tags(&code, tags);
+}
+
+fn scan_code_for_wrapper_tags(code: &str, tags: &mut BTreeSet<String>) {
+    if contains_ascii_ci(code, b"err != nil") {
         tags.insert("WRAP:error_check".to_owned());
     }
     for ident in code.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_')) {
@@ -40,7 +67,8 @@ pub(crate) fn collect_wrapper_tags(text: &str, tags: &mut BTreeSet<String>) {
                 "retry" | "retries" | "retrying" | "backoff" => {
                     tags.insert("WRAP:retry".to_owned());
                 }
-                "lock" | "locks" | "locked" | "rwlock" | "mutex" | "semaphore" | "lockguard" => {
+                "lock" | "locks" | "locked" | "rlock" | "wlock" | "rwlock" | "mutex"
+                | "rwmutex" | "semaphore" | "lockguard" => {
                     tags.insert("WRAP:lock".to_owned());
                 }
                 "catch" | "except" => {
@@ -52,12 +80,87 @@ pub(crate) fn collect_wrapper_tags(text: &str, tags: &mut BTreeSet<String>) {
     }
 }
 
+fn collect_non_trivia_code(scope: Node<'_>, bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(scope.end_byte().saturating_sub(scope.start_byte()));
+    let mut cursor = scope.walk();
+    loop {
+        let node = cursor.node();
+        let skipped = is_comment_or_string_node(node);
+        if skipped {
+            out.push(' ');
+        } else if node.child_count() == 0
+            && let Some(text) = slice_text(node, bytes)
+        {
+            if !out.is_empty() && !out.ends_with(char::is_whitespace) {
+                out.push(' ');
+            }
+            out.push_str(text);
+        }
+        if !skipped && cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return out;
+            }
+        }
+    }
+}
+
+fn is_comment_or_string_node(node: Node<'_>) -> bool {
+    let kind = node.kind();
+    if matches!(kind, "string" | "template_string") {
+        return !has_string_interpolation(node);
+    }
+    matches!(
+        kind,
+        "comment"
+            | "line_comment"
+            | "block_comment"
+            | "multiline_comment"
+            | "string_literal"
+            | "raw_string_literal"
+            | "char_literal"
+            | "rune_literal"
+            | "interpreted_string_literal"
+            | "string_content"
+            | "string_fragment"
+            | "string_start"
+            | "string_end"
+            | "raw_string_literal_content"
+            | "escape_sequence"
+            | "heredoc_body"
+            | "raw_string"
+            | "regex_pattern"
+    )
+}
+
+fn has_string_interpolation(node: Node<'_>) -> bool {
+    let mut walk = node.walk();
+    node.named_children(&mut walk).any(|child| {
+        matches!(
+            child.kind(),
+            "template_substitution"
+                | "interpolation"
+                | "command_substitution"
+                | "expansion"
+                | "simple_expansion"
+        )
+    })
+}
+
 /// Returns `true` when `node` returns a `Result`/`Option`, checks it with
-/// `match`/`if let`, or chains a safe error helper.
+/// `match`/`if let`/`let-else` over `Ok`/`Err`/`Some`/`None`, or chains a safe
+/// error helper.
 pub(super) fn call_handles_or_propagates_error(node: Node<'_>, bytes: &[u8]) -> bool {
-    is_error_combinator_chain(node, bytes)
-        || is_matched_scrutinee(node)
-        || is_direct_result_return(node, bytes)
+    let mut value = node;
+    while let Some(parent) = value.parent().filter(|p| p.kind() == "await_expression") {
+        value = parent;
+    }
+    is_error_combinator_chain(value, bytes)
+        || is_result_let_else(value, bytes)
+        || is_matched_result_scrutinee(value, bytes)
+        || is_direct_result_return(value, bytes)
 }
 
 fn is_error_combinator_chain(node: Node<'_>, bytes: &[u8]) -> bool {
@@ -73,13 +176,49 @@ fn is_error_combinator_chain(node: Node<'_>, bytes: &[u8]) -> bool {
             .is_some_and(|name| ERROR_COMBINATOR_METHODS.contains(&name.trim()))
 }
 
-fn is_matched_scrutinee(node: Node<'_>) -> bool {
+fn is_result_let_else(node: Node<'_>, bytes: &[u8]) -> bool {
     node.parent().is_some_and(|parent| {
-        matches!(parent.kind(), "match_expression" | "let_condition")
+        parent.kind() == "let_declaration"
+            && parent.child_by_field_name("alternative").is_some()
             && parent
                 .child_by_field_name("value")
                 .is_some_and(|val| val.id() == node.id())
+            && parent
+                .child_by_field_name("pattern")
+                .and_then(|pat| slice_text(pat, bytes))
+                .is_some_and(pattern_has_result_or_option_variant)
     })
+}
+
+fn is_matched_result_scrutinee(node: Node<'_>, bytes: &[u8]) -> bool {
+    node.parent().is_some_and(|parent| {
+        parent
+            .child_by_field_name("value")
+            .is_some_and(|val| val.id() == node.id())
+            && match parent.kind() {
+                "let_condition" => parent
+                    .child_by_field_name("pattern")
+                    .and_then(|pat| slice_text(pat, bytes))
+                    .is_some_and(pattern_has_result_or_option_variant),
+                "match_expression" => parent.child_by_field_name("body").is_some_and(|body| {
+                    let mut walk = body.walk();
+                    body.named_children(&mut walk).any(|arm| {
+                        arm.kind() == "match_arm"
+                            && arm
+                                .child_by_field_name("pattern")
+                                .and_then(|pat| slice_text(pat, bytes))
+                                .is_some_and(pattern_has_result_or_option_variant)
+                    })
+                }),
+                _ => false,
+            }
+    })
+}
+
+fn pattern_has_result_or_option_variant(pattern_text: &str) -> bool {
+    pattern_text
+        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .any(|tok| matches!(tok, "Ok" | "Err" | "Some" | "None"))
 }
 
 fn is_direct_result_return(node: Node<'_>, bytes: &[u8]) -> bool {
@@ -97,7 +236,8 @@ fn is_direct_result_return(node: Node<'_>, bytes: &[u8]) -> bool {
                 let mut walk = parent.walk();
                 let is_tail = parent
                     .named_children(&mut walk)
-                    .rfind(|child| !child.is_extra())
+                    .filter(|child| !child.is_extra())
+                    .last()
                     .is_some_and(|last| last.id() == cur.id());
                 if !is_tail {
                     return false;
@@ -133,62 +273,6 @@ fn is_direct_result_return(node: Node<'_>, bytes: &[u8]) -> bool {
         cur = parent;
     }
     false
-}
-
-#[derive(Clone, Copy)]
-enum ScanState {
-    Code,
-    LineComment,
-    BlockComment,
-    DoubleQuoted,
-}
-
-fn strip_strings_and_comments(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    let mut state = ScanState::Code;
-
-    while let Some(ch) = chars.next() {
-        match state {
-            ScanState::Code => match (ch, chars.peek().copied()) {
-                ('/', Some('/')) => {
-                    let _ = chars.next();
-                    out.push(' ');
-                    state = ScanState::LineComment;
-                }
-                ('/', Some('*')) => {
-                    let _ = chars.next();
-                    out.push(' ');
-                    state = ScanState::BlockComment;
-                }
-                ('"', _) => {
-                    out.push(' ');
-                    state = ScanState::DoubleQuoted;
-                }
-                _ => out.push(ch),
-            },
-            ScanState::LineComment => {
-                if ch == '\n' {
-                    out.push('\n');
-                    state = ScanState::Code;
-                }
-            }
-            ScanState::BlockComment => {
-                if ch == '*' && chars.peek().copied() == Some('/') {
-                    let _ = chars.next();
-                    state = ScanState::Code;
-                }
-            }
-            ScanState::DoubleQuoted => {
-                if ch == '\\' {
-                    let _ = chars.next();
-                } else if ch == '"' || ch == '\n' {
-                    state = ScanState::Code;
-                }
-            }
-        }
-    }
-    out
 }
 
 fn contains_ascii_ci(haystack: &str, needle: &[u8]) -> bool {

@@ -133,6 +133,42 @@ fn footprints_for(lang: Language, path: &str, src: &str) -> Vec<FunctionFootprin
         }
     "#}
 )]
+#[case::logger_info_from_phrase_emits_no_table(
+    Language::Rust,
+    "src/log.rs",
+    indoc! {r#"
+        fn boot(logger: &Logger) {
+            logger.info("loaded config from disk");
+        }
+    "#}
+)]
+#[case::logger_info_update_phrase_emits_no_table(
+    Language::Rust,
+    "src/log.rs",
+    indoc! {r#"
+        fn notify(logger: &Logger) {
+            logger.info("update available");
+        }
+    "#}
+)]
+#[case::session_state_insert_stays_non_db(
+    Language::Rust,
+    "src/session.rs",
+    indoc! {r#"
+        fn remember(session_state: &mut State, id: &str) {
+            session_state.insert("user_id", id);
+        }
+    "#}
+)]
+#[case::execute_english_from_phrase_emits_no_table(
+    Language::Rust,
+    "src/cli.rs",
+    indoc! {r#"
+        fn run(runner: &Runner) {
+            runner.execute("loaded config from disk");
+        }
+    "#}
+)]
 fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     #[case] lang: Language,
     #[case] path: &str,

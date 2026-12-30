@@ -5,7 +5,7 @@ use std::mem;
 use super::FunctionFootprint;
 use crate::drift::config::DriftConfig;
 
-const DB_RECEIVER_TOKENS: &[&str] = &[
+const STRONG_DB_RECEIVER_TOKENS: &[&str] = &[
     "db",
     "database",
     "sql",
@@ -21,8 +21,6 @@ const DB_RECEIVER_TOKENS: &[&str] = &[
     "pool",
     "repo",
     "repository",
-    "store",
-    "storage",
     "table",
     "schema",
     "orm",
@@ -34,9 +32,9 @@ const DB_RECEIVER_TOKENS: &[&str] = &[
     "mongo",
     "dynamo",
     "supabase",
-    "client",
-    "session",
 ];
+
+const BROAD_DB_RECEIVER_TOKENS: &[&str] = &["store", "storage", "client", "session"];
 
 const AMBIGUOUS_NON_DB_TOKENS: &[&str] = &["writer", "state", "cursor"];
 
@@ -78,38 +76,26 @@ pub(super) fn classify_builtin_resources(
     let key = arg_lit.map(normalize_key).filter(|s| !s.is_empty());
 
     // Database table reads/writes (`table:*`).
-    let sql_table = extract_sql_table(call_text);
+    let (sql_table, sql_is_write) = extract_sql_table(call_text)
+        .map_or((None, false), |(name, is_write)| (Some(name), is_write));
     let is_generic = is_generic_db_method(callee);
     let db_receiver_ok = match receiver {
         Some(recv) => !is_non_db_receiver(recv) && (!is_generic || is_db_receiver(recv)),
         None => !is_generic,
     };
-    let is_db_call = (sql_table.is_some() && !receiver.is_some_and(is_non_db_receiver))
-        || (db_receiver_ok
-            && (matches!(
-                callee,
-                "query"
-                    | "execute"
-                    | "insert"
-                    | "update"
-                    | "delete"
-                    | "save"
-                    | "upsert"
-                    | "table"
-                    | "from"
-            ) || callee.contains("sql")
-                || callee.contains("db_")));
+    let is_db_callee = matches!(
+        callee,
+        "query" | "execute" | "insert" | "update" | "delete" | "save" | "upsert" | "table" | "from"
+    ) || callee.contains("sql")
+        || callee.contains("db_");
+    let is_db_call = is_db_callee
+        && (db_receiver_ok || (sql_table.is_some() && !receiver.is_some_and(is_non_db_receiver)));
     if is_db_call
         && let Some(table_name) = sql_table.or_else(|| arg_lit.and_then(valid_fallback_table_name))
     {
         let tag = format!("table:{table_name}");
         fp.resources.insert(tag.clone());
-        let lower_call = call_text.to_ascii_lowercase();
-        if matches!(callee, "insert" | "update" | "delete" | "save" | "upsert")
-            || lower_call.contains("insert into ")
-            || lower_call.contains("update ")
-            || lower_call.contains("delete from ")
-        {
+        if matches!(callee, "insert" | "update" | "delete" | "save" | "upsert") || sql_is_write {
             fp.written_tables.insert(tag);
         }
     }
@@ -187,17 +173,22 @@ fn is_generic_db_method(callee: &str) -> bool {
 
 fn is_db_receiver(receiver: &str) -> bool {
     let lower = receiver.to_ascii_lowercase();
-    matches_token_list(&lower, DB_RECEIVER_TOKENS)
+    let is_db_token = |token: &str| {
+        matches_token_list(token, STRONG_DB_RECEIVER_TOKENS)
+            || matches_token_list(token, BROAD_DB_RECEIVER_TOKENS)
+    };
+    is_db_token(&lower)
         || split_receiver_words(receiver)
             .iter()
-            .any(|word| matches_token_list(word, DB_RECEIVER_TOKENS))
+            .map(String::as_str)
+            .any(is_db_token)
 }
 
 fn is_non_db_receiver(receiver: &str) -> bool {
     let words = split_receiver_words(receiver);
     if words
         .iter()
-        .any(|word| matches_token_list(word, DB_RECEIVER_TOKENS))
+        .any(|word| matches_token_list(word, STRONG_DB_RECEIVER_TOKENS))
     {
         return words.iter().any(|word| {
             matches_token_list(word, NON_DB_RECEIVER_TOKENS)
@@ -240,22 +231,50 @@ fn split_receiver_words(ident: &str) -> Vec<String> {
     words
 }
 
-fn extract_sql_table(text: &str) -> Option<String> {
+fn extract_sql_table(text: &str) -> Option<(String, bool)> {
     let lower = text.to_ascii_lowercase();
-    for kw in ["insert into ", "update ", "delete from ", "from "] {
-        if let Some(pos) = lower.find(kw) {
-            let rest = lower.get(pos + kw.len()..)?;
-            let name: String = rest
-                .trim_start()
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if !name.is_empty() {
-                return Some(name);
-            }
+    for kw in ["insert into ", "delete from "] {
+        if let Some(pos) = lower.find(kw)
+            && let Some(rest) = lower.get(pos + kw.len()..)
+            && let Some(name) = parse_sql_ident(rest)
+        {
+            return Some((name, true));
         }
     }
+    for (pos, _) in lower.match_indices("update ") {
+        if let Some(rest) = lower.get(pos + "update ".len()..)
+            && let Some((name, after)) = parse_sql_ident_with_rest(rest)
+            && after
+                .trim_start()
+                .strip_prefix("set")
+                .is_some_and(|tail| tail.starts_with(char::is_whitespace))
+        {
+            return Some((name, true));
+        }
+    }
+    if let Some(select_pos) = lower.find("select ")
+        && let Some(after_select) = lower.get(select_pos + "select ".len()..)
+        && let Some(from_pos) = after_select.find("from ")
+        && let Some(rest) = after_select.get(from_pos + "from ".len()..)
+        && let Some(name) = parse_sql_ident(rest)
+    {
+        return Some((name, false));
+    }
     None
+}
+
+fn parse_sql_ident(rest: &str) -> Option<String> {
+    parse_sql_ident_with_rest(rest).map(|(name, _)| name)
+}
+
+fn parse_sql_ident_with_rest(rest: &str) -> Option<(String, &str)> {
+    let trimmed = rest.trim_start();
+    let end = trimmed
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.')))
+        .unwrap_or(trimmed.len());
+    let name = trimmed.get(..end)?.trim_end_matches('.');
+    let tail = trimmed.get(end..)?;
+    (!name.is_empty()).then(|| (name.to_owned(), tail))
 }
 
 fn valid_fallback_table_name(raw: &str) -> Option<String> {

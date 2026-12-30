@@ -14,7 +14,7 @@ use kiban_syntax::{Node, Parser, path::is_test_path};
 
 use super::{
     CallSiteBag,
-    tags::{call_handles_or_propagates_error, collect_wrapper_tags},
+    tags::{call_handles_or_propagates_error, collect_wrapper_tags_from_node},
 };
 use crate::drift::{
     config::DriftConfig,
@@ -405,10 +405,8 @@ fn build_context_tags(node: Node<'_>, bytes: &[u8]) -> BTreeSet<String> {
         tags.insert("CONTEXT:try".to_owned());
         tags.insert("WRAP:error_check".to_owned());
     }
-    if let Some(scope) = outermost_scope
-        && let Some(text) = slice_text(scope, bytes)
-    {
-        collect_wrapper_tags(text, &mut tags);
+    if let Some(scope) = outermost_scope {
+        collect_wrapper_tags_from_node(scope, bytes, &mut tags);
     }
     tags
 }

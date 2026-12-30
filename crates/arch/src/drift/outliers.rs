@@ -21,7 +21,7 @@ pub use self::extract::{
     extract_file_call_sites, finalize_extracted_call_bags,
 };
 #[cfg(test)]
-use self::tags::collect_wrapper_tags;
+use self::tags::collect_wrapper_tags_for_lang;
 use super::config::DriftConfig;
 
 /// Rule ID emitted for outlier call sites.
