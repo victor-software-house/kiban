@@ -227,7 +227,7 @@ fn rust_text_dsl_rules_honor_disable_severity_allow_and_overrides() {
         .iter()
         .map(|d| (d.span.line, d.severity, d.rule_id.as_str()))
         .collect();
-    actual.sort_unstable();
+    actual.sort_unstable_by_key(|&(line, _, rule)| (line, rule));
     assert_eq!(
         actual,
         vec![

@@ -155,6 +155,8 @@ describe('baseline.toml and .kibanignore edit helpers', () => {
 		expect(formatIgnorePattern('/build.rs')).toBe('/build.rs');
 		expect(formatIgnorePattern('app/[id]/page.tsx')).toBe('app/[[]id[]]/page.tsx');
 		expect(formatIgnorePattern('[slug]*?{a}.tsx')).toBe('/[[]slug[]][*][?][{]a[}].tsx');
+		expect(formatIgnorePattern('#gen/foo.rs')).toBe('/#gen/foo.rs');
+		expect(formatIgnorePattern('!gen/bar.rs')).toBe('/!gen/bar.rs');
 
 		const existing = [
 			'# reason: Unanchored name elsewhere',

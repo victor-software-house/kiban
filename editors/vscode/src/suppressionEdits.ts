@@ -293,7 +293,8 @@ export function formatIgnorePattern(rawPath: string): string {
 		return '';
 	}
 	const escaped = cleaned.replaceAll(GLOB_META_RE, (ch) => `[${ch}]`);
-	return escaped.includes('/') ? escaped : `/${escaped}`;
+	const needsAnchor = !escaped.includes('/') || escaped.startsWith('#') || escaped.startsWith('!');
+	return needsAnchor ? `/${escaped}` : escaped;
 }
 
 function canonicalizeExistingIgnorePattern(rawLine: string): string {
@@ -306,7 +307,8 @@ function canonicalizeExistingIgnorePattern(rawLine: string): string {
 		if (rest.length === 0) {
 			return '';
 		}
-		return rest.includes('/') ? rest : `/${rest}`;
+		const keepAnchor = !rest.includes('/') || rest.startsWith('#') || rest.startsWith('!');
+		return keepAnchor ? `/${rest}` : rest;
 	}
 	return cleaned;
 }

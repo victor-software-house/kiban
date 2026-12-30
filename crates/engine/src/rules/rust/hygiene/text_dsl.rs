@@ -249,7 +249,12 @@ fn has_std_format_qualifier(ident: Node<'_>, source: &[u8]) -> bool {
             root.prev_sibling()
                 .filter(|prev| prev.utf8_text(source).ok() == Some("::"))
                 .and_then(|prev| prev.prev_sibling())
-                .is_none_or(|prev| prev.kind() != "identifier")
+                .is_none_or(|prev| {
+                    !matches!(
+                        prev.kind(),
+                        "identifier" | "crate" | "self" | "super" | "metavariable"
+                    )
+                })
         })
 }
 

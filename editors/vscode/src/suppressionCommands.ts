@@ -35,7 +35,7 @@ async function applyWorkspaceTextEdit<TResult extends { content: string }>(
 		const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(existingText.length));
 		edit.replace(fileUri, fullRange, result.content);
 		const applied = await vscode.workspace.applyEdit(edit);
-		if (!applied || !(await doc.save())) {
+		if (!applied || (doc.isDirty && !(await doc.save()))) {
 			throw new Error(`Kiban could not write ${fileUri.fsPath}`);
 		}
 		return result;
@@ -58,7 +58,7 @@ async function applyWorkspaceTextEdit<TResult extends { content: string }>(
 	const openDoc =
 		vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === fileUri.toString()) ??
 		(await vscode.workspace.openTextDocument(fileUri));
-	if (!(await openDoc.save())) {
+	if (openDoc.isDirty && !(await openDoc.save())) {
 		throw new Error(`Kiban could not write ${fileUri.fsPath}`);
 	}
 	return result;
