@@ -10,7 +10,7 @@ use std::{
 };
 
 use anyhow::Result;
-use kiban_core::plan::Plan;
+use kiban_core::{diagnostic::Diagnostic, plan::Plan};
 use kiban_engine::engine::duplicates::DuplicateRunner;
 use kiban_index::WorkspaceIndex;
 use kiban_map::{
@@ -175,6 +175,13 @@ fn preview_snippet_clones_for_target(
     }
 
     let diags = runner.preview_snippet_clones(repo_root, target, lang, snippet, &workspace_files);
+    snippet_matches_from_diagnostics(diags, max_results)
+}
+
+pub(crate) fn snippet_matches_from_diagnostics(
+    diags: Vec<Diagnostic>,
+    max_results: usize,
+) -> Vec<SnippetCloneMatch> {
     let mut out = Vec::new();
     for diag in diags {
         for rel in &diag.related {

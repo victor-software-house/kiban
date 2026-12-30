@@ -81,6 +81,13 @@ impl DriftCallSiteCache {
             .unwrap_or_else(PoisonError::into_inner)
             .retain(|key, _| key.repo_root != repo_root || index.get_by_path(&key.path).is_some());
     }
+
+    pub(super) fn clear(&self) {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
 }
 
 #[derive(Debug, Serialize)]

@@ -4,8 +4,8 @@ use std::{path::Path, result::Result as StdResult};
 
 use anyhow::{Result, anyhow};
 use kiban_arch::{
-    ArchConfig, AuditDiffContext, DsmOptions, EvidencePolicy, ModuleGraph, StubEdgeCache,
-    build_dsm, render_dsm_ascii, run_architecture_audit,
+    ArchConfig, AuditArtifactContext, AuditDiffContext, DsmOptions, EvidencePolicy, build_dsm,
+    render_dsm_ascii, run_architecture_audit_with_graph,
 };
 use kiban_core::{
     cache::CacheMode,
@@ -18,6 +18,7 @@ use kiban_core::{
 };
 use kiban_engine::{
     checks::Selector,
+    duplicates::DuplicateRunner,
     engine::{CheckOptions, run_check},
     files::{FileScope, discover_files},
     task_queue::UNKNOWN_TASK_RULE,
@@ -29,11 +30,13 @@ use kiban_map::{
     CacheWarmth, CollisionConfig, MapConfig, MapQuery, PreflightConfig, PreflightQuery,
     build_map_report, find_all_clashes, render_map_text, render_preflight_text, run_preflight,
 };
+use kiban_syntax::lang::Language;
 use serde::{Serialize, Serializer, ser::SerializeStruct as _};
 use serde_json::{Value, json};
 
 use super::{
     McpConfig,
+    cache::{WorkspaceCacheStore, WorkspaceSnapshot},
     callers::{DriftCallSiteCache, run_tool_callers},
     refactor_tools::{
         open_mcp_lsp_bridge, run_tool_extract_file, run_tool_organize_imports, run_tool_refactor,
@@ -45,46 +48,47 @@ use crate::{
     commands::{
         arch::{ArchCheckOptions, CheckDiffTarget, run_arch_for_check},
         lsp_bridge::{enrich_arch_report, enrich_check_report},
+        preflight::snippet_matches_from_diagnostics,
     },
 };
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "symbolic tool dispatcher routes explicit workspace state, cache, and config references"
-)]
+pub(super) struct ToolDispatchContext<'a> {
+    pub(super) repo_root: &'a Path,
+    pub(super) snapshot: &'a WorkspaceSnapshot,
+    pub(super) cache: &'a WorkspaceCacheStore,
+    pub(super) call_cache: &'a DriftCallSiteCache,
+    pub(super) config: &'a McpConfig,
+}
+
 pub(super) fn dispatch_symbolic_tool(
     name: &str,
-    repo_root: &Path,
-    plan: &Plan,
-    index: &WorkspaceIndex,
-    call_cache: &DriftCallSiteCache,
-    refreshed_files: usize,
     args: &Value,
-    cfg: &McpConfig,
+    ctx: &ToolDispatchContext<'_>,
 ) -> Result<(String, Value)> {
+    let plan = &ctx.snapshot.plan;
+    let index = &ctx.snapshot.corpus.index;
+    let refreshed = ctx.snapshot.refreshed_files;
     match name {
-        "kiban_check" => run_tool_check(repo_root, plan, refreshed_files, args),
-        "kiban_map" => run_tool_map(plan, index, refreshed_files, args),
-        "kiban_preflight" => run_tool_preflight(plan, index, refreshed_files, args),
-        "kiban_symbols" => run_tool_symbols(plan, index, refreshed_files, args, cfg),
+        "kiban_check" => run_tool_check(ctx.repo_root, plan, refreshed, args),
+        "kiban_map" => run_tool_map(plan, index, refreshed, args),
+        "kiban_preflight" => run_tool_preflight(ctx, args),
+        "kiban_symbols" => run_tool_symbols(plan, index, refreshed, args, ctx.config),
         "kiban_callers" => run_tool_callers(
-            repo_root,
+            ctx.repo_root,
             plan,
             index,
-            call_cache,
-            refreshed_files,
+            ctx.call_cache,
+            refreshed,
             args,
-            cfg,
+            ctx.config,
         ),
-        "kiban_architecture" => {
-            run_tool_architecture(repo_root, plan, index, refreshed_files, args)
-        }
-        "kiban_refactor" => run_tool_refactor(repo_root, plan, index, refreshed_files, args),
-        "kiban_extract_file" => run_tool_extract_file(repo_root, plan, refreshed_files, args),
+        "kiban_architecture" => run_tool_architecture(ctx, args),
+        "kiban_refactor" => run_tool_refactor(ctx.repo_root, plan, index, refreshed, args),
+        "kiban_extract_file" => run_tool_extract_file(ctx.repo_root, plan, refreshed, args),
         "kiban_organize_imports" => {
-            run_tool_organize_imports(repo_root, plan, index, refreshed_files, args)
+            run_tool_organize_imports(ctx.repo_root, plan, index, refreshed, args)
         }
-        "kiban_rename" => run_tool_rename(repo_root, plan, refreshed_files, args),
+        "kiban_rename" => run_tool_rename(ctx.repo_root, plan, refreshed, args),
         _ => Err(anyhow!("unknown tool {name:?}")),
     }
 }
@@ -242,12 +246,8 @@ fn run_tool_map(
     Ok((text, structured))
 }
 
-fn run_tool_preflight(
-    plan: &Plan,
-    index: &WorkspaceIndex,
-    refreshed_files: usize,
-    args: &Value,
-) -> Result<(String, Value)> {
+fn run_tool_preflight(ctx: &ToolDispatchContext<'_>, args: &Value) -> Result<(String, Value)> {
+    let plan = &ctx.snapshot.plan;
     let target = args
         .get("target")
         .and_then(Value::as_str)
@@ -283,18 +283,38 @@ fn run_tool_preflight(
             .and_then(Value::as_str)
             .map(ToOwned::to_owned),
     };
+    let snippet_clones = query
+        .snippet
+        .as_deref()
+        .and_then(|code| {
+            Language::from_path(Path::new(&query.target)).and_then(|lang| {
+                DuplicateRunner::from_plan_or_default(plan)
+                    .ok()
+                    .map(|runner| {
+                        let diags = runner.preview_snippet_clones_from_fragments(
+                            ctx.repo_root,
+                            &query.target,
+                            lang,
+                            code,
+                            &ctx.snapshot.corpus.fragments,
+                        );
+                        snippet_matches_from_diagnostics(diags, pre_cfg.max_results)
+                    })
+            })
+        })
+        .unwrap_or_default();
     let report = run_preflight(
-        index,
+        &ctx.snapshot.corpus.index,
         &query,
         &map_cfg,
         &col_cfg,
         &pre_cfg,
         CacheWarmth::Warm,
-        Vec::new(),
+        snippet_clones,
     );
     let text = render_preflight_text(&report);
     let structured = json!({
-        "refreshed_files": refreshed_files,
+        "refreshed_files": ctx.snapshot.refreshed_files,
         "report": report
     });
     Ok((text, structured))
@@ -382,18 +402,14 @@ fn run_tool_symbols(
     Ok((text, structured))
 }
 
-fn run_tool_architecture(
-    repo_root: &Path,
-    plan: &Plan,
-    index: &WorkspaceIndex,
-    refreshed_files: usize,
-    args: &Value,
-) -> Result<(String, Value)> {
-    let entries: Vec<_> = index.entries().cloned().collect();
-    let mut cache = StubEdgeCache::default();
+fn run_tool_architecture(ctx: &ToolDispatchContext<'_>, args: &Value) -> Result<(String, Value)> {
+    let repo_root = ctx.repo_root;
+    let plan = &ctx.snapshot.plan;
+    let index = &ctx.snapshot.corpus.index;
+    let refreshed_files = ctx.snapshot.refreshed_files;
+    let graph = ctx.cache.module_graph(repo_root, &ctx.snapshot.corpus);
     let want_dsm = args.get("dsm").and_then(Value::as_bool).unwrap_or(false);
     if want_dsm {
-        let graph = ModuleGraph::build(repo_root, &entries, &mut cache);
         let opts = DsmOptions {
             depth: usize_arg(args, "depth").unwrap_or(2),
             focus: args
@@ -416,6 +432,9 @@ fn run_tool_architecture(
         ));
     }
 
+    let mut graph = (*graph).clone();
+
+    let entries: Vec<_> = index.entries().cloned().collect();
     let arch_cfg = ArchConfig::from_plan(plan)?;
     let md_paths: Vec<String> = discover_files(repo_root, &plan.repo.generated, &FileScope::All)?
         .into_iter()
@@ -436,8 +455,15 @@ fn run_tool_architecture(
     } else {
         EvidencePolicy::FromConfig
     };
-    let mut report = run_architecture_audit(
-        repo_root, &entries, &md_paths, &arch_cfg, &mut cache, &diff_ctx, policy,
+    let mut report = run_architecture_audit_with_graph(
+        repo_root,
+        &entries,
+        &md_paths,
+        &arch_cfg,
+        &mut graph,
+        &diff_ctx,
+        &AuditArtifactContext::default(),
+        policy,
     )?;
     let want_lsp = args.get("lsp").and_then(Value::as_bool).unwrap_or(false);
     if want_lsp

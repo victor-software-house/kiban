@@ -17,8 +17,8 @@ pub use self::{
     },
     stack::{IgnoreAuditScope, IgnoreStack},
     walk::{
-        DiscoveredWithSuppressions, discover_and_filter_files,
-        discover_and_filter_with_suppressions,
+        DiscoveredWithSuppressions, WatchDirScan, discover_and_filter_files,
+        discover_and_filter_with_suppressions, discover_watch_dirs,
     },
 };
 

@@ -163,14 +163,31 @@ mod impl_enabled {
             fan_in_by_symbol: &BTreeMap<String, usize>,
             changed_only: Option<&BTreeSet<String>>,
         ) -> Vec<Diagnostic> {
-            let mut baseline_diags = Vec::new();
-            let baseline = load_baseline(repo_root, &mut baseline_diags);
             let slices: Vec<(&str, &[DuplicateFragment])> = per_file
                 .iter()
                 .map(|(path, frags)| (path.as_str(), frags.as_slice()))
                 .collect();
-            let mut out = detect_duplicates_with_fan_in(
+            self.detect_workspace_slices(
+                repo_root,
                 &slices,
+                baseline_errors,
+                fan_in_by_symbol,
+                changed_only,
+            )
+        }
+
+        fn detect_workspace_slices(
+            &self,
+            repo_root: &Path,
+            slices: &[(&str, &[DuplicateFragment])],
+            baseline_errors: BaselineErrors,
+            fan_in_by_symbol: &BTreeMap<String, usize>,
+            changed_only: Option<&BTreeSet<String>>,
+        ) -> Vec<Diagnostic> {
+            let mut baseline_diags = Vec::new();
+            let baseline = load_baseline(repo_root, &mut baseline_diags);
+            let mut out = detect_duplicates_with_fan_in(
+                slices,
                 &self.config,
                 &baseline.duplicates,
                 fan_in_by_symbol,
@@ -236,6 +253,27 @@ mod impl_enabled {
             Ok(Self { config, exclude })
         }
 
+        fn extract_snippet_fragments(
+            &self,
+            virtual_path: &str,
+            lang: Language,
+            snippet: &str,
+        ) -> Vec<DuplicateFragment> {
+            let mut parser = Parser::new();
+            lang.try_grammar()
+                .filter(|grammar| parser.set_language(grammar).is_ok())
+                .and_then(|_| parser.parse(snippet, None))
+                .map_or_default(|snippet_tree| {
+                    extract_fragments(
+                        virtual_path,
+                        lang,
+                        &snippet_tree,
+                        snippet.as_bytes(),
+                        &self.config,
+                    )
+                })
+        }
+
         /// Previews cross-file clone matches for a proposed code snippet
         /// against indexed workspace files.
         #[must_use]
@@ -247,22 +285,15 @@ mod impl_enabled {
             snippet: &str,
             workspace_files: &[(String, Language, Vec<u8>)],
         ) -> Vec<Diagnostic> {
-            let mut parser = Parser::new();
             let virtual_path = format!("__preflight__/{target_rel}");
-            let Some(snippet_frags) = lang
-                .try_grammar()
-                .filter(|grammar| parser.set_language(grammar).is_ok())
-                .and_then(|_| parser.parse(snippet, None))
-                .map(|snippet_tree| {
-                    extract_fragments(
-                        &virtual_path,
-                        lang,
-                        &snippet_tree,
-                        snippet.as_bytes(),
-                        &self.config,
-                    )
-                })
-                .filter(|frags| !frags.is_empty())
+            let mut parser = Parser::new();
+            let Some(snippet_frags) =
+                Some(self.extract_snippet_fragments(&virtual_path, lang, snippet))
+                    .filter(|frags| !frags.is_empty())
+                    .filter(|_| {
+                        lang.try_grammar()
+                            .is_some_and(|grammar| parser.set_language(&grammar).is_ok())
+                    })
             else {
                 return Vec::new();
             };
@@ -290,6 +321,94 @@ mod impl_enabled {
                 &BTreeMap::new(),
                 Some(&changed),
             )
+        }
+
+        /// Previews cross-file clone matches for a proposed code snippet
+        /// against cached workspace fragments.
+        #[must_use]
+        pub fn preview_snippet_clones_from_fragments(
+            &self,
+            repo_root: &Path,
+            target_rel: &str,
+            lang: Language,
+            snippet: &str,
+            cached_fragments: &BTreeMap<String, Vec<DuplicateFragment>>,
+        ) -> Vec<Diagnostic> {
+            const MAX_PREFLIGHT_FRAGMENT_FILES: usize = 64;
+
+            let virtual_path = format!("__preflight__/{target_rel}");
+            let snippet_frags = self.extract_snippet_fragments(&virtual_path, lang, snippet);
+            if snippet_frags.is_empty() {
+                return Vec::new();
+            }
+
+            let lang_key = lang.as_str();
+            let snippet_digests: BTreeSet<&str> = snippet_frags
+                .iter()
+                .map(|frag| frag.digest.as_str())
+                .collect();
+            let snippet_stmts: BTreeSet<u64> = snippet_frags
+                .iter()
+                .flat_map(|frag| frag.stmt_hashes.iter().copied())
+                .collect();
+            let snippet_subtrees: BTreeSet<u64> = snippet_frags
+                .iter()
+                .flat_map(|frag| frag.subtree_hashes.iter().copied())
+                .collect();
+
+            let mut ranked: Vec<(usize, &str, &[DuplicateFragment])> = cached_fragments
+                .iter()
+                .filter(|(path, frags)| {
+                    path.as_str() != target_rel
+                        && !frags.is_empty()
+                        && self.accepts(lang, path)
+                        && frags.iter().any(|frag| frag.language == lang_key)
+                })
+                .filter_map(|(path, frags)| {
+                    let score = frags
+                        .iter()
+                        .filter(|frag| frag.language == lang_key)
+                        .map(|frag| {
+                            let digest_hits =
+                                usize::from(snippet_digests.contains(frag.digest.as_str())) * 8;
+                            let stmt_hits = frag
+                                .stmt_hashes
+                                .iter()
+                                .filter(|hash| snippet_stmts.contains(hash))
+                                .count()
+                                * 2;
+                            let subtree_hits = frag
+                                .subtree_hashes
+                                .iter()
+                                .filter(|hash| snippet_subtrees.contains(hash))
+                                .count();
+                            digest_hits + stmt_hits + subtree_hits
+                        })
+                        .sum::<usize>();
+                    (score > 0).then_some((score, path.as_str(), frags.as_slice()))
+                })
+                .collect();
+            ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+            ranked.truncate(MAX_PREFLIGHT_FRAGMENT_FILES);
+            if ranked.is_empty() {
+                Vec::new()
+            } else {
+                let mut slices: Vec<(&str, &[DuplicateFragment])> =
+                    Vec::with_capacity(ranked.len() + 1);
+                for (_, path, frags) in ranked {
+                    slices.push((path, frags));
+                }
+                slices.push((virtual_path.as_str(), snippet_frags.as_slice()));
+
+                let changed = BTreeSet::from([virtual_path.clone()]);
+                self.detect_workspace_slices(
+                    repo_root,
+                    &slices,
+                    BaselineErrors::Skip,
+                    &BTreeMap::new(),
+                    Some(&changed),
+                )
+            }
         }
     }
 

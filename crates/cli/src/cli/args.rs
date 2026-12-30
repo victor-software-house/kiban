@@ -695,6 +695,10 @@ pub struct ArchDsmArgs {
 
 /// Arguments for `kiban mcp`.
 #[derive(Debug, Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Clap boolean flags select daemon, direct stdio, and service install modes"
+)]
 pub struct McpArgs {
     /// Repo root path (defaults to current dir).
     #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
@@ -703,6 +707,28 @@ pub struct McpArgs {
     /// `"-*,kiban_preflight,kiban_symbols"`).
     #[arg(long, value_name = "MASK")]
     pub tools: Option<String>,
+    /// Run the shared MCP daemon over a private `0600` Unix domain socket.
+    #[arg(long, conflicts_with_all = ["no_daemon", "install_service", "uninstall_service"])]
+    pub daemon: bool,
+    /// Run MCP directly in-process over stdio without bridging to a daemon.
+    #[arg(long, conflicts_with_all = ["daemon", "managed", "install_service", "uninstall_service"])]
+    pub no_daemon: bool,
+    /// Explicit private Unix socket path for daemon or bridge mode.
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
+    pub socket: Option<PathBuf>,
+    /// Exit the daemon after N seconds with no active requests (`0` disables).
+    #[arg(long, value_name = "SECS")]
+    pub idle_timeout: Option<u64>,
+    /// Bind a managed private socket instead of adopting a service-manager fd.
+    #[arg(long, requires = "daemon")]
+    pub managed: bool,
+    /// Install the socket-activated MCP daemon service (`launchd` or `systemd
+    /// --user`).
+    #[arg(long, conflicts_with_all = ["daemon", "no_daemon", "uninstall_service"])]
+    pub install_service: bool,
+    /// Remove the socket-activated MCP daemon service and clean up its socket.
+    #[arg(long, conflicts_with_all = ["daemon", "no_daemon", "install_service"])]
+    pub uninstall_service: bool,
 }
 
 /// Arguments for `kiban ast`.

@@ -17,8 +17,8 @@ use serde::Serialize;
 
 use super::size_budget::SizeBudgetOutcome;
 use crate::commands::{
-    ArchOutcome, AstOutcome, DsmOutcome, ExtractFileCliOutcome, LuauApiOutcome, RefactorCliOutcome,
-    SearchOutcome, TestRuleOutcome,
+    ArchOutcome, AstOutcome, DsmOutcome, ExtractFileCliOutcome, LuauApiOutcome, McpServiceOutcome,
+    RefactorCliOutcome, SearchOutcome, TestRuleOutcome,
 };
 
 /// Unified output returned by [`super::execute`] for every subcommand.
@@ -65,6 +65,8 @@ pub enum CliOutput {
     LuauApi(Box<LuauApiOutcome>),
     /// Shell completion script returned by `kiban completion <shell>`.
     Script(Script),
+    /// Result of `kiban mcp --install-service` or `--uninstall-service`.
+    McpService(McpServiceOutcome),
     /// Empty result for long-lived stdio servers (`kiban lsp`, `kiban mcp`).
     Empty(EmptyOutcome),
 }
@@ -92,6 +94,7 @@ impl Present for CliOutput {
             Self::TestRule(outcome) => present_test_rule(outcome),
             Self::LuauApi(outcome) => verbatim_lines(&outcome.text),
             Self::Script(script) => script.present(),
+            Self::McpService(outcome) => outcome.present(),
             Self::Empty(empty) => empty.present(),
         }
     }
@@ -125,6 +128,7 @@ impl Present for CliOutput {
             | Self::Ast(_)
             | Self::LuauApi(_)
             | Self::Script(_)
+            | Self::McpService(_)
             | Self::Empty(_) => 0,
         }
     }

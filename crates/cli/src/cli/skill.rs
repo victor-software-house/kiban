@@ -181,7 +181,13 @@ pub(super) fn skill_doc() -> SkillDoc {
                     }
                     li {
                         "Start the embedded symbolic MCP server over stdio with "
-                        code("kiban mcp [--tools <mask>]") "."
+                        code("kiban mcp [--tools <mask>]")
+                        " (bridges to a live shared daemon when available; pass "
+                        code("--no-daemon") " for direct in-process stdio, "
+                        code("--daemon") " to serve a private " code("0600")
+                        " Unix socket with " code(["KIBAN_SOCKET", "KIBAN_IDLE_TIMEOUT"])
+                        ", or " code(["--install-service", "--uninstall-service"])
+                        " to manage socket activation)."
                     }
                     li {
                         "Move top-level items across files with exact three-way import splitting, header preservation, visibility updates, and architecture checks using "
