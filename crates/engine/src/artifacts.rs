@@ -4,17 +4,17 @@
 //! mutes, and baselines.
 
 pub mod compiler_json;
+mod glob;
 #[cfg(test)]
 mod tests;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     slice,
 };
 
-use globset::{Glob, GlobSet, GlobSetBuilder};
 use kiban_core::{
     diagnostic::{Diagnostic, Span},
     error::KibanError,
@@ -31,7 +31,10 @@ use kiban_syntax::{
 };
 use serde::Serialize;
 
-pub use self::compiler_json::{parse_compiler_json_str, read_compiler_json_file};
+pub use self::{
+    compiler_json::{parse_compiler_json_str, read_compiler_json_file},
+    glob::{ExpandedArtifacts, expand_artifact_patterns},
+};
 use crate::{ignore_eval::filter_ignored_paths, structure::load_diagnostic_baselines};
 
 /// Rule ID when an offline artifact is stale against disk.
@@ -73,15 +76,6 @@ pub struct ArtifactIngestionSummary {
     pub stale_artifacts: Vec<String>,
     /// Compiler hits left after ignore, mute, and baseline checks.
     pub compiler_diagnostics_loaded: usize,
-}
-
-/// Matched files and unmatched globs from disk lookup.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct ExpandedArtifacts {
-    /// Unique `(abs_path, display_path)` pairs found on disk.
-    pub matched: Vec<(PathBuf, String)>,
-    /// Paths or globs that matched no file.
-    pub missing: Vec<String>,
 }
 
 /// Result of reading set offline artifacts.
@@ -223,21 +217,19 @@ fn finalize_overlay_notices(
     for notice in &outcome.overlay.stale_notices {
         stale_set.insert(notice.artifact_path.clone());
         if let Some(sev) = audit_to_severity(config.on_stale) {
-            outcome.diagnostics.push(Diagnostic {
-                rule_id: STALE_ARTIFACT_RULE.to_owned(),
-                path: notice.document_path.clone(),
-                span: first_line_span(),
-                severity: sev,
-                message: format!(
-                    "stale artifact `{}` for `{}`: {}",
-                    notice.artifact_path, notice.document_path, notice.reason
-                ),
-                note: Some("Regenerate the artifact or adjust `artifacts.on_stale`.".to_owned()),
-                fix: None,
-                related: Vec::new(),
-                rich_message: None,
-                rich_note: None,
-            });
+            outcome.diagnostics.push(
+                Diagnostic::builder()
+                    .rule_id(STALE_ARTIFACT_RULE)
+                    .path(&notice.document_path)
+                    .span(first_line_span())
+                    .severity(sev)
+                    .message(format!(
+                        "stale artifact `{}` for `{}`: {}",
+                        notice.artifact_path, notice.document_path, notice.reason
+                    ))
+                    .note("Regenerate the artifact or adjust `artifacts.on_stale`.")
+                    .build(),
+            );
         }
     }
     outcome.summary.stale_artifacts = stale_set.into_iter().collect();
@@ -253,48 +245,49 @@ fn finalize_overlay_notices(
 
 fn emit_missing_notice(missing: &str, level: AuditLevel, out: &mut Vec<Diagnostic>) {
     if let Some(sev) = audit_to_severity(level) {
-        out.push(Diagnostic {
-            rule_id: MISSING_ARTIFACT_RULE.to_owned(),
-            path: missing.to_owned(),
-            span: first_line_span(),
-            severity: sev,
-            message: format!("configured artifact `{missing}` was not found"),
-            note: Some(
-                "Produce the artifact before running `kiban` or adjust `artifacts.on_missing`."
-                    .to_owned(),
-            ),
-            fix: None,
-            related: Vec::new(),
-            rich_message: None,
-            rich_note: None,
-        });
+        out.push(
+            Diagnostic::builder()
+                .rule_id(MISSING_ARTIFACT_RULE)
+                .path(missing)
+                .span(first_line_span())
+                .severity(sev)
+                .message(format!("configured artifact `{missing}` was not found"))
+                .note(
+                    "Produce the artifact before running `kiban` or adjust `artifacts.on_missing`.",
+                )
+                .build(),
+        );
     }
 }
 
 fn append_evidence_errors(outcome: &mut ArtifactLoadOutcome) {
     for missing in &outcome.summary.missing_artifacts {
-        outcome.diagnostics.push(Diagnostic { rule_id: ARTIFACT_EVIDENCE_RULE.to_owned(),
-        path: missing.clone(),
-        span: first_line_span(),
-        severity: Severity::Error,
-        message: format!(
-            "evidence coverage gap: configured artifact `{missing}` is missing under --require-evidence"
-        ),
-        note: Some("Generate all configured offline artifacts before running strict CI.".to_owned()),
-        fix: None,
-        related: Vec::new(), rich_message: None, rich_note: None });
+        outcome.diagnostics.push(
+            Diagnostic::builder()
+                .rule_id(ARTIFACT_EVIDENCE_RULE)
+                .path(missing)
+                .span(first_line_span())
+                .severity(Severity::Error)
+                .message(format!(
+                    "evidence coverage gap: configured artifact `{missing}` is missing under --require-evidence"
+                ))
+                .note("Generate all configured offline artifacts before running strict CI.")
+                .build(),
+        );
     }
     for stale in &outcome.summary.stale_artifacts {
-        outcome.diagnostics.push(Diagnostic { rule_id: ARTIFACT_EVIDENCE_RULE.to_owned(),
-        path: stale.clone(),
-        span: first_line_span(),
-        severity: Severity::Error,
-        message: format!(
-            "evidence coverage gap: configured artifact `{stale}` is stale against disk under --require-evidence"
-        ),
-        note: Some("Rebuild the artifact against current source files.".to_owned()),
-        fix: None,
-        related: Vec::new(), rich_message: None, rich_note: None });
+        outcome.diagnostics.push(
+            Diagnostic::builder()
+                .rule_id(ARTIFACT_EVIDENCE_RULE)
+                .path(stale)
+                .span(first_line_span())
+                .severity(Severity::Error)
+                .message(format!(
+                    "evidence coverage gap: configured artifact `{stale}` is stale against disk under --require-evidence"
+                ))
+                .note("Rebuild the artifact against current source files.")
+                .build(),
+        );
     }
 }
 
@@ -387,164 +380,6 @@ fn apply_diagnostic_baseline_caps(
         }
     }
     kept
-}
-
-const DEFAULT_SKIPPED_WALK_DIRS: &[&str] = &[".git", "target", "node_modules", ".pm"];
-
-/// Expands paths and globs under `repo_root`.
-///
-/// Each glob starts at its fixed dir prefix so `target/scip/*.scip` scans only
-/// `target/scip`. Repo-wide globs skip `.git`, `target`, `node_modules`, and
-/// `.pm` unless a pattern in that walk group names that dir. Globs that share
-/// a root run in one `GlobSet` walk.
-///
-/// # Errors
-///
-/// Returns [`KibanError::InvalidPattern`] when a glob fails to compile.
-pub fn expand_artifact_patterns(
-    repo_root: &Path,
-    patterns: &[String],
-) -> Result<ExpandedArtifacts, KibanError> {
-    let mut per_pattern_hits: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); patterns.len()];
-    let mut glob_groups: BTreeMap<PathBuf, Vec<(usize, Glob)>> = BTreeMap::new();
-
-    for (idx, raw) in patterns.iter().enumerate() {
-        if has_glob_meta(raw) {
-            let glob = Glob::new(raw)
-                .map_err(|err| KibanError::invalid_pattern("artifact glob", raw, err))?;
-            let prefix = literal_glob_prefix(raw);
-            let walk_root = if prefix.as_os_str().is_empty() {
-                repo_root.to_path_buf()
-            } else {
-                repo_root.join(prefix)
-            };
-            glob_groups.entry(walk_root).or_default().push((idx, glob));
-        } else {
-            let candidate = Path::new(raw);
-            let abs = if candidate.is_absolute() {
-                candidate.to_path_buf()
-            } else {
-                repo_root.join(candidate)
-            };
-            if abs.is_file()
-                && let Some(slot) = per_pattern_hits.get_mut(idx)
-            {
-                slot.push((abs, raw.replace('\\', "/")));
-            }
-        }
-    }
-
-    for (walk_root, group) in glob_groups {
-        if !walk_root.is_dir() {
-            continue;
-        }
-        let mut builder = GlobSetBuilder::new();
-        for (_, glob) in &group {
-            builder.add(glob.clone());
-        }
-        let glob_set = builder
-            .build()
-            .map_err(|err| KibanError::invalid_pattern("artifact glob set", "*", err))?;
-        let skipped_dirs: Vec<&str> = DEFAULT_SKIPPED_WALK_DIRS
-            .iter()
-            .copied()
-            .filter(|dir_name| {
-                !group.iter().any(|(pat_idx, _)| {
-                    patterns
-                        .get(*pat_idx)
-                        .is_some_and(|raw| raw.contains(dir_name))
-                })
-            })
-            .collect();
-        let mut group_hits: Vec<BTreeMap<String, PathBuf>> = vec![BTreeMap::new(); group.len()];
-        walk_matching_globset(
-            repo_root,
-            &walk_root,
-            &glob_set,
-            &skipped_dirs,
-            &mut group_hits,
-        );
-        for ((pat_idx, _), hits) in group.into_iter().zip(group_hits) {
-            if let Some(slot) = per_pattern_hits.get_mut(pat_idx) {
-                for (rel, abs) in hits {
-                    slot.push((abs, rel));
-                }
-            }
-        }
-    }
-
-    let mut matched = Vec::new();
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut missing = Vec::new();
-    for (raw, hits) in patterns.iter().zip(per_pattern_hits) {
-        if hits.is_empty() {
-            missing.push(raw.clone());
-        } else {
-            for (abs, rel) in hits {
-                if seen.insert(abs.to_string_lossy().into_owned()) {
-                    matched.push((abs, rel));
-                }
-            }
-        }
-    }
-
-    Ok(ExpandedArtifacts { matched, missing })
-}
-
-fn literal_glob_prefix(raw: &str) -> PathBuf {
-    let mut prefix = PathBuf::new();
-    for segment in raw.split(['/', '\\']) {
-        if segment.is_empty() || segment == "." {
-            continue;
-        }
-        if has_glob_meta(segment) {
-            break;
-        }
-        prefix.push(segment);
-    }
-    prefix
-}
-
-fn walk_matching_globset(
-    repo_root: &Path,
-    dir: &Path,
-    glob_set: &GlobSet,
-    skipped_dirs: &[&str],
-    group_hits: &mut [BTreeMap<String, PathBuf>],
-) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_dir() {
-            let is_skipped = entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| skipped_dirs.contains(&name));
-            if !is_skipped {
-                walk_matching_globset(repo_root, &path, glob_set, skipped_dirs, group_hits);
-            }
-        } else if file_type.is_file() {
-            let rel = path
-                .strip_prefix(repo_root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            for matched_idx in glob_set.matches(&rel) {
-                if let Some(slot) = group_hits.get_mut(matched_idx) {
-                    slot.insert(rel.clone(), path.clone());
-                }
-            }
-        }
-    }
-}
-
-fn has_glob_meta(raw: &str) -> bool {
-    raw.contains('*') || raw.contains('?') || raw.contains('[') || raw.contains('{')
 }
 
 const fn audit_to_severity(level: AuditLevel) -> Option<Severity> {
