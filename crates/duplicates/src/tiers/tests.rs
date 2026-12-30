@@ -4,8 +4,8 @@ use kiban_core::{cache::DuplicateFragment, diagnostic::Span};
 use rstest::rstest;
 
 use super::{
-    CloneOccurrence, TriageVerdict, classify_triage, detect_tier2_gapped, detect_tier3_near_miss,
-    is_boilerplate_unit, rank_canonical_copy,
+    CloneOccurrence, TriageVerdict, ceil_mul, classify_triage, detect_tier2_gapped,
+    detect_tier3_near_miss, is_boilerplate_unit, rank_canonical_copy,
 };
 use crate::config::{CanonicalWeights, DuplicateConfig};
 
@@ -386,4 +386,21 @@ fn tier3_min_sim_above_uncertain_band_is_strictly_enforced(
     ];
     let groups = detect_tier3_near_miss(&files, &cfg, &BTreeMap::new());
     assert_eq!(groups.len(), expected_groups, "strict tier3_min_sim check");
+}
+
+#[rstest]
+#[case::zero_ratio(0.0, 10, 0)]
+#[case::negative_ratio(-0.5, 10, 0)]
+#[case::nan_ratio(f64::NAN, 10, 0)]
+#[case::zero_len(0.75, 0, 0)]
+#[case::exact_half(0.5, 8, 4)]
+#[case::fractional_ceil(0.65, 10, 7)]
+#[case::three_quarters(0.75, 5, 4)]
+#[case::full_ratio(1.0, 1024, 1024)]
+fn ceil_mul_decodes_exact_integer_ceilings(
+    #[case] ratio: f64,
+    #[case] len: usize,
+    #[case] expected: usize,
+) {
+    assert_eq!(ceil_mul(ratio, len), expected);
 }

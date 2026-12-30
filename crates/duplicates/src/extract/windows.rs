@@ -220,6 +220,7 @@ fn is_top_level_declaration(node: Node<'_>) -> bool {
 
 /// Extracts statement windows in `O(N)` using prefix sums with zero fixed
 /// container-size or window-statement caps.
+#[optimize(speed)]
 pub(super) fn extract_statement_windows_prefix_sum(container: Node<'_>, ctx: &mut ExtractCtx<'_>) {
     let enc_bytes = enclosing_decl_name(container, ctx.source);
     let is_lookup_switch = ctx.config.noise_guards.skip_lookup_switch_windows
@@ -352,6 +353,7 @@ fn emit_full_container_fragment(
     );
 }
 
+#[optimize(speed)]
 fn emit_two_pointer_windows(
     stmts: &[StatementEntry<'_>],
     prefix: &WindowPrefixSums,

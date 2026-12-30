@@ -9,7 +9,7 @@ mod tests;
 
 use std::collections::HashMap;
 
-use blake3::Hasher;
+use blake3::{Hash, Hasher};
 use kiban_syntax::{Node, lang::Language};
 
 pub use self::syntax::{
@@ -124,6 +124,61 @@ pub fn collect_spst_tokens<'a>(
     collect_spst_tokens_view(node, Some(lang), &view, source, config, enclosing_name, out);
 }
 
+const INLINE_NAME_SLOTS: usize = 8;
+
+enum IdTable<'a> {
+    Inline {
+        entries: [&'a [u8]; INLINE_NAME_SLOTS],
+        len: usize,
+    },
+    Overflow(HashMap<&'a [u8], u32>),
+}
+
+impl<'a> IdTable<'a> {
+    const fn new() -> Self {
+        Self::Inline {
+            entries: [b""; INLINE_NAME_SLOTS],
+            len: 0,
+        }
+    }
+
+    fn intern(&mut self, raw: &'a [u8]) -> u32 {
+        match self {
+            Self::Inline { entries, len } => {
+                match entries
+                    .get(..*len)
+                    .and_then(|active| active.iter().position(|entry| *entry == raw))
+                {
+                    Some(pos) => u32::try_from(pos).unwrap_or(0),
+                    None => match entries.get_mut(*len) {
+                        Some(slot) => {
+                            *slot = raw;
+                            let id = u32::try_from(*len).unwrap_or(0);
+                            *len += 1;
+                            id
+                        }
+                        None => {
+                            let mut map = HashMap::with_capacity(INLINE_NAME_SLOTS * 2);
+                            for (idx, &entry) in entries.iter().enumerate() {
+                                map.insert(entry, u32::try_from(idx).unwrap_or(0));
+                            }
+                            let id = u32::try_from(INLINE_NAME_SLOTS).unwrap_or(0);
+                            map.insert(raw, id);
+                            *self = Self::Overflow(map);
+                            id
+                        }
+                    },
+                }
+            }
+            Self::Overflow(map) => {
+                let next = u32::try_from(map.len()).unwrap_or(u32::MAX);
+                *map.entry(raw).or_insert(next)
+            }
+        }
+    }
+}
+
+#[optimize(speed)]
 pub(crate) fn collect_spst_tokens_view<'a>(
     node: Node<'_>,
     lang: Option<Language>,
@@ -317,47 +372,36 @@ fn emit_swift_parameter<'a>(
     }
 }
 
-/// Hashes tokens into a 128-bit BLAKE3 hex key in linear time.
-#[must_use]
-pub fn hash_spst_tokens(
+#[optimize(speed)]
+fn hash_spst_raw(
     lang_key: &str,
     tokens: &[SpstToken<'_>],
     ident_mode: IdentifierMode,
     lit_mode: LiteralMode,
-) -> String {
+) -> Hash {
     let mut hasher = Hasher::new();
     hasher.update(lang_key.as_bytes());
     hasher.update(&[0u8]);
 
-    let mut space_maps: [HashMap<&[u8], u32>; 5] = [
-        HashMap::new(),
-        HashMap::new(),
-        HashMap::new(),
-        HashMap::new(),
-        HashMap::new(),
+    let mut space_tables = [
+        IdTable::new(),
+        IdTable::new(),
+        IdTable::new(),
+        IdTable::new(),
+        IdTable::new(),
     ];
-    let mut space_next = [0u32; 5];
-    let mut lit_ids: HashMap<&[u8], u32> = HashMap::new();
-    let mut next_lit = 0u32;
+    let mut lit_table = IdTable::new();
 
     for token in tokens {
         match *token {
             SpstToken::Spaced { space, raw } => match ident_mode {
                 IdentifierMode::AlphaRename => {
                     let s_idx = space.as_index();
-                    let id = if let (Some(map), Some(counter)) =
-                        (space_maps.get_mut(s_idx), space_next.get_mut(s_idx))
-                    {
-                        *map.entry(raw).or_insert_with(|| {
-                            let cur = *counter;
-                            *counter = counter.saturating_add(1);
-                            cur
-                        })
-                    } else {
-                        0
-                    };
-                    hasher.update(&[10u8 + u8::try_from(s_idx).unwrap_or(0)]);
-                    hasher.update(&id.to_le_bytes());
+                    let id = space_tables
+                        .get_mut(s_idx)
+                        .map_or(0, |table| table.intern(raw));
+                    let [b0, b1, b2, b3] = id.to_le_bytes();
+                    hasher.update(&[10u8 + space.as_tag(), b0, b1, b2, b3]);
                 }
                 IdentifierMode::Exact => {
                     hasher.update(&[2u8]);
@@ -367,13 +411,8 @@ pub fn hash_spst_tokens(
             },
             SpstToken::Literal(raw) => match lit_mode {
                 LiteralMode::Normalize => {
-                    let id = *lit_ids.entry(raw).or_insert_with(|| {
-                        let cur = next_lit;
-                        next_lit = next_lit.saturating_add(1);
-                        cur
-                    });
-                    hasher.update(&[3u8]);
-                    hasher.update(&id.to_le_bytes());
+                    let [b0, b1, b2, b3] = lit_table.intern(raw).to_le_bytes();
+                    hasher.update(&[3u8, b0, b1, b2, b3]);
                 }
                 LiteralMode::Exact => {
                     hasher.update(&[4u8]);
@@ -389,15 +428,26 @@ pub fn hash_spst_tokens(
                 if weight == 0 {
                     continue;
                 }
-                hasher.update(&[5u8]);
-                hasher.update(&syntax_id.to_le_bytes());
+                let [s0, s1] = syntax_id.to_le_bytes();
+                hasher.update(&[5u8, s0, s1]);
                 hasher.update(raw);
                 hasher.update(&[0u8]);
             }
         }
     }
 
-    let hex = hasher.finalize().to_hex();
+    hasher.finalize()
+}
+
+/// Hashes tokens into a 128-bit BLAKE3 hex key in linear time.
+#[must_use]
+pub fn hash_spst_tokens(
+    lang_key: &str,
+    tokens: &[SpstToken<'_>],
+    ident_mode: IdentifierMode,
+    lit_mode: LiteralMode,
+) -> String {
+    let hex = hash_spst_raw(lang_key, tokens, ident_mode, lit_mode).to_hex();
     hex.as_str().get(..32).unwrap_or(hex.as_str()).to_owned()
 }
 
@@ -409,8 +459,13 @@ pub fn hash_spst_u64(
     ident_mode: IdentifierMode,
     lit_mode: LiteralMode,
 ) -> u64 {
-    let hex = hash_spst_tokens(lang_key, tokens, ident_mode, lit_mode);
-    u64::from_str_radix(hex.get(..16).unwrap_or("0"), 16).unwrap_or(0)
+    let hash = hash_spst_raw(lang_key, tokens, ident_mode, lit_mode);
+    let prefix = hash
+        .as_bytes()
+        .first_chunk::<8>()
+        .copied()
+        .unwrap_or([0; 8]);
+    u64::from_be_bytes(prefix)
 }
 
 /// Counts code tokens while skipping zero-weight delimiters.

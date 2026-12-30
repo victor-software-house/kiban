@@ -2,8 +2,8 @@ use indoc::indoc;
 use kiban_syntax::{Parser, lang::Language};
 
 use super::{
-    collect_spst_tokens, enclosing_decl_name, hash_spst_tokens, is_class_member_container,
-    weighted_token_len,
+    LexicalSpace, SpstToken, collect_spst_tokens, enclosing_decl_name, hash_spst_tokens,
+    hash_spst_u64, is_class_member_container, weighted_token_len,
 };
 use crate::{
     config::{DuplicateConfig, IdentifierMode, LiteralMode},
@@ -151,4 +151,57 @@ fn python_docstrings_and_init_constructors_normalize_in_spst() {
         &mut toks,
     );
     assert_ne!(toks.len(), 0, "python class tokens must be collected");
+}
+
+#[test]
+fn hash_spst_u64_matches_hex_prefix_across_inline_and_overflow_tables() {
+    let names_a = [
+        "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a0", "a9",
+    ];
+    let names_b = [
+        "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10", "b11", "b0", "b9",
+    ];
+    let tokens_a: Vec<SpstToken<'_>> = names_a
+        .iter()
+        .map(|name| SpstToken::Spaced {
+            space: LexicalSpace::Local,
+            raw: name.as_bytes(),
+        })
+        .collect();
+    let tokens_b: Vec<SpstToken<'_>> = names_b
+        .iter()
+        .map(|name| SpstToken::Spaced {
+            space: LexicalSpace::Local,
+            raw: name.as_bytes(),
+        })
+        .collect();
+
+    let hex_a = hash_spst_tokens(
+        "rust",
+        &tokens_a,
+        IdentifierMode::AlphaRename,
+        LiteralMode::Normalize,
+    );
+    let hex_b = hash_spst_tokens(
+        "rust",
+        &tokens_b,
+        IdentifierMode::AlphaRename,
+        LiteralMode::Normalize,
+    );
+    assert_eq!(
+        hex_a, hex_b,
+        "alpha-renamed sequences past inline slot limit must stay identical"
+    );
+
+    let expected_u64 = u64::from_str_radix(&hex_a[..16], 16).expect("16 hex chars");
+    let actual_u64 = hash_spst_u64(
+        "rust",
+        &tokens_a,
+        IdentifierMode::AlphaRename,
+        LiteralMode::Normalize,
+    );
+    assert_eq!(
+        actual_u64, expected_u64,
+        "hash_spst_u64 must match the big-endian 64-bit prefix of hash_spst_tokens"
+    );
 }
