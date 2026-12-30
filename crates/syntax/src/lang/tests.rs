@@ -113,7 +113,14 @@ fn parse_str_recognizes_javascript_and_jsx_aliases(
 "}, Some(Language::Bash))]
 #[case::plain_text("hello world\n", None)]
 fn from_shebang_detects_python_and_shell(#[case] src: &str, #[case] expected: Option<Language>) {
-    assert_eq!(Language::from_shebang(src.as_bytes()), expected);
+    let detected = Language::from_shebang(src.as_bytes());
+    assert_eq!(detected, expected);
+    if let Some(lang) = detected {
+        assert!(
+            Language::SHEBANG_LANGUAGES.contains(&lang),
+            "Language::SHEBANG_LANGUAGES must include shebang-detected {lang:?}"
+        );
+    }
 }
 
 #[rstest]
