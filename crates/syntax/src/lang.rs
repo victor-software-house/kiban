@@ -171,24 +171,6 @@ impl Language {
     /// Returns a cached `'static` reference to the Tree-sitter grammar for this
     /// language when its Cargo feature is enabled, or `None` when omitted from
     /// a minimal build.
-    #[cfg_attr(
-        all(
-            feature = "rust",
-            feature = "bash",
-            feature = "nix",
-            feature = "toml",
-            feature = "yaml",
-            feature = "luau",
-            feature = "swift",
-            feature = "go",
-            feature = "python",
-            feature = "typescript",
-        ),
-        expect(
-            clippy::unnecessary_wraps,
-            reason = "returns None for languages whose Cargo grammar feature is disabled"
-        )
-    )]
     #[must_use]
     pub fn static_grammar(self) -> Option<&'static TsLanguage> {
         match self {
