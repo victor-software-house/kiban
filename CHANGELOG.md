@@ -1,5 +1,10 @@
 # Changelog
 
+## kiban [0.1.0-rc.16](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.15...v0.1.0-rc.16) - 2026-12-30
+
+- Check extensionless Python scripts with `#!` shebangs even when Bash rules are off.
+  Filter each shebang language by its own active rules and checks before parsing ([`afce86e`](https://github.com/victor-software-house/kiban/commit/afce86e406a2f4a204df0e264504d110bc9459a1)).
+
 ## kiban [0.1.0-rc.15](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.14...v0.1.0-rc.15) - 2026-12-30
 
 - Skip ANSI escape checks in `rust/no-contains-chain-assert` and flag compound `&&` contains chains.
