@@ -23,8 +23,7 @@ use kiban_syntax::{
 };
 use serde::Serialize;
 
-pub(crate) use self::test_rule::run_test_rule_cmd;
-pub use self::test_rule::{RuleHit, RuleTestCase, TestRuleOutcome};
+pub(crate) use self::test_rule::{TestRuleOutcome, run_test_rule_cmd};
 use crate::{
     cli::{AstArgs, CliOutput, LuauApiArgs, discover_repo_root, resolve_root, usage_error},
     commands::index_cache::load_plan_or_default,

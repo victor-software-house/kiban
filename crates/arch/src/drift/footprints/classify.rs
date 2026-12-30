@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use super::FunctionFootprint;
+use super::{
+    FunctionFootprint,
+    sql::{TableAccess, extract_sql_tables},
+};
 use crate::drift::{config::DriftConfig, split_ident_words};
 
 const STRONG_DB_RECEIVER_TOKENS: &[&str] = &[
@@ -70,13 +73,12 @@ pub(super) fn classify_builtin_resources(
     callee: &str,
     receiver: Option<&str>,
     arg_lit: Option<&str>,
-    call_text: &str,
     fp: &mut FunctionFootprint,
 ) {
     let key = arg_lit.map(normalize_key).filter(|s| !s.is_empty());
 
     // Database table reads/writes (`table:*`).
-    let sql_tables = extract_sql_tables(call_text);
+    let sql_tables = arg_lit.map(extract_sql_tables).unwrap_or_default();
     let has_sql = !sql_tables.is_empty();
     let is_generic = is_generic_db_method(callee);
     let db_receiver_ok = receiver.map_or(!is_generic, |recv| {
@@ -115,23 +117,12 @@ pub(super) fn classify_builtin_resources(
         || (is_db_callee
             && (db_receiver_ok
                 || (has_sql && receiver.is_none_or(|recv| !is_non_db_receiver(recv)))));
-    let is_write_callee = matches!(callee, "insert" | "update" | "delete" | "save" | "upsert");
+    let default_access = match callee {
+        "insert" | "update" | "delete" | "save" | "upsert" => TableAccess::Write,
+        _ => TableAccess::Read,
+    };
     if is_db_call {
-        if has_sql {
-            for (table_name, sql_is_write) in sql_tables {
-                let tag = format!("table:{table_name}");
-                fp.resources.insert(tag.clone());
-                if is_write_callee || sql_is_write {
-                    fp.written_tables.insert(tag);
-                }
-            }
-        } else if let Some(table_name) = arg_lit.and_then(valid_fallback_table_name) {
-            let tag = format!("table:{table_name}");
-            fp.resources.insert(tag.clone());
-            if is_write_callee {
-                fp.written_tables.insert(tag);
-            }
-        }
+        record_db_tables(fp, sql_tables, arg_lit, default_access);
     }
 
     // Cache reads/writes/purges (`cache:*`).
@@ -241,136 +232,24 @@ fn matches_token_list(token: &str, tokens: &[&str]) -> bool {
     tokens.contains(&token) || (!alpha.is_empty() && tokens.contains(&alpha))
 }
 
-fn extract_sql_tables(text: &str) -> BTreeMap<String, bool> {
-    let lower = normalize_sql_escapes(text);
-    let mut tables: BTreeMap<String, bool> = BTreeMap::new();
-    let mut record = |name: String, is_write: bool| {
-        tables
-            .entry(name)
-            .and_modify(|written| *written |= is_write)
-            .or_insert(is_write);
-    };
-
-    for (first, second) in [("insert", "into"), ("delete", "from")] {
-        for after_first in keyword_positions(&lower, first) {
-            if let Some(after_second) = after_first
-                .trim_start()
-                .strip_prefix(second)
-                .filter(|tail| tail.starts_with(char::is_whitespace))
-                && let Some(name) = parse_sql_ident(after_second)
-            {
-                record(name, true);
-            }
+fn record_db_tables(
+    fp: &mut FunctionFootprint,
+    mut sql_tables: BTreeMap<String, TableAccess>,
+    arg_lit: Option<&str>,
+    default_access: TableAccess,
+) {
+    if sql_tables.is_empty()
+        && let Some(table_name) = arg_lit.and_then(valid_fallback_table_name)
+    {
+        sql_tables.insert(table_name, default_access);
+    }
+    for (table_name, access) in sql_tables {
+        let tag = format!("table:{table_name}");
+        fp.resources.insert(tag.clone());
+        if access == TableAccess::Write {
+            fp.written_tables.insert(tag);
         }
     }
-    for name in keyword_positions(&lower, "update").filter_map(parse_update_target) {
-        record(name, true);
-    }
-    for after_select in keyword_positions(&lower, "select") {
-        let stmt_tail = truncate_at_next_statement(after_select);
-        if let Some(name) = keyword_positions(stmt_tail, "from").find_map(parse_sql_ident) {
-            record(name, false);
-        }
-    }
-    tables
-}
-
-fn truncate_at_next_statement(tail: &str) -> &str {
-    for (idx, _) in tail.match_indices(';') {
-        let next_word = tail
-            .get(idx + 1..)
-            .and_then(|after| after.split_whitespace().next());
-        if matches!(
-            next_word,
-            Some("select" | "insert" | "update" | "delete" | "with" | "create" | "drop" | "alter")
-        ) {
-            return tail.get(..idx).unwrap_or(tail);
-        }
-    }
-    tail
-}
-
-fn parse_update_target(after_update: &str) -> Option<String> {
-    let mut rest = after_update;
-    while let Some((name, after_name)) = parse_sql_ident_with_rest(rest) {
-        let next_is_ident = after_name
-            .split_whitespace()
-            .next()
-            .is_some_and(|word| word != "set" && word != "as");
-        if next_is_ident && matches!(name.as_str(), "only" | "ignore" | "low_priority") {
-            let tail = after_name.trim_start();
-            if name == "only"
-                && let Some(inner) = tail.strip_prefix('(')
-            {
-                let (table, after_table) = parse_sql_ident_with_rest(inner)?;
-                let closed = after_table.trim_start().strip_prefix(')')?;
-                return has_sql_set_clause(closed).then_some(table);
-            }
-            rest = tail;
-            continue;
-        }
-        return has_sql_set_clause(after_name).then_some(name);
-    }
-    None
-}
-
-fn normalize_sql_escapes(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut chars = raw.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '\\' {
-            match chars.peek().copied() {
-                Some('n' | 'r' | 't') => {
-                    let _ = chars.next();
-                    out.push(' ');
-                }
-                Some('\\') => {
-                    let _ = chars.next();
-                    out.push('\\');
-                }
-                _ => out.push(ch),
-            }
-        } else {
-            out.push(ch.to_ascii_lowercase());
-        }
-    }
-    out
-}
-
-fn keyword_positions<'a>(lower: &'a str, kw: &'static str) -> impl Iterator<Item = &'a str> {
-    let bytes = lower.as_bytes();
-    lower.match_indices(kw).filter_map(move |(pos, matched)| {
-        let left_ok = pos
-            .checked_sub(1)
-            .and_then(|idx| bytes.get(idx))
-            .is_none_or(|&b| !b.is_ascii_alphanumeric() && b != b'_');
-        let tail = lower.get(pos + matched.len()..)?;
-        (left_ok && tail.starts_with(char::is_whitespace)).then_some(tail)
-    })
-}
-
-fn has_sql_set_clause(after_table: &str) -> bool {
-    let mut words = after_table.split_whitespace();
-    match words.next() {
-        Some("set") => true,
-        Some("as") => words.nth(1) == Some("set"),
-        Some(_) => words.next() == Some("set"),
-        None => false,
-    }
-}
-
-fn parse_sql_ident(rest: &str) -> Option<String> {
-    parse_sql_ident_with_rest(rest).map(|(name, _)| name)
-}
-
-fn parse_sql_ident_with_rest(rest: &str) -> Option<(String, &str)> {
-    let trimmed = rest.trim_start();
-    let end = trimmed
-        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.')))
-        .unwrap_or(trimmed.len());
-    let name = trimmed.get(..end)?.trim_end_matches('.');
-    let tail = trimmed.get(end..)?;
-    (!name.is_empty()).then(|| (name.to_owned(), tail))
 }
 
 fn valid_fallback_table_name(raw: &str) -> Option<String> {

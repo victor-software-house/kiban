@@ -486,7 +486,7 @@ fn extract_luau_imports(source: &str, out: &mut Vec<RawImport>) {
     }
 }
 
-pub(super) fn first_quoted(text: &str) -> Option<String> {
+fn first_quoted(text: &str) -> Option<String> {
     for quote in ['"', '\''] {
         if let Some(start) = text.find(quote) {
             let rest = text.get(start + 1..)?;
@@ -498,7 +498,7 @@ pub(super) fn first_quoted(text: &str) -> Option<String> {
     None
 }
 
-fn leading_quoted(text: &str) -> Option<String> {
+pub(super) fn leading_quoted(text: &str) -> Option<String> {
     let trimmed = text.trim_start();
     let quote = trimmed.chars().next()?;
     if quote != '"' && quote != '\'' {

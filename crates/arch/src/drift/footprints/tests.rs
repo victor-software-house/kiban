@@ -555,6 +555,83 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     &["table:orders"],
     &["table:orders"]
 )]
+#[case::rust_insert_method_select_keeps_source_read_only(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn archive(db: &Db) {
+            db.insert("INSERT INTO archive SELECT * FROM orders");
+        }
+    "#},
+    &["table:archive", "table:orders"],
+    &["table:archive"]
+)]
+#[case::rust_cte_alias_excluded_from_table_reads(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn load_recent(db: &Db) {
+            db.query("WITH recent AS (SELECT * FROM orders) SELECT * FROM recent");
+        }
+    "#},
+    &["table:orders"],
+    &[]
+)]
+#[case::rust_select_join_collects_both_tables(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn load_joined(db: &Db) {
+            db.query("SELECT * FROM orders JOIN users ON orders.user_id = users.id");
+        }
+    "#},
+    &["table:orders", "table:users"],
+    &[]
+)]
+#[case::rust_scalar_subquery_and_outer_from_both_recorded(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn load_nested(db: &Db) {
+            db.query("SELECT (SELECT max(id) FROM a) FROM b");
+        }
+    "#},
+    &["table:a", "table:b"],
+    &[]
+)]
+#[case::rust_extract_from_does_not_add_column_as_table(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn load_years(db: &Db) {
+            db.query("SELECT EXTRACT(YEAR FROM created_at) FROM orders");
+        }
+    "#},
+    &["table:orders"],
+    &[]
+)]
+#[case::rust_string_literal_semicolon_keyword_keeps_from_table(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn load_quoted(db: &Db) {
+            db.query("SELECT 'a; delete b' FROM orders");
+        }
+    "#},
+    &["table:orders"],
+    &[]
+)]
+#[case::ts_template_string_sql_query(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function loadOrders(db: Db) {
+          db.query(`SELECT * FROM orders`);
+        }
+    "},
+    &["table:orders"],
+    &[]
+)]
 fn db_calls_emit_table_resources_and_written_tables(
     #[case] lang: Language,
     #[case] path: &str,
