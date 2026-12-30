@@ -40,7 +40,10 @@ use self::{
         compile_contains_chain_assert, compile_imperative_test_fs, compile_indoc_assert_eq,
     },
     hygiene::HygieneRules,
-    includes::{check_concat_manifest_dir, check_include_parent_path, check_include_placement},
+    includes::{
+        check_concat_macro, check_concat_manifest_dir, check_include_parent_path,
+        check_include_placement,
+    },
     ladders::LadderRules,
     parity::{
         check_no_chained_unwrap, check_no_discarded_test_error, check_no_literal_line_join_binary,
@@ -84,7 +87,7 @@ struct IncludePlacementOptions {
     asset_modules: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct RustRules {
     no_escaped_quote: RuleSwitch,
     no_escaped_newline: RuleSwitch,
@@ -122,7 +125,7 @@ pub(super) struct RustRules {
 impl RustRules {
     pub(super) fn from_plan(plan: &Plan) -> Result<Self, KibanError> {
         if !pack_enabled(&plan.packs, RUST_PACKS) {
-            return Ok(Self::disabled());
+            return Ok(Self::default());
         }
         let max_embedded = parse_rule_config::<MaxLinesOptions>(plan, "rust/long-embedded-text")?
             .max_lines
@@ -387,42 +390,6 @@ impl RustRules {
         }
     }
 
-    fn disabled() -> Self {
-        Self {
-            no_escaped_quote: RuleSwitch::Off,
-            no_escaped_newline: RuleSwitch::Off,
-            no_bare_multiline_string: RuleSwitch::Off,
-            long_embedded_text: None,
-            long_inline_snapshot: None,
-            placeholder_name: RuleSwitch::Off,
-            inline_test_module: None,
-            concat_macro: RuleSwitch::Off,
-            serde_buffered_input: RuleSwitch::Off,
-            include_placement: None,
-            include_parent_path: RuleSwitch::Off,
-            concat_manifest_dir: RuleSwitch::Off,
-            if_else_enum_chain: RuleSwitch::Off,
-            match_arm_if_else: RuleSwitch::Off,
-            regex_quality: RuleSwitch::Off,
-            no_imperative_test_fs: None,
-            no_contains_chain_assert: None,
-            no_indoc_assert_eq: None,
-            no_chained_unwrap: RuleSwitch::Off,
-            no_discarded_test_error: None,
-            no_literal_line_join: RuleSwitch::Off,
-            no_raw_manifest_dir_in_it: None,
-            no_raw_manifest_dir_in_tests: None,
-            no_stuttering_call: RuleSwitch::Off,
-            no_test_case_loop: None,
-            no_tuple_clone_fanout: RuleSwitch::Off,
-            #[cfg(feature = "rust-bok")]
-            bok: BokRules::default(),
-            hygiene: HygieneRules::disabled(),
-            ladders: LadderRules::disabled(),
-            projection: ProjectionRules::disabled(),
-        }
-    }
-
     fn check_string_literal(
         &self,
         path: &str,
@@ -508,20 +475,16 @@ impl RustRules {
             && is_snapshot
             && lit.content_line_count() > limit
         {
-            out.push(Diagnostic {
-                rule_id: "rust/long-inline-snapshot".to_owned(),
-                path: path.to_owned(),
-                span,
-                severity: Severity::Error,
-                message: format!("inline snapshot exceeds {limit} lines"),
-                note: Some(
-                    "Accept a file snapshot under snapshots/ instead of inline @.".to_owned(),
-                ),
-                fix: None,
-                related: Vec::new(),
-                rich_message: None,
-                rich_note: None,
-            });
+            out.push(
+                Diagnostic::builder()
+                    .rule_id("rust/long-inline-snapshot")
+                    .path(path)
+                    .span(span)
+                    .severity(Severity::Error)
+                    .message(format!("inline snapshot exceeds {limit} lines"))
+                    .note("Accept a file snapshot under snapshots/ instead of inline @.")
+                    .build(),
+            );
         }
     }
 }
@@ -534,18 +497,18 @@ fn check_placeholder_name(path: &str, node: Node<'_>, source: &[u8], out: &mut V
             .iter()
             .any(|suffix| name.len() > suffix.len() && name.ends_with(suffix))
     {
-        out.push(Diagnostic {
-            rule_id: "rust/placeholder-name".to_owned(),
-            path: path.to_owned(),
-            span: node_span(name_node),
-            severity: Severity::Error,
-            message: format!("type name {name:?} ends with a generic placeholder suffix"),
-            note: Some("Name the type for what it represents in the domain.".to_owned()),
-            fix: None,
-            related: Vec::new(),
-            rich_message: None,
-            rich_note: None,
-        });
+        out.push(
+            Diagnostic::builder()
+                .rule_id("rust/placeholder-name")
+                .path(path)
+                .span(node_span(name_node))
+                .severity(Severity::Error)
+                .message(format!(
+                    "type name {name:?} ends with a generic placeholder suffix"
+                ))
+                .note("Name the type for what it represents in the domain.")
+                .build(),
+        );
     }
 }
 
@@ -561,42 +524,17 @@ fn check_inline_test_module(
     }
     let lines = node_line_count(node);
     if lines > limit {
-        out.push(Diagnostic {
-            rule_id: "rust/inline-test-module".to_owned(),
-            path: path.to_owned(),
-            span: node_span(node),
-            severity: Severity::Error,
-            message: format!("inline test module has {lines} lines (limit {limit})"),
-            note: Some("Move the module into a sibling tests.rs file.".to_owned()),
-            fix: None,
-            related: Vec::new(),
-            rich_message: None,
-            rich_note: None,
-        });
-    }
-}
-
-fn check_concat_macro(path: &str, node: Node<'_>, source: &[u8], out: &mut Vec<Diagnostic>) {
-    let is_concat = node
-        .child_by_field_name("macro")
-        .and_then(|mac| mac.utf8_text(source).ok())
-        .is_some_and(|name| name.rsplit("::").next() == Some("concat"));
-    let allowed_env = node.utf8_text(source).is_ok_and(|full_text| {
-        full_text.contains("OUT_DIR") || full_text.contains("CARGO_MANIFEST_DIR")
-    });
-    if is_concat && !allowed_env {
-        out.push(Diagnostic {
-            rule_id: "rust/concat-macro".to_owned(),
-            path: path.to_owned(),
-            span: node_span(node),
-            severity: Severity::Error,
-            message: "concat! joins strings inline instead of using indoc! or formatdoc!"
-                .to_owned(),
-            note: Some("Replace concat! with indoc!, formatdoc!, or a fixture file.".to_owned()),
-            fix: None,
-            related: Vec::new(),
-            rich_message: None,
-            rich_note: None,
-        });
+        out.push(
+            Diagnostic::builder()
+                .rule_id("rust/inline-test-module")
+                .path(path)
+                .span(node_span(node))
+                .severity(Severity::Error)
+                .message(format!(
+                    "inline test module has {lines} lines (limit {limit})"
+                ))
+                .note("Move the module into a sibling tests.rs file.")
+                .build(),
+        );
     }
 }

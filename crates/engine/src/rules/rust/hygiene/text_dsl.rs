@@ -45,7 +45,7 @@ struct ImperativeTextBuilderDefaults {
 }
 
 /// Compiled native Rust text macro and builder rules.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct TextDslRules {
     no_format_in_text_dsl: Option<ResolvedRule<FormatInTextDslDefaults>>,
     no_imperative_text_builder: Option<ResolvedRule<ImperativeTextBuilderDefaults>>,
@@ -65,13 +65,6 @@ impl TextDslRules {
                 Severity::Warn,
             )?,
         })
-    }
-
-    pub(super) const fn disabled() -> Self {
-        Self {
-            no_format_in_text_dsl: None,
-            no_imperative_text_builder: None,
-        }
     }
 
     pub(super) const fn is_active(&self) -> bool {

@@ -501,8 +501,9 @@ impl CompiledRules {
     feature = "nix",
     feature = "swift"
 ))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RuleSwitch {
+    #[default]
     Off,
     On,
 }

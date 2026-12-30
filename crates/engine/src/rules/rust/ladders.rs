@@ -65,7 +65,7 @@ struct EarlyReturnConfig {
 }
 
 /// Compiled native Rust ladder and branch-chain rules.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct LadderRules {
     if_else_literal_chain: Option<Severity>,
     no_long_if_else_chain: Option<LongIfChainConfig>,
@@ -150,15 +150,6 @@ impl LadderRules {
             no_collection_push_ladder,
             no_early_return_ladder,
         })
-    }
-
-    pub(super) const fn disabled() -> Self {
-        Self {
-            if_else_literal_chain: None,
-            no_long_if_else_chain: None,
-            no_collection_push_ladder: None,
-            no_early_return_ladder: None,
-        }
     }
 
     pub(super) const fn is_active(&self) -> bool {
