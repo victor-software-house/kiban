@@ -90,6 +90,9 @@ impl Language {
         Self::Tsx,
     ];
 
+    /// Built-in languages detectable from a leading `#!` shebang line.
+    pub const SHEBANG_LANGUAGES: [Self; 2] = [Self::Bash, Self::Python];
+
     /// Detects a language from a file extension or leading shebang line.
     #[must_use]
     pub fn detect(path: &Path, source: &[u8]) -> Option<Self> {
@@ -116,7 +119,8 @@ impl Language {
         }
     }
 
-    /// Detects shell scripts from a `#!` shebang when no extension matches.
+    /// Detects shell or Python scripts from a `#!` shebang when no extension
+    /// matches.
     #[must_use]
     pub fn from_shebang(source: &[u8]) -> Option<Self> {
         let first_end = source

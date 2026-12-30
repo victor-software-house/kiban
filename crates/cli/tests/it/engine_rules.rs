@@ -266,3 +266,46 @@ fn cli_check_emits_github_annotations_and_nonzero_exit_on_errors() {
     );
     assert_snapshot!("rust_core_github_annotations", stdout);
 }
+
+#[test]
+fn extensionless_python_shebang_runs_without_bash_rules() {
+    let suite = Suite::new("python-shebang").expect("create suite");
+    let repo = suite.scenario("repo").expect("create scenario");
+
+    repo.file(
+        ".kiban/init.luau",
+        indoc! {r#"
+            rule "custom/no-eval" {
+                lang = "python",
+                on = "identifier",
+                pattern = "eval",
+                message = "avoid eval in python scripts",
+            }
+        "#},
+    )
+    .expect("write init.luau");
+
+    repo.file(
+        "bin/helper",
+        indoc! {r#"
+            #!/usr/bin/env python3
+            eval("1 + 1")
+        "#},
+    )
+    .expect("write python script");
+
+    repo.file(
+        "bin/shell_helper",
+        indoc! {r#"
+            #!/usr/bin/env bash
+            eval "echo ok"
+        "#},
+    )
+    .expect("write shell script");
+
+    let report = check_dir(repo.path()).expect("check extensionless python shebang repo");
+    assert_eq!(report.files_scanned, 1);
+    assert_eq!(report.diagnostics.len(), 1);
+    assert_eq!(report.diagnostics[0].rule_id, "custom/no-eval");
+    assert_eq!(report.diagnostics[0].path, "bin/helper");
+}

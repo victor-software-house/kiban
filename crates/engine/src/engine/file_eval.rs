@@ -236,11 +236,50 @@ fn evaluate_parsed_file(
     }
 }
 
+fn is_builtin_language_active(
+    lang: Language,
+    display_path: &str,
+    organize_active: bool,
+    ctx: &FileEvalContext<'_>,
+) -> bool {
+    let lang_id = LanguageId::Builtin(lang);
+    ctx.task_scan_mode == TaskScanMode::Enabled
+        || ctx
+            .rules
+            .may_match_selectors_for_id(&lang_id, ctx.selectors)
+        || (lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled)
+        || ctx
+            .duplicate_runner
+            .is_some_and(|runner| runner.accepts(lang, display_path))
+        || (organize_active && supports_import_organization(lang))
+}
+
+fn read_shebang_peek(path: &Path) -> Result<Vec<u8>, KibanError> {
+    let mut handle = File::open(path).map_err(|err| KibanError::io(path, err))?;
+    let mut buf = [0u8; SHEBANG_PEEK_BYTES];
+    let n = handle
+        .read(&mut buf)
+        .map_err(|err| KibanError::io(path, err))?;
+    Ok(buf.get(..n).unwrap_or_default().to_vec())
+}
+
 fn detect_active_language(
     path: &Path,
     display_path: &str,
     ctx: &FileEvalContext<'_>,
 ) -> Result<Option<LanguageId>, KibanError> {
+    detect_active_language_with_peek(path, display_path, ctx, || read_shebang_peek(path))
+}
+
+fn detect_active_language_with_peek<F>(
+    path: &Path,
+    display_path: &str,
+    ctx: &FileEvalContext<'_>,
+    peek_shebang: F,
+) -> Result<Option<LanguageId>, KibanError>
+where
+    F: FnOnce() -> Result<Vec<u8>, KibanError>,
+{
     let organize_active = ctx.organize_cfg.enabled
         && (ctx.selectors.is_empty()
             || ctx
@@ -258,15 +297,7 @@ fn detect_active_language(
     if let Some(lang_id) = detected {
         let active = match &lang_id {
             LanguageId::Builtin(lang) => {
-                ctx.task_scan_mode == TaskScanMode::Enabled
-                    || ctx
-                        .rules
-                        .may_match_selectors_for_id(&lang_id, ctx.selectors)
-                    || (*lang == Language::Rust && ctx.structure_mode == StructureMode::Enabled)
-                    || ctx
-                        .duplicate_runner
-                        .is_some_and(|runner| runner.accepts(*lang, display_path))
-                    || (organize_active && supports_import_organization(*lang))
+                is_builtin_language_active(*lang, display_path, organize_active, ctx)
             }
             LanguageId::Dynamic(_) => {
                 ctx.task_scan_mode == TaskScanMode::Enabled
@@ -280,22 +311,18 @@ fn detect_active_language(
         };
         Ok(active.then_some(lang_id))
     } else {
-        let bash_needed = ctx.task_scan_mode == TaskScanMode::Enabled
-            || ctx.rules.may_match_selectors(Language::Bash, ctx.selectors)
-            || ctx
-                .duplicate_runner
-                .is_some_and(|runner| runner.accepts(Language::Bash, display_path));
-        if path.extension().is_some() || !bash_needed {
+        let shebang_needed = Language::SHEBANG_LANGUAGES
+            .iter()
+            .any(|lang| is_builtin_language_active(*lang, display_path, organize_active, ctx));
+        if path.extension().is_some() || !shebang_needed {
             return Ok(None);
         }
-        let mut handle = File::open(path).map_err(|err| KibanError::io(path, err))?;
-        let mut buf = [0u8; SHEBANG_PEEK_BYTES];
-        let n = handle
-            .read(&mut buf)
-            .map_err(|err| KibanError::io(path, err))?;
-        Ok(buf
-            .get(..n)
-            .and_then(Language::from_shebang)
+        let bytes = peek_shebang()?;
+        Ok(Language::from_shebang(&bytes)
+            .filter(|lang| is_builtin_language_active(*lang, display_path, organize_active, ctx))
             .map(LanguageId::Builtin))
     }
 }
+
+#[cfg(test)]
+mod tests;
