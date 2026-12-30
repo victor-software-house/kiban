@@ -1,5 +1,9 @@
 # Changelog
 
+## kiban [0.1.0-rc.18](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.17...v0.1.0-rc.18) - 2026-12-30
+
+- Fix SQL escape spaces, `UPDATE` flags (`ONLY`, `IGNORE`, `LOW_PRIORITY`), and SQL method checks in drift table tracking ([`c99ec5a`](https://github.com/victor-software-house/kiban/commit/c99ec5a2f7abbfcaad7db39c382a13a9603f4e34)).
+
 ## kiban [0.1.0-rc.17](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.16...v0.1.0-rc.17) - 2026-12-30
 
 - Match whole words and skip comments and strings when scanning drift wrapper tags.
