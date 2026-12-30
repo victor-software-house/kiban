@@ -1,9 +1,7 @@
 //! Built-in and custom resource/axis classification for function footprints.
 
-use std::mem;
-
 use super::FunctionFootprint;
-use crate::drift::config::DriftConfig;
+use crate::drift::{config::DriftConfig, split_ident_words};
 
 const STRONG_DB_RECEIVER_TOKENS: &[&str] = &[
     "db",
@@ -188,14 +186,14 @@ fn is_db_receiver(receiver: &str) -> bool {
             || matches_token_list(token, BROAD_DB_RECEIVER_TOKENS)
     };
     is_db_token(&lower)
-        || split_receiver_words(receiver)
+        || split_ident_words(receiver)
             .iter()
             .map(String::as_str)
             .any(is_db_token)
 }
 
 fn is_non_db_receiver(receiver: &str) -> bool {
-    let words = split_receiver_words(receiver);
+    let words = split_ident_words(receiver);
     if words
         .iter()
         .any(|word| matches_token_list(word, STRONG_DB_RECEIVER_TOKENS))
@@ -215,30 +213,6 @@ fn is_non_db_receiver(receiver: &str) -> bool {
 fn matches_token_list(token: &str, tokens: &[&str]) -> bool {
     let alpha = token.trim_end_matches(|ch: char| ch.is_ascii_digit());
     tokens.contains(&token) || (!alpha.is_empty() && tokens.contains(&alpha))
-}
-
-fn split_receiver_words(ident: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut current = String::new();
-    let mut prev_lower_or_digit = false;
-    for ch in ident.chars() {
-        if ch == '_' {
-            if !current.is_empty() {
-                words.push(mem::take(&mut current));
-            }
-            prev_lower_or_digit = false;
-            continue;
-        }
-        if prev_lower_or_digit && ch.is_ascii_uppercase() && !current.is_empty() {
-            words.push(mem::take(&mut current));
-        }
-        prev_lower_or_digit = ch.is_ascii_lowercase() || ch.is_ascii_digit();
-        current.push(ch.to_ascii_lowercase());
-    }
-    if !current.is_empty() {
-        words.push(current);
-    }
-    words
 }
 
 fn extract_sql_table(text: &str) -> Option<(String, bool)> {

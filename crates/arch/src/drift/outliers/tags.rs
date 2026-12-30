@@ -6,7 +6,8 @@ use kiban_syntax::Node;
 #[cfg(test)]
 use kiban_syntax::{Parser, lang::Language};
 
-use super::extract::{is_auth_guard_callee, slice_text, split_ident_words};
+use super::extract::is_auth_guard_callee;
+use crate::drift::{slice_text, split_ident_words};
 
 const ERROR_COMBINATOR_METHODS: &[&str] = &[
     "ok",

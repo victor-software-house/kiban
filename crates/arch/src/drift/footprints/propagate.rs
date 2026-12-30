@@ -4,8 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kiban_syntax::Node;
 
-use super::{call_head_name, slice_text};
-use crate::drift::outliers::split_ident_words;
+use crate::drift::{call_head_name, slice_text, split_ident_words};
 
 /// View over a function node used when sharing guard tags across calls.
 pub(crate) trait GuardNode {

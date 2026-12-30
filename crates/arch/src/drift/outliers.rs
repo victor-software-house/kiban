@@ -15,7 +15,6 @@ use kiban_core::{
 use kiban_syntax::path::is_test_path;
 use serde::{Deserialize, Serialize};
 
-pub(crate) use self::extract::split_ident_words;
 pub use self::extract::{
     FileCallSiteExtraction, extract_call_site_bags, extract_call_site_bags_for_config,
     extract_file_call_sites, finalize_extracted_call_bags,
