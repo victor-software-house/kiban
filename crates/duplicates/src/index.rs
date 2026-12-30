@@ -28,6 +28,34 @@ pub struct SiteMetrics {
     pub lines: usize,
 }
 
+impl SiteMetrics {
+    /// Builds token and line metrics for one clone site.
+    #[must_use]
+    pub const fn new(tokens: usize, lines: usize) -> Self {
+        Self { tokens, lines }
+    }
+}
+
+/// Stable identifier and detection tier shared across clone cluster views.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloneIdentity {
+    /// Stable cluster fingerprint (`<lang>:<hash>`).
+    pub fingerprint: String,
+    /// Detection tier (`1`, `2`, or `3`).
+    pub tier: u8,
+}
+
+impl CloneIdentity {
+    /// Creates a clone cluster identity from its fingerprint and tier.
+    #[must_use]
+    pub fn new(fingerprint: impl Into<String>, tier: u8) -> Self {
+        Self {
+            fingerprint: fingerprint.into(),
+            tier,
+        }
+    }
+}
+
 /// One occurrence inside a detected clone cluster exported for refactoring.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClusterSite {
@@ -42,10 +70,8 @@ pub struct ClusterSite {
 /// One Tier-1, Tier-2, or Tier-3 clone cluster with exact byte spans.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloneCluster {
-    /// Stable cluster fingerprint (`<lang>:<hash>`).
-    pub fingerprint: String,
-    /// Detection tier (`1`, `2`, or `3`).
-    pub tier: u8,
+    /// Stable fingerprint and detection tier of this cluster.
+    pub identity: CloneIdentity,
     /// Occurrences ordered deterministically by path and byte offset.
     pub sites: Vec<ClusterSite>,
 }
@@ -60,18 +86,14 @@ pub fn detect_clone_clusters(
     collect_accepted_groups(files, config)
         .into_iter()
         .map(|group| CloneCluster {
-            fingerprint: group.fingerprint,
-            tier: group.tier,
+            identity: group.identity,
             sites: group
                 .occurrences
                 .into_iter()
                 .map(|occ| ClusterSite {
                     path: occ.path.to_owned(),
                     span: occ.fragment.span,
-                    metrics: SiteMetrics {
-                        tokens: occ.fragment.tokens,
-                        lines: occ.fragment.lines,
-                    },
+                    metrics: SiteMetrics::new(occ.fragment.tokens, occ.fragment.lines),
                 })
                 .collect(),
         })
@@ -157,8 +179,7 @@ fn collect_accepted_groups<'a>(
             .unwrap_or(0);
         let short_hash = digest.get(..digest.len().min(16)).unwrap_or(digest);
         groups.push(DetectedGroup {
-            fingerprint: format!("{lang}:{short_hash}"),
-            tier: 1,
+            identity: CloneIdentity::new(format!("{lang}:{short_hash}"), 1),
             tokens: max_tokens,
             lines: max_lines,
             occurrences: non_overlapping,
@@ -170,7 +191,7 @@ fn collect_accepted_groups<'a>(
             .cmp(&a.tokens)
             .then_with(|| b.lines.cmp(&a.lines))
             .then_with(|| b.occurrences.len().cmp(&a.occurrences.len()))
-            .then_with(|| a.fingerprint.cmp(&b.fingerprint))
+            .then_with(|| a.identity.fingerprint.cmp(&b.identity.fingerprint))
     });
 
     let mut accepted: Vec<DetectedGroup<'a>> = Vec::new();
@@ -299,15 +320,15 @@ fn emit_diagnostics(
             fan_in_by_symbol,
         );
 
-        if let Some(&cap) = baseline.get(&group.fingerprint) {
-            seen_baseline.insert(group.fingerprint.as_str());
+        if let Some(&cap) = baseline.get(&group.identity.fingerprint) {
+            seen_baseline.insert(group.identity.fingerprint.as_str());
             if count == cap {
                 continue;
             }
             if count < cap {
                 out.push(baseline_diag(format!(
                     "loose duplicate baseline cap for {} (baseline {cap}, actual {count}); tighten to {count}",
-                    group.fingerprint
+                    group.identity.fingerprint
                 )));
                 continue;
             }
@@ -324,13 +345,13 @@ fn emit_diagnostics(
             continue;
         }
 
-        let severity = match (group.tier, config.tier3_severity) {
+        let severity = match (group.identity.tier, config.tier3_severity) {
             (3, Some(Severity::Off)) => continue,
             (3, Some(explicit)) => explicit,
             _ if is_error => Severity::Error,
             _ => Severity::Warn,
         };
-        let tier_label = match group.tier {
+        let tier_label = match group.identity.tier {
             2 => "gapped duplicate code block",
             3 => "near-miss duplicate code block",
             _ => "duplicate code block",
@@ -399,7 +420,7 @@ fn emit_group_occurrences(
             "Also found at: {}{} (fingerprint {})",
             peers.join(", "),
             canonical_hint,
-            group.fingerprint
+            group.identity.fingerprint
         ));
         out.push(Diagnostic {
             rule_id: DUPLICATES_RULE.to_owned(),

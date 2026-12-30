@@ -15,7 +15,7 @@ use kiban_core::{
     plan::{GrammarsCliOverrides, Plan},
     trust::TrustLevel,
 };
-use kiban_duplicates::{CloneCluster, ClusterSite, SiteMetrics};
+use kiban_duplicates::{CloneCluster, CloneIdentity, ClusterSite, SiteMetrics};
 use kiban_engine::duplicates::DuplicateRunner;
 use kiban_index::WorkspaceIndex;
 use kiban_syntax::dynamic::DynamicGrammarRegistry;
@@ -74,6 +74,20 @@ pub(super) struct WorkspaceDuplicatesParams {
     pub(super) min_tokens: Option<usize>,
 }
 
+/// 1-based inclusive line bounds for a [`CloneSiteView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SiteLines {
+    pub(super) line: usize,
+    pub(super) end_line: usize,
+}
+
+impl SiteLines {
+    pub(super) const fn new(line: usize, end_line: usize) -> Self {
+        Self { line, end_line }
+    }
+}
+
 /// One site inside a [`CloneClusterView`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,8 +95,8 @@ pub(super) struct CloneSiteView {
     pub(super) path: String,
     pub(super) uri: Uri,
     pub(super) range: Range,
-    pub(super) line: usize,
-    pub(super) end_line: usize,
+    #[serde(flatten)]
+    pub(super) lines: SiteLines,
     #[serde(flatten)]
     pub(super) metrics: SiteMetrics,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -94,8 +108,8 @@ pub(super) struct CloneSiteView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CloneClusterView {
-    pub(super) fingerprint: String,
-    pub(super) tier: u8,
+    #[serde(flatten)]
+    pub(super) identity: CloneIdentity,
     pub(super) similarity_percent: u8,
     pub(super) max_tokens: usize,
     pub(super) max_lines: usize,
@@ -211,8 +225,7 @@ fn build_cluster_view(
     min_tokens: Option<usize>,
 ) -> Option<CloneClusterView> {
     let CloneCluster {
-        fingerprint,
-        tier,
+        identity,
         sites: raw_sites,
     } = cluster;
     let max_tokens = raw_sites
@@ -240,10 +253,9 @@ fn build_cluster_view(
             slice,
         ));
     }
-    let similarity_percent = estimate_similarity_percent(tier, &slice_texts);
+    let similarity_percent = estimate_similarity_percent(identity.tier, &slice_texts);
     Some(CloneClusterView {
-        fingerprint,
-        tier,
+        identity,
         similarity_percent,
         max_tokens,
         max_lines,
@@ -272,8 +284,7 @@ fn build_site_view(
         path,
         uri,
         range,
-        line: span.line,
-        end_line: span.end_line,
+        lines: SiteLines::new(span.line, span.end_line),
         metrics,
         symbol,
         preview,
@@ -286,24 +297,25 @@ pub(super) fn sort_cluster_views(clusters: &mut [CloneClusterView], group_by: Du
             .estimated_savings_lines
             .cmp(&a.estimated_savings_lines)
             .then_with(|| b.max_tokens.cmp(&a.max_tokens))
-            .then_with(|| a.fingerprint.cmp(&b.fingerprint)),
+            .then_with(|| a.identity.fingerprint.cmp(&b.identity.fingerprint)),
         DuplicateGroupBy::Tier => a
+            .identity
             .tier
-            .cmp(&b.tier)
+            .cmp(&b.identity.tier)
             .then_with(|| b.estimated_savings_lines.cmp(&a.estimated_savings_lines))
-            .then_with(|| a.fingerprint.cmp(&b.fingerprint)),
+            .then_with(|| a.identity.fingerprint.cmp(&b.identity.fingerprint)),
         DuplicateGroupBy::Path => {
             let key_a = a
                 .sites
                 .first()
-                .map_or(("", 0), |s| (s.path.as_str(), s.line));
+                .map_or(("", 0), |s| (s.path.as_str(), s.lines.line));
             let key_b = b
                 .sites
                 .first()
-                .map_or(("", 0), |s| (s.path.as_str(), s.line));
+                .map_or(("", 0), |s| (s.path.as_str(), s.lines.line));
             key_a
                 .cmp(&key_b)
-                .then_with(|| a.fingerprint.cmp(&b.fingerprint))
+                .then_with(|| a.identity.fingerprint.cmp(&b.identity.fingerprint))
         }
     });
 }

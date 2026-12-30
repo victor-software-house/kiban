@@ -9,7 +9,7 @@ use kiban_core::cache::DuplicateFragment;
 use super::{CloneOccurrence, DetectedGroup};
 use crate::{
     config::{CanonicalWeights, DuplicateConfig},
-    index::drop_overlapping,
+    index::{CloneIdentity, drop_overlapping},
 };
 
 /// Groups pair edges with Union-Find in high-to-low score order.
@@ -104,8 +104,7 @@ fn build_cluster_group<'a>(
         let hex = hasher.finalize().to_hex();
         let short = hex.as_str().get(..16).unwrap_or(hex.as_str());
         DetectedGroup {
-            fingerprint: format!("{lang}:t{tier}:{short}"),
-            tier,
+            identity: CloneIdentity::new(format!("{lang}:t{tier}:{short}"), tier),
             tokens: max_tokens,
             lines: max_lines,
             occurrences: occs,

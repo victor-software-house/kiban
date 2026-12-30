@@ -268,36 +268,30 @@ fn is_non_value_declaration(line: &str) -> bool {
 
 fn extract_declaration_annotation(line: &str) -> Option<String> {
     let cleaned = line.trim().trim_end_matches(';').trim();
-    if cleaned.is_empty() {
-        return None;
-    }
-    if let Some(go_rest) = cleaned
-        .strip_prefix("var ")
-        .or_else(|| cleaned.strip_prefix("field "))
-        .or_else(|| cleaned.strip_prefix("const "))
-        .filter(|rest| !rest.contains(':'))
-        && let Some((_, ty_part)) = go_rest.trim().split_once(char::is_whitespace)
-    {
-        let ty = strip_top_level_initializer(ty_part).trim();
-        return (!ty.is_empty() && !ty.starts_with("untyped ") && ty != "untyped")
-            .then(|| ty.to_owned());
-    }
-    if let Some((lhs, rhs)) = split_top_level_colon(cleaned) {
-        let lhs_trim = strip_rust_visibility(lhs.trim());
-        let looks_like_binding = lhs_trim.starts_with("let ")
-            || lhs_trim.starts_with("const ")
-            || lhs_trim.starts_with("static ")
-            || lhs_trim.starts_with("mut ")
-            || lhs_trim.starts_with('(')
-            || is_simple_ident(lhs_trim);
-        if looks_like_binding {
-            let rhs_clean = strip_top_level_initializer(rhs).trim();
-            if !rhs_clean.is_empty() {
-                return Some(rhs_clean.to_owned());
-            }
+    (!cleaned.is_empty()).then(|| {
+        if let Some(go_rest) = cleaned
+            .strip_prefix("var ")
+            .or_else(|| cleaned.strip_prefix("field "))
+            .or_else(|| cleaned.strip_prefix("const "))
+            .filter(|rest| !rest.contains(':'))
+            && let Some((_, ty_part)) = go_rest.trim().split_once(char::is_whitespace)
+        {
+            let ty = strip_top_level_initializer(ty_part).trim();
+            return (!ty.is_empty() && !ty.starts_with("untyped ") && ty != "untyped")
+                .then(|| ty.to_owned());
         }
-    }
-    None
+        split_top_level_colon(cleaned).and_then(|(lhs, rhs)| {
+            let lhs_trim = strip_rust_visibility(lhs.trim());
+            let looks_like_binding = lhs_trim.starts_with("let ")
+                || lhs_trim.starts_with("const ")
+                || lhs_trim.starts_with("static ")
+                || lhs_trim.starts_with("mut ")
+                || lhs_trim.starts_with('(')
+                || is_simple_ident(lhs_trim);
+            let rhs_clean = strip_top_level_initializer(rhs).trim();
+            (looks_like_binding && !rhs_clean.is_empty()).then(|| rhs_clean.to_owned())
+        })
+    })?
 }
 
 fn strip_top_level_initializer(text: &str) -> &str {

@@ -162,6 +162,25 @@ pub struct ScipSymbol {
     pub relationships: Vec<ScipRelationship>,
 }
 
+impl ScipSymbol {
+    /// Builds a [`ScipSymbol`] from its canonical ID, display name, enclosing
+    /// symbol, and outgoing relationships.
+    #[must_use]
+    pub const fn new(
+        symbol: String,
+        display_name: Option<String>,
+        enclosing_symbol: Option<String>,
+        relationships: Vec<ScipRelationship>,
+    ) -> Self {
+        Self {
+            symbol,
+            display_name,
+            enclosing_symbol,
+            relationships,
+        }
+    }
+}
+
 /// One decoded SCIP `Document`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScipDocument {

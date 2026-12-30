@@ -13,6 +13,7 @@ mod workspace;
 
 use std::path::PathBuf;
 
+use bok::Builder;
 use clap::Args;
 use kiban_core::{
     error::KibanError,
@@ -48,7 +49,8 @@ pub struct LspSessionFlags {
 }
 
 /// Options for one `kiban lsp` server run.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, Builder)]
+#[bok(on(_, default))]
 pub struct LspOptions {
     /// Explicit repo root overriding LSP `workspaceFolders` or `rootUri`.
     pub root_override: Option<PathBuf>,

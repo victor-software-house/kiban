@@ -260,13 +260,13 @@ fn cli_flag_overrides_env_and_luau_import_sort_order() {
     let env_replacement = env_plan["files"][0]["edits"][0]["replacement"]
         .as_str()
         .expect("env replacement");
-    assert_eq!(
+    insta::assert_snapshot!(
         env_replacement,
-        indoc! {r#"
-            import m1 from "./mod1";
-            import m10 from "./mod10";
-            import m2 from "./mod2";"#},
-        "lex_sensitive orders mod10 before mod2"
+        @r#"
+        import m1 from "./mod1";
+        import m10 from "./mod10";
+        import m2 from "./mod2";
+        "#
     );
 
     let flag_wins = kiban_cmd()
@@ -287,13 +287,13 @@ fn cli_flag_overrides_env_and_luau_import_sort_order() {
     let flag_replacement = flag_plan["files"][0]["edits"][0]["replacement"]
         .as_str()
         .expect("flag replacement");
-    assert_eq!(
+    insta::assert_snapshot!(
         flag_replacement,
-        indoc! {r#"
-            import m1 from "./mod1";
-            import m2 from "./mod2";
-            import m10 from "./mod10";"#},
-        "natural order puts mod2 before mod10"
+        @r#"
+        import m1 from "./mod1";
+        import m2 from "./mod2";
+        import m10 from "./mod10";
+        "#
     );
 
     // Invalid flag values return exit code 2.

@@ -188,15 +188,14 @@ impl Serialize for RichText {
 impl<'de> Deserialize<'de> for RichText {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let spans = Vec::<TextSpan>::deserialize(deserializer)?;
-        let mut text = Text::new();
-        for span in spans {
+        let text = spans.into_iter().fold(Text::new(), |text, span| {
             let role = Role::from(span.role);
-            text = match (role, span.link.and_then(|raw| Link::new(raw).ok())) {
+            match (role, span.link.and_then(|raw| Link::new(raw).ok())) {
                 (Role::LineBreak, _) => text.hard_break(),
                 (role, Some(link)) => text.link(role, span.text, link),
                 (role, None) => text.span(role, span.text),
-            };
-        }
+            }
+        });
         Ok(Self(text))
     }
 }

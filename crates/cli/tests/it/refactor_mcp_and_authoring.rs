@@ -304,14 +304,13 @@ fn refactor_cli_and_mcp_emit_readonly_diff_and_apply_writes_cleanly() {
         "--apply",
     ]);
     assert_eq!(apply_code, ExitCode::SUCCESS, "apply stderr={apply_err}");
-    assert_eq!(
+    insta::assert_snapshot!(
         repo.read("src/lib.rs").expect("read after apply"),
-        indoc! {"
-            pub fn compute(a: i32, b: i32) -> i32 {
-                (a + b) * 2
-            }
-        "},
-        "--apply must write parenthesized rewrite to disk"
+        @"
+        pub fn compute(a: i32, b: i32) -> i32 {
+            (a + b) * 2
+        }
+        "
     );
 }
 

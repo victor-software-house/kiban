@@ -5,7 +5,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use bok::EnumStr;
+use bok::{Builder, EnumStr};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -190,7 +190,8 @@ impl CompilerJsonSpec {
 }
 
 /// CLI overrides merged onto [`ArtifactsConfig`] for one run.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Builder)]
+#[bok(on(_, default))]
 pub struct ArtifactsCliOverrides {
     /// Extra `index.scip` paths or globs from `--scip`.
     pub scip: Vec<String>,

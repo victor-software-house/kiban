@@ -80,17 +80,17 @@ mod grammar_tests {
             .apply_to_str(source)
             .expect("apply edit plan");
 
-        assert_eq!(
+        insta::assert_snapshot!(
             updated,
-            indoc! {r#"
-                import a from "a-pkg";
-                import z from "z-pkg";
+            @r#"
+            import a from "a-pkg";
+            import z from "z-pkg";
 
-                import { one } from "./one";
-                import { two } from "./two";
+            import { one } from "./one";
+            import { two } from "./two";
 
-                export const value = [a, z, one, two];
-            "#}
+            export const value = [a, z, one, two];
+            "#
         );
     }
 
@@ -114,17 +114,17 @@ mod grammar_tests {
             .apply_to_str(source)
             .expect("apply edit plan");
 
-        assert_eq!(
+        insta::assert_snapshot!(
             updated,
-            indoc! {r#"
-                import { b } from "./b";
-                import { z } from "./z";
-                import "./setup";
-                import { a } from "./a";
-                import { c } from "./c";
+            @r#"
+            import { b } from "./b";
+            import { z } from "./z";
+            import "./setup";
+            import { a } from "./a";
+            import { c } from "./c";
 
-                export const used = [a, b, c, z];
-            "#}
+            export const used = [a, b, c, z];
+            "#
         );
     }
 
@@ -149,18 +149,18 @@ mod grammar_tests {
             .apply_to_str(source)
             .expect("apply edit plan");
 
-        assert_eq!(
+        insta::assert_snapshot!(
             updated,
-            indoc! {r#"
-                // Section banner
+            @r#"
+            // Section banner
 
-                // note for a
-                import a from "a"; // keep a inline
-                // note for z
-                import z from "z"; // keep z inline
+            // note for a
+            import a from "a"; // keep a inline
+            // note for z
+            import z from "z"; // keep z inline
 
-                export const x = [a, z];
-            "#}
+            export const x = [a, z];
+            "#
         );
     }
 
@@ -178,13 +178,13 @@ mod grammar_tests {
             .file_plan
             .apply_to_str(ts_source)
             .expect("apply ts");
-        assert_eq!(
+        insta::assert_snapshot!(
             ts_out,
-            indoc! {r#"
-                import { a, b } from "./util";
+            @r#"
+            import { a, b } from "./util";
 
-                export const out = [a, b];
-            "#}
+            export const out = [a, b];
+            "#
         );
 
         let rs_source = indoc! {r"
@@ -201,15 +201,15 @@ mod grammar_tests {
             .file_plan
             .apply_to_str(rs_source)
             .expect("apply rust");
-        assert_eq!(
+        insta::assert_snapshot!(
             rs_out,
-            indoc! {r"
-                use std::{fs, io};
+            @"
+            use std::{fs, io};
 
-                pub fn demo() {
-                    let _ = (fs::metadata, io::stdin);
-                }
-            "}
+            pub fn demo() {
+                let _ = (fs::metadata, io::stdin);
+            }
+            "
         );
     }
 
@@ -235,17 +235,17 @@ mod grammar_tests {
             .apply_to_str(source)
             .expect("apply rules");
 
-        assert_eq!(
+        insta::assert_snapshot!(
             updated,
-            indoc! {r#"
-                import path from "node:path";
+            @r#"
+            import path from "node:path";
 
-                import axios from "axios";
+            import axios from "axios";
 
-                import { helper } from "./helper";
+            import { helper } from "./helper";
 
-                export const x = [helper, axios, path];
-            "#}
+            export const x = [helper, axios, path];
+            "#
         );
     }
 
@@ -278,14 +278,14 @@ mod grammar_tests {
             .file_plan
             .apply_to_str(source)
             .expect("apply prune");
-        assert_eq!(
+        insta::assert_snapshot!(
             pruned,
-            indoc! {r#"
-                import { used } from "./m";
-                import "./side-effect";
+            @r#"
+            import { used } from "./m";
+            import "./side-effect";
 
-                export const out = used();
-            "#}
+            export const out = used();
+            "#
         );
     }
 
@@ -404,17 +404,16 @@ mod grammar_tests {
             .file_plan
             .apply_to_str(source)
             .expect("apply luau");
-        assert_eq!(
+        insta::assert_snapshot!(
             updated,
-            indoc! {r#"
-                local a = require("./a")
-                local z = require("./z")
-                local Shared = require(script.Shared)
-                local Assets = require(Shared.Assets)
+            @r#"
+            local a = require("./a")
+            local z = require("./z")
+            local Shared = require(script.Shared)
+            local Assets = require(Shared.Assets)
 
-                return { a, z, Assets }
-            "#},
-            "dynamic Luau requires must keep relative evaluation order"
+            return { a, z, Assets }
+            "#
         );
     }
 
@@ -508,14 +507,13 @@ mod grammar_tests {
             ..enabled_config()
         };
         let (rendered, _) = organize_region(&region, &cfg, None);
-        assert_eq!(
+        insta::assert_snapshot!(
             rendered,
-            indoc! {"
-                pub use crate::a::B;
-                use crate::a::C;
-                pub(crate) use crate::a::{D, E};"
-            },
-            "different visibilities must never merge while matching visibilities preserve prefix"
+            @"
+            pub use crate::a::B;
+            use crate::a::C;
+            pub(crate) use crate::a::{D, E};
+            "
         );
     }
 
@@ -541,18 +539,17 @@ mod grammar_tests {
             .file_plan
             .apply_to_str(source)
             .expect("apply rust");
-        assert_eq!(
+        insta::assert_snapshot!(
             updated,
-            indoc! {r#"
-                use std::fs;
-                use std::io::Write;
+            @r#"
+            use std::fs;
+            use std::io::Write;
 
-                pub fn run(buf: &mut Vec<u8>) {
-                    let _ = buf.write_all(b"ok");
-                    let _ = fs::metadata(".");
-                }
-            "#},
-            "trait import must never be pruned by syntactic remove_unused"
+            pub fn run(buf: &mut Vec<u8>) {
+                let _ = buf.write_all(b"ok");
+                let _ = fs::metadata(".");
+            }
+            "#
         );
     }
 }

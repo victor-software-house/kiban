@@ -61,7 +61,7 @@ fn tier2_bridges_single_inserted_statement_gap() {
         1,
         "one inserted statement must form Tier-2 clone"
     );
-    assert_eq!(groups[0].tier, 2);
+    assert_eq!(groups[0].identity.tier, 2);
 }
 
 #[rstest]
@@ -207,7 +207,7 @@ fn tier3_matches_reordered_units_prunes_boilerplate_and_ranks_canonical() {
         1,
         "reordered multiset above tier3_min_sim must match"
     );
-    assert_eq!(groups[0].tier, 3);
+    assert_eq!(groups[0].identity.tier, 3);
 
     let mut fan_in = BTreeMap::new();
     fan_in.insert("shared_parse".to_owned(), 12usize);

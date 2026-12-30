@@ -13,7 +13,7 @@ use kiban_core::cache::DuplicateFragment;
 
 use self::cluster::{cluster_mst_edges, mix_lang_hash, overlaps_any, ratio_f64, spans_overlap};
 pub(crate) use self::{cluster::rank_canonical_copy, gapped::detect_tier2_gapped};
-use crate::config::DuplicateConfig;
+use crate::{config::DuplicateConfig, index::CloneIdentity};
 
 /// One site inside a clone group.
 #[derive(Debug, Clone, Copy)]
@@ -25,8 +25,7 @@ pub(crate) struct CloneOccurrence<'a> {
 /// One clone group from Tier 1, Tier 2, or Tier 3.
 #[derive(Debug, Clone)]
 pub(crate) struct DetectedGroup<'a> {
-    pub(crate) fingerprint: String,
-    pub(crate) tier: u8,
+    pub(crate) identity: CloneIdentity,
     pub(crate) tokens: usize,
     pub(crate) lines: usize,
     pub(crate) occurrences: Vec<CloneOccurrence<'a>>,

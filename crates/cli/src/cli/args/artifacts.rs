@@ -62,12 +62,12 @@ impl ArtifactArgs {
             .as_deref()
             .map(AuditLevel::parse)
             .transpose()?;
-        Ok(ArtifactsCliOverrides {
-            scip: self.scip,
-            lookup_tables: self.lookup_table,
-            compiler_json,
-            on_stale,
-            on_missing,
-        })
+        Ok(ArtifactsCliOverrides::builder()
+            .scip(self.scip)
+            .lookup_tables(self.lookup_table)
+            .compiler_json(compiler_json)
+            .maybe_on_stale(on_stale)
+            .maybe_on_missing(on_missing)
+            .build())
     }
 }

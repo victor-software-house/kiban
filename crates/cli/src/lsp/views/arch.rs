@@ -86,13 +86,27 @@ pub(super) enum EdgeOrigin {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ConcreteImportEdgeDto {
-    pub(super) from_path: String,
-    pub(super) from_uri: Uri,
-    pub(super) to_path: String,
-    pub(super) to_uri: Uri,
+    #[serde(flatten)]
+    pub(super) endpoints: CycleEdgeDto,
     pub(super) line: usize,
     pub(super) raw_specifier: String,
     pub(super) origin: EdgeOrigin,
+}
+
+impl ConcreteImportEdgeDto {
+    const fn new(
+        endpoints: CycleEdgeDto,
+        line: usize,
+        raw_specifier: String,
+        origin: EdgeOrigin,
+    ) -> Self {
+        Self {
+            endpoints,
+            line,
+            raw_specifier,
+            origin,
+        }
+    }
 }
 
 /// Concrete edges grouped by matrix cell `(row, col)`.
@@ -118,13 +132,30 @@ pub(super) struct DsmMatrixWithEdgesDto {
     pub(super) html: String,
 }
 
+/// Health summary flattened into [`ArchitectureOverviewResponse`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OverviewHealthDto {
+    pub(super) health_score: f64,
+    pub(super) health_pillars: Vec<PillarScore>,
+}
+
+impl OverviewHealthDto {
+    const fn new(health_score: f64, health_pillars: Vec<PillarScore>) -> Self {
+        Self {
+            health_score,
+            health_pillars,
+        }
+    }
+}
+
 /// Response payload for `kiban/architectureOverview`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ArchitectureOverviewResponse {
     pub(super) warmed: bool,
-    pub(super) health_score: f64,
-    pub(super) health_pillars: Vec<PillarScore>,
+    #[serde(flatten)]
+    pub(super) health: OverviewHealthDto,
     pub(super) layers: Vec<ArchFindingDto>,
     pub(super) cycles: Vec<CycleViewDto>,
     pub(super) drift: Vec<ArchFindingDto>,
@@ -192,12 +223,11 @@ pub(super) fn build_architecture_overview_response(
     let mut reachability = Vec::new();
     for diag in &report.diagnostics {
         let dto = to_arch_finding_dto(ctx.repo_root, diag);
-        if diag.rule_id.starts_with("arch/drift/") {
-            drift.push(dto);
-        } else if diag.rule_id.starts_with("arch/reachability/") {
-            reachability.push(dto);
-        } else if !diag.rule_id.starts_with("arch/cycle") {
-            layers.push(dto);
+        match diag.rule_id.as_str() {
+            id if id.starts_with("arch/drift/") => drift.push(dto),
+            id if id.starts_with("arch/reachability/") => reachability.push(dto),
+            id if id.starts_with("arch/cycle") => {}
+            _ => layers.push(dto),
         }
     }
 
@@ -217,8 +247,7 @@ pub(super) fn build_architecture_overview_response(
 
     Ok(ArchitectureOverviewResponse {
         warmed: ctx.pool.is_warmed(),
-        health_score: report.health.overall_score,
-        health_pillars: report.health.pillars,
+        health: OverviewHealthDto::new(report.health.overall_score, report.health.pillars),
         layers,
         cycles,
         drift,
@@ -294,15 +323,18 @@ pub(super) fn build_dsm_with_edges(
             .or_insert_with(|| (false, Vec::new()));
         entry.0 |= edge_violates;
         let origin = if edge.is_indirect { EdgeOrigin::Barrel } else { EdgeOrigin::Direct };
-        entry.1.push(ConcreteImportEdgeDto {
+        let endpoints = CycleEdgeDto {
             from_path: src.path.clone(),
             from_uri: path_to_uri(repo_root, &src.path),
             to_path: dst.path.clone(),
             to_uri: path_to_uri(repo_root, &dst.path),
-            line: edge.line,
-            raw_specifier: edge.raw_specifier.clone(),
+        };
+        entry.1.push(ConcreteImportEdgeDto::new(
+            endpoints,
+            edge.line,
+            edge.raw_specifier.clone(),
             origin,
-        });
+        ));
     }
 
     let cell_edges = grouped
