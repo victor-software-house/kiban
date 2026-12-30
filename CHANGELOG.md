@@ -1,5 +1,16 @@
 # Changelog
 
+## kiban [0.1.0-rc.12](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.11...v0.1.0-rc.12) - 2026-12-30
+
+- Keep closed-file retry tracking in `kiban lsp` when files drop out and come back on disk.
+  Check selection ranges in full-file extract mode and verify `editors/vscode` downloads with `packslip.sigstore.json` ([`311ba56`](https://github.com/victor-software-house/kiban/commit/311ba566997f8a2d467898396dbb4758c16d40ca)).
+- Add an opt-in `mcp-daemon` Cargo feature for `kiban mcp --daemon`.
+  It shares warm repo caches over one private Unix socket, watches files with `Poller`, trims caches on memory pressure, and installs `launchd` or `systemd --user` units ([`5bcd0d0`](https://github.com/victor-software-house/kiban/commit/5bcd0d074629920b1f079f31f0415606db1ad312)).
+- Port four new Rust pattern rules (`rust/no-format-in-text-dsl`, `rust/no-imperative-text-builder`, `rust/no-indoc-assert-eq`, and `rust/no-redundant-bok-default-option`) into `@std/rust` with Luau overrides and parity tests ([`1522e94`](https://github.com/victor-software-house/kiban/commit/1522e94932ab95ba0febe084cb28cb718cf35f55)).
+- Switch `editors/vscode` to Vite+ and Zod v4.
+  Add inline duplicate actions, paired cycle views, and multi-folder client tests.
+  Attach the packaged `.vsix` file to GitHub Releases ([`4ded831`](https://github.com/victor-software-house/kiban/commit/4ded831808b8473ae117ee8f18395e6d4aefb2b1)).
+
 ## kiban [0.1.0-rc.11](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.10...v0.1.0-rc.11) - 2026-12-29
 
 - Add `kiban/workspaceDuplicates`, `kiban/clusterCompare`, `kiban/architectureOverview`, and `kiban/trustStatus` requests to `kiban lsp` ([`95d7e81`](https://github.com/victor-software-house/kiban/commit/95d7e8130340962247838d6ca53c93e1660caacf)).
