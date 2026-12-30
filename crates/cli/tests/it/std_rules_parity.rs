@@ -241,6 +241,24 @@ enum ContainsOutcome {
     "#},
     ContainsOutcome::Clean
 )]
+#[case::multi_way_or_counted_as_one_assert(
+    indoc! {r#"
+        #[test]
+        fn multi_way_or() {
+            assert!(out.contains("alpha") || out.contains("beta") || out.contains("gamma"));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::negated_and_group_not_compound_bypass(
+    indoc! {r#"
+        #[test]
+        fn negated_and_group() {
+            assert!(!(out.contains("alpha") && out.contains("beta")));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
 #[case::bitwise_or_after_primitive_or_self_keeps_comma_boundary(
     indoc! {r#"
         #[test]
