@@ -15,6 +15,8 @@ import { DuplicatesTreeProvider } from '@/views/duplicatesTree';
 import { HotspotsTreeProvider } from '@/views/hotspotsTree';
 import type { DuplicateTreeNode } from '@/views/treeModels';
 
+const FALLBACK_EXTENSION_VERSION = '0.1.0-rc.11';
+
 let activeManager: WorkspaceClientManager | null = null;
 
 function isDuplicateTreeNode(value: unknown): value is DuplicateTreeNode {
@@ -26,7 +28,7 @@ function isDuplicateTreeNode(value: unknown): value is DuplicateTreeNode {
 /** Starts Kiban in this editor. */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
 	const rawVersion: unknown = context.extension.packageJSON?.version;
-	const extensionVersion = typeof rawVersion === 'string' ? rawVersion : '0.1.0-rc.10';
+	const extensionVersion = typeof rawVersion === 'string' ? rawVersion : FALLBACK_EXTENSION_VERSION;
 
 	const clients = new WorkspaceClientManager(context, extensionVersion);
 	activeManager = clients;

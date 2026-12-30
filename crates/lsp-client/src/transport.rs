@@ -9,7 +9,7 @@ use std::{
     io::{self, BufRead, BufReader, Error as IoError, ErrorKind, Read, Write},
     net::{Shutdown, SocketAddr, TcpStream},
     path::Path,
-    process::{self, Child, Command, Stdio},
+    process::{self, Child},
     sync::mpsc::{self, Receiver, RecvTimeoutError},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -20,7 +20,7 @@ use kiban_core::private_io::connect_trusted_unix_socket;
 use kiban_core::{error::KibanError, fs_path::percent_decode};
 use serde_json::{Value, json};
 
-use crate::{config::ServerSpec, encoding::OffsetEncoding};
+use crate::{config::ServerSpec, encoding::OffsetEncoding, spawn::spawn_stdio_hardened};
 
 /// Maximum accepted single JSON-RPC frame size (16 MiB).
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
@@ -116,17 +116,8 @@ impl LspConnection {
         binary: &Path,
         repo_root: &Path,
     ) -> Result<Self, KibanError> {
-        let mut cmd = Command::new(binary);
-        cmd.args(&spec.args)
-            .current_dir(repo_root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        for (k, v) in &spec.env.0 {
-            cmd.env(k, v);
-        }
-
-        let mut child = cmd.spawn().map_err(|err| KibanError::io(binary, err))?;
+        let mut child = spawn_stdio_hardened(binary, &spec.args, repo_root, &spec.env.0)
+            .map_err(|err| KibanError::io(binary, err))?;
         let stdin = child
             .stdin
             .take()

@@ -151,9 +151,18 @@ fn mcp_check_ingests_pyright_ruff_and_swiftc_compiler_json() {
 }
 
 #[test]
-fn mcp_rename_fails_closed_when_workspace_is_untrusted() {
+fn mcp_rename_runs_without_trust_gate_and_rejects_path_escape() {
     let suite = Suite::new("mcp-rename-untrusted").expect("suite");
     let repo = suite.scenario("repo").expect("scenario");
+    repo.file(
+        "kiban.luau",
+        indoc! {r#"
+            configure "lsp_clients" {
+                enabled = false,
+            }
+        "#},
+    )
+    .expect("kiban.luau");
     repo.file("src/lib.rs", "pub fn demo() {}\n")
         .expect("src/lib.rs");
 
@@ -174,7 +183,8 @@ fn mcp_rename_fails_closed_when_workspace_is_untrusted() {
             }
         }))
         .expect("rename reply");
-    assert_eq!(resp["result"]["isError"].as_bool(), Some(true));
+    assert_eq!(resp["result"]["isError"].as_bool(), Some(false));
+    assert!(resp["result"]["structuredContent"]["prepared"].is_null());
 
     let escape_rename = server
         .handle_message(&json!({
