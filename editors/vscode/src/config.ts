@@ -24,11 +24,13 @@ export const KibanSettingsSchema = z.object({
 });
 export type KibanSettings = z.infer<typeof KibanSettingsSchema>;
 
+export type RawConfigValue = string | number | boolean | null | undefined;
+
 export interface ConfigReader {
-	get<T>(section: string): T | undefined;
+	get(section: string): RawConfigValue;
 }
 
-export const KIBAN_CONFIG_MARKERS: readonly string[] = [
+export const KIBAN_CONFIG_MARKERS: ReadonlyArray<string> = [
 	'.config/kiban.luau',
 	'.config/kiban',
 	'kiban.luau',
@@ -58,14 +60,14 @@ export function shouldActivateForFolder(
 /** Reads typed settings from an editor config reader. */
 export function readKibanSettings(reader: ConfigReader): KibanSettings {
 	return KibanSettingsSchema.parse({
-		enable: reader.get<unknown>('enable'),
-		path: reader.get<unknown>('path'),
-		autoDownload: reader.get<unknown>('autoDownload'),
-		enableWithoutConfig: reader.get<unknown>('enableWithoutConfig'),
-		codeLensDuplicates: reader.get<unknown>('codeLens.duplicates'),
-		diffContextLines: reader.get<unknown>('diff.contextLines'),
-		showHoleDecorations: reader.get<unknown>('diff.showHoleDecorations'),
-		externalBridge: reader.get<unknown>('lsp.externalBridge'),
-		traceServer: reader.get<unknown>('trace.server'),
+		enable: reader.get('enable'),
+		path: reader.get('path'),
+		autoDownload: reader.get('autoDownload'),
+		enableWithoutConfig: reader.get('enableWithoutConfig'),
+		codeLensDuplicates: reader.get('codeLens.duplicates'),
+		diffContextLines: reader.get('diff.contextLines'),
+		showHoleDecorations: reader.get('diff.showHoleDecorations'),
+		externalBridge: reader.get('lsp.externalBridge'),
+		traceServer: reader.get('trace.server'),
 	});
 }

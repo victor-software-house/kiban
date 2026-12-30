@@ -35,7 +35,7 @@ export interface BinaryDiscoveryDeps {
 	homeDir: string;
 	envPath: string;
 	isExecutable: (filePath: string) => boolean;
-	runCommand: (cmd: string, args: readonly string[], cwd: string) => Promise<string | null>;
+	runCommand: (cmd: string, args: ReadonlyArray<string>, cwd: string) => Promise<string | null>;
 	fetchBytes: (url: string) => Promise<Uint8Array>;
 	extractTarGz: (archivePath: string, destDir: string) => Promise<void>;
 	writeFile: (filePath: string, bytes: Uint8Array) => void;
@@ -56,13 +56,13 @@ export function defaultIsExecutable(filePath: string): boolean {
 
 async function defaultRunCommand(
 	cmd: string,
-	args: readonly string[],
+	args: ReadonlyArray<string>,
 	cwd: string,
 ): Promise<string | null> {
 	try {
 		const { stdout } = await execFileAsync(cmd, [...args], {
 			cwd,
-			timeout: 5_000,
+			timeout: 5000,
 			encoding: 'utf8',
 		});
 		const trimmed = stdout.trim();
@@ -139,32 +139,12 @@ const PackslipStatementSchema = z.object({
 	),
 });
 
-function parseJsonOrNever(raw: string, ctx: z.RefinementCtx): unknown {
-	try {
-		return JSON.parse(raw);
-	} catch {
-		ctx.addIssue({ code: 'custom', message: 'invalid JSON' });
-		return z.NEVER;
-	}
-}
-
-const PackslipBundleSchema = z
-	.string()
-	.transform(parseJsonOrNever)
-	.pipe(
-		z.object({
-			dsseEnvelope: z.object({
-				payloadType: z.literal('application/vnd.in-toto+json'),
-				payload: z
-					.string()
-					.min(1)
-					.transform((encoded, ctx) =>
-						parseJsonOrNever(Buffer.from(encoded, 'base64').toString('utf8'), ctx),
-					)
-					.pipe(PackslipStatementSchema),
-			}),
-		}),
-	);
+const PackslipEnvelopeSchema = z.object({
+	dsseEnvelope: z.object({
+		payloadType: z.literal('application/vnd.in-toto+json'),
+		payload: z.string().min(1),
+	}),
+});
 
 /**
  * Reads the SHA-256 digest for `assetName` from `packslip.sigstore.json`.
@@ -177,21 +157,38 @@ export function findExpectedSha256InPackslip(
 	assetName: string,
 	expectedTag: string,
 ): string | null {
-	const parsed = PackslipBundleSchema.safeParse(bundleText);
-	if (!parsed.success) {
+	let rawBundle: unknown;
+	try {
+		rawBundle = JSON.parse(bundleText);
+	} catch {
 		return null;
 	}
-	const statement = parsed.data.dsseEnvelope.payload;
+	const envelope = PackslipEnvelopeSchema.safeParse(rawBundle);
+	if (!envelope.success) {
+		return null;
+	}
+	let rawStatement: unknown;
+	try {
+		const decoded = Buffer.from(envelope.data.dsseEnvelope.payload, 'base64').toString('utf8');
+		rawStatement = JSON.parse(decoded);
+	} catch {
+		return null;
+	}
+	const statementParsed = PackslipStatementSchema.safeParse(rawStatement);
+	if (!statementParsed.success) {
+		return null;
+	}
+	const statement = statementParsed.data;
 	if (statement.predicate.source.tag !== expectedTag) {
 		return null;
 	}
 	const entry = statement.subject.find((item) => item.name === assetName);
-	return entry ? entry.digest.sha256.toLowerCase() : null;
+	return entry !== undefined ? entry.digest.sha256.toLowerCase() : null;
 }
 
 function findOnSearchDirs(
 	binaryName: string,
-	dirs: readonly string[],
+	dirs: ReadonlyArray<string>,
 	isExecutable: (filePath: string) => boolean,
 ): string | null {
 	for (const dir of dirs) {
@@ -206,7 +203,7 @@ function findOnSearchDirs(
 	return null;
 }
 
-function buildStandardSearchDirs(envPath: string, homeDir: string): string[] {
+function buildStandardSearchDirs(envPath: string, homeDir: string): Array<string> {
 	const fromEnv = envPath.split(delimiter).filter((seg) => seg.length > 0);
 	const fallbacks = [
 		join(homeDir, '.local', 'bin'),
@@ -215,7 +212,7 @@ function buildStandardSearchDirs(envPath: string, homeDir: string): string[] {
 		'/usr/local/bin',
 	];
 	const seen = new Set<string>();
-	const ordered: string[] = [];
+	const ordered: Array<string> = [];
 	for (const dir of [...fromEnv, ...fallbacks]) {
 		if (!seen.has(dir)) {
 			seen.add(dir);
@@ -227,15 +224,15 @@ function buildStandardSearchDirs(envPath: string, homeDir: string): string[] {
 
 async function resolveViaMise(
 	workspaceDir: string,
-	searchDirs: readonly string[],
+	searchDirs: ReadonlyArray<string>,
 	deps: BinaryDiscoveryDeps,
 ): Promise<string | null> {
 	const miseBin = findOnSearchDirs('mise', searchDirs, deps.isExecutable);
-	if (!miseBin) {
+	if (miseBin === null) {
 		return null;
 	}
 	const resolved = await deps.runCommand(miseBin, ['which', 'kiban'], workspaceDir);
-	if (!resolved || !deps.isExecutable(resolved)) {
+	if (resolved === null || !deps.isExecutable(resolved)) {
 		return null;
 	}
 	return resolved;
@@ -259,7 +256,7 @@ export async function downloadVerifiedBinary(
 	deps: BinaryDiscoveryDeps,
 ): Promise<ResolvedBinary> {
 	const target = releaseTargetForHost(deps.platform, deps.arch);
-	if (!target) {
+	if (target === null) {
 		throw new Error(`no prebuilt kiban release for ${deps.platform}/${deps.arch}`);
 	}
 	const tag = normalizeVersionTag(version);
@@ -273,7 +270,7 @@ export async function downloadVerifiedBinary(
 	]);
 	const bundleText = new TextDecoder().decode(manifestBytes);
 	const expectedHex = findExpectedSha256InPackslip(bundleText, assetName, tag);
-	if (!expectedHex) {
+	if (expectedHex === null) {
 		throw new Error(`packslip.sigstore.json did not contain a valid ${tag} entry for ${assetName}`);
 	}
 	const actualHex = computeSha256Hex(archiveBytes);
@@ -313,12 +310,12 @@ export async function resolveKibanBinary(
 
 	const searchDirs = buildStandardSearchDirs(deps.envPath, deps.homeDir);
 	const fromMise = await resolveViaMise(options.workspaceDir, searchDirs, deps);
-	if (fromMise) {
+	if (fromMise !== null) {
 		return { executablePath: fromMise, source: 'mise' };
 	}
 
 	const fromPath = findOnSearchDirs('kiban', searchDirs, deps.isExecutable);
-	if (fromPath) {
+	if (fromPath !== null) {
 		return { executablePath: fromPath, source: 'path' };
 	}
 

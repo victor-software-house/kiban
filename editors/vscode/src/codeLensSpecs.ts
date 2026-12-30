@@ -14,11 +14,11 @@ export interface DuplicateCodeLensSpec {
 /** Builds code lens entries for each clone site in `docUri`. */
 export function buildCodeLensSpecsForDocument(
 	docUri: string,
-	clusters: readonly CloneClusterView[],
+	clusters: ReadonlyArray<CloneClusterView>,
 	normalizeUri: (uri: string) => string = (uri) => uri,
-): DuplicateCodeLensSpec[] {
+): Array<DuplicateCodeLensSpec> {
 	const targetUri = normalizeUri(docUri);
-	const specs: DuplicateCodeLensSpec[] = [];
+	const specs: Array<DuplicateCodeLensSpec> = [];
 	for (const cluster of clusters) {
 		for (let idx = 0; idx < cluster.sites.length; idx += 1) {
 			const site = cluster.sites[idx];
@@ -30,33 +30,35 @@ export function buildCodeLensSpecsForDocument(
 			if (!peer) {
 				continue;
 			}
-			specs.push({
-				range: site.range,
-				title: `Kiban: Duplicate (T${cluster.tier} · ${cluster.similarityPercent}% · ${cluster.sites.length} sites)`,
-				command: 'kiban.diff.compareCluster',
-				fingerprint: cluster.fingerprint,
-				siteIndex: idx,
-				peerIndex,
-				siteUri: site.uri,
-			});
-			specs.push({
-				range: site.range,
-				title: `Compare with ${basename(peer.path)}:${peer.line}`,
-				command: 'kiban.diff.compareCluster',
-				fingerprint: cluster.fingerprint,
-				siteIndex: idx,
-				peerIndex,
-				siteUri: site.uri,
-			});
-			specs.push({
-				range: site.range,
-				title: 'Extract helper',
-				command: 'kiban.diff.previewExtract',
-				fingerprint: cluster.fingerprint,
-				siteIndex: idx,
-				peerIndex,
-				siteUri: site.uri,
-			});
+			specs.push(
+				{
+					range: site.range,
+					title: `Kiban: Duplicate (T${cluster.tier} · ${cluster.similarityPercent}% · ${cluster.sites.length} sites)`,
+					command: 'kiban.diff.compareCluster',
+					fingerprint: cluster.fingerprint,
+					siteIndex: idx,
+					peerIndex,
+					siteUri: site.uri,
+				},
+				{
+					range: site.range,
+					title: `Compare with ${basename(peer.path)}:${peer.line}`,
+					command: 'kiban.diff.compareCluster',
+					fingerprint: cluster.fingerprint,
+					siteIndex: idx,
+					peerIndex,
+					siteUri: site.uri,
+				},
+				{
+					range: site.range,
+					title: 'Extract helper',
+					command: 'kiban.diff.previewExtract',
+					fingerprint: cluster.fingerprint,
+					siteIndex: idx,
+					peerIndex,
+					siteUri: site.uri,
+				},
+			);
 		}
 	}
 	return specs;

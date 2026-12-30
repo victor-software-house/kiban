@@ -1,4 +1,6 @@
 import { basename } from 'node:path';
+import { resolveCycleBreakerTarget } from '@/cycleBreaker';
+import type { CycleBreakerTarget } from '@/cycleBreaker';
 import type {
 	ArchFinding,
 	ArchitectureOverviewResponse,
@@ -6,6 +8,7 @@ import type {
 	CloneSiteView,
 	CycleEdge,
 	CycleView,
+	DsmCellEdges,
 	HotspotEntry,
 	PillarScore,
 	SymbolClash,
@@ -26,7 +29,7 @@ export type DuplicateTreeNode =
 			clusterCount: number;
 			savingsLines: number;
 			warmed: boolean;
-			clusters: readonly CloneClusterView[];
+			clusters: ReadonlyArray<CloneClusterView>;
 	  }
 	| {
 			tag: 'cluster';
@@ -57,7 +60,7 @@ export type ArchTreeNode =
 	| {
 			tag: 'health';
 			score: number;
-			pillars: readonly PillarScore[];
+			pillars: ReadonlyArray<PillarScore>;
 	  }
 	| {
 			tag: 'pillar';
@@ -65,11 +68,13 @@ export type ArchTreeNode =
 	  }
 	| {
 			tag: 'section';
+			folderUri: string;
 			section: ArchSectionKind;
 			label: string;
 			count: number;
-			findings: readonly ArchFinding[];
-			cycles: readonly CycleView[];
+			findings: ReadonlyArray<ArchFinding>;
+			cycles: ReadonlyArray<CycleView>;
+			dsmCellEdges: ReadonlyArray<DsmCellEdges>;
 	  }
 	| {
 			tag: 'finding';
@@ -77,8 +82,10 @@ export type ArchTreeNode =
 	  }
 	| {
 			tag: 'cycle';
+			folderUri: string;
 			index: number;
 			cycle: CycleView;
+			dsmCellEdges: ReadonlyArray<DsmCellEdges>;
 	  }
 	| {
 			tag: 'cycleMember';
@@ -87,7 +94,9 @@ export type ArchTreeNode =
 	  }
 	| {
 			tag: 'cycleBreaker';
+			folderUri: string;
 			edge: CycleEdge;
+			target: CycleBreakerTarget;
 	  }
 	| {
 			tag: 'empty';
@@ -108,8 +117,8 @@ export type HotspotTreeNode =
 			folderUri: string;
 			section: HotspotSectionKind;
 			label: string;
-			hotspots: readonly HotspotEntry[];
-			collisions: readonly SymbolClash[];
+			hotspots: ReadonlyArray<HotspotEntry>;
+			collisions: ReadonlyArray<SymbolClash>;
 	  }
 	| {
 			tag: 'hotspot';
@@ -134,7 +143,9 @@ export interface StatusBarPresentation {
 
 /** Formats a cluster header label for the Duplicates TreeView. */
 export function formatClusterLabel(cluster: CloneClusterView): string {
-	const firstSymbol = cluster.sites.find((site) => site.symbol)?.symbol;
+	const firstSymbol = cluster.sites.find(
+		(site) => site.symbol !== undefined && site.symbol.length > 0,
+	)?.symbol;
 	const lead = firstSymbol ?? basename(cluster.sites[0]?.path ?? cluster.fingerprint);
 	return `T${cluster.tier} · ${cluster.similarityPercent}% · ${lead}`;
 }
@@ -147,13 +158,13 @@ export function formatClusterDescription(cluster: CloneClusterView): string {
 /** Formats a single clone site row. */
 export function formatSiteLabel(site: CloneSiteView): string {
 	const loc = `${site.path}:${site.line}`;
-	return site.symbol ? `${loc} (${site.symbol})` : loc;
+	return site.symbol !== undefined && site.symbol.length > 0 ? `${loc} (${site.symbol})` : loc;
 }
 
 /** Builds root nodes for the Duplicates TreeView across one or more folders. */
 export function buildDuplicateRootNodes(
-	folders: readonly (FolderSummaryInput & { data: WorkspaceDuplicatesResponse | null })[],
-): DuplicateTreeNode[] {
+	folders: ReadonlyArray<FolderSummaryInput & { data: WorkspaceDuplicatesResponse | null }>,
+): Array<DuplicateTreeNode> {
 	if (folders.length === 0) {
 		return [{ tag: 'empty', message: 'No active Kiban workspace folders.' }];
 	}
@@ -186,7 +197,7 @@ export function buildDuplicateRootNodes(
 }
 
 /** Builds child nodes for a cluster or folder node in the Duplicates TreeView. */
-export function buildDuplicateChildNodes(node: DuplicateTreeNode): DuplicateTreeNode[] {
+export function buildDuplicateChildNodes(node: DuplicateTreeNode): Array<DuplicateTreeNode> {
 	switch (node.tag) {
 		case 'folder':
 			if (node.clusters.length === 0) {
@@ -216,7 +227,10 @@ export function buildDuplicateChildNodes(node: DuplicateTreeNode): DuplicateTree
 	}
 }
 
-function buildArchSections(overview: ArchitectureOverviewResponse): ArchTreeNode[] {
+function buildArchSections(
+	folderUri: string,
+	overview: ArchitectureOverviewResponse,
+): Array<ArchTreeNode> {
 	return [
 		{
 			tag: 'health',
@@ -225,56 +239,64 @@ function buildArchSections(overview: ArchitectureOverviewResponse): ArchTreeNode
 		},
 		{
 			tag: 'section',
+			folderUri,
 			section: 'layers',
 			label: 'Layer & Boundary Rules',
 			count: overview.layers.length,
 			findings: overview.layers,
 			cycles: [],
+			dsmCellEdges: [],
 		},
 		{
 			tag: 'section',
+			folderUri,
 			section: 'cycles',
 			label: 'Module Cycles',
 			count: overview.cycles.length,
 			findings: [],
 			cycles: overview.cycles,
+			dsmCellEdges: overview.dsm.cellEdges,
 		},
 		{
 			tag: 'section',
+			folderUri,
 			section: 'drift',
 			label: 'Intent Drift',
 			count: overview.drift.length,
 			findings: overview.drift,
 			cycles: [],
+			dsmCellEdges: [],
 		},
 		{
 			tag: 'section',
+			folderUri,
 			section: 'reachability',
 			label: 'Reachability',
 			count: overview.reachability.length,
 			findings: overview.reachability,
 			cycles: [],
+			dsmCellEdges: [],
 		},
 	];
 }
 
 /** Builds root nodes for the Architecture & Drift TreeView. */
 export function buildArchRootNodes(
-	folders: readonly (FolderSummaryInput & { overview: ArchitectureOverviewResponse | null })[],
-): ArchTreeNode[] {
+	folders: ReadonlyArray<FolderSummaryInput & { overview: ArchitectureOverviewResponse | null }>,
+): Array<ArchTreeNode> {
 	if (folders.length === 0) {
 		return [{ tag: 'empty', message: 'No active Kiban workspace folders.' }];
 	}
 	if (folders.length === 1) {
 		const single = folders[0];
-		if (!single?.overview) {
+		if (single === undefined || single.overview === null) {
 			return [{ tag: 'empty', message: 'Loading architecture overview...' }];
 		}
-		return buildArchSections(single.overview);
+		return buildArchSections(single.folderUri, single.overview);
 	}
-	const out: ArchTreeNode[] = [];
+	const out: Array<ArchTreeNode> = [];
 	for (const item of folders) {
-		if (item.overview) {
+		if (item.overview !== null) {
 			out.push({
 				tag: 'folder',
 				folderUri: item.folderUri,
@@ -287,10 +309,10 @@ export function buildArchRootNodes(
 }
 
 /** Builds children for one node in the Architecture & Drift TreeView. */
-export function buildArchChildNodes(node: ArchTreeNode): ArchTreeNode[] {
+export function buildArchChildNodes(node: ArchTreeNode): Array<ArchTreeNode> {
 	switch (node.tag) {
 		case 'folder':
-			return buildArchSections(node.overview);
+			return buildArchSections(node.folderUri, node.overview);
 		case 'health':
 			return node.pillars.map((pillar) => ({ tag: 'pillar', pillar }));
 		case 'section':
@@ -298,23 +320,34 @@ export function buildArchChildNodes(node: ArchTreeNode): ArchTreeNode[] {
 				if (node.cycles.length === 0) {
 					return [{ tag: 'empty', message: 'No module cycles detected.' }];
 				}
-				return node.cycles.map((cycle, index) => ({ tag: 'cycle', index, cycle }));
+				return node.cycles.map((cycle, index) => ({
+					tag: 'cycle',
+					folderUri: node.folderUri,
+					index,
+					cycle,
+					dsmCellEdges: node.dsmCellEdges,
+				}));
 			}
 			if (node.findings.length === 0) {
 				return [{ tag: 'empty', message: `No ${node.label.toLowerCase()} findings.` }];
 			}
 			return node.findings.map((finding) => ({ tag: 'finding', finding }));
 		case 'cycle': {
-			const children: ArchTreeNode[] = [];
+			const children: Array<ArchTreeNode> = [];
 			for (let i = 0; i < node.cycle.members.length; i += 1) {
 				const member = node.cycle.members[i];
 				const uri = node.cycle.memberUris[i];
-				if (member && uri) {
+				if (member !== undefined && uri !== undefined) {
 					children.push({ tag: 'cycleMember', path: member, uri });
 				}
 			}
 			for (const edge of node.cycle.breakerEdges) {
-				children.push({ tag: 'cycleBreaker', edge });
+				children.push({
+					tag: 'cycleBreaker',
+					folderUri: node.folderUri,
+					edge,
+					target: resolveCycleBreakerTarget(node.folderUri, edge, node.dsmCellEdges),
+				});
 			}
 			return children;
 		}
@@ -330,7 +363,7 @@ export function buildArchChildNodes(node: ArchTreeNode): ArchTreeNode[] {
 function buildHotspotSections(
 	folderUri: string,
 	overview: ArchitectureOverviewResponse,
-): HotspotTreeNode[] {
+): Array<HotspotTreeNode> {
 	return [
 		{
 			tag: 'section',
@@ -353,8 +386,8 @@ function buildHotspotSections(
 
 /** Builds root nodes for the Workspace Hotspots TreeView. */
 export function buildHotspotRootNodes(
-	folders: readonly (FolderSummaryInput & { overview: ArchitectureOverviewResponse | null })[],
-): HotspotTreeNode[] {
+	folders: ReadonlyArray<FolderSummaryInput & { overview: ArchitectureOverviewResponse | null }>,
+): Array<HotspotTreeNode> {
 	if (folders.length === 0) {
 		return [{ tag: 'empty', message: 'No active Kiban workspace folders.' }];
 	}
@@ -365,7 +398,7 @@ export function buildHotspotRootNodes(
 		}
 		return buildHotspotSections(single.folderUri, single.overview);
 	}
-	const out: HotspotTreeNode[] = [];
+	const out: Array<HotspotTreeNode> = [];
 	for (const item of folders) {
 		if (item.overview) {
 			out.push({
@@ -380,7 +413,7 @@ export function buildHotspotRootNodes(
 }
 
 /** Builds child nodes for the Workspace Hotspots TreeView. */
-export function buildHotspotChildNodes(node: HotspotTreeNode): HotspotTreeNode[] {
+export function buildHotspotChildNodes(node: HotspotTreeNode): Array<HotspotTreeNode> {
 	switch (node.tag) {
 		case 'folder':
 			return buildHotspotSections(node.folderUri, node.overview);
@@ -429,7 +462,7 @@ export function buildStatusBarPresentation(
 		`Duplicate clusters: ${clusterCount}`,
 		`Layer/boundary findings: ${layerCount} · Cycles: ${cycleCount}`,
 	];
-	if (untrusted && trust) {
+	if (untrusted && trust !== null) {
 		const pendingCount = trust.pendingCallbacks.length + trust.pendingDynamicGrammars.length;
 		tooltipLines.push(
 			`Untrusted workspace (${pendingCount} gated callbacks/grammars). Click to run \`${trust.trustCommand}\`.`,

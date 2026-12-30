@@ -1,12 +1,14 @@
+.agents/**
+.claude/**
 .gitignore
-.oxlintrc.json
 .vscodeignore
-biome.jsonc
 bun.lock
 dist/**/*.map
+mise.lock
+mise.toml
 node_modules/**
 src/**
 test/**
 tsconfig*.json
-tsdown.config.mts
+vite.config.ts
 *.vsix

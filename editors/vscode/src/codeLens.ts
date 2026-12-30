@@ -5,11 +5,14 @@ import { buildCodeLensSpecsForDocument } from '@/codeLensSpecs';
 /** Shows Compare and Extract links above duplicate spans. */
 export class DuplicateCodeLensProvider implements vscode.CodeLensProvider, vscode.Disposable {
 	private readonly changeEmitter = new vscode.EventEmitter<void>();
-	private readonly disposables: vscode.Disposable[] = [];
+	private readonly disposables: Array<vscode.Disposable> = [];
 
 	public readonly onDidChangeCodeLenses: vscode.Event<void> = this.changeEmitter.event;
 
-	public constructor(private readonly clients: WorkspaceClientManager) {
+	private readonly clients: WorkspaceClientManager;
+
+	public constructor(clients: WorkspaceClientManager) {
+		this.clients = clients;
 		this.disposables.push(
 			clients.onDidStateChange((ev) => {
 				if (ev.change.kind === 'duplicates') {
@@ -24,7 +27,7 @@ export class DuplicateCodeLensProvider implements vscode.CodeLensProvider, vscod
 		this.changeEmitter.fire();
 	}
 
-	public async provideCodeLenses(document: vscode.TextDocument): Promise<vscode.CodeLens[]> {
+	public async provideCodeLenses(document: vscode.TextDocument): Promise<Array<vscode.CodeLens>> {
 		if (document.uri.scheme !== 'file') {
 			return [];
 		}
@@ -53,7 +56,7 @@ export class DuplicateCodeLensProvider implements vscode.CodeLensProvider, vscod
 			const args =
 				spec.command === 'kiban.diff.compareCluster'
 					? [folderUri, spec.fingerprint, spec.siteIndex, spec.peerIndex]
-					: [{ uri: vscode.Uri.parse(spec.siteUri), range }];
+					: [{ uriString: spec.siteUri, range: spec.range }];
 			return new vscode.CodeLens(range, {
 				title: spec.title,
 				command: spec.command,

@@ -1,49 +1,33 @@
 {
 	"name": "kiban-vscode",
 	"displayName": "Kiban",
-	"description": "Visual duplicate inspection, architecture boundaries, intent drift, and refactoring backed by kiban lsp.",
 	"version": "0.1.0-rc.11",
-	"publisher": "victor-software-house",
-	"icon": "media/icon.png",
-	"license": "MIT",
-	"repository": {
-		"type": "git",
-		"url": "https://github.com/victor-software-house/kiban.git",
-		"directory": "editors/vscode"
-	},
-	"bugs": {
-		"url": "https://github.com/victor-software-house/kiban/issues"
-	},
-	"homepage": "https://github.com/victor-software-house/kiban",
-	"engines": {
-		"vscode": "^1.96.0"
-	},
+	"description": "Visual duplicate inspection, architecture boundaries, intent drift, and refactoring backed by kiban lsp.",
 	"categories": [
 		"Linters",
 		"Programming Languages",
 		"Visualization"
 	],
 	"keywords": [
-		"kiban",
-		"duplicates",
 		"architecture",
 		"dsm",
+		"duplicates",
+		"kiban",
 		"linter",
-		"refactoring",
-		"lsp"
+		"lsp",
+		"refactoring"
 	],
-	"activationEvents": [
-		"workspaceContains:.config/kiban.luau",
-		"workspaceContains:.config/kiban/init.luau",
-		"workspaceContains:kiban.luau",
-		"workspaceContains:.kiban/init.luau",
-		"onCommand:kiban.refresh",
-		"onCommand:kiban.openDsm",
-		"onCommand:kiban.showQuickActions",
-		"onView:kiban.views.duplicates",
-		"onView:kiban.views.architecture",
-		"onView:kiban.views.map"
-	],
+	"homepage": "https://github.com/victor-software-house/kiban",
+	"bugs": {
+		"url": "https://github.com/victor-software-house/kiban/issues"
+	},
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/victor-software-house/kiban.git",
+		"directory": "editors/vscode"
+	},
+	"publisher": "victor-software-house",
 	"main": "./dist/extension.cjs",
 	"types": "./dist/extension.d.cts",
 	"exports": {
@@ -55,15 +39,30 @@
 		"./package.json": "./package.json"
 	},
 	"scripts": {
-		"build": "tsdown",
-		"typecheck": "tsc --noEmit",
-		"lint:biome": "biome check .",
-		"lint:oxlint": "oxlint",
-		"lint": "bun run lint:biome && bun run lint:oxlint",
-		"format": "biome format --write .",
+		"build": "vp pack",
+		"check": "vp check",
+		"typecheck": "vp check --no-fmt --no-lint",
+		"lint": "vp lint",
+		"format": "vp fmt",
+		"format:check": "vp fmt --check",
 		"test": "bun test",
 		"package": "vsce package --no-dependencies",
-		"verify": "bun run lint && bun run typecheck && bun run build && bun run test"
+		"verify": "bun run check && bun run build && bun run test"
+	},
+	"dependencies": {
+		"vscode-languageclient": "12.0.0",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"@cloudflare/oxlint-config": "0.4.0",
+		"@limegrass/eslint-plugin-import-alias": "1.6.1",
+		"@types/bun": "1.5.0",
+		"@types/node": "26.6.12",
+		"@types/vscode": "1.96.0",
+		"@vscode/vsce": "4.1.1",
+		"eslint-plugin-zod": "5.6.4",
+		"typescript": "7.1.2",
+		"vite-plus": "1.12.0"
 	},
 	"contributes": {
 		"viewsContainers": {
@@ -172,6 +171,30 @@
 				"title": "Open Source Location",
 				"category": "Kiban",
 				"icon": "$(go-to-file)"
+			},
+			{
+				"command": "kiban.baselineCluster",
+				"title": "Baseline Duplicate Cluster",
+				"category": "Kiban",
+				"icon": "$(bookmark)"
+			},
+			{
+				"command": "kiban.ignoreSite",
+				"title": "Ignore Duplicate Site",
+				"category": "Kiban",
+				"icon": "$(eye-closed)"
+			},
+			{
+				"command": "kiban.ignoreCluster",
+				"title": "Ignore Duplicate Cluster Files",
+				"category": "Kiban",
+				"icon": "$(eye-closed)"
+			},
+			{
+				"command": "kiban.openCycleBreakerDiff",
+				"title": "Open Cycle Breaker Side-by-Side",
+				"category": "Kiban",
+				"icon": "$(split-horizontal)"
 			}
 		],
 		"menus": {
@@ -217,6 +240,26 @@
 					"command": "kiban.openLocation",
 					"when": "view == kiban.views.duplicates && viewItem == kiban.site",
 					"group": "inline@3"
+				},
+				{
+					"command": "kiban.baselineCluster",
+					"when": "view == kiban.views.duplicates && (viewItem == kiban.cluster || viewItem == kiban.site)",
+					"group": "inline@4"
+				},
+				{
+					"command": "kiban.ignoreSite",
+					"when": "view == kiban.views.duplicates && viewItem == kiban.site",
+					"group": "inline@5"
+				},
+				{
+					"command": "kiban.ignoreCluster",
+					"when": "view == kiban.views.duplicates && viewItem == kiban.cluster",
+					"group": "inline@5"
+				},
+				{
+					"command": "kiban.openCycleBreakerDiff",
+					"when": "view == kiban.views.architecture && viewItem == kiban.cycleBreaker",
+					"group": "inline@1"
 				}
 			],
 			"editor/title": [
@@ -314,21 +357,20 @@
 			}
 		}
 	},
-	"dependencies": {
-		"vscode-languageclient": "12.0.0",
-		"zod": "4.6.7"
-	},
-	"devDependencies": {
-		"@biomejs/biome": "2.6.12",
-		"@limegrass/eslint-plugin-import-alias": "1.6.1",
-		"@types/bun": "1.5.0",
-		"@types/node": "26.6.12",
-		"@types/vscode": "1.96.0",
-		"@vscode/vsce": "4.1.1",
-		"eslint-plugin-zod": "5.6.4",
-		"oxlint": "1.100.0",
-		"oxlint-tsgolint": "7.1.2000",
-		"tsdown": "0.23.13",
-		"typescript": "7.1.2"
+	"activationEvents": [
+		"onCommand:kiban.openDsm",
+		"onCommand:kiban.refresh",
+		"onCommand:kiban.showQuickActions",
+		"onView:kiban.views.architecture",
+		"onView:kiban.views.duplicates",
+		"onView:kiban.views.map",
+		"workspaceContains:.config/kiban.luau",
+		"workspaceContains:.config/kiban/init.luau",
+		"workspaceContains:.kiban/init.luau",
+		"workspaceContains:kiban.luau"
+	],
+	"icon": "media/icon.png",
+	"engines": {
+		"vscode": "^1.96.0"
 	}
 }

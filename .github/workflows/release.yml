@@ -1,7 +1,7 @@
 name: Release
 
-# Opens and updates the Version PR on pushes to main, and publishes the GitHub
-# Release, multi-platform tarballs, and signed packslip manifest when it merges.
+# Opens and updates the Version PR on pushes to main.
+# When it merges, publishes the GitHub Release, tarballs, packslip, and editor package.
 on:
   push:
     branches:
@@ -31,3 +31,48 @@ jobs:
       app-private-key: ${{ secrets.CHANGESET_VERSION_APP_PRIVATE_KEY }}
       release-mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
       release-mirror-ci-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
+
+  publish-vscode:
+    name: Package and attach VS Code VSIX
+    needs: release
+    if: >-
+      ${{ !cancelled() && needs.release.result == 'success'
+      && needs.release.outputs.released == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    permissions:
+      contents: write # attaches kiban-vscode-<version>.vsix to the published Release
+      id-token: write # downloads mise tools through the release mirror
+    env:
+      MISE_ENV: ci
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@dccfcba38ddad18ee005b183a036db4a214e5a26 # main, 2026-12-28
+        with:
+          version: 2026.12.20
+          working_directory: editors/vscode
+          install_args: bun node
+          mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
+          mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
+          cache_save: false
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Verify extension
+        run: bun run verify
+      - name: Package VSIX
+        env:
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
+        run: bun run package --out "kiban-vscode-${RELEASE_VERSION}.vsix"
+      - name: Attach VSIX to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
+        run: gh release upload "$RELEASE_TAG" "kiban-vscode-${RELEASE_VERSION}.vsix" --clobber

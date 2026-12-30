@@ -4,24 +4,27 @@ import type { DuplicateGroupBy } from '@/protocol';
 import {
 	buildDuplicateChildNodes,
 	buildDuplicateRootNodes,
-	type DuplicateTreeNode,
 	formatClusterDescription,
 	formatClusterLabel,
 	formatSiteLabel,
 } from '@/views/treeModels';
+import type { DuplicateTreeNode } from '@/views/treeModels';
 
 /** Lists workspace clone groups sorted by saved lines, tier, or path. */
 export class DuplicatesTreeProvider
 	implements vscode.TreeDataProvider<DuplicateTreeNode>, vscode.Disposable
 {
-	private readonly changeEmitter = new vscode.EventEmitter<DuplicateTreeNode | undefined>();
-	private readonly disposables: vscode.Disposable[] = [];
+	private readonly changeEmitter = new vscode.EventEmitter<DuplicateTreeNode | undefined | void>();
+	private readonly disposables: Array<vscode.Disposable> = [];
 	private groupBy: DuplicateGroupBy = 'roi';
 
-	public readonly onDidChangeTreeData: vscode.Event<DuplicateTreeNode | undefined> =
+	public readonly onDidChangeTreeData: vscode.Event<DuplicateTreeNode | undefined | void> =
 		this.changeEmitter.event;
 
-	public constructor(private readonly clients: WorkspaceClientManager) {
+	private readonly clients: WorkspaceClientManager;
+
+	public constructor(clients: WorkspaceClientManager) {
+		this.clients = clients;
 		this.disposables.push(
 			clients.onDidStateChange((ev) => {
 				if (ev.change.kind === 'duplicates') {
@@ -41,10 +44,10 @@ export class DuplicatesTreeProvider
 	}
 
 	public refresh(): void {
-		this.changeEmitter.fire(undefined);
+		this.changeEmitter.fire();
 	}
 
-	public async getChildren(element?: DuplicateTreeNode): Promise<DuplicateTreeNode[]> {
+	public async getChildren(element?: DuplicateTreeNode): Promise<Array<DuplicateTreeNode>> {
 		if (element) {
 			return buildDuplicateChildNodes(element);
 		}

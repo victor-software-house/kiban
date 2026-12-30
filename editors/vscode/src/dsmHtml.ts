@@ -54,7 +54,7 @@ export function formatEdgeQuickPickLabel(edge: ConcreteImportEdge): {
 
 /** Finds edges for cell `(row, col)`. */
 export function findCellEdges(
-	cellEdges: readonly DsmCellEdges[],
+	cellEdges: ReadonlyArray<DsmCellEdges>,
 	row: number,
 	col: number,
 ): DsmCellEdges | undefined {
@@ -345,7 +345,7 @@ ${emptyBanner}
 			if (cell.dataset.violation === '1') flags.push('boundary violation');
 			if (cell.dataset.cycle === '1') flags.push('cycle');
 			const tag = flags.length > 0 ? ' [' + flags.join(', ') + ']' : '';
-			tooltip.textContent = cell.dataset.from + ' -> ' + cell.dataset.to + ' (' + cell.dataset.count + ' imports)' + tag + ' — click to jump';
+			tooltip.textContent = cell.dataset.from + ' -> ' + cell.dataset.to + ' (' + cell.dataset.count + ' imports)' + tag + ' - click to jump';
 			tooltip.style.display = 'block';
 			tooltip.style.left = (ev.clientX + 12) + 'px';
 			tooltip.style.top = (ev.clientY + 12) + 'px';

@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import {
-	type BinaryDiscoveryDeps,
 	computeSha256Hex,
 	findExpectedSha256InPackslip,
 	releaseAssetName,
 	releaseTargetForHost,
 	resolveKibanBinary,
 } from '@/binary';
+import type { BinaryDiscoveryDeps } from '@/binary';
 
 function makePackslipBundle(
-	subjects: readonly { name: string; sha256: string }[],
+	subjects: ReadonlyArray<{ name: string; sha256: string }>,
 	tag = 'v0.1.0-rc.11',
 	repo = 'https://github.com/victor-software-house/kiban',
 ): string {
@@ -43,11 +43,11 @@ function createFakeDeps(overrides: Partial<BinaryDiscoveryDeps> = {}): BinaryDis
 		isExecutable: () => false,
 		runCommand: async () => null,
 		fetchBytes: async () => new Uint8Array(),
-		extractTarGz: async () => undefined,
-		writeFile: () => undefined,
-		mkdir: () => undefined,
-		chmodExec: () => undefined,
-		removeFile: () => undefined,
+		extractTarGz: async () => {},
+		writeFile: () => {},
+		mkdir: () => {},
+		chmodExec: () => {},
+		removeFile: () => {},
 		...overrides,
 	};
 }
@@ -175,7 +175,7 @@ describe('binary discovery and SHA-256 verification', () => {
 		const manifestBytes = new TextEncoder().encode(
 			makePackslipBundle([{ name: 'kiban_0.1.0-rc.11_macos_arm64.tar.gz', sha256: goodHash }]),
 		);
-		const fetchedUrls: string[] = [];
+		const fetchedUrls: Array<string> = [];
 		let extracted = false;
 		const okResult = await resolveKibanBinary(
 			{

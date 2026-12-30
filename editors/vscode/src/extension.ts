@@ -1,34 +1,51 @@
 import * as vscode from 'vscode';
+import * as z from 'zod';
 import { WorkspaceClientManager } from '@/client';
 import { KIBAN_CLONE_SCHEME } from '@/cloneUri';
 import { DuplicateCodeLensProvider } from '@/codeLens';
-import {
-	CloneDiffController,
-	type ExtractTarget,
-	KibanCloneContentProvider,
-	openSourceLocation,
-} from '@/diffViewer';
+import { CloneDiffController, KibanCloneContentProvider, openSourceLocation } from '@/diffViewer';
+import type { ExtractTarget } from '@/diffViewer';
 import { DsmWebviewController } from '@/dsmWebview';
+import { RangeSchema } from '@/protocol';
 import { KibanStatusBar } from '@/statusBar';
+import {
+	baselineDuplicateCluster,
+	ignoreDuplicateNode,
+	openCycleBreakerSideBySide,
+} from '@/suppressionCommands';
+import { parseDuplicateNodeArg } from '@/suppressionEdits';
 import { ArchitectureTreeProvider } from '@/views/architectureTree';
 import { DuplicatesTreeProvider } from '@/views/duplicatesTree';
 import { HotspotsTreeProvider } from '@/views/hotspotsTree';
-import type { DuplicateTreeNode } from '@/views/treeModels';
 
 const FALLBACK_EXTENSION_VERSION = '0.1.0-rc.11';
 
-let activeManager: WorkspaceClientManager | null = null;
+const ExtensionManifestSchema = z.object({
+	version: z.string().min(1),
+});
 
-function isDuplicateTreeNode(value: unknown): value is DuplicateTreeNode {
-	return (
-		typeof value === 'object' && value !== null && 'tag' in value && typeof value.tag === 'string'
-	);
-}
+const DirectCompareArgsSchema = z.object({
+	folderUri: z.string().min(1),
+	fingerprint: z.string().min(1),
+	leftSiteIndex: z.int().nonnegative().default(0),
+	rightSiteIndex: z.int().nonnegative().default(1),
+});
+
+const DirectExtractTargetSchema = z.object({
+	uriString: z.string().min(1),
+	range: RangeSchema,
+});
+
+const DirectLocationUriSchema = z.string().min(1);
+
+let activeManager: WorkspaceClientManager | null = null;
 
 /** Starts Kiban in this editor. */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-	const rawVersion: unknown = context.extension.packageJSON?.version;
-	const extensionVersion = typeof rawVersion === 'string' ? rawVersion : FALLBACK_EXTENSION_VERSION;
+	const manifestParsed = ExtensionManifestSchema.safeParse(context.extension.packageJSON);
+	const extensionVersion = manifestParsed.success
+		? manifestParsed.data.version
+		: FALLBACK_EXTENSION_VERSION;
 
 	const clients = new WorkspaceClientManager(context, extensionVersion);
 	activeManager = clients;
@@ -101,30 +118,42 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 			'kiban.diff.compareCluster',
 			async (
 				first: unknown,
-				fingerprint?: string,
-				leftSiteIndex?: number,
-				rightSiteIndex?: number,
+				fingerprint?: unknown,
+				leftSiteIndex?: unknown,
+				rightSiteIndex?: unknown,
 			) => {
-				if (typeof first === 'string' && typeof fingerprint === 'string') {
+				const direct = DirectCompareArgsSchema.safeParse({
+					folderUri: first,
+					fingerprint,
+					leftSiteIndex,
+					rightSiteIndex,
+				});
+				if (direct.success) {
 					await diffController.openClusterDiff(
-						first,
-						fingerprint,
-						leftSiteIndex ?? 0,
-						rightSiteIndex ?? 1,
+						direct.data.folderUri,
+						direct.data.fingerprint,
+						direct.data.leftSiteIndex,
+						direct.data.rightSiteIndex,
 					);
 					return;
 				}
-				if (isDuplicateTreeNode(first)) {
-					if (first.tag === 'cluster') {
-						await diffController.openClusterDiff(first.folderUri, first.cluster.fingerprint, 0, 1);
-					} else if (first.tag === 'site') {
-						const peer = first.siteIndex === 0 ? 1 : 0;
+				const node = parseDuplicateNodeArg(first);
+				if (node === null) {
+					return;
+				}
+				switch (node.tag) {
+					case 'cluster':
+						await diffController.openClusterDiff(node.folderUri, node.cluster.fingerprint, 0, 1);
+						return;
+					case 'site': {
+						const peer = node.siteIndex === 0 ? 1 : 0;
 						await diffController.openClusterDiff(
-							first.folderUri,
-							first.cluster.fingerprint,
-							first.siteIndex,
+							node.folderUri,
+							node.cluster.fingerprint,
+							node.siteIndex,
 							peer,
 						);
+						return;
 					}
 				}
 			},
@@ -138,10 +167,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		),
 		vscode.commands.registerCommand('kiban.diff.cyclePeer', () => diffController.cyclePeer()),
 		vscode.commands.registerCommand('kiban.diff.previewExtract', async (arg?: unknown) => {
-			if (isDuplicateTreeNode(arg)) {
-				const site =
-					arg.tag === 'site' ? arg.site : arg.tag === 'cluster' ? arg.cluster.sites[0] : undefined;
-				if (site) {
+			const node = parseDuplicateNodeArg(arg);
+			if (node !== null) {
+				const site = node.tag === 'site' ? node.site : node.cluster.sites[0];
+				if (site !== undefined) {
 					const target: ExtractTarget = {
 						uri: vscode.Uri.parse(site.uri),
 						range: new vscode.Range(
@@ -153,15 +182,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 					return;
 				}
 			}
-			if (
-				typeof arg === 'object' &&
-				arg !== null &&
-				'uri' in arg &&
-				'range' in arg &&
-				arg.uri instanceof vscode.Uri &&
-				arg.range instanceof vscode.Range
-			) {
-				await diffController.previewExtract({ uri: arg.uri, range: arg.range });
+			const directTarget = DirectExtractTargetSchema.safeParse(arg);
+			if (directTarget.success) {
+				await diffController.previewExtract({
+					uri: vscode.Uri.parse(directTarget.data.uriString),
+					range: new vscode.Range(
+						new vscode.Position(
+							directTarget.data.range.start.line,
+							directTarget.data.range.start.character,
+						),
+						new vscode.Position(
+							directTarget.data.range.end.line,
+							directTarget.data.range.end.character,
+						),
+					),
+				});
 				return;
 			}
 			await diffController.previewExtract();
@@ -169,21 +204,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 		vscode.commands.registerCommand(
 			'kiban.openLocation',
 			async (uriOrNode: unknown, range?: vscode.Range) => {
-				if (typeof uriOrNode === 'string') {
-					await openSourceLocation(uriOrNode, range);
+				const directUri = DirectLocationUriSchema.safeParse(uriOrNode);
+				if (directUri.success) {
+					await openSourceLocation(directUri.data, range);
 					return;
 				}
-				if (isDuplicateTreeNode(uriOrNode) && uriOrNode.tag === 'site') {
+				const node = parseDuplicateNodeArg(uriOrNode);
+				if (node !== null && node.tag === 'site') {
 					const siteRange = new vscode.Range(
-						new vscode.Position(
-							uriOrNode.site.range.start.line,
-							uriOrNode.site.range.start.character,
-						),
-						new vscode.Position(uriOrNode.site.range.end.line, uriOrNode.site.range.end.character),
+						new vscode.Position(node.site.range.start.line, node.site.range.start.character),
+						new vscode.Position(node.site.range.end.line, node.site.range.end.character),
 					);
-					await openSourceLocation(uriOrNode.site.uri, siteRange);
+					await openSourceLocation(node.site.uri, siteRange);
 				}
 			},
+		),
+		vscode.commands.registerCommand('kiban.baselineCluster', (arg?: unknown) =>
+			baselineDuplicateCluster(arg),
+		),
+		vscode.commands.registerCommand('kiban.ignoreSite', (arg?: unknown) =>
+			ignoreDuplicateNode(arg),
+		),
+		vscode.commands.registerCommand('kiban.ignoreCluster', (arg?: unknown) =>
+			ignoreDuplicateNode(arg),
+		),
+		vscode.commands.registerCommand('kiban.openCycleBreakerDiff', (arg?: unknown) =>
+			openCycleBreakerSideBySide(clients, arg),
 		),
 	);
 
@@ -195,7 +241,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 export async function deactivate(): Promise<void> {
 	const manager = activeManager;
 	activeManager = null;
-	if (manager) {
+	if (manager !== null) {
 		await manager.stopAll();
 	}
 }
