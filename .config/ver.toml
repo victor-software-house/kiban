@@ -1,8 +1,11 @@
 # Release config for kiban.
-# Builds macOS arm64 and Linux x64/arm64 archives and signs packslip.sigstore.json.
+# Builds macOS arm64 and Linux x64/arm64 archives plus the editor add-on package and signs packslip.sigstore.json.
 # Ships a GitHub Release with no crates.io upload.
 
 owners = ["any-victor"]
+
+[runners.linux-x64]
+labels = ["ubuntu-26.04"]
 
 [prepare]
 after = ["cargo", "update", "--workspace"]
@@ -117,6 +120,19 @@ requires = { os_min = "11.0" }
 [assets.linux-x64]
 
 [assets.linux-arm64]
+
+[assets.vscode]
+runner = "linux-x64"
+format = "raw"
+prepare = ["mise", "-C", "editors/vscode", "install", "--locked", "bun", "node"]
+build = ["mise", "-C", "editors/vscode", "run", "package", "--", "{version}"]
+file = "editors/vscode/kiban-vscode-{version}.vsix"
+name = "kiban-vscode-{version}.vsix"
+
+[assets.vscode.packslip]
+portable = true
+format = "vsix"
+bin = []
 
 [changelog]
 internal_authors = [

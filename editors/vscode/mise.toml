@@ -12,3 +12,12 @@ locked = true
 [tools]
 bun = "1.5.0"
 node = "26.15.1"
+
+[tasks.package]
+description = "Install frozen deps, verify, and package the editor add-on"
+usage = 'arg "<version>" help="Release version without leading v"'
+run = [
+  "bun install --frozen-lockfile",
+  "bun run verify",
+  'bun run package --out "kiban-vscode-${usage_version}.vsix"',
+]
