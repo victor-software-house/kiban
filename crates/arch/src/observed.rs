@@ -13,7 +13,7 @@ use kiban_core::{
 
 use crate::{
     config::{DiffGuardConfig, ObservedConfig},
-    graph::{ModuleGraph, ModuleRole},
+    graph::ModuleGraph,
     line_span,
 };
 
@@ -37,17 +37,7 @@ pub fn diff_observed_boundaries(
     let mut seen_new_owners = BTreeSet::new();
     let mut diags = Vec::new();
 
-    for edge in &current.edges {
-        if edge.is_dev {
-            continue;
-        }
-        let (Some(src), Some(dst)) = (current.nodes.get(edge.from), current.nodes.get(edge.to))
-        else {
-            continue;
-        };
-        if src.role == ModuleRole::External || dst.role == ModuleRole::External {
-            continue;
-        }
+    for (edge, src, dst) in current.internal_prod_edges() {
         let src_dir = dir_prefix(&src.path, depth);
         let dst_dir = dir_prefix(&dst.path, depth);
         if src_dir != dst_dir {
@@ -234,19 +224,11 @@ fn parse_hunk_new_range(header: &str) -> Option<(usize, usize)> {
 
 fn collect_dir_pairs(graph: &ModuleGraph, depth: usize) -> BTreeSet<(String, String)> {
     let mut set = BTreeSet::new();
-    for edge in &graph.edges {
-        if edge.is_dev {
-            continue;
-        }
-        if let (Some(src), Some(dst)) = (graph.nodes.get(edge.from), graph.nodes.get(edge.to))
-            && src.role != ModuleRole::External
-            && dst.role != ModuleRole::External
-        {
-            let a = dir_prefix(&src.path, depth);
-            let b = dir_prefix(&dst.path, depth);
-            if a != b {
-                set.insert((a, b));
-            }
+    for (_, src, dst) in graph.internal_prod_edges() {
+        let a = dir_prefix(&src.path, depth);
+        let b = dir_prefix(&dst.path, depth);
+        if a != b {
+            set.insert((a, b));
         }
     }
     set
@@ -254,15 +236,8 @@ fn collect_dir_pairs(graph: &ModuleGraph, depth: usize) -> BTreeSet<(String, Str
 
 fn collect_owner_pairs(graph: &ModuleGraph) -> BTreeSet<(String, String)> {
     let mut set = BTreeSet::new();
-    for edge in &graph.edges {
-        if edge.is_dev {
-            continue;
-        }
-        if let (Some(src), Some(dst)) = (graph.nodes.get(edge.from), graph.nodes.get(edge.to))
-            && src.role != ModuleRole::External
-            && dst.role != ModuleRole::External
-            && src.owner != dst.owner
-        {
+    for (_, src, dst) in graph.internal_prod_edges() {
+        if src.owner != dst.owner {
             set.insert((src.owner.clone(), dst.owner.clone()));
         }
     }

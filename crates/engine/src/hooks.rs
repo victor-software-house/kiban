@@ -256,7 +256,11 @@ fn pushed_rev_list(
     if let Some(rem) = known {
         args.push(rem);
     }
-    let text = git_stdout(repo_root, &args)?;
+    git_stdout_lines(repo_root, &args)
+}
+
+pub(super) fn git_stdout_lines(repo_root: &Path, args: &[&str]) -> Result<Vec<String>, KibanError> {
+    let text = git_stdout(repo_root, args)?;
     Ok(text
         .lines()
         .map(str::trim)

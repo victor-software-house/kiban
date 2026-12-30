@@ -10,6 +10,9 @@ use kiban_core::plan::ByteEdit;
 use kiban_syntax::{Tree, lang::Language};
 use serde::{Deserialize, Serialize};
 
+pub(super) use self::parse::{
+    consume_trailing_newline, normalize_path, strip_quotes, strip_ts_ext,
+};
 pub(crate) use self::{
     emit::render_go_import_block,
     parse::{adjust_ts_specifier, relative_ts_module_spec},

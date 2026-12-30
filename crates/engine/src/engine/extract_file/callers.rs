@@ -2,14 +2,14 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::{Component, Path, PathBuf},
+    path::Path,
 };
 
 use kiban_core::plan::ByteEdit;
 use kiban_syntax::lang::Language;
 
 use super::{
-    imports::relative_ts_module_spec,
+    imports::{normalize_path, relative_ts_module_spec, strip_quotes, strip_ts_ext},
     visibility::{parse_rust_module, rust_use_prefix},
 };
 
@@ -301,33 +301,10 @@ fn resolve_ts_relative(caller_path: &str, spec: &str) -> String {
     let dir = Path::new(caller_path)
         .parent()
         .unwrap_or_else(|| Path::new(""));
-    let joined = dir.join(spec);
-    let mut stack: Vec<String> = Vec::new();
-    for comp in joined.components() {
-        match comp {
-            Component::Normal(s) => stack.push(s.to_string_lossy().into_owned()),
-            Component::ParentDir => {
-                let _ = stack.pop();
-            }
-            Component::CurDir | Component::RootDir | Component::Prefix(_) => {}
-        }
-    }
-    let joined_path: PathBuf = stack.into_iter().collect();
+    let joined_path = normalize_path(&dir.join(spec));
     normalize_ts_key(&joined_path.to_string_lossy().replace('\\', "/"))
 }
 
 fn normalize_ts_key(path: &str) -> String {
-    let norm = path.replace('\\', "/");
-    for ext in [".tsx", ".ts", ".mts", ".cts"] {
-        if let Some(base) = norm.strip_suffix(ext) {
-            return base.to_owned();
-        }
-    }
-    norm
-}
-
-fn strip_quotes(text: &str) -> Option<&str> {
-    text.strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .or_else(|| text.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+    strip_ts_ext(&path.replace('\\', "/"))
 }

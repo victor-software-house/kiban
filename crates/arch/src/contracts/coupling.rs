@@ -63,17 +63,7 @@ pub(super) fn evaluate_coupling_and_sdp(
     }
 
     if config.enforce_sdp {
-        for edge in &graph.edges {
-            if edge.is_dev {
-                continue;
-            }
-            let (Some(src), Some(dst)) = (graph.nodes.get(edge.from), graph.nodes.get(edge.to))
-            else {
-                continue;
-            };
-            if src.role == ModuleRole::External || dst.role == ModuleRole::External {
-                continue;
-            }
+        for (edge, src, dst) in graph.internal_prod_edges() {
             let (_, _, i_src) = graph.martin_metrics(src.id);
             let (_, _, i_dst) = graph.martin_metrics(dst.id);
             if i_dst > i_src + 0.05 {

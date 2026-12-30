@@ -120,17 +120,7 @@ fn evaluate_layers(
             continue;
         }
         let mut used_waivers = BTreeSet::new();
-        for edge in &graph.edges {
-            if edge.is_dev {
-                continue;
-            }
-            let (Some(src), Some(dst)) = (graph.nodes.get(edge.from), graph.nodes.get(edge.to))
-            else {
-                continue;
-            };
-            if src.role == ModuleRole::External || dst.role == ModuleRole::External {
-                continue;
-            }
+        for (edge, src, dst) in graph.internal_prod_edges() {
             if !layer_edge_violates(spec, &src.path, &dst.path) {
                 continue;
             }
