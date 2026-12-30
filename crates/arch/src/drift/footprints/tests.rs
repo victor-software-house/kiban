@@ -169,6 +169,15 @@ fn footprints_for(lang: Language, path: &str, src: &str) -> Vec<FunctionFootprin
         }
     "#}
 )]
+#[case::session_prompt_select_prose_emits_no_table(
+    Language::Rust,
+    "src/prompt.rs",
+    indoc! {r#"
+        fn ask(session: &Session) {
+            session.prompt("select a branch from the list");
+        }
+    "#}
+)]
 fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     #[case] lang: Language,
     #[case] path: &str,
@@ -323,6 +332,40 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     indoc! {r#"
         fn mark_paid(db: &Db) {
             db.query("UPDATE orders o SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::go_db_query_escaped_newline_select(
+    Language::Go,
+    "pkg/orders.go",
+    indoc! {r#"
+        package orders
+        func loadOrder(db *DB) {
+            db.Query("SELECT\nid\nFROM\norders")
+        }
+    "#},
+    &["table:orders"],
+    &[]
+)]
+#[case::rust_db_update_only_modifier(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE ONLY orders SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_db_update_stacked_modifiers(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE LOW_PRIORITY IGNORE orders SET status = ?");
         }
     "#},
     &["table:orders"],

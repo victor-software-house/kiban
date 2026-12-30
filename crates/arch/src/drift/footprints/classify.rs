@@ -87,7 +87,14 @@ pub(super) fn classify_builtin_resources(
         "query" | "execute" | "insert" | "update" | "delete" | "save" | "upsert" | "table" | "from"
     ) || callee.contains("sql")
         || callee.contains("db_");
+    let is_sql_exec_callee = [
+        "exec", "prepare", "query", "fetch", "select", "raw", "batch",
+    ]
+    .iter()
+    .any(|word| callee.contains(word))
+        || matches!(callee, "get" | "all" | "run");
     let has_sql_on_db_receiver = sql_table.is_some()
+        && is_sql_exec_callee
         && receiver.is_some_and(|recv| is_db_receiver(recv) && !is_non_db_receiver(recv));
     let is_db_call = has_sql_on_db_receiver
         || (is_db_callee
@@ -235,7 +242,7 @@ fn split_receiver_words(ident: &str) -> Vec<String> {
 }
 
 fn extract_sql_table(text: &str) -> Option<(String, bool)> {
-    let lower = text.to_ascii_lowercase();
+    let lower = normalize_sql_escapes(text);
     for (first, second) in [("insert", "into"), ("delete", "from")] {
         for after_first in keyword_positions(&lower, first) {
             if let Some(after_second) = after_first
@@ -249,10 +256,20 @@ fn extract_sql_table(text: &str) -> Option<(String, bool)> {
         }
     }
     for after_update in keyword_positions(&lower, "update") {
-        if let Some((name, after_table)) = parse_sql_ident_with_rest(after_update)
-            && has_sql_set_clause(after_table)
-        {
-            return Some((name, true));
+        let mut rest = after_update;
+        while let Some((name, after_name)) = parse_sql_ident_with_rest(rest) {
+            let next_is_ident = after_name
+                .split_whitespace()
+                .next()
+                .is_some_and(|word| word != "set" && word != "as");
+            if next_is_ident && matches!(name.as_str(), "only" | "ignore" | "low_priority") {
+                rest = after_name;
+                continue;
+            }
+            if has_sql_set_clause(after_name) {
+                return Some((name, true));
+            }
+            break;
         }
     }
     for after_select in keyword_positions(&lower, "select") {
@@ -263,6 +280,29 @@ fn extract_sql_table(text: &str) -> Option<(String, bool)> {
         }
     }
     None
+}
+
+fn normalize_sql_escapes(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            match chars.peek().copied() {
+                Some('n' | 'r' | 't') => {
+                    let _ = chars.next();
+                    out.push(' ');
+                }
+                Some('\\') => {
+                    let _ = chars.next();
+                    out.push('\\');
+                }
+                _ => out.push(ch),
+            }
+        } else {
+            out.push(ch.to_ascii_lowercase());
+        }
+    }
+    out
 }
 
 fn keyword_positions<'a>(lower: &'a str, kw: &'static str) -> impl Iterator<Item = &'a str> {
