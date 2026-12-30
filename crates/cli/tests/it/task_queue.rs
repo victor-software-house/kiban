@@ -245,7 +245,7 @@ fn task_queue_custom_json_schema_and_cli_env_override_order(
 }
 
 #[test]
-fn mcp_check_gates_untrusted_task_resolver_and_dynamic_grammars() {
+fn mcp_check_runs_task_resolver_and_dynamic_grammars_without_lsp_trust() {
     let suite = Suite::new("f6-f5-mcp-trust").expect("suite");
     let repo = suite.scenario("repo").expect("scenario");
 
@@ -284,44 +284,18 @@ fn mcp_check_gates_untrusted_task_resolver_and_dynamic_grammars() {
     .expect("src/lib.rs");
 
     let xdg_state = repo.dir(".xdg-state").expect("xdg state dir");
-    let untrusted_diags = run_mcp_kiban_check(repo.path(), &xdg_state).expect("untrusted mcp");
+    let diags = run_mcp_kiban_check(repo.path(), &xdg_state).expect("mcp check");
     assert!(
-        !untrusted_diags
+        diags
             .iter()
             .any(|d| d["rule_id"].as_str() == Some("kiban/unknown-task")),
-        "untrusted MCP check must block Phase-2 resolver and suppress unknown-task: {untrusted_diags:?}"
+        "MCP check runs Phase-2 task resolver directly without lsp trust: {diags:?}"
     );
     assert!(
-        !untrusted_diags
+        diags
             .iter()
             .any(|d| d["rule_id"].as_str() == Some("kiban/dynamic-grammar-missing")),
-        "untrusted MCP check must disable dynamic grammar loading before disk probing: {untrusted_diags:?}"
-    );
-
-    let dir_str = repo.path().display().to_string();
-    let state_str = xdg_state.display().to_string();
-    let (trust_code, _trust_out, trust_err) = run_kiban_bin_with_env(
-        &["trust", "--dir", &dir_str],
-        &[("XDG_STATE_HOME", &state_str)],
-    );
-    assert_eq!(
-        trust_code,
-        ExitCode::SUCCESS,
-        "kiban trust failed: {trust_err}"
-    );
-
-    let trusted_diags = run_mcp_kiban_check(repo.path(), &xdg_state).expect("trusted mcp");
-    assert!(
-        trusted_diags
-            .iter()
-            .any(|d| d["rule_id"].as_str() == Some("kiban/unknown-task")),
-        "trusted MCP check positive control must run Phase-2 resolver and emit unknown-task: {trusted_diags:?}"
-    );
-    assert!(
-        trusted_diags
-            .iter()
-            .any(|d| d["rule_id"].as_str() == Some("kiban/dynamic-grammar-missing")),
-        "trusted MCP check positive control must probe dynamic grammars and emit missing diag: {trusted_diags:?}"
+        "MCP check probes dynamic grammars directly without lsp trust: {diags:?}"
     );
 }
 

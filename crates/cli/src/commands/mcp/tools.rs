@@ -11,10 +11,9 @@ use kiban_core::{
     cache::CacheMode,
     pack::CompositePackSource,
     plan::{
-        ArtifactsCliOverrides, CompilerJsonSpec, DynamicGrammarMode, GrammarsCliOverrides,
-        HistoryCliOverrides, Plan, ResolvedTaskRow,
+        ArtifactsCliOverrides, CompilerJsonSpec, GrammarsCliOverrides, HistoryCliOverrides, Plan,
+        ResolvedTaskRow,
     },
-    trust::{TrustLevel, TrustStore, default_trust_file},
 };
 use kiban_engine::{
     checks::Selector,
@@ -93,13 +92,6 @@ pub(super) fn dispatch_symbolic_tool(
     }
 }
 
-pub(super) fn mcp_workspace_trust(repo_root: &Path) -> TrustLevel {
-    default_trust_file()
-        .as_deref()
-        .map_or_else(TrustStore::new, TrustStore::load)
-        .level_for(repo_root)
-}
-
 fn run_tool_check(
     repo_root: &Path,
     plan: &Plan,
@@ -131,18 +123,11 @@ fn run_tool_check(
     } else {
         FileScope::All
     };
-    let trust = mcp_workspace_trust(repo_root);
-    let (extra_task_rows, resolver_blocked) = match resolve_mcp_task_rows(repo_root, plan, trust) {
+    let (extra_task_rows, resolver_blocked) = match resolve_mcp_task_rows(repo_root, plan) {
         McpTaskRows::Complete(rows) => (rows, false),
         McpTaskRows::ResolverBlocked => (Vec::new(), true),
     };
-    let grammars = GrammarsCliOverrides {
-        mode: match trust {
-            TrustLevel::Trusted => DynamicGrammarMode::Inherit,
-            TrustLevel::Untrusted => DynamicGrammarMode::Disabled,
-        },
-        ..GrammarsCliOverrides::default()
-    };
+    let grammars = GrammarsCliOverrides::default();
     let scip = string_vec_arg(args, "scip");
     let compiler_json: Vec<CompilerJsonSpec> = string_vec_arg(args, "compiler_json")
         .iter()
@@ -186,7 +171,7 @@ fn run_tool_check(
     report.loaded_artifacts = preloaded_artifacts;
 
     let want_lsp = args.get("lsp").and_then(Value::as_bool).unwrap_or(false);
-    if want_lsp && trust == TrustLevel::Trusted {
+    if want_lsp {
         let flags = LspBridgeArgs {
             lsp: true,
             deep: false,
@@ -466,10 +451,8 @@ fn run_tool_architecture(ctx: &ToolDispatchContext<'_>, args: &Value) -> Result<
         policy,
     )?;
     let want_lsp = args.get("lsp").and_then(Value::as_bool).unwrap_or(false);
-    if want_lsp
-        && let Some(mut bridge) =
-            open_mcp_lsp_bridge(repo_root, plan, ExecutionSurface::McpSession)?
-    {
+    if want_lsp {
+        let mut bridge = open_mcp_lsp_bridge(repo_root, plan, ExecutionSurface::McpSession)?;
         enrich_arch_report(repo_root, &mut bridge, &mut report, &entries);
     }
     let text = render_ai_diagnostics(&report.diagnostics, 3_200);
@@ -485,26 +468,20 @@ enum McpTaskRows {
     ResolverBlocked,
 }
 
-fn resolve_mcp_task_rows(repo_root: &Path, plan: &Plan, trust: TrustLevel) -> McpTaskRows {
-    match (
-        plan.task_queue.is_enabled() && plan.task_queue.has_resolver,
-        trust,
-    ) {
-        (false, _) => McpTaskRows::Complete(Vec::new()),
-        (true, TrustLevel::Untrusted) => McpTaskRows::ResolverBlocked,
-        (true, TrustLevel::Trusted) => {
-            let pack_source = CompositePackSource::for_repo(repo_root);
-            let sources = plan.task_queue.effective_sources();
-            run_task_queue_resolvers(&TaskResolverRequest {
-                repo_root,
-                plan,
-                pack_source: &pack_source,
-                sources: &sources,
-                budget: Phase2Budget::default(),
-            })
-            .map_or(McpTaskRows::ResolverBlocked, McpTaskRows::Complete)
-        }
+fn resolve_mcp_task_rows(repo_root: &Path, plan: &Plan) -> McpTaskRows {
+    if !(plan.task_queue.is_enabled() && plan.task_queue.has_resolver) {
+        return McpTaskRows::Complete(Vec::new());
     }
+    let pack_source = CompositePackSource::for_repo(repo_root);
+    let sources = plan.task_queue.effective_sources();
+    run_task_queue_resolvers(&TaskResolverRequest {
+        repo_root,
+        plan,
+        pack_source: &pack_source,
+        sources: &sources,
+        budget: Phase2Budget::default(),
+    })
+    .map_or(McpTaskRows::ResolverBlocked, McpTaskRows::Complete)
 }
 
 pub(super) fn usize_arg(args: &Value, key: &str) -> Option<usize> {

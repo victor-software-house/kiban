@@ -22,7 +22,7 @@ use kiban_stm::{
 use kiban_syntax::{Parser, lang::Language};
 use serde_json::{Value, json};
 
-use super::tools::{mcp_workspace_trust, string_vec_arg, usize_arg};
+use super::tools::{string_vec_arg, usize_arg};
 use crate::commands::{
     lsp_bridge::{
         LspTypeOracle, enrich_refactor_outcome, rename_symbol_edit_plan, resolve_contained_file,
@@ -70,11 +70,9 @@ pub(super) fn run_tool_refactor(
         .and_then(Value::as_str)
         .unwrap_or("extracted_shared_helper");
     let want_lsp = args.get("lsp").and_then(Value::as_bool).unwrap_or(false);
-    let mut bridge = if want_lsp {
-        open_mcp_lsp_bridge(repo_root, plan, ExecutionSurface::CliRefactor)?
-    } else {
-        None
-    };
+    let mut bridge = want_lsp
+        .then(|| open_mcp_lsp_bridge(repo_root, plan, ExecutionSurface::CliRefactor))
+        .transpose()?;
     let mut outcome = match bridge.as_mut() {
         Some(active) => {
             let mut oracle = LspTypeOracle::new(active);
@@ -224,11 +222,9 @@ pub(super) fn run_tool_extract_file(
     }
 
     let want_lsp = args.get("lsp").and_then(Value::as_bool).unwrap_or(false);
-    let mut bridge = if want_lsp {
-        open_mcp_lsp_bridge(repo_root, plan, ExecutionSurface::CliRefactor)?
-    } else {
-        None
-    };
+    let mut bridge = want_lsp
+        .then(|| open_mcp_lsp_bridge(repo_root, plan, ExecutionSurface::CliRefactor))
+        .transpose()?;
     let outcome = execute_extract_file_plan(
         repo_root,
         plan,
@@ -334,10 +330,7 @@ pub(super) fn run_tool_rename(
         line_col_to_byte_offset(&source, line, col)
     };
 
-    let mut bridge = open_mcp_lsp_bridge(repo_root, plan, ExecutionSurface::CliRefactor)?
-        .ok_or_else(|| {
-            anyhow!("workspace is not trusted; run `kiban lsp trust` before `kiban_rename`")
-        })?;
+    let mut bridge = open_mcp_lsp_bridge(repo_root, plan, ExecutionSurface::CliRefactor)?;
     let outcome = rename_symbol_edit_plan(repo_root, &mut bridge, path, byte_offset, new_name)?;
     let diff = outcome.edit_plan.as_ref().map_or_else(
         || "no rename edits returned by language server\n".to_owned(),
@@ -357,19 +350,15 @@ pub(super) fn open_mcp_lsp_bridge(
     repo_root: &Path,
     plan: &Plan,
     surface: ExecutionSurface,
-) -> Result<Option<LspBridge>> {
-    let trust = mcp_workspace_trust(repo_root);
-    if trust != TrustLevel::Trusted {
-        return Ok(None);
-    }
+) -> Result<LspBridge> {
     let cfg = LspBridgeConfig::from_plan(plan)?;
-    Ok(Some(LspBridge::new(
+    Ok(LspBridge::new(
         repo_root.to_path_buf(),
         cfg,
         surface,
         CliLspOverride::ForceAuto,
-        trust,
-    )))
+        TrustLevel::Trusted,
+    ))
 }
 
 fn line_col_to_byte_offset(source: &str, line_one_based: usize, col_one_based: usize) -> usize {

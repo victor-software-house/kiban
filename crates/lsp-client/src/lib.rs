@@ -8,6 +8,7 @@ pub mod config;
 pub mod encoding;
 pub mod queries;
 pub mod registry;
+mod spawn;
 pub mod transport;
 
 use std::{

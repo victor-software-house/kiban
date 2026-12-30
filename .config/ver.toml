@@ -65,6 +65,14 @@ match = 'kiban-syntax = { path = "crates/syntax", version = "={version}", defaul
 occurrences = "once"
 whole_line = true
 
+[patterns.vscode-package-version]
+match = '"version": "{version}",'
+occurrences = "once"
+
+[patterns.vscode-extension-fallback]
+match = "FALLBACK_EXTENSION_VERSION = '{version}'"
+occurrences = "once"
+
 [[pins]]
 file = "Cargo.toml"
 package = "kiban"
@@ -80,6 +88,16 @@ patterns = [
   "kiban-stm-requirement",
   "kiban-syntax-requirement",
 ]
+
+[[pins]]
+file = "editors/vscode/package.json"
+package = "kiban"
+patterns = ["vscode-package-version"]
+
+[[pins]]
+file = "editors/vscode/src/extension.ts"
+package = "kiban"
+patterns = ["vscode-extension-fallback"]
 
 [packslip]
 manifest = ".config/packslip.toml"

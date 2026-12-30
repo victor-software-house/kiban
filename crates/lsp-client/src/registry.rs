@@ -7,19 +7,20 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::OnceLock,
-    thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use bok::Defaults;
 use kiban_core::trust::TrustLevel;
 use serde::Deserialize;
 
-use crate::config::{
-    DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STARTUP_TIMEOUT_MS, LspBridgeConfig, ServerOverlay,
-    ServerSpec,
+use crate::{
+    config::{
+        DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STARTUP_TIMEOUT_MS, LspBridgeConfig, ServerOverlay,
+        ServerSpec,
+    },
+    spawn::{run_bounded_probe, run_bounded_stdout},
 };
 
 /// Resolved executable location and how it was discovered.
@@ -291,7 +292,7 @@ pub fn discover_server_binary_with_trust(
         );
     }
 
-    lookup_toolchain_or_local(spec, repo_root, trust_level)
+    lookup_toolchain_or_local(spec, repo_root, trust_level, timeout)
         .filter(|local| is_executable_file(local) && probe_binary(local, timeout))
         .map(|path| ResolvedBinary {
             path,
@@ -318,26 +319,17 @@ fn lookup_toolchain_or_local(
     spec: &ServerSpec,
     repo_root: &Path,
     trust_level: TrustLevel,
+    timeout: Duration,
 ) -> Option<PathBuf> {
-    if spec.id == "rust-analyzer"
-        && let Ok(out) = Command::new("rustup")
-            .args(["which", "rust-analyzer"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-        && out.status.success()
-    {
-        let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-        if !text.is_empty() {
-            return Some(PathBuf::from(text));
-        }
-    }
-
-    if !LspBridgeConfig::can_use_repo_local_overrides(trust_level) {
-        return None;
-    }
-    let local_bin = repo_root.join("node_modules").join(".bin").join(&spec.cmd);
-    local_bin.is_file().then_some(local_bin)
+    let rustup_bin = (spec.id == "rust-analyzer")
+        .then(|| run_bounded_stdout(Path::new("rustup"), &["which", "rust-analyzer"], timeout))
+        .flatten()
+        .map(PathBuf::from);
+    rustup_bin.or_else(|| {
+        LspBridgeConfig::can_use_repo_local_overrides(trust_level)
+            .then(|| repo_root.join("node_modules").join(".bin").join(&spec.cmd))
+            .filter(|local_bin| local_bin.is_file())
+    })
 }
 
 #[cfg(unix)]
@@ -359,29 +351,4 @@ pub fn probe_binary(path: &Path, timeout: Duration) -> bool {
     ["--version", "--help"]
         .into_iter()
         .any(|flag| run_bounded_probe(path, flag, timeout))
-}
-
-fn run_bounded_probe(path: &Path, flag: &str, timeout: Duration) -> bool {
-    let Ok(mut child) = Command::new(path)
-        .arg(flag)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return false;
-    };
-
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
-            Ok(None) | Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
 }
