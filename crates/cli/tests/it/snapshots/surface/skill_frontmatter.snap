@@ -12,8 +12,6 @@ allowed-tools: Bash(kiban:*)
 
 # kiban
 
-Run repo lint rules, Luau checks, Git hooks, IDE setup, MCP tools, and the kiban LSP server. Use in repositories with .config/kiban.luau, .config/kiban/, kiban.luau, or .kiban/.
-
 ## Rules
 
 - Keep Phase 1 files (`.config/kiban.luau`, `.config/kiban/*.luau`, `kiban.luau`, `.kiban/*.luau`) pure and free of IO.
