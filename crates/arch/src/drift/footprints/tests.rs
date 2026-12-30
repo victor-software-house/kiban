@@ -178,6 +178,15 @@ fn footprints_for(lang: Language, path: &str, src: &str) -> Vec<FunctionFootprin
         }
     "#}
 )]
+#[case::db_update_only_unclosed_paren_emits_no_table(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn broken(db: &Db) {
+            db.query("UPDATE ONLY (orders SET status = ?");
+        }
+    "#}
+)]
 fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     #[case] lang: Language,
     #[case] path: &str,
@@ -370,6 +379,82 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     "#},
     &["table:orders"],
     &["table:orders"]
+)]
+#[case::rust_db_update_only_parenthesized_table(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE ONLY (orders) SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_db_update_only_parenthesized_aliased_table(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn mark_paid(db: &Db) {
+            db.query("UPDATE ONLY (orders) AS o SET status = ?");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::ts_pg_promise_one_select(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function loadOrder(db: Db) {
+          db.one('SELECT id FROM orders');
+        }
+    "},
+    &["table:orders"],
+    &[]
+)]
+#[case::ts_pg_promise_one_or_none_select(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function maybeOrder(db: Db) {
+          db.oneOrNone('SELECT id FROM orders');
+        }
+    "},
+    &["table:orders"],
+    &[]
+)]
+#[case::ts_pg_promise_none_update(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function markPaid(db: Db) {
+          db.none('UPDATE orders SET status = $1');
+        }
+    "},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::ts_sqlite_each_select(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function scanOrders(db: Db) {
+          db.each('SELECT id FROM orders');
+        }
+    "},
+    &["table:orders"],
+    &[]
+)]
+#[case::py_sqlalchemy_scalar_select(
+    Language::Python,
+    "src/orders.py",
+    indoc! {"
+        def count_orders(session):
+            return session.scalar('SELECT id FROM orders')
+    "},
+    &["table:orders"],
+    &[]
 )]
 fn db_calls_emit_table_resources_and_written_tables(
     #[case] lang: Language,

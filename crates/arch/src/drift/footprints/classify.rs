@@ -86,11 +86,23 @@ pub(super) fn classify_builtin_resources(
     ) || callee.contains("sql")
         || callee.contains("db_");
     let is_sql_exec_callee = [
-        "exec", "prepare", "query", "fetch", "select", "raw", "batch",
+        "exec", "prepare", "query", "fetch", "select", "raw", "batch", "scalar",
     ]
     .iter()
     .any(|word| callee.contains(word))
-        || matches!(callee, "get" | "all" | "run");
+        || matches!(
+            callee,
+            "get"
+                | "all"
+                | "run"
+                | "each"
+                | "one"
+                | "oneornone"
+                | "many"
+                | "manyornone"
+                | "any"
+                | "none"
+        );
     let has_sql_on_db_receiver = sql_table.is_some()
         && is_sql_exec_callee
         && receiver.is_some_and(|recv| is_db_receiver(recv) && !is_non_db_receiver(recv));
@@ -231,16 +243,35 @@ fn extract_sql_table(text: &str) -> Option<(String, bool)> {
     }
     for after_update in keyword_positions(&lower, "update") {
         let mut rest = after_update;
+        let mut in_only_parens = false;
         while let Some((name, after_name)) = parse_sql_ident_with_rest(rest) {
             let next_is_ident = after_name
                 .split_whitespace()
                 .next()
                 .is_some_and(|word| word != "set" && word != "as");
-            if next_is_ident && matches!(name.as_str(), "only" | "ignore" | "low_priority") {
-                rest = after_name;
+            if !in_only_parens
+                && next_is_ident
+                && matches!(name.as_str(), "only" | "ignore" | "low_priority")
+            {
+                let tail = after_name.trim_start();
+                match (name.as_str(), tail.strip_prefix('(')) {
+                    ("only", Some(inner)) => {
+                        in_only_parens = true;
+                        rest = inner;
+                    }
+                    _ => rest = tail,
+                }
                 continue;
             }
-            if has_sql_set_clause(after_name) {
+            let tail = if in_only_parens {
+                let Some(closed) = after_name.trim_start().strip_prefix(')') else {
+                    break;
+                };
+                closed
+            } else {
+                after_name
+            };
+            if has_sql_set_clause(tail) {
                 return Some((name, true));
             }
             break;
