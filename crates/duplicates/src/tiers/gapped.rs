@@ -41,6 +41,7 @@ fn collect_tier2_units<'a>(
 
 /// Finds Tier-2 gap chains from statement hashes, skipping Tier-1 hits.
 #[must_use]
+#[optimize(speed)]
 pub(crate) fn detect_tier2_gapped<'a>(
     files: &[(&'a str, &'a [DuplicateFragment])],
     config: &DuplicateConfig,
@@ -116,6 +117,7 @@ pub(crate) fn detect_tier2_gapped<'a>(
 
 /// Checks if two hash lists match across bounded inner gaps. Both count and
 /// token share must meet `min_gap_similarity`.
+#[optimize(speed)]
 fn gapped_chain_similarity(
     frag_a: &DuplicateFragment,
     frag_b: &DuplicateFragment,
