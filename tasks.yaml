@@ -15,6 +15,20 @@ queue:
     acceptance:
       - All S9 steps in docs/template-cutover.md pass without fallback scripts.
 archive:
+  - id: KIBAN-005
+    title: >-
+      Fix SQL escape, UPDATE modifier, and receiver callee edge cases in drift
+      classifier
+    scope: arch
+    outcome: >-
+      Drift SQL extraction handles escaped newlines/tabs, UPDATE modifiers
+      (ONLY/IGNORE/LOW_PRIORITY), and restricts receiver-only SQL matching to SQL-executing
+      methods.
+    completed: 2026-12-30T04:28:12
+    evidence:
+      - 'Fixed PRRT_kwDOWE_Jmc7KWqFQ, PRRT_kwDOWE_Jmc7KWqOl, and PRRT_kwDOWE_Jmc7KWqWB from #177 in crates/arch/src/drift/footprints/classify.rs with rstest coverage.'
+    disposition: completed
+
   - id: KIBAN-003
     title: "Evaluate #[optimize(speed)] on hot AST and MinHash kernels"
     scope: perf
