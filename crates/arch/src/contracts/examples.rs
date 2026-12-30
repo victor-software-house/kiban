@@ -44,7 +44,7 @@ pub fn validate_policy_examples(config: &ArchConfig) -> Result<(), KibanError> {
     for spec in &config.layers {
         check_examples(
             "architecture.layers",
-            &spec.name,
+            &spec.meta.name,
             &spec.examples,
             |src, dst| layer_edge_violates(spec, src, dst),
         )?;
@@ -53,7 +53,7 @@ pub fn validate_policy_examples(config: &ArchConfig) -> Result<(), KibanError> {
     for rule in &config.forbidden {
         check_examples(
             "architecture.forbidden",
-            &rule.name,
+            &rule.meta.name,
             &rule.examples,
             |src, dst| {
                 matches_any_pattern(&rule.from, src)
@@ -67,7 +67,7 @@ pub fn validate_policy_examples(config: &ArchConfig) -> Result<(), KibanError> {
         let slice_re = compile_slice_regex(rule)?;
         check_examples(
             "architecture.independence",
-            &rule.name,
+            &rule.meta.name,
             &rule.examples,
             |src, dst| {
                 independence_violates(rule, slice_re.as_ref(), src, dst)
@@ -79,7 +79,7 @@ pub fn validate_policy_examples(config: &ArchConfig) -> Result<(), KibanError> {
     for rule in &config.protected {
         check_examples(
             "architecture.protected",
-            &rule.name,
+            &rule.meta.name,
             &rule.examples,
             |src, dst| {
                 protected_violates(rule, src, dst)

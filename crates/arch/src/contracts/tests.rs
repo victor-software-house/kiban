@@ -1,13 +1,12 @@
 use std::collections::BTreeSet;
 
-use kiban_core::plan::Severity;
 use rstest::rstest;
 
 use super::{evaluate_contracts, validate_policy_examples};
 use crate::{
     config::{
         ArchConfig, FanCapOverride, ForbiddenRule, IndependenceRule, LayerSpec, ProtectedRule,
-        RequiredRule, RuleExamples,
+        RequiredRule, RuleExamples, RuleMeta,
     },
     graph::{ModuleEdge, ModuleGraph, ModuleNode, ModuleRole},
 };
@@ -50,11 +49,13 @@ fn boundary_contracts_emit_expected_diagnostics_snapshot() {
 
     let cfg = ArchConfig {
         layers: vec![LayerSpec {
-            name: "workspace-layers".to_owned(),
+            meta: RuleMeta::builder()
+                .name("workspace-layers")
+                .because("Core never depends on CLI.")
+                .build(),
             layers: vec!["crates/cli".to_owned(), "crates/core".to_owned()],
             container: None,
             ignore_imports: vec![("crates/nope/**".to_owned(), "crates/cli/**".to_owned())],
-            because: Some("Core never depends on CLI.".to_owned()),
             examples: RuleExamples {
                 allow: vec![(
                     "crates/cli/src/lib.rs".to_owned(),
@@ -65,33 +66,32 @@ fn boundary_contracts_emit_expected_diagnostics_snapshot() {
                     "crates/cli/src/lib.rs".to_owned(),
                 )],
             },
-            severity: Severity::Error,
         }],
         independence: vec![IndependenceRule {
-            name: "feature-slices".to_owned(),
+            meta: RuleMeta::builder()
+                .name("feature-slices")
+                .because("Feature slices stay independent.")
+                .build(),
             modules: Vec::new(),
             slice_pattern: Some("src/features/([^/]+)/.*".to_owned()),
             ignore_imports: Vec::new(),
-            because: Some("Feature slices stay independent.".to_owned()),
             examples: RuleExamples::default(),
-            severity: Severity::Error,
         }],
         protected: vec![ProtectedRule {
-            name: "auth-facade".to_owned(),
+            meta: RuleMeta::builder()
+                .name("auth-facade")
+                .because("Import auth via mod.rs.")
+                .build(),
             root: "src/features/auth/**".to_owned(),
             facade: vec!["src/features/auth/mod.rs".to_owned()],
             ignore_imports: Vec::new(),
-            because: Some("Import auth via mod.rs.".to_owned()),
             examples: RuleExamples::default(),
-            severity: Severity::Error,
         }],
         required: vec![RequiredRule {
-            name: "entry-needs-core".to_owned(),
+            meta: RuleMeta::builder().name("entry-needs-core").build(),
             from: vec!["src/facade/entry.rs".to_owned()],
             must_import: vec!["crates/core/**".to_owned()],
-            because: None,
             examples: RuleExamples::default(),
-            severity: Severity::Error,
         }],
         max_fan_out: Some(1),
         max_fan_out_overrides: vec![FanCapOverride {
@@ -131,12 +131,11 @@ fn policy_examples_validate_consistently(
 ) {
     let cfg = ArchConfig {
         forbidden: vec![ForbiddenRule {
-            name: "check-examples".to_owned(),
+            meta: RuleMeta::builder().name("check-examples").build(),
             from: vec!["src/a/**".to_owned()],
             to: vec!["src/b/**".to_owned()],
             allow_indirect_imports: false,
             ignore_imports: Vec::new(),
-            because: None,
             examples: RuleExamples {
                 allow: allow
                     .into_iter()
@@ -147,7 +146,6 @@ fn policy_examples_validate_consistently(
                     .map(|(a, b)| (a.to_owned(), b.to_owned()))
                     .collect(),
             },
-            severity: Severity::Error,
         }],
         ..ArchConfig::default()
     };
@@ -184,42 +182,40 @@ fn evaluates_forbidden_transitive_dev_filtering_fan_in_sdp_disjoint_and_required
     let cfg = ArchConfig {
         forbidden: vec![
             ForbiddenRule {
-                name: "no-ui-db".to_owned(),
+                meta: RuleMeta::builder()
+                    .name("no-ui-db")
+                    .because("UI must not reach DB transitively.")
+                    .build(),
                 from: vec!["src/ui/**".to_owned()],
                 to: vec!["src/db/**".to_owned()],
                 allow_indirect_imports: false,
                 ignore_imports: vec![("src/ui/none.rs".to_owned(), "src/db/none.rs".to_owned())],
-                because: Some("UI must not reach DB transitively.".to_owned()),
                 examples: RuleExamples::default(),
-                severity: Severity::Error,
             },
             ForbiddenRule {
-                name: "no-ui-secret".to_owned(),
+                meta: RuleMeta::builder().name("no-ui-secret").build(),
                 from: vec!["src/ui/**".to_owned()],
                 to: vec!["src/secret/**".to_owned()],
                 allow_indirect_imports: false,
                 ignore_imports: Vec::new(),
-                because: None,
                 examples: RuleExamples::default(),
-                severity: Severity::Error,
             },
         ],
         protected: vec![ProtectedRule {
-            name: "auth-boundary".to_owned(),
+            meta: RuleMeta::builder().name("auth-boundary").build(),
             root: "src/features/auth".to_owned(),
             facade: vec!["src/features/auth/mod.rs".to_owned()],
             ignore_imports: Vec::new(),
-            because: None,
             examples: RuleExamples::default(),
-            severity: Severity::Error,
         }],
         required: vec![RequiredRule {
-            name: "svc-audit".to_owned(),
+            meta: RuleMeta::builder()
+                .name("svc-audit")
+                .because("Services import audit.")
+                .build(),
             from: vec!["src/svc/**".to_owned()],
             must_import: vec!["src/audit/**".to_owned()],
-            because: Some("Services import audit.".to_owned()),
             examples: RuleExamples::default(),
-            severity: Severity::Error,
         }],
         max_fan_in: Some(0),
         enforce_sdp: true,
@@ -250,91 +246,79 @@ fn evaluates_forbidden_transitive_dev_filtering_fan_in_sdp_disjoint_and_required
 #[rstest]
 #[case::layer_allow_rejected(ArchConfig {
     layers: vec![LayerSpec {
-        name: "l".to_owned(),
+        meta: RuleMeta::builder().name("l").build(),
         layers: vec!["top".to_owned(), "bot".to_owned()],
         container: Some("src".to_owned()),
         ignore_imports: Vec::new(),
-        because: None,
         examples: RuleExamples {
             allow: vec![("src/bot/a.rs".to_owned(), "src/top/b.rs".to_owned())],
             deny: Vec::new(),
         },
-        severity: Severity::Error,
     }],
     ..ArchConfig::default()
 })]
 #[case::layer_deny_passed(ArchConfig {
     layers: vec![LayerSpec {
-        name: "l".to_owned(),
+        meta: RuleMeta::builder().name("l").build(),
         layers: vec!["top".to_owned(), "bot".to_owned()],
         container: None,
         ignore_imports: Vec::new(),
-        because: None,
         examples: RuleExamples {
             allow: Vec::new(),
             deny: vec![("top/a.rs".to_owned(), "bot/b.rs".to_owned())],
         },
-        severity: Severity::Error,
     }],
     ..ArchConfig::default()
 })]
 #[case::independence_allow_rejected(ArchConfig {
     independence: vec![IndependenceRule {
-        name: "ind".to_owned(),
+        meta: RuleMeta::builder().name("ind").build(),
         modules: vec!["src/a/**".to_owned(), "src/b/**".to_owned()],
         slice_pattern: None,
         ignore_imports: Vec::new(),
-        because: None,
         examples: RuleExamples {
             allow: vec![("src/a/x.rs".to_owned(), "src/b/y.rs".to_owned())],
             deny: Vec::new(),
         },
-        severity: Severity::Error,
     }],
     ..ArchConfig::default()
 })]
 #[case::independence_deny_passed(ArchConfig {
     independence: vec![IndependenceRule {
-        name: "ind".to_owned(),
+        meta: RuleMeta::builder().name("ind").build(),
         modules: vec!["src/a/**".to_owned(), "src/b/**".to_owned()],
         slice_pattern: None,
         ignore_imports: Vec::new(),
-        because: None,
         examples: RuleExamples {
             allow: Vec::new(),
             deny: vec![("src/a/x.rs".to_owned(), "src/a/y.rs".to_owned())],
         },
-        severity: Severity::Error,
     }],
     ..ArchConfig::default()
 })]
 #[case::protected_allow_rejected(ArchConfig {
     protected: vec![ProtectedRule {
-        name: "p".to_owned(),
+        meta: RuleMeta::builder().name("p").build(),
         root: "src/auth".to_owned(),
         facade: vec!["src/auth/mod.rs".to_owned()],
         ignore_imports: Vec::new(),
-        because: None,
         examples: RuleExamples {
             allow: vec![("src/app/a.rs".to_owned(), "src/auth/internal.rs".to_owned())],
             deny: Vec::new(),
         },
-        severity: Severity::Error,
     }],
     ..ArchConfig::default()
 })]
 #[case::protected_deny_passed(ArchConfig {
     protected: vec![ProtectedRule {
-        name: "p".to_owned(),
+        meta: RuleMeta::builder().name("p").build(),
         root: "src/auth".to_owned(),
         facade: vec!["src/auth/mod.rs".to_owned()],
         ignore_imports: Vec::new(),
-        because: None,
         examples: RuleExamples {
             allow: Vec::new(),
             deny: vec![("src/app/a.rs".to_owned(), "src/auth/mod.rs".to_owned())],
         },
-        severity: Severity::Error,
     }],
     ..ArchConfig::default()
 })]

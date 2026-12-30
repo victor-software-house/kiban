@@ -27,7 +27,7 @@ pub(super) fn evaluate_forbidden(
     let has_transitive_rule = config
         .forbidden
         .iter()
-        .any(|rule| rule.severity != Severity::Off && !rule.allow_indirect_imports);
+        .any(|rule| rule.meta.severity != Severity::Off && !rule.allow_indirect_imports);
     let direct_pairs: BTreeSet<(usize, usize)> = if has_transitive_rule {
         graph.edges.iter().map(|e| (e.from, e.to)).collect()
     } else {
@@ -37,7 +37,7 @@ pub(super) fn evaluate_forbidden(
     let mut reach_cache: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
 
     for rule in &config.forbidden {
-        if rule.severity == Severity::Off {
+        if rule.meta.severity == Severity::Off {
             continue;
         }
         let mut used_waivers = BTreeSet::new();
@@ -60,15 +60,15 @@ pub(super) fn evaluate_forbidden(
             }
             diags.push(edge_diag(
                 "arch/forbidden",
-                rule.severity,
+                rule.meta.severity,
                 src,
                 dst,
                 edge,
                 format!(
                     "forbidden contract {:?} blocks {} importing {}",
-                    rule.name, src.path, dst.path
+                    rule.meta.name, src.path, dst.path
                 ),
-                rule.because.as_deref(),
+                rule.meta.because.as_deref(),
             ));
         }
 
@@ -86,7 +86,7 @@ pub(super) fn evaluate_forbidden(
         }
 
         emit_stale_waivers(
-            &rule.name,
+            &rule.meta.name,
             &rule.ignore_imports,
             &used_waivers,
             config.on_stale_waiver,
@@ -133,14 +133,14 @@ fn evaluate_forbidden_transitive(
             diags.push(
                 Diagnostic::builder()
                     .rule_id("arch/forbidden")
-                    .severity(rule.severity)
+                    .severity(rule.meta.severity)
                     .path(src.path.as_str())
                     .span(line_span(1))
                     .message(format!(
                         "forbidden contract {:?} blocks transitive path {} -> {}",
-                        rule.name, src.path, dst.path
+                        rule.meta.name, src.path, dst.path
                     ))
-                    .maybe_note(rule.because.clone())
+                    .maybe_note(rule.meta.because.clone())
                     .related(vec![RelatedLocation {
                         path: dst.path.clone(),
                         span: line_span(1),

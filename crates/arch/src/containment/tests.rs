@@ -3,7 +3,7 @@ use std::path::Path;
 use kiban_core::plan::Severity;
 
 use super::{contains_subslice, evaluate_containment, normalized_tokens, token_multiset_jaccard};
-use crate::config::{ContainmentConfig, ContainmentRule};
+use crate::config::{ContainmentConfig, ContainmentRule, RuleMeta};
 
 #[test]
 fn renamed_local_copy_matches_normalized_token_and_jaccard_checks() {
@@ -26,26 +26,25 @@ fn missing_target_emits_idle_diagnostic_respecting_per_rule_override() {
         on_idle: Severity::Warn,
         rules: vec![
             ContainmentRule {
-                name: "strict-missing".to_owned(),
+                meta: RuleMeta::builder()
+                    .name("strict-missing")
+                    .because("Keep token checks in crates/auth.")
+                    .build(),
                 code: "crates/auth/src/verify.rs#verify_token".to_owned(),
                 not_in: vec!["crates/public/**".to_owned()],
                 allow: Vec::new(),
                 tiers: vec![1, 2, 3],
                 min_similarity: 0.75,
-                because: Some("Keep token checks in crates/auth.".to_owned()),
                 on_idle: Some(Severity::Error),
-                severity: Severity::Error,
             },
             ContainmentRule {
-                name: "ignored-missing".to_owned(),
+                meta: RuleMeta::builder().name("ignored-missing").build(),
                 code: "crates/auth/src/missing.rs#missing_fn".to_owned(),
                 not_in: vec!["crates/public/**".to_owned()],
                 allow: Vec::new(),
                 tiers: vec![1, 2],
                 min_similarity: 0.90,
-                because: None,
                 on_idle: Some(Severity::Off),
-                severity: Severity::Error,
             },
         ],
     };

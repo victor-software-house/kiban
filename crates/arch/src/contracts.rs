@@ -116,7 +116,7 @@ fn evaluate_layers(
     degraded: &mut Vec<String>,
 ) {
     for spec in &config.layers {
-        if spec.severity == Severity::Off {
+        if spec.meta.severity == Severity::Off {
             continue;
         }
         let mut used_waivers = BTreeSet::new();
@@ -140,19 +140,19 @@ fn evaluate_layers(
             }
             diags.push(edge_diag(
                 "arch/layer",
-                spec.severity,
+                spec.meta.severity,
                 src,
                 dst,
                 edge,
                 format!(
                     "layer contract {:?} forbids {} importing {}",
-                    spec.name, src.path, dst.path
+                    spec.meta.name, src.path, dst.path
                 ),
-                spec.because.as_deref(),
+                spec.meta.because.as_deref(),
             ));
         }
         emit_stale_waivers(
-            &spec.name,
+            &spec.meta.name,
             &spec.ignore_imports,
             &used_waivers,
             config.on_stale_waiver,
@@ -171,7 +171,7 @@ fn evaluate_independence(
     degraded: &mut Vec<String>,
 ) -> Result<(), KibanError> {
     for rule in &config.independence {
-        if rule.severity == Severity::Off {
+        if rule.meta.severity == Severity::Off {
             continue;
         }
         let slice_re = compile_slice_regex(rule)?;
@@ -193,19 +193,19 @@ fn evaluate_independence(
             }
             diags.push(edge_diag(
                 "arch/independence",
-                rule.severity,
+                rule.meta.severity,
                 src,
                 dst,
                 edge,
                 format!(
                     "independence contract {:?} blocks cross-slice import {} -> {}",
-                    rule.name, src.path, dst.path
+                    rule.meta.name, src.path, dst.path
                 ),
-                rule.because.as_deref(),
+                rule.meta.because.as_deref(),
             ));
         }
         emit_stale_waivers(
-            &rule.name,
+            &rule.meta.name,
             &rule.ignore_imports,
             &used_waivers,
             config.on_stale_waiver,
@@ -225,7 +225,7 @@ fn evaluate_protected(
     degraded: &mut Vec<String>,
 ) {
     for rule in &config.protected {
-        if rule.severity == Severity::Off {
+        if rule.meta.severity == Severity::Off {
             continue;
         }
         let mut used_waivers = BTreeSet::new();
@@ -246,19 +246,19 @@ fn evaluate_protected(
             }
             diags.push(edge_diag(
                 "arch/protected",
-                rule.severity,
+                rule.meta.severity,
                 src,
                 dst,
                 edge,
                 format!(
                     "protected contract {:?} requires importing facade instead of {}",
-                    rule.name, dst.path
+                    rule.meta.name, dst.path
                 ),
-                rule.because.as_deref(),
+                rule.meta.because.as_deref(),
             ));
         }
         emit_stale_waivers(
-            &rule.name,
+            &rule.meta.name,
             &rule.ignore_imports,
             &used_waivers,
             config.on_stale_waiver,
@@ -280,7 +280,7 @@ fn evaluate_required(
         degraded.push("arch/required".to_owned());
     }
     for rule in &config.required {
-        if rule.severity == Severity::Off {
+        if rule.meta.severity == Severity::Off {
             continue;
         }
         for node in &graph.nodes {
@@ -298,14 +298,14 @@ fn evaluate_required(
                     diags.push(
                         Diagnostic::builder()
                             .rule_id("arch/required")
-                            .severity(rule.severity)
+                            .severity(rule.meta.severity)
                             .path(node.path.as_str())
                             .span(line_span(1))
                             .message(format!(
                                 "required contract {:?}: {} must import {req:?}",
-                                rule.name, node.path
+                                rule.meta.name, node.path
                             ))
-                            .maybe_note(rule.because.clone())
+                            .maybe_note(rule.meta.because.clone())
                             .build(),
                     );
                 }

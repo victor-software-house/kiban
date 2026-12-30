@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
 use indoc::indoc;
-use kiban_core::plan::{AutoImportConfig, Severity};
+use kiban_core::plan::AutoImportConfig;
 use kiban_index::{FileIndexEntry, IndexConfig, extract_file_entry};
 use kiban_syntax::{Parser, lang::Language};
 
 use super::{CanonicalExportIndex, SccReachability, compute_import_specifier, rank_auto_imports};
 use crate::{
-    config::{ArchConfig, ProtectedRule, RuleExamples},
+    config::{ArchConfig, ProtectedRule, RuleExamples, RuleMeta},
     graph::{ModuleGraph, StubEdgeCache},
 };
 
@@ -92,13 +92,14 @@ fn protected_boundary_picks_public_facade_entrypoint() {
 
     let arch_cfg = ArchConfig {
         protected: vec![ProtectedRule {
-            name: "pkg-facade".to_owned(),
+            meta: RuleMeta::builder()
+                .name("pkg-facade")
+                .because("use public pkg facade")
+                .build(),
             root: "src/pkg".to_owned(),
             facade: vec!["src/pkg/index.ts".to_owned()],
             ignore_imports: Vec::new(),
-            because: Some("use public pkg facade".to_owned()),
             examples: RuleExamples::default(),
-            severity: Severity::Error,
         }],
         ..ArchConfig::default()
     };

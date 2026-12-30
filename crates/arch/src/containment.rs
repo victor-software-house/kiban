@@ -88,7 +88,7 @@ pub fn evaluate_containment(
 ) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     for rule in &config.rules {
-        if rule.severity == Severity::Off {
+        if rule.meta.severity == Severity::Off {
             continue;
         }
         evaluate_one_rule(repo_root, entries, rule, config.on_idle, &mut diags);
@@ -127,7 +127,7 @@ fn evaluate_one_rule(
         Some((
             format!(
                 "containment rule {:?} code target {:?} matched zero symbols",
-                rule.name, rule.code
+                rule.meta.name, rule.code
             ),
             "update the code target or adjust on_idle",
         ))
@@ -135,7 +135,7 @@ fn evaluate_one_rule(
         Some((
             format!(
                 "containment rule {:?} not_in globs matched zero files",
-                rule.name
+                rule.meta.name
             ),
             "check not_in globs or adjust on_idle",
         ))
@@ -172,7 +172,7 @@ fn evaluate_one_rule(
             }
             if let Some(hit_line) = match_slice_against_candidate(prep_slice, cand, rule, &dup_cfg)
             {
-                let note = rule.because.clone().unwrap_or_else(|| {
+                let note = rule.meta.because.clone().unwrap_or_else(|| {
                     format!(
                         "protected target {}#{} must not be duplicated here",
                         slice.path, slice.symbol_name
@@ -180,12 +180,12 @@ fn evaluate_one_rule(
                 });
                 diags.push(Diagnostic {
                     rule_id: "arch/containment".to_owned(),
-                    severity: rule.severity,
+                    severity: rule.meta.severity,
                     path: cand.entry.path.clone(),
                     span: line_span(hit_line.max(1)),
                     message: format!(
                         "containment rule {:?}: copied protected code from {}#{}",
-                        rule.name, slice.path, slice.symbol_name
+                        rule.meta.name, slice.path, slice.symbol_name
                     ),
                     note: Some(note),
                     fix: None,
