@@ -15,6 +15,17 @@ queue:
     acceptance:
       - All S9 steps in docs/template-cutover.md pass without fallback scripts.
 archive:
+  - id: KIBAN-006
+    title: Extract all tables from multi-statement SQL in drift footprints
+    scope: arch
+    outcome: >-
+      Drift SQL extraction collects every table read or written across
+      multi-statement queries, subqueries, and INSERT-SELECT statements.
+    completed: 2026-12-30T05:14:42
+    evidence:
+      - 'Fixed PRRT_kwDOWE_Jmc7KXbhr from #190 by replacing extract_sql_table with extract_sql_tables and statement boundary truncation in crates/arch/src/drift/footprints/classify.rs with rstest coverage.'
+    disposition: completed
+
   - id: KIBAN-005
     title: >-
       Fix SQL escape, UPDATE modifier, and receiver callee edge cases in drift

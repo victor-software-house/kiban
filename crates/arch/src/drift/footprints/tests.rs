@@ -489,6 +489,72 @@ fn non_db_receivers_and_byte_strings_emit_no_table_resources(
     &["table:orders"],
     &[]
 )]
+#[case::ts_pg_promise_multi_selects(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function loadAll(db: Db) {
+          db.multi('SELECT * FROM users; SELECT * FROM orders');
+        }
+    "},
+    &["table:users", "table:orders"],
+    &[]
+)]
+#[case::ts_pg_promise_multi_updates(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function syncBoth(db: Db) {
+          db.multi('UPDATE users SET a = 1; UPDATE orders SET b = 2');
+        }
+    "},
+    &["table:users", "table:orders"],
+    &["table:users", "table:orders"]
+)]
+#[case::ts_pg_promise_multi_result_read_and_write_same_table(
+    Language::TypeScript,
+    "src/orders.ts",
+    indoc! {"
+        function readThenUpdate(db: Db) {
+          db.multiResult('SELECT id FROM orders; UPDATE orders SET status = 1');
+        }
+    "},
+    &["table:orders"],
+    &["table:orders"]
+)]
+#[case::rust_insert_select_tracks_write_and_read_tables(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn archive(db: &Db) {
+            db.execute("INSERT INTO archive SELECT * FROM orders");
+        }
+    "#},
+    &["table:archive", "table:orders"],
+    &["table:archive"]
+)]
+#[case::rust_select_with_semicolon_inside_literal(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn load_literal(db: &Db) {
+            db.query("SELECT 'a;b' FROM orders");
+        }
+    "#},
+    &["table:orders"],
+    &[]
+)]
+#[case::rust_select_constant_before_update_with_from_prose(
+    Language::Rust,
+    "src/orders.rs",
+    indoc! {r#"
+        fn ping_and_update(db: &Db) {
+            db.execute("SELECT 1; UPDATE orders SET note = 'from disk'");
+        }
+    "#},
+    &["table:orders"],
+    &["table:orders"]
+)]
 fn db_calls_emit_table_resources_and_written_tables(
     #[case] lang: Language,
     #[case] path: &str,

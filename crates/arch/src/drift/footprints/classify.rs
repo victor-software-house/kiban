@@ -1,5 +1,7 @@
 //! Built-in and custom resource/axis classification for function footprints.
 
+use std::collections::BTreeMap;
+
 use super::FunctionFootprint;
 use crate::drift::{config::DriftConfig, split_ident_words};
 
@@ -74,8 +76,8 @@ pub(super) fn classify_builtin_resources(
     let key = arg_lit.map(normalize_key).filter(|s| !s.is_empty());
 
     // Database table reads/writes (`table:*`).
-    let (sql_table, sql_is_write) = extract_sql_table(call_text)
-        .map_or((None, false), |(name, is_write)| (Some(name), is_write));
+    let sql_tables = extract_sql_tables(call_text);
+    let has_sql = !sql_tables.is_empty();
     let is_generic = is_generic_db_method(callee);
     let db_receiver_ok = receiver.map_or(!is_generic, |recv| {
         !is_non_db_receiver(recv) && (!is_generic || is_db_receiver(recv))
@@ -106,20 +108,29 @@ pub(super) fn classify_builtin_resources(
                 | "multi"
                 | "multiresult"
         );
-    let has_sql_on_db_receiver = sql_table.is_some()
+    let has_sql_on_db_receiver = has_sql
         && is_sql_exec_callee
         && receiver.is_some_and(|recv| is_db_receiver(recv) && !is_non_db_receiver(recv));
     let is_db_call = has_sql_on_db_receiver
         || (is_db_callee
             && (db_receiver_ok
-                || (sql_table.is_some() && receiver.is_none_or(|recv| !is_non_db_receiver(recv)))));
-    if is_db_call
-        && let Some(table_name) = sql_table.or_else(|| arg_lit.and_then(valid_fallback_table_name))
-    {
-        let tag = format!("table:{table_name}");
-        fp.resources.insert(tag.clone());
-        if matches!(callee, "insert" | "update" | "delete" | "save" | "upsert") || sql_is_write {
-            fp.written_tables.insert(tag);
+                || (has_sql && receiver.is_none_or(|recv| !is_non_db_receiver(recv)))));
+    let is_write_callee = matches!(callee, "insert" | "update" | "delete" | "save" | "upsert");
+    if is_db_call {
+        if has_sql {
+            for (table_name, sql_is_write) in sql_tables {
+                let tag = format!("table:{table_name}");
+                fp.resources.insert(tag.clone());
+                if is_write_callee || sql_is_write {
+                    fp.written_tables.insert(tag);
+                }
+            }
+        } else if let Some(table_name) = arg_lit.and_then(valid_fallback_table_name) {
+            let tag = format!("table:{table_name}");
+            fp.resources.insert(tag.clone());
+            if is_write_callee {
+                fp.written_tables.insert(tag);
+            }
         }
     }
 
@@ -230,8 +241,16 @@ fn matches_token_list(token: &str, tokens: &[&str]) -> bool {
     tokens.contains(&token) || (!alpha.is_empty() && tokens.contains(&alpha))
 }
 
-fn extract_sql_table(text: &str) -> Option<(String, bool)> {
+fn extract_sql_tables(text: &str) -> BTreeMap<String, bool> {
     let lower = normalize_sql_escapes(text);
+    let mut tables: BTreeMap<String, bool> = BTreeMap::new();
+    let mut record = |name: String, is_write: bool| {
+        tables
+            .entry(name)
+            .and_modify(|written| *written |= is_write)
+            .or_insert(is_write);
+    };
+
     for (first, second) in [("insert", "into"), ("delete", "from")] {
         for after_first in keyword_positions(&lower, first) {
             if let Some(after_second) = after_first
@@ -240,21 +259,35 @@ fn extract_sql_table(text: &str) -> Option<(String, bool)> {
                 .filter(|tail| tail.starts_with(char::is_whitespace))
                 && let Some(name) = parse_sql_ident(after_second)
             {
-                return Some((name, true));
+                record(name, true);
             }
         }
     }
-    if let Some(name) = keyword_positions(&lower, "update").find_map(parse_update_target) {
-        return Some((name, true));
+    for name in keyword_positions(&lower, "update").filter_map(parse_update_target) {
+        record(name, true);
     }
     for after_select in keyword_positions(&lower, "select") {
-        for after_from in keyword_positions(after_select, "from") {
-            if let Some(name) = parse_sql_ident(after_from) {
-                return Some((name, false));
-            }
+        let stmt_tail = truncate_at_next_statement(after_select);
+        if let Some(name) = keyword_positions(stmt_tail, "from").find_map(parse_sql_ident) {
+            record(name, false);
         }
     }
-    None
+    tables
+}
+
+fn truncate_at_next_statement(tail: &str) -> &str {
+    for (idx, _) in tail.match_indices(';') {
+        let next_word = tail
+            .get(idx + 1..)
+            .and_then(|after| after.split_whitespace().next());
+        if matches!(
+            next_word,
+            Some("select" | "insert" | "update" | "delete" | "with" | "create" | "drop" | "alter")
+        ) {
+            return tail.get(..idx).unwrap_or(tail);
+        }
+    }
+    tail
 }
 
 fn parse_update_target(after_update: &str) -> Option<String> {
