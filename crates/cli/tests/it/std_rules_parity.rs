@@ -194,8 +194,9 @@ enum ContainsOutcome {
         #[test]
         fn ansi_only_checks() {
             assert!(!out.contains('\x1b'), "plain output must omit ANSI");
-            assert!(ansi.contains('\u{1b}'), "styled output must keep ANSI");
-            assert!(!bytes.contains(&0x1b));
+            assert!(ansi.contains('\u{1B}'), "styled output must keep ANSI");
+            assert!(!bytes.contains(&0x1B));
+            assert!(!raw.contains("\x1b["));
             assert!(!md.contains(ESC));
         }
     "#},
@@ -206,6 +207,26 @@ enum ContainsOutcome {
         #[test]
         fn compound_contains() {
             assert!(out.contains("alpha") && out.contains("beta"));
+        }
+    "#},
+    ContainsOutcome::Flagged
+)]
+#[case::or_alternative_not_compound_bypass(
+    indoc! {r#"
+        #[test]
+        fn or_alternative() {
+            assert!(out.contains("alpha") || out.contains("beta"));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::turbofish_generic_comma_does_not_truncate(
+    indoc! {r#"
+        #[test]
+        fn turbofish_contains_chain() {
+            assert!(items.collect::<HashMap<_, _>>().contains("alpha"));
+            assert!(items.collect::<HashMap<_, _>>().contains("beta"));
+            assert!(items.collect::<HashMap<_, _>>().contains("gamma"));
         }
     "#},
     ContainsOutcome::Flagged
@@ -235,4 +256,26 @@ fn std_rust_contains_chain_handles_ansi_and_compound_asserts(
         ),
         ContainsOutcome::Clean => report.assert_no_rule("rust/no-contains-chain-assert"),
     }
+}
+
+#[test]
+fn std_rust_contains_chain_explicit_min_asserts_overrides_compound_default() {
+    let report = Fixture::with_luau(
+        "contains-chain-explicit-min",
+        indoc! {r#"
+            use { "@std/rust" }
+            configure "rust/no-contains-chain-assert" { min_asserts = 5 }
+        "#},
+    )
+    .file(
+        "tests/it/spec.rs",
+        indoc! {r#"
+            #[test]
+            fn explicit_floor_honored() {
+                assert!(out.contains("alpha") && out.contains("beta"));
+            }
+        "#},
+    )
+    .check();
+    report.assert_no_rule("rust/no-contains-chain-assert");
 }

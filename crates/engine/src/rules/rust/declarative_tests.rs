@@ -64,9 +64,32 @@ pub(super) struct ImperativeTestFsConfig {
     excluded_globs: GlobSet,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum CompoundAnd {
+    Absent,
+    Present,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ContainsThreshold {
+    Default,
+    Explicit(usize),
+}
+
+impl ContainsThreshold {
+    const fn is_violation(self, count: usize, compound: CompoundAnd) -> bool {
+        match self {
+            Self::Default => {
+                matches!(compound, CompoundAnd::Present) || count >= DEFAULT_MIN_CONTAINS_ASSERTS
+            }
+            Self::Explicit(limit) => count >= limit,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct ContainsChainConfig {
-    min_asserts: usize,
+    threshold: ContainsThreshold,
     excluded_globs: GlobSet,
 }
 
@@ -94,20 +117,22 @@ pub(super) fn compile_contains_chain_assert(
         return Ok(None);
     }
     let opts: ContainsChainOptions = parse_rule_config(plan, NO_CONTAINS_CHAIN_ASSERT_RULE)?;
-    let min_asserts = opts.min_asserts.unwrap_or(DEFAULT_MIN_CONTAINS_ASSERTS);
-    if min_asserts == 0 {
-        Err(KibanError::out_of_range(
-            format!("{NO_CONTAINS_CHAIN_ASSERT_RULE}.min_asserts"),
-            min_asserts,
-            "must be at least 1",
-        ))
-    } else {
-        let excluded_globs = compile_fixture_support_globs(&opts.fixture_support_globs)?;
-        Ok(Some(ContainsChainConfig {
-            min_asserts,
-            excluded_globs,
-        }))
-    }
+    let threshold = match opts.min_asserts {
+        None => ContainsThreshold::Default,
+        Some(0) => {
+            return Err(KibanError::out_of_range(
+                format!("{NO_CONTAINS_CHAIN_ASSERT_RULE}.min_asserts"),
+                0usize,
+                "must be at least 1",
+            ));
+        }
+        Some(limit) => ContainsThreshold::Explicit(limit),
+    };
+    let excluded_globs = compile_fixture_support_globs(&opts.fixture_support_globs)?;
+    Ok(Some(ContainsChainConfig {
+        threshold,
+        excluded_globs,
+    }))
 }
 
 pub(super) fn compile_indoc_assert_eq(
@@ -183,20 +208,20 @@ pub(super) fn check_no_contains_chain_assert(
     };
 
     let mut count = 0usize;
-    let mut has_compound = false;
+    let mut compound = CompoundAnd::Absent;
     let mut cursor = body.walk();
     for stmt in body.named_children(&mut cursor) {
         let Some(mac) = direct_macro_invocation(stmt) else {
             continue;
         };
-        let calls = assert_non_ansi_contains_count(mac, source);
-        if calls >= 2 {
-            has_compound = true;
+        let summary = analyze_assert_contains(mac, source);
+        if summary.calls >= 2 && summary.has_top_level_and {
+            compound = CompoundAnd::Present;
         }
-        count += calls;
+        count += summary.calls;
     }
 
-    if has_compound || count >= config.min_asserts {
+    if config.threshold.is_violation(count, compound) {
         out.push(Diagnostic {
             rule_id: NO_CONTAINS_CHAIN_ASSERT_RULE.to_owned(),
             path: path.to_owned(),
@@ -338,7 +363,74 @@ enum CommaBoundary {
     Continue,
 }
 
-fn assert_non_ansi_contains_count(mac: Node<'_>, source: &[u8]) -> usize {
+#[derive(Default, Clone, Copy)]
+struct AssertContainsSummary {
+    calls: usize,
+    has_top_level_and: bool,
+}
+
+#[derive(Default, Clone, Copy)]
+struct TokenScanState {
+    angle_depth: usize,
+    in_closure_params: bool,
+}
+
+impl TokenScanState {
+    const fn at_top_level(self) -> bool {
+        self.angle_depth == 0 && !self.in_closure_params
+    }
+
+    fn observe(&mut self, children: &[Node<'_>], idx: usize, text: Option<&str>, source: &[u8]) {
+        match text {
+            Some("<") if self.angle_depth > 0 || prev_token_is(children, idx, source, "::") => {
+                self.angle_depth += 1;
+            }
+            Some(">") if self.angle_depth > 0 => {
+                self.angle_depth -= 1;
+            }
+            Some(">>") if self.angle_depth > 0 => {
+                self.angle_depth = self.angle_depth.saturating_sub(2);
+            }
+            Some("|") if self.angle_depth == 0 => {
+                self.in_closure_params =
+                    !self.in_closure_params && starts_closure_params(children, idx, source);
+            }
+            _ => {}
+        }
+    }
+}
+
+enum TokenStep<'a> {
+    Stop,
+    TopLevelAnd,
+    Recurse(Node<'a>),
+    ContainsArgs(Node<'a>),
+    Skip,
+}
+
+fn prev_token_is(children: &[Node<'_>], idx: usize, source: &[u8], expected: &str) -> bool {
+    idx.checked_sub(1)
+        .and_then(|prev| children.get(prev))
+        .and_then(|node| node.utf8_text(source).ok())
+        == Some(expected)
+}
+
+fn starts_closure_params(children: &[Node<'_>], idx: usize, source: &[u8]) -> bool {
+    let Some(prev) = idx.checked_sub(1).and_then(|p| children.get(p)) else {
+        return true;
+    };
+    match prev.kind() {
+        "token_tree" | "integer_literal" | "float_literal" | "char_literal" | "string_literal"
+        | "raw_string_literal" => false,
+        "identifier" => matches!(
+            prev.utf8_text(source).ok(),
+            Some("move" | "async" | "static" | "return" | "in")
+        ),
+        _ => true,
+    }
+}
+
+fn analyze_assert_contains(mac: Node<'_>, source: &[u8]) -> AssertContainsSummary {
     let is_assert = mac
         .child_by_field_name("macro")
         .and_then(|name_node| compact_text(name_node, source))
@@ -349,66 +441,108 @@ fn assert_non_ansi_contains_count(mac: Node<'_>, source: &[u8]) -> usize {
             )
         });
     if !is_assert {
-        return 0;
+        return AssertContainsSummary::default();
     }
     let mut cursor = mac.walk();
     mac.children(&mut cursor)
         .find(|child| child.kind() == "token_tree")
-        .map_or(0, |token_tree| {
-            count_non_ansi_contains_calls(token_tree, source, CommaBoundary::StopAtTopLevel)
+        .map_or_else(AssertContainsSummary::default, |token_tree| {
+            scan_contains_tokens(token_tree, source, CommaBoundary::StopAtTopLevel)
         })
 }
 
-fn count_non_ansi_contains_calls(tree: Node<'_>, source: &[u8], boundary: CommaBoundary) -> usize {
+fn classify_token_step<'a>(
+    children: &[Node<'a>],
+    idx: usize,
+    child: Node<'a>,
+    source: &[u8],
+    boundary: CommaBoundary,
+    state: &mut TokenScanState,
+) -> TokenStep<'a> {
+    if child.kind() == "token_tree" {
+        return TokenStep::Recurse(child);
+    }
+    let text = child.utf8_text(source).ok();
+    state.observe(children, idx, text, source);
+    let top_level = matches!(boundary, CommaBoundary::StopAtTopLevel) && state.at_top_level();
+    match (top_level, text) {
+        (true, Some(",")) => TokenStep::Stop,
+        (true, Some("&&")) => TokenStep::TopLevelAnd,
+        _ => match_contains_args(children, idx, child, text, source)
+            .map_or(TokenStep::Skip, TokenStep::ContainsArgs),
+    }
+}
+
+fn match_contains_args<'a>(
+    children: &[Node<'a>],
+    idx: usize,
+    child: Node<'a>,
+    text: Option<&str>,
+    source: &[u8],
+) -> Option<Node<'a>> {
+    let is_contains_ident = child.kind() == "identifier"
+        && text == Some("contains")
+        && prev_token_is(children, idx, source, ".");
+    if !is_contains_ident {
+        return None;
+    }
+    children.get(idx + 1).copied().filter(|args| {
+        args.kind() == "token_tree" && args.utf8_text(source).is_ok_and(|raw| raw.starts_with('('))
+    })
+}
+
+fn scan_contains_tokens(
+    tree: Node<'_>,
+    source: &[u8],
+    boundary: CommaBoundary,
+) -> AssertContainsSummary {
     let mut cursor = tree.walk();
     let children: Vec<Node<'_>> = tree.children(&mut cursor).collect();
-    let mut total = 0usize;
+    let mut summary = AssertContainsSummary::default();
+    let mut state = TokenScanState::default();
     let mut idx = 0usize;
-    while let Some(child) = children.get(idx) {
-        if matches!(boundary, CommaBoundary::StopAtTopLevel)
-            && child.utf8_text(source).ok() == Some(",")
-        {
-            break;
-        }
-        if child.kind() == "token_tree" {
-            total += count_non_ansi_contains_calls(*child, source, CommaBoundary::Continue);
-            idx += 1;
-            continue;
-        }
-        let is_contains_call = child.kind() == "identifier"
-            && child.utf8_text(source).ok() == Some("contains")
-            && idx
-                .checked_sub(1)
-                .and_then(|prev| children.get(prev))
-                .and_then(|prev| prev.utf8_text(source).ok())
-                == Some(".");
-        if is_contains_call
-            && let Some(args) = children.get(idx + 1).filter(|args| {
-                args.kind() == "token_tree"
-                    && args
-                        .utf8_text(source)
-                        .is_ok_and(|text| text.starts_with('('))
-            })
-        {
-            if !is_ansi_escape_args(*args, source) {
-                total += 1;
+    while let Some(&child) = children.get(idx) {
+        match classify_token_step(&children, idx, child, source, boundary, &mut state) {
+            TokenStep::Stop => break,
+            TokenStep::TopLevelAnd => {
+                summary.has_top_level_and = true;
+                idx += 1;
             }
-            idx += 2;
-            continue;
+            TokenStep::Recurse(nested) => {
+                summary.calls +=
+                    scan_contains_tokens(nested, source, CommaBoundary::Continue).calls;
+                idx += 1;
+            }
+            TokenStep::ContainsArgs(args) => {
+                summary.calls += usize::from(!is_ansi_escape_args(args, source));
+                idx += 2;
+            }
+            TokenStep::Skip => idx += 1,
         }
-        idx += 1;
     }
-    total
+    summary
 }
 
 fn is_ansi_escape_args(args: Node<'_>, source: &[u8]) -> bool {
-    let Some(raw) = args.utf8_text(source).ok() else {
+    let Some(inner) = args
+        .utf8_text(source)
+        .ok()
+        .and_then(|raw| raw.trim().strip_prefix('(')?.strip_suffix(')'))
+        .map(str::trim)
+    else {
         return false;
     };
-    let inner = raw
-        .trim()
-        .strip_prefix('(')
-        .and_then(|s| s.strip_suffix(')'))
-        .map(str::trim);
-    matches!(inner, Some(r"'\x1b'" | r"'\u{1b}'" | "&0x1b" | "ESC"))
+    inner == "ESC"
+        || matches!(
+            inner.to_ascii_lowercase().as_str(),
+            r"'\x1b'"
+                | r"'\u{1b}'"
+                | r#""\x1b""#
+                | r#""\x1b[""#
+                | r#""\u{1b}""#
+                | r#"b"\x1b""#
+                | r#"b"\x1b[""#
+                | "&0x1b"
+                | "0x1b"
+        )
 }

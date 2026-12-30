@@ -1,5 +1,5 @@
 use std::{
-    env, fs, io,
+    env, fs, io, iter,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -18,36 +18,34 @@ pub(crate) struct EnvSandbox {
 
 impl EnvSandbox {
     pub(crate) fn create(root: &Path) -> io::Result<Self> {
-        let env_root = root.join(".test-xdg");
-        let cache = env_root.join("cache");
-        let config = env_root.join("config");
-        let share = env_root.join("data");
-        let state = env_root.join("state");
+        let env_root = create_xdg_sandbox(root)?;
         let bin_dir = env_root.join("bin");
-        for dir in [&cache, &config, &share, &state, &bin_dir] {
-            fs::create_dir_all(dir)?;
-        }
+        fs::create_dir_all(&bin_dir)?;
         Ok(Self {
-            cache,
-            config,
-            share,
-            state,
+            cache: env_root.join("cache"),
+            config: env_root.join("config"),
+            share: env_root.join("data"),
+            state: env_root.join("state"),
             bin_dir,
         })
     }
 
     fn env_pairs(&self) -> Vec<(&'static str, String)> {
-        let mut path_val = self.bin_dir.display().to_string();
-        if let Some(existing) = env::var_os("PATH") {
-            path_val.push(':');
-            path_val.push_str(&existing.to_string_lossy());
-        }
+        let existing = env::var_os("PATH");
+        let joined_path = env::join_paths(
+            iter::once(self.bin_dir.clone())
+                .chain(existing.as_deref().into_iter().flat_map(env::split_paths)),
+        )
+        .map_or_else(
+            |_| self.bin_dir.display().to_string(),
+            |val| val.to_string_lossy().into_owned(),
+        );
         vec![
             ("XDG_CACHE_HOME", self.cache.display().to_string()),
             ("XDG_CONFIG_HOME", self.config.display().to_string()),
             ("XDG_DATA_HOME", self.share.display().to_string()),
             ("XDG_STATE_HOME", self.state.display().to_string()),
-            ("PATH", path_val),
+            ("PATH", joined_path),
         ]
     }
 

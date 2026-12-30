@@ -6,7 +6,7 @@ use kiban_syntax::{Node, Tree, lang::Language};
 
 use super::{
     lang_parse::{build_go_entry, build_import_entry},
-    model::{ImportEntry, ImportGroup, ImportRegion, ImportSpan, node_text},
+    model::{ImportGroup, ImportRegion, ImportSpan, node_text},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
