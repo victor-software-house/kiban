@@ -1,6 +1,7 @@
 //! Finds local names, types, `&mut` captures, and return wraps.
 
 mod bindings;
+mod shadow;
 
 use kiban_syntax::{Parser, lang::Language};
 
