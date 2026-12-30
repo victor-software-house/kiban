@@ -367,7 +367,7 @@ impl SymbolicMcpServer {
                 .then_some(canonical)
                 .ok_or_else(|| format!("dir {raw:?} is outside server root")),
             #[cfg(feature = "mcp-daemon")]
-            RootScope::PerUserDaemon { .. } => canonical
+            RootScope::PerUserDaemon { default_root: _ } => canonical
                 .is_dir()
                 .then_some(canonical)
                 .ok_or_else(|| format!("dir {raw:?} is not a directory")),
