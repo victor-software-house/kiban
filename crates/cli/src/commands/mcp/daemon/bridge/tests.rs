@@ -153,3 +153,61 @@ fn default_dir_reader_passes_invalid_json_and_oversized_lines_unchanged() {
     let _ = tiny.read_line(&mut unchanged).expect("read oversized");
     assert_eq!(unchanged, oversized);
 }
+
+#[test]
+fn daemon_accepts_root_distinguishes_confined_and_shared_daemons() {
+    use std::{
+        path::Path,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    use kiban_core::daemon_os::Shutdown;
+
+    use super::{daemon_accepts_root, is_daemon_socket_live};
+    use crate::commands::mcp::{
+        McpConfig, SymbolicMcpServer,
+        daemon::{McpDaemonConfig, ServeMode, serve_daemon},
+    };
+
+    fn with_live_daemon(srv: SymbolicMcpServer, sock: &Path, check: impl FnOnce(&McpDaemonConfig)) {
+        let cfg = McpDaemonConfig::builder()
+            .socket_path(sock.to_path_buf())
+            .build();
+        let shutdown = Shutdown::new();
+        let stop = shutdown.clone();
+        let srv_cfg = cfg.clone();
+        let handle = thread::spawn(move || serve_daemon(srv, &srv_cfg, ServeMode::Managed, &stop));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !is_daemon_socket_live(sock) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        check(&cfg);
+        shutdown.request();
+        handle.join().expect("join").expect("clean shutdown");
+    }
+
+    let suite = Suite::new("bridge-daemon-scope");
+    let repo = suite.scenario("repo");
+    let other = suite.scenario("other");
+    let _ = repo.file("sub/lib.rs", "pub fn x() {}\n");
+    let sock_dir = suite.scenario("sock");
+    let confined_sock = sock_dir.path().join("confined.sock");
+    let missing_cfg = McpDaemonConfig::builder()
+        .socket_path(confined_sock.clone())
+        .build();
+    assert!(!daemon_accepts_root(&missing_cfg, repo.path()));
+
+    let confined_srv = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
+    with_live_daemon(confined_srv, &confined_sock, |cfg| {
+        assert!(daemon_accepts_root(cfg, repo.path()));
+        assert!(daemon_accepts_root(cfg, &repo.path().join("sub")));
+        assert!(!daemon_accepts_root(cfg, other.path()));
+    });
+
+    let shared_sock = sock_dir.path().join("shared.sock");
+    let shared_srv = SymbolicMcpServer::new_daemon(repo.path().to_path_buf(), McpConfig::default());
+    with_live_daemon(shared_srv, &shared_sock, |cfg| {
+        assert!(daemon_accepts_root(cfg, other.path()));
+    });
+}

@@ -5,9 +5,10 @@
 mod tests;
 
 use std::{
-    io::{self, BufRead, Read, Write},
+    io::{self, BufRead, Cursor, Read, Write},
     path::{Path, PathBuf},
     str,
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use kiban_core::daemon_os::{SocketProbe, probe_socket};
@@ -32,6 +33,67 @@ pub(crate) enum BridgeScope {
 #[must_use]
 pub fn is_daemon_socket_live(socket_path: &Path) -> bool {
     socket_path.exists() && matches!(probe_socket(socket_path), Ok(SocketProbe::Live))
+}
+
+#[derive(Clone, Default)]
+struct ProbeSink(Arc<Mutex<Vec<u8>>>);
+
+impl Write for ProbeSink {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Queries the running daemon's workspace scope and returns `true` only when
+/// the daemon can serve `repo_root` without failing root confinement.
+pub(crate) fn daemon_accepts_root(config: &McpDaemonConfig, repo_root: &Path) -> bool {
+    let bridge = config.bridge_config("kiban");
+    let payload = format!(
+        "{}\n",
+        r#"{"jsonrpc":"2.0","id":1,"method":"kiban/daemonScope","params":{}}"#
+    );
+    let sink = ProbeSink::default();
+    let reply = run_stdio_bridge(&bridge, Cursor::new(payload), sink.clone())
+        .ok()
+        .and_then(|()| {
+            let raw = sink
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            str::from_utf8(&raw)
+                .ok()
+                .and_then(|text| text.lines().find(|line| !line.trim().is_empty()))
+                .and_then(|line| serde_json::from_str::<Value>(line).ok())
+        });
+    match reply
+        .as_ref()
+        .and_then(|val| val.get("result"))
+        .and_then(|res| res.get("confinedRoot"))
+    {
+        Some(Value::Null) => true,
+        Some(Value::String(root)) => {
+            let confined = Path::new(root);
+            let confined_canon = confined
+                .canonicalize()
+                .unwrap_or_else(|_| confined.to_path_buf());
+            let target_canon = repo_root
+                .canonicalize()
+                .unwrap_or_else(|_| repo_root.to_path_buf());
+            target_canon.starts_with(&confined_canon)
+        }
+        Some(Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_)) | None => {
+            false
+        }
+    }
 }
 
 /// Bridges `stdin`/`stdout` JSON-RPC frames to the MCP daemon.

@@ -334,27 +334,81 @@ mod impl_enabled {
             snippet: &str,
             cached_fragments: &BTreeMap<String, Vec<DuplicateFragment>>,
         ) -> Vec<Diagnostic> {
+            const MAX_PREFLIGHT_FRAGMENT_FILES: usize = 64;
+
             let virtual_path = format!("__preflight__/{target_rel}");
             let snippet_frags = self.extract_snippet_fragments(&virtual_path, lang, snippet);
             if snippet_frags.is_empty() {
                 return Vec::new();
             }
 
-            let mut slices: Vec<(&str, &[DuplicateFragment])> = cached_fragments
+            let lang_key = lang.as_str();
+            let snippet_digests: BTreeSet<&str> = snippet_frags
                 .iter()
-                .filter(|(path, frags)| path.as_str() != target_rel && !frags.is_empty())
-                .map(|(path, frags)| (path.as_str(), frags.as_slice()))
+                .map(|frag| frag.digest.as_str())
                 .collect();
-            slices.push((virtual_path.as_str(), snippet_frags.as_slice()));
+            let snippet_stmts: BTreeSet<u64> = snippet_frags
+                .iter()
+                .flat_map(|frag| frag.stmt_hashes.iter().copied())
+                .collect();
+            let snippet_subtrees: BTreeSet<u64> = snippet_frags
+                .iter()
+                .flat_map(|frag| frag.subtree_hashes.iter().copied())
+                .collect();
 
-            let changed = BTreeSet::from([virtual_path.clone()]);
-            self.detect_workspace_slices(
-                repo_root,
-                &slices,
-                BaselineErrors::Skip,
-                &BTreeMap::new(),
-                Some(&changed),
-            )
+            let mut ranked: Vec<(usize, &str, &[DuplicateFragment])> = cached_fragments
+                .iter()
+                .filter(|(path, frags)| {
+                    path.as_str() != target_rel
+                        && !frags.is_empty()
+                        && self.accepts(lang, path)
+                        && frags.iter().any(|frag| frag.language == lang_key)
+                })
+                .filter_map(|(path, frags)| {
+                    let score = frags
+                        .iter()
+                        .filter(|frag| frag.language == lang_key)
+                        .map(|frag| {
+                            let digest_hits =
+                                usize::from(snippet_digests.contains(frag.digest.as_str())) * 8;
+                            let stmt_hits = frag
+                                .stmt_hashes
+                                .iter()
+                                .filter(|hash| snippet_stmts.contains(hash))
+                                .count()
+                                * 2;
+                            let subtree_hits = frag
+                                .subtree_hashes
+                                .iter()
+                                .filter(|hash| snippet_subtrees.contains(hash))
+                                .count();
+                            digest_hits + stmt_hits + subtree_hits
+                        })
+                        .sum::<usize>();
+                    (score > 0).then_some((score, path.as_str(), frags.as_slice()))
+                })
+                .collect();
+            ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+            ranked.truncate(MAX_PREFLIGHT_FRAGMENT_FILES);
+            if ranked.is_empty() {
+                Vec::new()
+            } else {
+                let mut slices: Vec<(&str, &[DuplicateFragment])> =
+                    Vec::with_capacity(ranked.len() + 1);
+                for (_, path, frags) in ranked {
+                    slices.push((path, frags));
+                }
+                slices.push((virtual_path.as_str(), snippet_frags.as_slice()));
+
+                let changed = BTreeSet::from([virtual_path.clone()]);
+                self.detect_workspace_slices(
+                    repo_root,
+                    &slices,
+                    BaselineErrors::Skip,
+                    &BTreeMap::new(),
+                    Some(&changed),
+                )
+            }
         }
     }
 

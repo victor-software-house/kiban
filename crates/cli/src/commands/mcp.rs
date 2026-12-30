@@ -208,6 +208,21 @@ impl SymbolicMcpServer {
                 "id": req_id,
                 "result": {}
             })),
+            "kiban/daemonScope" => {
+                let confined = match &self.scope {
+                    RootScope::Confined(root) => {
+                        let canonical = root.canonicalize().unwrap_or_else(|_| root.clone());
+                        Some(canonical.display().to_string())
+                    }
+                    #[cfg(feature = "mcp-daemon")]
+                    RootScope::PerUserDaemon { default_root: _ } => None,
+                };
+                Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": { "confinedRoot": confined }
+                }))
+            }
             "tools/list" => {
                 let tools: Vec<Value> = symbolic_tool_schemas()
                     .into_iter()

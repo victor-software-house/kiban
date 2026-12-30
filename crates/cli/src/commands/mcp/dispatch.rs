@@ -8,7 +8,8 @@ use anyhow::{Result, anyhow};
 #[cfg(feature = "mcp-daemon")]
 use super::daemon::{
     McpDaemonConfig, ServeMode, bridge_stdio_confined, bridge_stdio_with_default_dir,
-    install_mcp_service, is_daemon_socket_live, serve_daemon_until_signal, uninstall_mcp_service,
+    daemon_accepts_root, install_mcp_service, is_daemon_socket_live, serve_daemon_until_signal,
+    uninstall_mcp_service,
 };
 use super::{McpConfig, SymbolicMcpServer};
 use crate::{
@@ -95,8 +96,10 @@ fn dispatch_mcp_command(mode: McpCommandMode, args: McpArgs) -> Result<CliOutput
                 ));
             }
             let socket_path = daemon_cfg.resolve_socket_path("kiban");
-            let should_bridge =
-                explicit_socket || (!restrictive_mask && is_daemon_socket_live(&socket_path));
+            let should_bridge = explicit_socket
+                || (!restrictive_mask
+                    && is_daemon_socket_live(&socket_path)
+                    && daemon_accepts_root(&daemon_cfg, &repo_root));
             if should_bridge {
                 if explicit_socket && !explicit_dir {
                     bridge_stdio_with_default_dir(&daemon_cfg, &repo_root)?;

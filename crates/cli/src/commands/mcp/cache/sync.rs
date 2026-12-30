@@ -290,10 +290,8 @@ fn parse_and_upsert_file(
     let corpus = Arc::make_mut(&mut ws.corpus);
     if content_state == ContentState::Changed {
         let entry = extract_file_entry(&file.display_path, lang, &tree, bytes, &tools.idx_cfg);
-        let delta = corpus.index.upsert_entry(entry);
-        if delta.stub_changed {
-            ws.graph_stale = true;
-        }
+        let _ = corpus.index.upsert_entry(entry);
+        ws.graph_stale = true;
         ws.edge_cache.invalidate(&file.display_path);
         refreshed = 1;
     }

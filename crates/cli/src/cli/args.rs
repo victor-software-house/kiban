@@ -711,7 +711,7 @@ pub struct McpArgs {
     #[arg(long, conflicts_with_all = ["no_daemon", "install_service", "uninstall_service"])]
     pub daemon: bool,
     /// Run MCP directly in-process over stdio without bridging to a daemon.
-    #[arg(long, conflicts_with_all = ["daemon", "socket", "idle_timeout", "managed", "install_service", "uninstall_service"])]
+    #[arg(long, conflicts_with_all = ["daemon", "managed", "install_service", "uninstall_service"])]
     pub no_daemon: bool,
     /// Explicit private Unix socket path for daemon or bridge mode.
     #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]

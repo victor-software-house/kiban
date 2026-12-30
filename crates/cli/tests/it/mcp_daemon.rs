@@ -101,6 +101,8 @@ fn mcp_no_daemon_runs_direct_stdio_and_service_outcome_presents_fields() {
     let dir_str = repo.path().display().to_string();
 
     let mut child = kiban_cmd()
+        .env("KIBAN_SOCKET", "/tmp/unused-kiban-daemon.sock")
+        .env("KIBAN_IDLE_TIMEOUT", "30")
         .args(["mcp", "--no-daemon", "--dir", &dir_str])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -212,34 +212,24 @@ fn watch_dirs_include_src_build_reset_coverage_on_growth_and_flag_truncation() {
 
 #[cfg(all(unix, feature = "mcp-daemon"))]
 #[test]
-fn cache_fast_path_config_watch_git_ignore_and_scoped_roots() {
+fn cache_fast_path_reloads_config_watches_ignores_and_refreshes_manifests() {
     use kiban_core::error::KibanError;
-    use kiban_engine::ignore_eval::discover_watch_dirs;
 
     use super::{ConfigChange, WatchCoverage, WatchTargets, WatchTracking};
-    use crate::commands::mcp::SymbolicMcpServer;
 
     let suite = Suite::new("mcp-cache-coverage");
     let repo = suite.scenario("repo");
-    let git_repo = suite.scenario("git-repo");
-    let other = suite.scenario("other");
     let _ = repo.file(".kiban/init.luau", "use { \"@std/rust\" }\n");
+    let _ = repo.file(".kibanignore", "target/\n");
+    let _ = repo.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "alpha"
+            version = "0.1.0"
+        "#},
+    );
     let _ = repo.file("src/lib.rs", "pub fn ok() -> i32 { 1 }\n");
-    let _ = git_repo.file(".git/HEAD", "ref: refs/heads/main\n");
-    let _ = git_repo.file(".ignore", "extra/\n");
-    let _ = git_repo.file("extra/keep.rs", "pub fn kept() -> i32 { 2 }\n");
-    let _ = other.file("lib.rs", "pub fn other() -> i32 { 3 }\n");
-
-    let git_scan =
-        discover_watch_dirs(git_repo.path(), &[], &Plan::default().ignore, 64).expect("git scan");
-    assert!(!git_scan.truncated);
-    let git_rel_dirs: Vec<String> = git_scan
-        .dirs
-        .iter()
-        .filter_map(|p| p.strip_prefix(git_repo.path()).ok())
-        .map(|p| p.display().to_string())
-        .collect();
-    assert_eq!(git_rel_dirs, vec!["", "extra"]);
 
     let store = WorkspaceCacheStore::default();
     store.set_watch_tracking(WatchTracking::Enabled);
@@ -260,8 +250,29 @@ fn cache_fast_path_config_watch_git_ignore_and_scoped_roots() {
         .collect();
     assert_eq!(
         rel_targets,
-        vec!["", ".kiban", ".kiban/init.luau", "src", "src/lib.rs"]
+        vec![
+            "",
+            ".kiban",
+            ".kiban/init.luau",
+            ".kibanignore",
+            "Cargo.toml",
+            "src",
+            "src/lib.rs",
+        ]
     );
+
+    let graph1 = store.module_graph(&canonical, &snap1.corpus);
+    assert!(graph1.nodes.iter().any(|n| n.owner == "alpha"));
+    let _ = repo.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "beta"
+            version = "0.1.0"
+        "#},
+    );
+    let graph2 = store.module_graph(&canonical, &snap1.corpus);
+    assert!(graph2.nodes.iter().any(|n| n.owner == "beta"));
 
     store.mark_dirty(&canonical, ConfigChange::ConfigOrGit);
     let _ = repo.file(".kiban/init.luau", "invalid luau syntax (((\n");
@@ -281,12 +292,50 @@ fn cache_fast_path_config_watch_git_ignore_and_scoped_roots() {
 
     let _ = repo.file(".kiban/init.luau", "use { \"@std/rust\" }\n");
     let _ = store.refresh_workspace(repo.path()).expect("recovered");
-
     let _ = store.reclaim(PressureAction::Warn, Duration::from_secs(60));
     let stale_graph = store.module_graph(&canonical, &snap1.corpus);
     assert_eq!(stale_graph.nodes.len(), 2);
+}
+
+#[cfg(all(unix, feature = "mcp-daemon"))]
+#[test]
+fn git_ignore_watch_dirs_and_confined_roots_enforce_scope() {
+    use kiban_engine::ignore_eval::discover_watch_dirs;
+
+    use crate::commands::mcp::SymbolicMcpServer;
+
+    let suite = Suite::new("mcp-cache-scope");
+    let repo = suite.scenario("repo");
+    let git_repo = suite.scenario("git-repo");
+    let other = suite.scenario("other");
+    let _ = repo.file("src/lib.rs", "pub fn ok() -> i32 { 1 }\n");
+    let _ = git_repo.file(".git/HEAD", "ref: refs/heads/main\n");
+    let _ = git_repo.file(".ignore", "extra/\n");
+    let _ = git_repo.file("extra/keep.rs", "pub fn kept() -> i32 { 2 }\n");
+    let _ = other.file("lib.rs", "pub fn other() -> i32 { 3 }\n");
+
+    let git_scan =
+        discover_watch_dirs(git_repo.path(), &[], &Plan::default().ignore, 64).expect("git scan");
+    assert!(!git_scan.truncated);
+    let git_rel_dirs: Vec<String> = git_scan
+        .dirs
+        .iter()
+        .filter_map(|p| p.strip_prefix(git_repo.path()).ok())
+        .map(|p| p.display().to_string())
+        .collect();
+    assert_eq!(git_rel_dirs, vec!["", "extra"]);
 
     let confined = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
+    let scope_reply = confined
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "kiban/daemonScope",
+            "params": {}
+        }))
+        .expect("scope reply");
+    assert!(scope_reply["result"]["confinedRoot"].is_string());
+
     let bad_dir = confined
         .handle_message(&json!({
             "jsonrpc": "2.0",
@@ -314,6 +363,16 @@ fn cache_fast_path_config_watch_git_ignore_and_scoped_roots() {
     assert_eq!(sub_ok["result"]["isError"].as_bool(), Some(false));
 
     let daemon = SymbolicMcpServer::new_daemon(repo.path().to_path_buf(), McpConfig::default());
+    let daemon_scope = daemon
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "kiban/daemonScope",
+            "params": {}
+        }))
+        .expect("daemon scope");
+    assert!(daemon_scope["result"]["confinedRoot"].is_null());
+
     let file_err = daemon
         .handle_message(&json!({
             "jsonrpc": "2.0",
