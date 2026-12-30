@@ -501,8 +501,8 @@ fn resolve_divergence_leaf(
         MutationShape::MethodOrIndex => !is_reference_like_annotation(lang, &annotation),
         MutationShape::MutRefBorrow | MutationShape::DirectAssign => true,
     };
-    if rejects_mutation {
-        return Err(reject(
+    (!rejects_mutation).then_some(annotation).ok_or_else(|| {
+        reject(
             NotApplicableReason::IncompatibleStructure,
             format!(
                 "divergent identifier {:?} is mutated and cannot be passed by value",
@@ -510,9 +510,8 @@ fn resolve_divergence_leaf(
             ),
             0,
             0,
-        ));
-    }
-    Ok(annotation)
+        )
+    })
 }
 
 fn check_caps_and_roi(

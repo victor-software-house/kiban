@@ -9,14 +9,14 @@ use kiban_core::{
     plan::{GrammarsCliOverrides, Plan, Severity},
     trust::TrustLevel,
 };
-use kiban_duplicates::{ClusterSite, SiteMetrics};
+use kiban_duplicates::{CloneIdentity, ClusterSite, SiteMetrics};
 use kiban_index::{IndexConfig, WorkspaceIndex, extract_file_entry};
 use kiban_syntax::{Parser, lang::Language};
 use rstest::rstest;
 use serde_json::json;
 
 use super::{
-    CloneClusterView, CloneSiteView, DuplicateGroupBy,
+    CloneClusterView, CloneSiteView, DuplicateGroupBy, SiteLines,
     arch::{ArchFindingDto, build_dsm_with_edges},
     build_trust_status_response,
     compare::compute_holes_and_gaps,
@@ -137,8 +137,7 @@ fn sort_cluster_views_orders_by_requested_mode(
     #[case] expected: &[&str],
 ) {
     let make_cluster = |fp: &str, tier: u8, savings: usize, path: &str| CloneClusterView {
-        fingerprint: fp.to_owned(),
-        tier,
+        identity: CloneIdentity::new(fp, tier),
         similarity_percent: 100,
         max_tokens: savings * 4,
         max_lines: savings,
@@ -156,12 +155,8 @@ fn sort_cluster_views_orders_by_requested_mode(
                     character: 0,
                 },
             },
-            line: 1,
-            end_line: 2,
-            metrics: SiteMetrics {
-                tokens: savings * 4,
-                lines: savings,
-            },
+            lines: SiteLines::new(1, 2),
+            metrics: SiteMetrics::new(savings * 4, savings),
             symbol: None,
             preview: String::new(),
         }],
@@ -174,9 +169,9 @@ fn sort_cluster_views_orders_by_requested_mode(
     sort_cluster_views(&mut clusters, mode);
     assert_eq!(
         [
-            clusters[0].fingerprint.as_str(),
-            clusters[1].fingerprint.as_str(),
-            clusters[2].fingerprint.as_str(),
+            clusters[0].identity.fingerprint.as_str(),
+            clusters[1].identity.fingerprint.as_str(),
+            clusters[2].identity.fingerprint.as_str(),
         ],
         expected
     );

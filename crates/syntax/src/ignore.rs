@@ -53,6 +53,17 @@ pub enum SuppressionScope {
     },
 }
 
+impl SuppressionScope {
+    /// Builds a block suppression spanning `[start_line, end_line]` inclusive.
+    #[must_use]
+    pub const fn block(start_line: usize, end_line: usize) -> Self {
+        Self::Block {
+            start_line,
+            end_line,
+        }
+    }
+}
+
 /// One parsed inline mute comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Suppression {
@@ -662,10 +673,7 @@ fn parse_structured_body(rest: &str, form: StructuredForm, span: Span) -> Parsed
         }),
         StructuredForm::BlockDisable => ParsedDirective::BlockDisable(Suppression {
             span,
-            scope: SuppressionScope::Block {
-                start_line: span.line,
-                end_line: span.end_line,
-            },
+            scope: SuppressionScope::block(span.line, span.end_line),
             rule_ids,
             reason,
             task,

@@ -1,6 +1,6 @@
 //! Policy settings for ignores, inline mutes, breakers, and count ratchets.
 
-use bok::EnumStr;
+use bok::{Builder, EnumStr};
 use serde::{Deserialize, Serialize};
 
 use super::Severity;
@@ -149,7 +149,7 @@ pub struct IgnoreEntry {
 }
 
 /// CLI overrides layered over [`IgnoreConfig`] nested ignore settings.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Builder)]
 pub struct NestedIgnoreOverride {
     /// Explicit `--nested-ignore` (`Some(true)`) or `--no-nested-ignore`
     /// (`Some(false)`).

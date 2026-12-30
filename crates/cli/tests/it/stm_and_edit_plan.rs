@@ -108,16 +108,15 @@ fn search_and_rewrite_dry_run_and_apply_with_auto_parens() {
         .expect("run apply rewrite");
     assert!(apply_out.status.success(), "apply rewrite succeeds");
     let updated = fs::read_to_string(repo.path().join("src/calc.rs")).expect("read updated");
-    assert_eq!(
+    insta::assert_snapshot!(
         updated,
-        indoc! {r"
-            pub fn compute(a: i32, b: i32, count: i32) -> i32 {
-                let x = (a + b) * 2;
-                let y = count * 2;
-                x + y
-            }
-        "},
-        "auto-parens wraps a + b and skips extra parens on count"
+        @"
+        pub fn compute(a: i32, b: i32, count: i32) -> i32 {
+            let x = (a + b) * 2;
+            let y = count * 2;
+            x + y
+        }
+        "
     );
 }
 
@@ -155,12 +154,12 @@ fn search_text_output_and_invalid_confidence_exit_two() {
         .output()
         .expect("run text kiban search");
     assert!(search_text.status.success(), "text search succeeds");
-    assert_eq!(
+    insta::assert_snapshot!(
         String::from_utf8_lossy(&search_text.stdout),
-        indoc! {"
-            src/calc.rs:2:13
-            src/calc.rs:3:13
-        "}
+        @"
+        src/calc.rs:2:13
+        src/calc.rs:3:13
+        "
     );
 
     let bad_conf = kiban_cmd()

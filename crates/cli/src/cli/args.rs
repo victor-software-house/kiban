@@ -199,11 +199,11 @@ impl NestedIgnoreArgs {
             (false, true) => Some(true),
             (false, false) => None,
         };
-        Ok(NestedIgnoreOverride {
-            enabled,
-            filename: self.nested_ignore_file.clone(),
-            max_depth: self.nested_ignore_max_depth,
-        })
+        Ok(NestedIgnoreOverride::builder()
+            .maybe_enabled(enabled)
+            .maybe_filename(self.nested_ignore_file.clone())
+            .maybe_max_depth(self.nested_ignore_max_depth)
+            .build())
     }
 }
 

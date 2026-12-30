@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, path::Path};
 
 use kiban_core::plan::Plan;
 use kiban_duplicates::{
-    CloneCluster, ClusterSite,
+    CloneCluster, CloneIdentity, ClusterSite,
     refactor::{CloneSite, PlacementCandidate, RefactorConfig, plan_extract_refactor},
 };
 use kiban_syntax::{Node, Parser, lang::Language};
@@ -102,8 +102,8 @@ pub(super) struct GapHighlightDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ClusterCompareResponse {
-    pub(super) fingerprint: String,
-    pub(super) tier: u8,
+    #[serde(flatten)]
+    pub(super) identity: CloneIdentity,
     pub(super) site_count: usize,
     pub(super) left: CompareSideDto,
     pub(super) right: CompareSideDto,
@@ -139,7 +139,7 @@ pub(in crate::lsp) fn handle_cluster_compare_request(
     };
     let Some(cluster) = clusters
         .into_iter()
-        .find(|item| item.fingerprint == params.fingerprint)
+        .find(|item| item.identity.fingerprint == params.fingerprint)
     else {
         return Response::new_ok(req.id, Value::Null);
     };
@@ -210,8 +210,7 @@ fn build_cluster_compare_response(
         summarize_extractability(repo_root, plan, pool, &mut source_cache, cluster);
 
     Ok(ClusterCompareResponse {
-        fingerprint: cluster.fingerprint.clone(),
-        tier: cluster.tier,
+        identity: cluster.identity.clone(),
         site_count: cluster.sites.len(),
         left: left_pane,
         right: right_pane,

@@ -245,12 +245,12 @@ impl LookupDocument {
                     flags: RelationshipFlags::from_bits(RelationshipFlags::IMPLEMENTATION),
                 })
                 .collect();
-            symbols.push(ScipSymbol {
-                symbol: sym.symbol,
-                display_name: sym.display_name,
-                enclosing_symbol: None,
+            symbols.push(ScipSymbol::new(
+                sym.symbol,
+                sym.display_name,
+                None,
                 relationships,
-            });
+            ));
         }
 
         for reference in self.references {

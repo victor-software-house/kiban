@@ -145,10 +145,11 @@ fn resolve_code_action_dispatch(
     organize_cfg: &OrganizeImportsConfig,
     action: CodeAction,
 ) -> CodeAction {
-    let Some(token) = action.resolve_token.clone() else {
-        return action;
-    };
-    let Some(doc) = documents.get(token.uri.as_str()) else {
+    let Some((token, doc)) = action
+        .resolve_token
+        .clone()
+        .and_then(|token| documents.get(token.uri.as_str()).map(|doc| (token, doc)))
+    else {
         return action;
     };
     match token {

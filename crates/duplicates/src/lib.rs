@@ -32,8 +32,8 @@ pub use self::{
     },
     extract::{extract_fragments, extract_fragments_for_dynamic},
     index::{
-        CloneCluster, ClusterSite, SiteMetrics, detect_clone_clusters, detect_duplicates,
-        detect_duplicates_with_fan_in,
+        CloneCluster, CloneIdentity, ClusterSite, SiteMetrics, detect_clone_clusters,
+        detect_duplicates, detect_duplicates_with_fan_in,
     },
     profile::{LanguageProfile, profile_for},
 };

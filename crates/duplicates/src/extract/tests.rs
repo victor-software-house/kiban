@@ -269,7 +269,10 @@ fn tier3_detects_reordered_loops_and_tweaked_branch_clone_pair() {
         1,
         "reordered loops with tweaked branch must match in Tier 3: {clusters:?}"
     );
-    assert_eq!(clusters[0].tier, 3, "expected Tier-3 near-miss cluster");
+    assert_eq!(
+        clusters[0].identity.tier, 3,
+        "expected Tier-3 near-miss cluster"
+    );
 }
 
 #[test]
@@ -309,7 +312,10 @@ fn rust_multiline_let_iterator_chain_extracts_as_candidate() {
         1,
         "long Rust let_declaration iterator chain must be detected as a clone: {clusters:?}"
     );
-    assert_eq!(clusters[0].tier, 1, "exact iterator chain matches Tier 1");
+    assert_eq!(
+        clusters[0].identity.tier, 1,
+        "exact iterator chain matches Tier 1"
+    );
 }
 
 #[test]
