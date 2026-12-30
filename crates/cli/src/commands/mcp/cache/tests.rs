@@ -99,8 +99,7 @@ fn mcp_config_from_plan_decodes_partial_overrides_and_clamps_zeros() {
     assert_eq!(parsed.max_watched_paths, 128);
     assert!(!parsed.reclaim_on_pressure);
 
-    // Keep valid fields when another field fails to deserialize, and fail
-    // closed when tool_mask itself is malformed.
+    // Keep valid keys when one key is bad. Fail closed on a bad tool_mask.
     plan.overrides.insert(
         "mcp".to_owned(),
         json!({
@@ -209,4 +208,109 @@ fn watch_dirs_include_src_build_reset_coverage_on_growth_and_flag_truncation() {
             "src/new_dir/mod.rs",
         ]
     );
+}
+
+#[cfg(all(unix, feature = "mcp-daemon"))]
+#[test]
+fn cache_fast_path_config_watch_git_ignore_and_scoped_roots() {
+    use kiban_engine::ignore_eval::discover_watch_dirs;
+
+    use super::{ConfigChange, WatchCoverage, WatchTargets, WatchTracking};
+    use crate::commands::mcp::SymbolicMcpServer;
+
+    let suite = Suite::new("mcp-cache-coverage");
+    let repo = suite.scenario("repo");
+    let git_repo = suite.scenario("git-repo");
+    let other = suite.scenario("other");
+    let _ = repo.file(".kiban/init.luau", "use { \"@std/rust\" }\n");
+    let _ = repo.file("src/lib.rs", "pub fn ok() -> i32 { 1 }\n");
+    let _ = git_repo.file(".git/HEAD", "ref: refs/heads/main\n");
+    let _ = git_repo.file(".ignore", "extra/\n");
+    let _ = git_repo.file("extra/keep.rs", "pub fn kept() -> i32 { 2 }\n");
+    let _ = other.file("lib.rs", "pub fn other() -> i32 { 3 }\n");
+
+    let git_scan =
+        discover_watch_dirs(git_repo.path(), &[], &Plan::default().ignore, 64).expect("git scan");
+    assert!(!git_scan.truncated);
+    let git_rel_dirs: Vec<String> = git_scan
+        .dirs
+        .iter()
+        .filter_map(|p| p.strip_prefix(git_repo.path()).ok())
+        .map(|p| p.display().to_string())
+        .collect();
+    assert_eq!(git_rel_dirs, vec!["", "extra"]);
+
+    let store = WorkspaceCacheStore::default();
+    store.set_watch_tracking(WatchTracking::Enabled);
+    let (snap1, canonical) = store.refresh_workspace(repo.path()).expect("initial");
+    store.set_watch_coverage(&canonical, WatchCoverage::Complete);
+
+    let (fast_snap, _) = store.refresh_workspace(repo.path()).expect("fast path");
+    assert_eq!(fast_snap.refreshed_files, 0);
+
+    let WatchTargets::Paths(targets) = store.collect_watch_targets(&canonical).expect("targets")
+    else {
+        panic!("expected non-truncated targets");
+    };
+    let rel_targets: Vec<String> = targets
+        .iter()
+        .filter_map(|p| p.strip_prefix(&canonical).ok())
+        .map(|p| p.display().to_string())
+        .collect();
+    assert_eq!(
+        rel_targets,
+        vec!["", ".kiban", ".kiban/init.luau", "src", "src/lib.rs"]
+    );
+
+    store.mark_dirty(&canonical, ConfigChange::ConfigOrGit);
+    let _ = repo.file(".kiban/init.luau", "invalid luau syntax (((\n");
+    assert!(store.refresh_workspace(repo.path()).is_err());
+
+    let _ = repo.file(".kiban/init.luau", "use { \"@std/rust\" }\n");
+    let _ = store.refresh_workspace(repo.path()).expect("recovered");
+
+    let _ = store.reclaim(PressureAction::Warn, Duration::from_secs(60));
+    let stale_graph = store.module_graph(&canonical, &snap1.corpus);
+    assert_eq!(stale_graph.nodes.len(), 1);
+
+    let confined = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
+    let bad_dir = confined
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_symbols",
+                "arguments": { "query": "ok", "dir": other.path().display().to_string() }
+            }
+        }))
+        .expect("confined reply");
+    assert!(bad_dir["error"]["message"].is_string());
+
+    let sub_ok = confined
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_symbols",
+                "arguments": { "query": "ok", "dir": "src" }
+            }
+        }))
+        .expect("subdir reply");
+    assert_eq!(sub_ok["result"]["isError"].as_bool(), Some(false));
+
+    let daemon = SymbolicMcpServer::new_daemon(repo.path().to_path_buf(), McpConfig::default());
+    let file_err = daemon
+        .handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "kiban_symbols",
+                "arguments": { "query": "ok", "dir": "src/lib.rs" }
+            }
+        }))
+        .expect("file dir reply");
+    assert!(file_err["error"]["message"].is_string());
 }

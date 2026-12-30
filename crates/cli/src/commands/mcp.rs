@@ -13,15 +13,12 @@ mod tools;
 
 use std::{
     io::{self, BufRead as _, Write as _},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 #[cfg(all(unix, feature = "mcp-daemon"))]
-use std::{
-    path::Path,
-    sync::{Mutex, PoisonError},
-};
+use std::sync::{Mutex, PoisonError};
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -355,44 +352,39 @@ impl SymbolicMcpServer {
     }
 
     fn resolve_scoped_root(&self, args: &Value) -> Result<PathBuf, String> {
-        match &self.scope {
-            RootScope::Confined(default_root) => {
-                let Some(raw) = args.get("dir").and_then(Value::as_str) else {
-                    return Ok(default_root.clone());
-                };
-                let base = default_root
-                    .canonicalize()
-                    .unwrap_or_else(|_| default_root.clone());
-                let raw_path = PathBuf::from(raw);
-                let candidate = if raw_path.is_absolute() { raw_path } else { base.join(raw_path) };
-                let canonical = candidate
-                    .canonicalize()
-                    .map_err(|err| format!("invalid dir {raw:?}: {err}"))?;
-                canonical
-                    .starts_with(&base)
-                    .then_some(canonical)
-                    .ok_or_else(|| format!("dir {raw:?} is outside server root"))
-            }
+        let default_root = match &self.scope {
+            RootScope::Confined(root) => root,
             #[cfg(feature = "mcp-daemon")]
-            RootScope::PerUserDaemon { default_root } => {
-                let Some(raw) = args.get("dir").and_then(Value::as_str) else {
-                    return Ok(default_root.clone());
-                };
-                let base = default_root
-                    .canonicalize()
-                    .unwrap_or_else(|_| default_root.clone());
-                let raw_path = PathBuf::from(raw);
-                let candidate = if raw_path.is_absolute() { raw_path } else { base.join(raw_path) };
-                let canonical = candidate
-                    .canonicalize()
-                    .map_err(|err| format!("invalid dir {raw:?}: {err}"))?;
-                canonical
-                    .is_dir()
-                    .then_some(canonical)
-                    .ok_or_else(|| format!("dir {raw:?} is not a directory"))
-            }
+            RootScope::PerUserDaemon { default_root } => default_root,
+        };
+        let Some(raw) = args.get("dir").and_then(Value::as_str) else {
+            return Ok(default_root.clone());
+        };
+        let (base, canonical) = resolve_dir_candidate(default_root, raw)?;
+        match &self.scope {
+            RootScope::Confined(_) => canonical
+                .starts_with(&base)
+                .then_some(canonical)
+                .ok_or_else(|| format!("dir {raw:?} is outside server root")),
+            #[cfg(feature = "mcp-daemon")]
+            RootScope::PerUserDaemon { .. } => canonical
+                .is_dir()
+                .then_some(canonical)
+                .ok_or_else(|| format!("dir {raw:?} is not a directory")),
         }
     }
+}
+
+fn resolve_dir_candidate(default_root: &Path, raw: &str) -> Result<(PathBuf, PathBuf), String> {
+    let base = default_root
+        .canonicalize()
+        .unwrap_or_else(|_| default_root.to_path_buf());
+    let raw_path = PathBuf::from(raw);
+    let candidate = if raw_path.is_absolute() { raw_path } else { base.join(raw_path) };
+    let canonical = candidate
+        .canonicalize()
+        .map_err(|err| format!("invalid dir {raw:?}: {err}"))?;
+    Ok((base, canonical))
 }
 
 fn json_rpc_error(id: &Value, code: i64, message: &str) -> Value {

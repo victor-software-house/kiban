@@ -112,22 +112,21 @@ pub fn discover_and_filter_with_suppressions(
     })
 }
 
-/// Result of scanning watchable directories in a repository.
+/// Watchable folders found in a repo.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct WatchDirScan {
-    /// Directories to watch for new files or subdirectories.
+    /// Folders to watch for new files or subfolders.
     pub dirs: BTreeSet<PathBuf>,
-    /// `true` when `max_dirs` was reached or a directory could not be read,
-    /// meaning watch coverage is incomplete.
+    /// True if `max_dirs` was hit or a folder could not be read.
     pub truncated: bool,
 }
 
-/// Discovers watchable directories using the same ignore rules as
-/// [`discover_and_filter_files`], bounded by `max_dirs`.
+/// Lists watchable folders with the same ignore rules as
+/// [`discover_and_filter_files`], up to `max_dirs`.
 ///
 /// # Errors
 ///
-/// Fails with [`KibanError`] on invalid ignore or generated globs.
+/// Fails with [`KibanError`] on bad globs.
 pub fn discover_watch_dirs(
     repo_root: &Path,
     generated_globs: &[String],
@@ -144,6 +143,7 @@ pub fn discover_watch_dirs(
     let filter_stack = Arc::clone(&shared_stack);
     let walker = WalkBuilder::new(repo_root)
         .hidden(false)
+        .ignore(!is_git)
         .git_ignore(true)
         .git_exclude(is_git)
         .git_global(is_git)
