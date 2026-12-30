@@ -1,7 +1,7 @@
 {
 	"name": "kiban-vscode",
 	"displayName": "Kiban",
-	"version": "0.1.0-rc.14",
+	"version": "0.1.0-rc.15",
 	"description": "Visual duplicate inspection, architecture boundaries, intent drift, and refactoring backed by kiban lsp.",
 	"categories": [
 		"Linters",
