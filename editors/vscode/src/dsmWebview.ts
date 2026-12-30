@@ -3,12 +3,12 @@ import * as vscode from 'vscode';
 import type { WorkspaceClientManager } from '@/client';
 import { openSourceLocation } from '@/diffViewer';
 import {
-	type DsmQueryState,
 	findCellEdges,
 	formatEdgeQuickPickLabel,
 	parseDsmWebviewMessage,
 	renderDsmWebviewHtml,
 } from '@/dsmHtml';
+import type { DsmQueryState } from '@/dsmHtml';
 import type { ArchitectureOverviewResponse, ConcreteImportEdge } from '@/protocol';
 
 /** Runs the matrix panel and click-to-jump edge picker. */
@@ -18,9 +18,12 @@ export class DsmWebviewController implements vscode.Disposable {
 	private query: DsmQueryState = { dsmDepth: 2, focus: '', cyclesOnly: false };
 	private lastOverview: ArchitectureOverviewResponse | null = null;
 	private refreshSeq = 0;
-	private readonly disposables: vscode.Disposable[] = [];
+	private readonly disposables: Array<vscode.Disposable> = [];
 
-	public constructor(private readonly clients: WorkspaceClientManager) {
+	private readonly clients: WorkspaceClientManager;
+
+	public constructor(clients: WorkspaceClientManager) {
+		this.clients = clients;
 		this.disposables.push(
 			clients.onDidStateChange((ev) => {
 				if (ev.change.kind === 'architecture' && this.panel && this.folderUri === ev.folderUri) {
@@ -32,7 +35,7 @@ export class DsmWebviewController implements vscode.Disposable {
 
 	public async open(folderUri?: string): Promise<void> {
 		const targetFolder = folderUri ?? this.clients.activeFolderUri();
-		if (!targetFolder) {
+		if (targetFolder === null || targetFolder.length === 0) {
 			void vscode.window.showInformationMessage('No active Kiban workspace folder found.');
 			return;
 		}
@@ -69,7 +72,7 @@ export class DsmWebviewController implements vscode.Disposable {
 	private async refreshPanel(): Promise<void> {
 		const panel = this.panel;
 		const folderUri = this.folderUri;
-		if (!panel || !folderUri) {
+		if (panel === null || folderUri === null) {
 			return;
 		}
 		this.refreshSeq += 1;
@@ -79,13 +82,13 @@ export class DsmWebviewController implements vscode.Disposable {
 		try {
 			overview = await this.clients.getArchitectureOverview(folderUri, {
 				dsmDepth: query.dsmDepth,
-				...(query.focus.length > 0 ? { focus: query.focus } : {}),
+				...(query.focus.length > 0 ? { focus: query.focus } : null),
 				cyclesOnly: query.cyclesOnly,
 				force: true,
 			});
-		} catch (err) {
+		} catch (error) {
 			if (seq === this.refreshSeq && this.panel === panel) {
-				const msg = err instanceof Error ? err.message : String(err);
+				const msg = error instanceof Error ? error.message : String(error);
 				void vscode.window.showErrorMessage(`Kiban matrix failed to load: ${msg}`);
 			}
 			return;
@@ -155,18 +158,18 @@ export class DsmWebviewController implements vscode.Disposable {
 
 	private async exportStandaloneHtml(): Promise<void> {
 		const html = this.lastOverview?.dsm.html;
-		if (!html) {
+		if (html === undefined || html.length === 0) {
 			return;
 		}
 		const uri = await vscode.window.showSaveDialog({
-			...(this.folderUri
+			...(this.folderUri !== null
 				? {
 						defaultUri: vscode.Uri.joinPath(
 							vscode.Uri.parse(this.folderUri),
 							'kiban-architecture-matrix.html',
 						),
 					}
-				: {}),
+				: null),
 			filters: { HTML: ['html'] },
 		});
 		if (!uri) {
@@ -175,8 +178,8 @@ export class DsmWebviewController implements vscode.Disposable {
 		try {
 			await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(html));
 			void vscode.window.showInformationMessage(`Exported Kiban matrix to ${uri.fsPath}`);
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
+		} catch (error) {
+			const msg = error instanceof Error ? error.message : String(error);
 			void vscode.window.showErrorMessage(`Kiban failed to export matrix: ${msg}`);
 		}
 	}

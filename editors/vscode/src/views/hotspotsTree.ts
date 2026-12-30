@@ -1,11 +1,8 @@
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { WorkspaceClientManager } from '@/client';
-import {
-	buildHotspotChildNodes,
-	buildHotspotRootNodes,
-	type HotspotTreeNode,
-} from '@/views/treeModels';
+import { buildHotspotChildNodes, buildHotspotRootNodes } from '@/views/treeModels';
+import type { HotspotTreeNode } from '@/views/treeModels';
 
 function resolveWorkspaceFileUri(folderUri: string, relPath: string): string {
 	const base = vscode.Uri.parse(folderUri);
@@ -16,13 +13,16 @@ function resolveWorkspaceFileUri(folderUri: string, relPath: string): string {
 export class HotspotsTreeProvider
 	implements vscode.TreeDataProvider<HotspotTreeNode>, vscode.Disposable
 {
-	private readonly changeEmitter = new vscode.EventEmitter<HotspotTreeNode | undefined>();
-	private readonly disposables: vscode.Disposable[] = [];
+	private readonly changeEmitter = new vscode.EventEmitter<HotspotTreeNode | undefined | void>();
+	private readonly disposables: Array<vscode.Disposable> = [];
 
-	public readonly onDidChangeTreeData: vscode.Event<HotspotTreeNode | undefined> =
+	public readonly onDidChangeTreeData: vscode.Event<HotspotTreeNode | undefined | void> =
 		this.changeEmitter.event;
 
-	public constructor(private readonly clients: WorkspaceClientManager) {
+	private readonly clients: WorkspaceClientManager;
+
+	public constructor(clients: WorkspaceClientManager) {
+		this.clients = clients;
 		this.disposables.push(
 			clients.onDidStateChange((ev) => {
 				if (ev.change.kind === 'architecture') {
@@ -34,10 +34,10 @@ export class HotspotsTreeProvider
 	}
 
 	public refresh(): void {
-		this.changeEmitter.fire(undefined);
+		this.changeEmitter.fire();
 	}
 
-	public async getChildren(element?: HotspotTreeNode): Promise<HotspotTreeNode[]> {
+	public async getChildren(element?: HotspotTreeNode): Promise<Array<HotspotTreeNode>> {
 		if (element) {
 			return buildHotspotChildNodes(element);
 		}
@@ -79,9 +79,12 @@ export class HotspotsTreeProvider
 				return item;
 			}
 			case 'hotspot': {
-				const qualified = node.entry.container
-					? `${node.entry.container}::${node.entry.name}`
-					: node.entry.name;
+				const qualified =
+					node.entry.container !== undefined &&
+					node.entry.container !== null &&
+					node.entry.container.length > 0
+						? `${node.entry.container}::${node.entry.name}`
+						: node.entry.name;
 				const item = new vscode.TreeItem(qualified, vscode.TreeItemCollapsibleState.None);
 				item.description = `${node.entry.callers} callers · ${node.entry.path}:${node.entry.line}`;
 				item.tooltip = node.entry.signature;

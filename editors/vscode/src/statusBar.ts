@@ -5,10 +5,13 @@ import { buildStatusBarPresentation } from '@/views/treeModels';
 /** Displays workspace Kiban health score and trust state in the status bar. */
 export class KibanStatusBar implements vscode.Disposable {
 	private readonly item: vscode.StatusBarItem;
-	private readonly disposables: vscode.Disposable[] = [];
+	private readonly disposables: Array<vscode.Disposable> = [];
 	private refreshSeq = 0;
 
-	public constructor(private readonly clients: WorkspaceClientManager) {
+	private readonly clients: WorkspaceClientManager;
+
+	public constructor(clients: WorkspaceClientManager) {
+		this.clients = clients;
 		this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
 		this.item.command = 'kiban.showQuickActions';
 		this.disposables.push(
@@ -29,7 +32,7 @@ export class KibanStatusBar implements vscode.Disposable {
 		this.refreshSeq += 1;
 		const seq = this.refreshSeq;
 		const folderUri = this.clients.activeFolderUri();
-		if (!folderUri) {
+		if (folderUri === null) {
 			this.item.hide();
 			return;
 		}
@@ -64,8 +67,8 @@ export class KibanStatusBar implements vscode.Disposable {
 
 	public async showQuickActions(): Promise<void> {
 		const folderUri = this.clients.activeFolderUri();
-		const trust = folderUri ? this.clients.getCachedTrust(folderUri) : null;
-		const picks: (vscode.QuickPickItem & { command: string })[] = [
+		const trust = folderUri !== null ? this.clients.getCachedTrust(folderUri) : null;
+		const picks: Array<vscode.QuickPickItem & { command: string }> = [
 			{
 				label: '$(refresh) Refresh Kiban Workspace Views',
 				description: 'Reload duplicates, architecture, and hotspots',
@@ -113,9 +116,10 @@ export class KibanStatusBar implements vscode.Disposable {
 
 	public runTrustInTerminal(): void {
 		const folderUri = this.clients.activeFolderUri();
-		const folder = folderUri
-			? vscode.workspace.getWorkspaceFolder(vscode.Uri.parse(folderUri))
-			: vscode.workspace.workspaceFolders?.[0];
+		const folder =
+			folderUri !== null
+				? vscode.workspace.getWorkspaceFolder(vscode.Uri.parse(folderUri))
+				: vscode.workspace.workspaceFolders?.[0];
 		const binary = this.clients.binaryInfoFor(folderUri)?.executablePath ?? 'kiban';
 		const task = new vscode.Task(
 			{ type: 'shell' },

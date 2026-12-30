@@ -15,6 +15,7 @@ env:
   GIT_CONFIG_COUNT: "1"
   GIT_CONFIG_KEY_0: init.defaultBranch
   GIT_CONFIG_VALUE_0: main
+  MISE_ENV: ci
 
 concurrency:
   group: >-
@@ -28,6 +29,9 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-26.04
     timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
     defaults:
       run:
         working-directory: editors/vscode
@@ -36,13 +40,25 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Set up mise
+        uses: victor-software-house/actions/mise@dccfcba38ddad18ee005b183a036db4a214e5a26 # main, 2026-12-28
         with:
-          bun-version: "1.5.0"
+          version: 2026.12.20
+          working_directory: editors/vscode
+          install_args: bun node
+          mirror-url: ${{ secrets.RELEASE_MIRROR_URL }}
+          mirror-key: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
-      - name: Lint, typecheck, build, and test
+      - name: Format, lint, typecheck, build, and test
         run: bun run verify
       - name: Package VSIX
         run: bun run package
+      - name: Upload VSIX artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kiban-vscode-vsix
+          path: editors/vscode/*.vsix
+          if-no-files-found: error
+          retention-days: 14

@@ -9,6 +9,8 @@
 		"noImplicitOverride": true,
 		"noFallthroughCasesInSwitch": true,
 		"exactOptionalPropertyTypes": false,
+		"verbatimModuleSyntax": true,
+		"erasableSyntaxOnly": true,
 		"skipLibCheck": true,
 		"noEmit": true,
 		"isolatedModules": true,
@@ -20,5 +22,5 @@
 			"@test/*": ["./test/*"]
 		}
 	},
-	"include": ["src/**/*.ts", "test/**/*.ts", "tsdown.config.mts"]
+	"include": ["src/**/*.ts", "test/**/*.ts", "vite.config.ts"]
 }

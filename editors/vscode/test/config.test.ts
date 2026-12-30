@@ -28,14 +28,14 @@ describe('config and activation markers', () => {
 	});
 
 	it('reads typed settings with defaults for missing keys', () => {
-		const values = new Map<string, unknown>([
+		const values = new Map<string, string | number | boolean | null | undefined>([
 			['path', '/usr/local/bin/kiban'],
 			['autoDownload', 'always'],
 			['diff.contextLines', 7],
 			['lsp.externalBridge', 'off'],
 		]);
 		const settings = readKibanSettings({
-			get: <T>(section: string) => values.get(section) as T | undefined,
+			get: (section: string) => values.get(section),
 		});
 		expect(settings.path).toBe('/usr/local/bin/kiban');
 		expect(settings.autoDownload).toBe('always');
@@ -44,13 +44,13 @@ describe('config and activation markers', () => {
 		expect(settings.codeLensDuplicates).toBe(true);
 		expect(settings.showHoleDecorations).toBe(true);
 
-		const invalidValues = new Map<string, unknown>([
+		const invalidValues = new Map<string, string | number | boolean | null | undefined>([
 			['diff.contextLines', 999],
 			['autoDownload', 'invalid'],
 			['enable', 'yes'],
 		]);
 		const recovered = readKibanSettings({
-			get: <T>(section: string) => invalidValues.get(section) as T | undefined,
+			get: (section: string) => invalidValues.get(section),
 		});
 		expect(recovered.diffContextLines).toBe(3);
 		expect(recovered.autoDownload).toBe('prompt');

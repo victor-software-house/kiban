@@ -9,8 +9,8 @@ All checks run through `kiban lsp` so editor hits match CLI runs.
 
 - **Clone diff view**: click any clone group to see holes and gaps side by side.
 - **Extract preview**: run **Preview Extract Helper** from the diff bar, lens, or tree.
-- **Duplicates tree**: sort clone groups by saved lines, tier, or file path.
-- **Rules and drift tree**: view health scores, layer hits, cycles, drift, and dead code.
+- **Duplicates tree**: sort clone groups by saved lines, tier, or file path, and baseline or ignore entries inline.
+- **Rules and drift tree**: view health scores, layer hits, cycles with side-by-side breaker navigation, drift, and dead code.
 - **Hotspots tree**: find shared helpers and name clashes before adding new code.
 - **Matrix view**: set depth, filter by glob or cycle, jump to lines, and save HTML.
 

@@ -1,0 +1,152 @@
+import cloudflareLint from '@cloudflare/oxlint-config/vite-plus';
+import { defineConfig } from 'vite-plus';
+
+const generated = ['.agents/**', '.claude/**', 'dist/**', 'node_modules/**'];
+
+export default defineConfig({
+	fmt: {
+		useTabs: true,
+		printWidth: 100,
+		singleQuote: true,
+		jsxSingleQuote: false,
+		quoteProps: 'as-needed',
+		trailingComma: 'all',
+		semi: true,
+		arrowParens: 'always',
+		bracketSpacing: true,
+		sortImports: {
+			ignoreCase: true,
+			newlinesBetween: false,
+		},
+		ignorePatterns: [...generated, '*.vsix', '*.md', '*.toml', 'bun.lock'],
+	},
+	lint: {
+		extends: [cloudflareLint],
+		env: cloudflareLint.env,
+		ignorePatterns: [...cloudflareLint.ignorePatterns, ...generated],
+		jsPlugins: [
+			{
+				name: '@limegrass/import-alias',
+				specifier: '@limegrass/eslint-plugin-import-alias',
+			},
+			{
+				name: 'zod',
+				specifier: 'eslint-plugin-zod',
+			},
+		],
+		options: {
+			typeAware: true,
+			typeCheck: true,
+		},
+		rules: {
+			'@limegrass/import-alias/import-alias': 'error',
+			'default-case-last': 'error',
+			'import/extensions': ['error', 'never', { ignorePackages: true }],
+			'import/no-cycle': 'error',
+			'import/no-default-export': 'error',
+			'import/no-namespace': ['error', { ignore: ['vscode', 'zod'] }],
+			'no-console': 'error',
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{ group: ['.', '..', './**', '../**'], message: 'Import through @/* or @test/*.' },
+						{ group: ['**/index'], message: 'Import the module directly without /index.' },
+					],
+				},
+			],
+			'oxc/no-accumulating-spread': 'error',
+			'oxc/no-const-enum': 'error',
+			'oxc/no-map-spread': 'error',
+			'prefer-template': 'error',
+			'promise/always-return': 'error',
+			'promise/no-return-wrap': 'error',
+			radix: 'error',
+			'typescript/await-thenable': 'error',
+			'typescript/consistent-type-assertions': 'error',
+			'typescript/consistent-type-exports': 'error',
+			'typescript/consistent-type-imports': 'error',
+			'typescript/no-deprecated': 'error',
+			'typescript/no-explicit-any': 'error',
+			'typescript/no-floating-promises': 'error',
+			'typescript/no-misused-promises': 'error',
+			'typescript/no-non-null-assertion': 'error',
+			'typescript/no-unnecessary-type-assertion': 'error',
+			'typescript/no-unsafe-argument': 'error',
+			'typescript/no-unsafe-assignment': 'error',
+			'typescript/no-unsafe-call': 'error',
+			'typescript/no-unsafe-member-access': 'error',
+			'typescript/no-unsafe-return': 'error',
+			'typescript/no-unsafe-type-assertion': 'error',
+			'typescript/strict-boolean-expressions': 'error',
+			'typescript/switch-exhaustiveness-check': [
+				'error',
+				{
+					allowDefaultCaseForExhaustiveSwitch: false,
+					considerDefaultExhaustiveForUnions: false,
+				},
+			],
+			'unicorn/no-useless-undefined': 'error',
+			'unicorn/prefer-array-find': 'error',
+			'unicorn/prefer-array-some': 'error',
+			'zod/array-style': 'error',
+			'zod/consistent-import': 'error',
+			'zod/consistent-import-source': ['error', { sources: ['zod', 'zod/v4'] }],
+			'zod/no-any-schema': 'error',
+			'zod/no-coerce-boolean': 'error',
+			'zod/no-duplicate-schema-methods': 'error',
+			'zod/no-empty-custom-schema': 'error',
+			'zod/no-native-enum': 'error',
+			'zod/no-number-schema-with-finite': 'error',
+			'zod/no-number-schema-with-int': 'error',
+			'zod/no-number-schema-with-is-finite': 'error',
+			'zod/no-number-schema-with-is-int': 'error',
+			'zod/no-number-schema-with-safe': 'error',
+			'zod/no-number-schema-with-step': 'error',
+			'zod/no-optional-and-default-together': ['error', { preferredMethod: 'default' }],
+			'zod/no-promise-schema': 'error',
+			'zod/no-schema-with-is-nullable': 'error',
+			'zod/no-schema-with-is-optional': 'error',
+			'zod/no-throw-in-refine': 'error',
+			'zod/no-transform-in-record-key': 'error',
+			'zod/prefer-enum-over-literal-union': 'error',
+			'zod/prefer-top-level-string-formats': 'error',
+		},
+		overrides: [
+			{
+				files: ['vite.config.ts'],
+				rules: {
+					'@limegrass/import-alias/import-alias': 'off',
+					'import/no-default-export': 'off',
+				},
+			},
+			{
+				files: ['test/**/*.ts'],
+				rules: {
+					'typescript/strict-boolean-expressions': 'off',
+				},
+			},
+		],
+	},
+	pack: {
+		entry: {
+			extension: 'src/extension.ts',
+		},
+		format: 'cjs',
+		platform: 'node',
+		target: 'node20',
+		outDir: 'dist',
+		clean: true,
+		minify: true,
+		sourcemap: true,
+		dts: {
+			tsconfig: './tsconfig.build.json',
+		},
+		deps: {
+			neverBundle: ['vscode'],
+			alwaysBundle: [/^vscode-languageclient(?:\/.*)?$/, 'zod'],
+			onlyBundle: false,
+			onlyImport: ['vscode'],
+		},
+	},
+});

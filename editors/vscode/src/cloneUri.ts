@@ -46,7 +46,7 @@ export function parseCloneUriString(rawUri: string): CloneDocumentRef | null {
 	const segments = parsed.pathname.split('/').filter((seg) => seg.length > 0);
 	const rawIndex = segments[0];
 	const rawName = segments[1];
-	if (!rawIndex || !rawName) {
+	if (rawIndex === undefined || rawName === undefined) {
 		return null;
 	}
 	const siteIndex = Number.parseInt(rawIndex, 10);

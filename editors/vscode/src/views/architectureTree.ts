@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import type { WorkspaceClientManager } from '@/client';
-import { type ArchTreeNode, buildArchChildNodes, buildArchRootNodes } from '@/views/treeModels';
+import { formatCycleBreakerDescription } from '@/cycleBreaker';
+import { buildArchChildNodes, buildArchRootNodes } from '@/views/treeModels';
+import type { ArchTreeNode } from '@/views/treeModels';
 
 function iconForSection(section: 'layers' | 'cycles' | 'drift' | 'reachability'): vscode.ThemeIcon {
 	switch (section) {
@@ -19,13 +21,16 @@ function iconForSection(section: 'layers' | 'cycles' | 'drift' | 'reachability')
 export class ArchitectureTreeProvider
 	implements vscode.TreeDataProvider<ArchTreeNode>, vscode.Disposable
 {
-	private readonly changeEmitter = new vscode.EventEmitter<ArchTreeNode | undefined>();
-	private readonly disposables: vscode.Disposable[] = [];
+	private readonly changeEmitter = new vscode.EventEmitter<ArchTreeNode | undefined | void>();
+	private readonly disposables: Array<vscode.Disposable> = [];
 
-	public readonly onDidChangeTreeData: vscode.Event<ArchTreeNode | undefined> =
+	public readonly onDidChangeTreeData: vscode.Event<ArchTreeNode | undefined | void> =
 		this.changeEmitter.event;
 
-	public constructor(private readonly clients: WorkspaceClientManager) {
+	private readonly clients: WorkspaceClientManager;
+
+	public constructor(clients: WorkspaceClientManager) {
+		this.clients = clients;
 		this.disposables.push(
 			clients.onDidStateChange((ev) => {
 				if (ev.change.kind === 'architecture') {
@@ -37,10 +42,10 @@ export class ArchitectureTreeProvider
 	}
 
 	public refresh(): void {
-		this.changeEmitter.fire(undefined);
+		this.changeEmitter.fire();
 	}
 
-	public async getChildren(element?: ArchTreeNode): Promise<ArchTreeNode[]> {
+	public async getChildren(element?: ArchTreeNode): Promise<Array<ArchTreeNode>> {
 		if (element) {
 			return buildArchChildNodes(element);
 		}
@@ -140,11 +145,19 @@ export class ArchitectureTreeProvider
 					`Break edge: ${node.edge.fromPath} -> ${node.edge.toPath}`,
 					vscode.TreeItemCollapsibleState.None,
 				);
+				item.contextValue = 'kiban.cycleBreaker';
+				const desc = formatCycleBreakerDescription(node.target);
+				if (desc !== undefined) {
+					item.description = desc;
+					item.tooltip = `${node.edge.fromPath}:${node.target.fromLine ?? 1} -> ${node.edge.toPath} (${desc})`;
+				} else {
+					item.tooltip = `${node.edge.fromPath} -> ${node.edge.toPath}`;
+				}
 				item.iconPath = new vscode.ThemeIcon('debug-disconnect');
 				item.command = {
-					command: 'kiban.openLocation',
-					title: 'Open Cycle Breaker Source',
-					arguments: [node.edge.fromUri],
+					command: 'kiban.openCycleBreakerDiff',
+					title: 'Open Cycle Breaker Side-by-Side',
+					arguments: [node],
 				};
 				return item;
 			}
