@@ -244,41 +244,8 @@ fn extract_sql_table(text: &str) -> Option<(String, bool)> {
             }
         }
     }
-    for after_update in keyword_positions(&lower, "update") {
-        let mut rest = after_update;
-        let mut in_only_parens = false;
-        while let Some((name, after_name)) = parse_sql_ident_with_rest(rest) {
-            let next_is_ident = after_name
-                .split_whitespace()
-                .next()
-                .is_some_and(|word| word != "set" && word != "as");
-            if !in_only_parens
-                && next_is_ident
-                && matches!(name.as_str(), "only" | "ignore" | "low_priority")
-            {
-                let tail = after_name.trim_start();
-                match (name.as_str(), tail.strip_prefix('(')) {
-                    ("only", Some(inner)) => {
-                        in_only_parens = true;
-                        rest = inner;
-                    }
-                    _ => rest = tail,
-                }
-                continue;
-            }
-            let tail = if in_only_parens {
-                let Some(closed) = after_name.trim_start().strip_prefix(')') else {
-                    break;
-                };
-                closed
-            } else {
-                after_name
-            };
-            if has_sql_set_clause(tail) {
-                return Some((name, true));
-            }
-            break;
-        }
+    if let Some(name) = keyword_positions(&lower, "update").find_map(parse_update_target) {
+        return Some((name, true));
     }
     for after_select in keyword_positions(&lower, "select") {
         for after_from in keyword_positions(after_select, "from") {
@@ -286,6 +253,30 @@ fn extract_sql_table(text: &str) -> Option<(String, bool)> {
                 return Some((name, false));
             }
         }
+    }
+    None
+}
+
+fn parse_update_target(after_update: &str) -> Option<String> {
+    let mut rest = after_update;
+    while let Some((name, after_name)) = parse_sql_ident_with_rest(rest) {
+        let next_is_ident = after_name
+            .split_whitespace()
+            .next()
+            .is_some_and(|word| word != "set" && word != "as");
+        if next_is_ident && matches!(name.as_str(), "only" | "ignore" | "low_priority") {
+            let tail = after_name.trim_start();
+            if name == "only"
+                && let Some(inner) = tail.strip_prefix('(')
+            {
+                let (table, after_table) = parse_sql_ident_with_rest(inner)?;
+                let closed = after_table.trim_start().strip_prefix(')')?;
+                return has_sql_set_clause(closed).then_some(table);
+            }
+            rest = tail;
+            continue;
+        }
+        return has_sql_set_clause(after_name).then_some(name);
     }
     None
 }
