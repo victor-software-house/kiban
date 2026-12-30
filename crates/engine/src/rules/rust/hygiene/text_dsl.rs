@@ -212,7 +212,10 @@ fn root_constructor_call(mut expr: Node<'_>) -> Option<Node<'_>> {
     loop {
         match expr.kind() {
             "call_expression" => {
-                let func = expr.child_by_field_name("function")?;
+                let mut func = expr.child_by_field_name("function")?;
+                if func.kind() == "generic_function" {
+                    func = func.child_by_field_name("function")?;
+                }
                 if func.kind() == "field_expression" {
                     expr = func.child_by_field_name("value")?;
                     continue;

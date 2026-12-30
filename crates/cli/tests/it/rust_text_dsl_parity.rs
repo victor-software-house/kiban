@@ -149,6 +149,17 @@ use crate::common::{Fixture, ReportExt as _};
     "rust/no-imperative-text-builder",
     Some(Severity::Warn)
 )]
+#[case::imperative_turbofish_method_chain(
+    "src/lib.rs",
+    indoc! {"
+        pub fn build(items: Vec<&str>) {
+            let mut buf = Text::new().extend::<Vec<_>>(items);
+            let _ = buf;
+        }
+    "},
+    "rust/no-imperative-text-builder",
+    Some(Severity::Warn)
+)]
 #[case::imperative_text_builder_clean_cases(
     "src/lib.rs",
     indoc! {r#"
