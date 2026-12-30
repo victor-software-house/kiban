@@ -1,10 +1,12 @@
 //! Clap command grammar for `kiban`.
 
+mod analysis;
 mod artifacts;
 mod grammars;
 mod imports;
 mod refactor;
 mod task_queue;
+mod workspace;
 
 use std::path::PathBuf;
 
@@ -20,14 +22,20 @@ use kiban_core::plan::{
 use kiban_lsp_client::CliLspOverride;
 
 pub use self::{
+    analysis::{
+        ArchArgs, ArchDsmArgs, ArchSubcommand, AstArgs, LuauApiArgs, MapArgs, PreflightArgs,
+        SearchArgs, TestRuleArgs,
+    },
     artifacts::ArtifactArgs,
     grammars::DynamicGrammarArgs,
     imports::OrganizeImportsArgs,
     refactor::{ExtractFileArgs, RefactorArgs, RefactorSubcommand},
     task_queue::TaskQueueArgs,
+    workspace::{
+        CheckSizeArgs, IdeArgs, IdeCommand, IdeSetupArgs, LspArgs, McpArgs, PlanArgs, TrustArgs,
+    },
 };
 use super::usage_error;
-use crate::lsp::LspSessionFlags;
 
 /// Single-pass repo rule runner, LSP server, and pack runtime.
 #[derive(Debug, Parser)]
@@ -398,209 +406,6 @@ pub struct HookLockfileArgs {
     pub pre_push: bool,
 }
 
-/// Arguments for `kiban ide`.
-#[derive(Debug, Args)]
-pub struct IdeArgs {
-    /// IDE setup subcommand.
-    #[command(subcommand)]
-    pub command: IdeCommand,
-}
-
-/// Subcommands under `kiban ide`.
-#[derive(Debug, Subcommand)]
-pub enum IdeCommand {
-    /// Write merged Luau types, baseline schema, and user tombi config.
-    Setup(IdeSetupArgs),
-}
-
-/// Arguments for `kiban ide setup`.
-#[derive(Debug, Args)]
-pub struct IdeSetupArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-}
-
-/// Arguments for `kiban lsp`.
-#[derive(Debug, Args)]
-pub struct LspArgs {
-    /// Repo root overriding LSP `workspaceFolders` or `rootUri`.
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Runtime session behavior flags.
-    #[command(flatten)]
-    pub flags: LspSessionFlags,
-    /// Nested per-folder ignore file flags.
-    #[command(flatten)]
-    pub nested_ignore: NestedIgnoreArgs,
-    /// Task-queue suppression validation flags.
-    #[command(flatten)]
-    pub task_queue: TaskQueueArgs,
-    /// Dynamic Tree-sitter grammar loading flags.
-    #[command(flatten)]
-    pub grammars: DynamicGrammarArgs,
-}
-
-/// Arguments for `kiban plan`.
-#[derive(Debug, Args)]
-pub struct PlanArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Print only the sorted list of tools needed for this filter.
-    #[arg(long)]
-    pub tools: bool,
-    /// Named profile to filter active checks and tools.
-    #[arg(long, value_name = "NAME")]
-    pub profile: Option<String>,
-    /// Named component to filter active checks and tools.
-    #[arg(long, value_name = "NAME")]
-    pub component: Option<String>,
-    /// Named overlay merged on top of the selected profile.
-    #[arg(long, value_name = "NAME")]
-    pub overlay: Option<String>,
-}
-
-/// Arguments for `kiban check-size`.
-#[derive(Debug, Args)]
-pub struct CheckSizeArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Override maximum compressed archive size in bytes.
-    #[arg(long, value_name = "BYTES")]
-    pub compressed_max_bytes: Option<u64>,
-    /// Override maximum unpacked binary size in bytes.
-    #[arg(long, value_name = "BYTES")]
-    pub unpacked_max_bytes: Option<u64>,
-    /// Override gzip compression level (`1` through `9`).
-    #[arg(long, value_name = "LEVEL")]
-    pub compression_level: Option<u8>,
-    /// Override headroom warning ratio (`0.0 < ratio <= 1.0`).
-    #[arg(long, value_name = "RATIO")]
-    pub warn_ratio: Option<f64>,
-    /// Path to the stripped release binary (defaults to
-    /// `target/release/kiban`).
-    #[arg(value_name = "BINARY", value_hint = ValueHint::FilePath)]
-    pub binary: Option<PathBuf>,
-}
-
-/// Arguments for `kiban trust`.
-#[derive(Debug, Args)]
-pub struct TrustArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Revoke trust for the repo.
-    #[arg(long, conflicts_with_all = ["status", "list"])]
-    pub revoke: bool,
-    /// Print whether the repo is trusted or untrusted.
-    #[arg(long, conflicts_with_all = ["revoke", "list"])]
-    pub status: bool,
-    /// List all trusted repo paths.
-    #[arg(long, conflicts_with_all = ["revoke", "status"])]
-    pub list: bool,
-}
-
-/// Arguments for `kiban map`.
-#[derive(Debug, Args)]
-pub struct MapArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Maximum token budget for the rendered skeleton.
-    #[arg(long, value_name = "N")]
-    pub tokens: Option<usize>,
-    /// Focused file paths boosted in Personalized `PageRank`.
-    #[arg(
-        long,
-        value_name = "PATH",
-        help = "Focused file paths boosted in Personalized PageRank"
-    )]
-    pub focus: Vec<String>,
-    /// Symbol names boosted in graph edge weighting.
-    #[arg(long, value_name = "SYMBOL")]
-    pub mention: Vec<String>,
-    /// Render only cross-file declarations referenced by this file.
-    #[arg(long, value_name = "PATH", conflicts_with = "module_api")]
-    pub file_context: Option<String>,
-    /// Render exported declarations for one module or directory prefix.
-    #[arg(long, value_name = "MODULE", conflicts_with = "file_context")]
-    pub module_api: Option<String>,
-    /// Omit the Shared Utility Hotspots and clash summary section.
-    #[arg(long)]
-    pub no_hotspots: bool,
-    /// Override minimum symbol clash score in `[0.0, 1.0]`.
-    #[arg(long, value_name = "SCORE")]
-    pub collision_min_score: Option<f64>,
-    /// Include test files in cross-module symbol clash detection.
-    #[arg(long)]
-    pub include_tests: bool,
-    /// Nested per-folder ignore file flags.
-    #[command(flatten)]
-    pub nested_ignore: NestedIgnoreArgs,
-}
-
-/// Arguments for `kiban preflight`.
-#[derive(Debug, Args)]
-pub struct PreflightArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Repository-relative target file path for the proposed symbol or edit.
-    #[arg(long, value_name = "PATH")]
-    pub target: String,
-    /// Proposed or edited symbol name.
-    #[arg(long, value_name = "IDENT")]
-    pub name: String,
-    /// Optional declaration signature for arity matching.
-    #[arg(long, value_name = "SIG")]
-    pub signature: Option<String>,
-    /// Optional code snippet (or `-` to read from stdin) for clone and
-    /// boundary previews.
-    #[arg(long, value_name = "CODE")]
-    pub snippet: Option<String>,
-    /// Override minimum symbol clash score in `[0.0, 1.0]`.
-    #[arg(long, value_name = "SCORE")]
-    pub collision_min_score: Option<f64>,
-    /// Include test files in clash detection.
-    #[arg(long)]
-    pub include_tests: bool,
-    /// Maximum results returned per section.
-    #[arg(long, value_name = "N")]
-    pub max_results: Option<usize>,
-    /// Disable zero-config observed module boundary warnings.
-    #[arg(long)]
-    pub no_observed_boundaries: bool,
-    /// Maximum caller hops for blast-radius traversal.
-    #[arg(long, value_name = "DEPTH")]
-    pub blast_radius_depth: Option<usize>,
-    /// External language server flags.
-    #[command(flatten)]
-    pub lsp: LspBridgeArgs,
-}
-
-/// Arguments for `kiban search`.
-#[derive(Debug, Args)]
-pub struct SearchArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Target Tree-sitter language key (for example `rust`, `typescript`,
-    /// `go`).
-    #[arg(long, value_name = "LANG")]
-    pub lang: String,
-    /// Concrete-syntax pattern with `$VAR`, `$_`, and `$$$ARGS` slots.
-    #[arg(long, value_name = "PATTERN")]
-    pub pattern: String,
-    /// Optional pure sandboxed Luau boolean filter receiving `captures`.
-    #[arg(long = "where", value_name = "LUAU")]
-    pub where_luau: Option<String>,
-    /// Dynamic Tree-sitter grammar loading flags.
-    #[command(flatten)]
-    pub grammars: DynamicGrammarArgs,
-}
-
 /// Arguments for `kiban rewrite`.
 #[derive(Debug, Args)]
 pub struct RewriteArgs {
@@ -635,150 +440,4 @@ pub struct RewriteArgs {
     /// Dynamic Tree-sitter grammar loading flags.
     #[command(flatten)]
     pub grammars: DynamicGrammarArgs,
-}
-
-/// Arguments for `kiban arch`.
-#[derive(Debug, Args)]
-pub struct ArchArgs {
-    /// Optional subcommand (`dsm`).
-    #[command(subcommand)]
-    pub subcommand: Option<ArchSubcommand>,
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Exit non-zero when parse errors or dynamic imports degrade evidence.
-    #[arg(long)]
-    pub require_evidence: bool,
-    /// Diff observed boundaries and guards against the default branch.
-    #[arg(long)]
-    pub changed: bool,
-    /// Diff observed boundaries and guards against a Git ref.
-    #[arg(long, value_name = "GIT_REF")]
-    pub baseline_from_ref: Option<String>,
-    /// Print step-by-step dead-code confidence math and health score details.
-    #[arg(long)]
-    pub explain: bool,
-    /// Offline `index.scip` and lookup-table artifact flags.
-    #[command(flatten)]
-    pub artifacts: ArtifactArgs,
-    /// External language server flags.
-    #[command(flatten)]
-    pub lsp: LspBridgeArgs,
-}
-
-/// Subcommands under `kiban arch`.
-#[derive(Debug, Subcommand)]
-pub enum ArchSubcommand {
-    /// Render a condensation-ordered Dependency Structure Matrix (DSM).
-    Dsm(ArchDsmArgs),
-}
-
-/// Arguments for `kiban arch dsm`.
-#[derive(Debug, Args)]
-pub struct ArchDsmArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// DSM render mode (`json`, `ascii`, or `html`).
-    #[arg(long, default_value = "ascii", value_name = "MODE")]
-    pub render: String,
-    /// Directory grouping depth (`0` for individual files).
-    #[arg(long, default_value_t = 2, value_name = "N")]
-    pub depth: usize,
-    /// Optional glob limiting output to matching modules and direct neighbors.
-    #[arg(long, value_name = "GLOB")]
-    pub focus: Option<String>,
-    /// Show only cyclic strongly connected component blocks.
-    #[arg(long)]
-    pub cycles_only: bool,
-}
-
-/// Arguments for `kiban mcp`.
-#[derive(Debug, Args)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Clap boolean flags select daemon, direct stdio, and service install modes"
-)]
-pub struct McpArgs {
-    /// Repo root path (defaults to current dir).
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Comma-separated deny-first tool mask (for example
-    /// `"-*,kiban_preflight,kiban_symbols"`).
-    #[arg(long, value_name = "MASK")]
-    pub tools: Option<String>,
-    /// Run the shared MCP daemon over a private `0600` Unix domain socket.
-    #[arg(long, conflicts_with_all = ["no_daemon", "install_service", "uninstall_service"])]
-    pub daemon: bool,
-    /// Run MCP directly in-process over stdio without bridging to a daemon.
-    #[arg(long, conflicts_with_all = ["daemon", "managed", "install_service", "uninstall_service"])]
-    pub no_daemon: bool,
-    /// Explicit private Unix socket path for daemon or bridge mode.
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::FilePath)]
-    pub socket: Option<PathBuf>,
-    /// Exit the daemon after N seconds with no active requests (`0` disables).
-    #[arg(long, value_name = "SECS")]
-    pub idle_timeout: Option<u64>,
-    /// Bind a managed private socket instead of adopting a service-manager fd.
-    #[arg(long, requires = "daemon")]
-    pub managed: bool,
-    /// Install the socket-activated MCP daemon service (`launchd` or `systemd
-    /// --user`).
-    #[arg(long, conflicts_with_all = ["daemon", "no_daemon", "uninstall_service"])]
-    pub install_service: bool,
-    /// Remove the socket-activated MCP daemon service and clean up its socket.
-    #[arg(long, conflicts_with_all = ["daemon", "no_daemon", "install_service"])]
-    pub uninstall_service: bool,
-}
-
-/// Arguments for `kiban ast`.
-#[derive(Debug, Args)]
-pub struct AstArgs {
-    /// Repo root path for loading `.kiban/init.luau` dynamic grammars.
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Source file path, or `-` to read from stdin.
-    #[arg(value_name = "FILE")]
-    pub file: String,
-    /// Target Tree-sitter language key (inferred from extension when omitted).
-    #[arg(long, value_name = "LANG")]
-    pub lang: Option<String>,
-    /// Optional maximum syntax tree depth to print.
-    #[arg(long, value_name = "N")]
-    pub max_depth: Option<usize>,
-    /// Dynamic Tree-sitter grammar loading flags.
-    #[command(flatten)]
-    pub grammars: DynamicGrammarArgs,
-}
-
-/// Arguments for `kiban test-rule`.
-#[derive(Debug, Args)]
-pub struct TestRuleArgs {
-    /// Repo root path for loading `.kiban/init.luau` dynamic grammars.
-    #[arg(long, value_name = "PATH", value_hint = ValueHint::DirPath)]
-    pub dir: Option<PathBuf>,
-    /// Path to a `.luau` rule file evaluated in the Phase-1 sandbox.
-    #[arg(value_name = "RULE", value_hint = ValueHint::FilePath)]
-    pub rule: PathBuf,
-    /// Inline snippet text (or `-` to read from stdin) to test the rule
-    /// against.
-    #[arg(long, value_name = "CODE", conflicts_with = "fixture")]
-    pub inline: Option<String>,
-    /// Directory containing `expect-violation*` and `expect-clean*` fixtures.
-    #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath, conflicts_with = "inline")]
-    pub fixture: Option<PathBuf>,
-    /// Target Tree-sitter language key override.
-    #[arg(long, value_name = "LANG")]
-    pub lang: Option<String>,
-    /// Dynamic Tree-sitter grammar loading flags.
-    #[command(flatten)]
-    pub grammars: DynamicGrammarArgs,
-}
-
-/// Arguments for `kiban luau-api`.
-#[derive(Debug, Args)]
-pub struct LuauApiArgs {
-    /// Append curated runnable examples covering every configurable block.
-    #[arg(long)]
-    pub examples: bool,
 }
