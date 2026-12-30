@@ -54,11 +54,11 @@ impl RuleHitSite {
 
 /// One matched span produced while running `kiban test-rule`.
 #[derive(Debug, Clone)]
-pub struct RuleHit {
+pub(crate) struct RuleHit {
     /// Rule ID that matched.
-    pub rule_id: String,
+    pub(crate) rule_id: String,
     /// Diagnostic message emitted by the rule.
-    pub message: String,
+    pub(crate) message: String,
     site: RuleHitSite,
 }
 
@@ -86,30 +86,30 @@ impl Serialize for RuleHit {
 
 /// One fixture case evaluated by `kiban test-rule`.
 #[derive(Debug, Clone, Serialize)]
-pub struct RuleTestCase {
+pub(crate) struct RuleTestCase {
     /// Case label (`<inline>` or fixture filename).
-    pub name: String,
+    pub(crate) name: String,
     /// Expected match polarity (`any`, `violation`, or `clean`).
-    pub expectation: String,
+    pub(crate) expectation: String,
     /// True when the case satisfied its expectation.
-    pub passed: bool,
+    pub(crate) passed: bool,
     /// Matched hits in source order.
-    pub hits: Vec<RuleHit>,
+    pub(crate) hits: Vec<RuleHit>,
 }
 
 /// Structured output returned by `kiban test-rule`.
 #[derive(Debug, Clone, Serialize)]
-pub struct TestRuleOutcome {
+pub(crate) struct TestRuleOutcome {
     /// Path to the tested Luau rule file.
-    pub rule_path: String,
+    pub(crate) rule_path: String,
     /// Number of rules parsed inside the Phase-1 sandbox.
-    pub rule_count: usize,
+    pub(crate) rule_count: usize,
     /// Wall-clock evaluation time in microseconds.
-    pub elapsed_micros: u64,
+    pub(crate) elapsed_micros: u64,
     /// True when every evaluated case passed.
-    pub passed: bool,
+    pub(crate) passed: bool,
     /// Per-case evaluation results.
-    pub cases: Vec<RuleTestCase>,
+    pub(crate) cases: Vec<RuleTestCase>,
 }
 
 pub(crate) fn run_test_rule_cmd(args: &TestRuleArgs) -> Result<CliOutput> {

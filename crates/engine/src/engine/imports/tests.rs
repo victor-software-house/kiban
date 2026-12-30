@@ -552,4 +552,132 @@ mod grammar_tests {
             "#
         );
     }
+
+    #[test]
+    fn ts_type_only_default_and_named_imports_do_not_merge() {
+        let source = indoc! {r#"
+            import type { B } from "./x";
+            import type A from "./x";
+
+            export type Out = [A, B];
+        "#};
+        let cfg = OrganizeImportsConfig {
+            sort_mode: ImportSortMode::LexInsensitive,
+            merge_duplicates: true,
+            ..enabled_config()
+        };
+        let updated = organize_imports_for_buffer("src/types.ts", source, &cfg)
+            .expect("organize ts type imports")
+            .expect("reordered")
+            .file_plan
+            .apply_to_str(source)
+            .expect("apply ts type imports");
+        insta::assert_snapshot!(
+            updated,
+            @r#"
+            import type A from "./x";
+            import type { B } from "./x";
+
+            export type Out = [A, B];
+            "#
+        );
+    }
+
+    #[test]
+    fn ts_inline_comment_in_specifiers_is_preserved() {
+        let source = indoc! {r#"
+            import { z, /* keep */ a } from "./x";
+            import { c } from "./x";
+
+            export const out = [a, c];
+        "#};
+        let cfg = OrganizeImportsConfig {
+            sort_mode: ImportSortMode::LexInsensitive,
+            merge_duplicates: true,
+            remove_unused: true,
+            ..enabled_config()
+        };
+        let updated = organize_imports_for_buffer("src/comments.ts", source, &cfg)
+            .expect("organize ts inline comments")
+            .expect("reordered")
+            .file_plan
+            .apply_to_str(source)
+            .expect("apply ts inline comments");
+        insta::assert_snapshot!(
+            updated,
+            @r#"
+            import { c } from "./x";
+            import { z, /* keep */ a } from "./x";
+
+            export const out = [a, c];
+            "#
+        );
+    }
+
+    #[test]
+    fn ts_merge_preserves_differing_trailing_comments() {
+        let source = indoc! {r#"
+            import { a } from "./x"; // first
+            import { b } from "./x"; // second
+
+            export const out = [a, b];
+        "#};
+        let cfg = OrganizeImportsConfig {
+            sort_mode: ImportSortMode::LexInsensitive,
+            merge_duplicates: true,
+            ..enabled_config()
+        };
+        let updated = organize_imports_for_buffer("src/trailing.ts", source, &cfg)
+            .expect("organize ts trailing comments")
+            .expect("merged")
+            .file_plan
+            .apply_to_str(source)
+            .expect("apply ts trailing comments");
+        insta::assert_snapshot!(
+            updated,
+            @r#"
+            // second
+            import { a, b } from "./x"; // first
+
+            export const out = [a, b];
+            "#
+        );
+    }
+
+    #[test]
+    fn rust_self_use_keeps_braces_and_cfg_attrs_stay_separate() {
+        let source = indoc! {"
+            #[cfg(windows)]
+            use a::*;
+            #[cfg(unix)]
+            use a::*;
+            use std::io::{self};
+            use std::io::{self};
+
+            pub fn run() {}
+        "};
+        let cfg = OrganizeImportsConfig {
+            sort_mode: ImportSortMode::LexInsensitive,
+            merge_duplicates: true,
+            ..enabled_config()
+        };
+        let updated = organize_imports_for_buffer("src/self_cfg.rs", source, &cfg)
+            .expect("organize rust self and cfg")
+            .expect("merged self")
+            .file_plan
+            .apply_to_str(source)
+            .expect("apply rust self and cfg");
+        insta::assert_snapshot!(
+            updated,
+            @"
+            #[cfg(windows)]
+            use a::*;
+            #[cfg(unix)]
+            use a::*;
+            use std::io::{self};
+
+            pub fn run() {}
+            "
+        );
+    }
 }

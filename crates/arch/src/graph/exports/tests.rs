@@ -106,3 +106,40 @@ fn python_init_reexports_handle_multiline_parentheses_aliases_comments_and_wildc
     assert_eq!(paths("refund"), vec!["pkg/__init__.py"]);
     assert_eq!(paths("extra_fn"), vec!["pkg/__init__.py", "pkg/extras.py"]);
 }
+
+#[test]
+fn ts_reexport_ignores_double_quotes_in_trailing_comment() {
+    let mut sources = BTreeMap::new();
+    let mut entries = Vec::new();
+    let mut parser = Parser::new();
+    parser
+        .set_language(&Language::TypeScript.try_grammar().expect("ts"))
+        .expect("set ts");
+    for (path, body) in [
+        ("src/leaf.ts", "export function helper() { return 1; }\n"),
+        (
+            "src/barrel.ts",
+            indoc! {r#"
+                export { helper } from './leaf'; // keep "legacy" name
+            "#},
+        ),
+    ] {
+        sources.insert(path.to_owned(), body.to_owned());
+        let tree = parser.parse(body.as_bytes(), None).expect("parse");
+        entries.push(extract_file_entry(
+            path,
+            Language::TypeScript,
+            &tree,
+            body.as_bytes(),
+            &IndexConfig::default(),
+        ));
+    }
+    let graph = ModuleGraph::build_from_sources(&sources, &entries, &mut StubEdgeCache::default());
+    let index = CanonicalExportIndex::build_from_sources(&sources, &entries, &graph);
+    let paths: Vec<&str> = index
+        .candidates_for_symbol("helper")
+        .iter()
+        .map(|c| c.module_path.as_str())
+        .collect();
+    assert_eq!(paths, vec!["src/barrel.ts", "src/leaf.ts"]);
+}

@@ -3,6 +3,7 @@
 
 mod classify;
 mod propagate;
+mod sql;
 #[cfg(test)]
 mod tests;
 
@@ -295,9 +296,7 @@ fn scan_fn_calls(
     let mut cursor = fn_node.walk();
     loop {
         let node = cursor.node();
-        if matches!(node.kind(), "call_expression" | "function_call" | "call")
-            && let Some(call_text) = slice_text(node, bytes)
-        {
+        if matches!(node.kind(), "call_expression" | "function_call" | "call") {
             let callee = call_head_name(node, bytes).unwrap_or_default();
             if !callee.is_empty() {
                 fp.direct_callees.insert(callee.clone());
@@ -306,13 +305,7 @@ fn scan_fn_calls(
             let receiver = call_receiver_name(node, bytes);
             let arg_lit = first_string_arg(node, bytes);
             classify_axes(&callee_lower, fp);
-            classify_builtin_resources(
-                &callee_lower,
-                receiver.as_deref(),
-                arg_lit.as_deref(),
-                call_text,
-                fp,
-            );
+            classify_builtin_resources(&callee_lower, receiver.as_deref(), arg_lit.as_deref(), fp);
             classify_custom_resources(&callee_lower, arg_lit.as_deref(), config, fp);
         }
         if cursor.goto_first_child() {
@@ -354,7 +347,11 @@ fn first_string_arg(call_node: Node<'_>, bytes: &[u8]) -> Option<String> {
         let node = cursor.node();
         let is_string_node = matches!(
             node.kind(),
-            "string_literal" | "raw_string_literal" | "string" | "interpreted_string_literal"
+            "string_literal"
+                | "raw_string_literal"
+                | "string"
+                | "interpreted_string_literal"
+                | "template_string"
         );
         if is_string_node {
             if let Some(text) = unquote_arg_string(node, bytes) {

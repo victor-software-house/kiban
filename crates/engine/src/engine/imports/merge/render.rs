@@ -48,20 +48,25 @@ fn can_merge_entries(target: &ImportEntry, incoming: &ImportEntry) -> bool {
                 syntax: t_syn,
                 default_binding: t_def,
                 namespace_binding: t_ns,
-                named: _,
+                named: t_named,
             },
             ImportBindings::TypeScript {
                 syntax: i_syn,
                 default_binding: i_def,
                 namespace_binding: i_ns,
-                named: _,
+                named: i_named,
             },
         ) => {
+            let has_default = t_def.is_some() || i_def.is_some();
+            let has_named = !t_named.is_empty() || !i_named.is_empty();
             target.module_path == incoming.module_path
                 && t_syn.type_only == i_syn.type_only
+                && !(t_syn.type_only && has_default && has_named)
                 && compatible_opt_binding(t_def.as_deref(), i_def.as_deref())
                 && t_ns.is_none()
                 && i_ns.is_none()
+                && !has_inline_comment(&target.statement_text)
+                && !has_inline_comment(&incoming.statement_text)
         }
         (
             ImportBindings::RustUse {
@@ -76,9 +81,9 @@ fn can_merge_entries(target: &ImportEntry, incoming: &ImportEntry) -> bool {
                 members: _,
                 mergeable: true,
             },
-        ) => t_vis == i_vis && t_prefix == i_prefix,
+        ) => t_vis == i_vis && t_prefix == i_prefix && same_leading_attrs(target, incoming),
         (ImportBindings::Opaque { bound_names: _ }, ImportBindings::Opaque { bound_names: _ }) => {
-            target.statement_text == incoming.statement_text
+            target.statement_text == incoming.statement_text && same_leading_attrs(target, incoming)
         }
         (
             ImportBindings::TypeScript {
@@ -111,6 +116,42 @@ fn can_merge_entries(target: &ImportEntry, incoming: &ImportEntry) -> bool {
     }
 }
 
+fn same_leading_attrs(target: &ImportEntry, incoming: &ImportEntry) -> bool {
+    let is_attr = |line: &&String| line.trim_start().starts_with("#[");
+    target
+        .span
+        .leading_trivia
+        .iter()
+        .filter(is_attr)
+        .eq(incoming.span.leading_trivia.iter().filter(is_attr))
+}
+
+pub(super) fn has_inline_comment(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if let Some(q) = quote {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' | b'\'' | b'`' => quote = Some(b),
+            b'/' if matches!(bytes.get(i + 1), Some(b'/' | b'*')) => return true,
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
 fn compatible_opt_binding(a: Option<&str>, b: Option<&str>) -> bool {
     match (a, b) {
         (Some(x), Some(y)) => x == y,
@@ -130,6 +171,11 @@ fn merge_into_existing(
     }
     if target.span.trailing_comment.is_none() {
         target.span.trailing_comment = incoming.span.trailing_comment;
+    } else if let Some(comment) = incoming.span.trailing_comment
+        && target.span.trailing_comment.as_ref() != Some(&comment)
+        && !target.span.leading_trivia.contains(&comment)
+    {
+        target.span.leading_trivia.push(comment);
     }
 
     match (&mut target.bindings, incoming.bindings) {
@@ -225,6 +271,7 @@ fn normalize_single_entry(mut entry: ImportEntry, spec_cmp: ImportComparator) ->
         named,
     } = &mut entry.bindings
         && named.len() > 1
+        && !has_inline_comment(&entry.statement_text)
     {
         let mut sorted = named.clone();
         sort_ts_specifiers(&mut sorted, spec_cmp);
@@ -281,7 +328,9 @@ pub(super) fn render_ts_statement(spec: &TsRenderSpec<'_>) -> String {
 fn render_rust_use(visibility: &str, prefix: &str, members: &[String]) -> String {
     let vis = if visibility.is_empty() { String::new() } else { format!("{visibility} ") };
     match members {
-        [single] => format!("{vis}use {prefix}::{single};"),
+        [single] if single != "self" && !single.starts_with("self ") => {
+            format!("{vis}use {prefix}::{single};")
+        }
         many => format!("{vis}use {prefix}::{{{}}};", many.join(", ")),
     }
 }

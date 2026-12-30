@@ -14,7 +14,8 @@ use kiban_core::plan::{
 };
 
 use self::render::{
-    TsRenderSpec, merge_duplicates_in_segment, render_ts_statement, sort_ts_specifiers,
+    TsRenderSpec, has_inline_comment, merge_duplicates_in_segment, render_ts_statement,
+    sort_ts_specifiers,
 };
 use super::{
     model::{ImportBindings, ImportEntry, ImportGroup, ImportOrigin, ImportRegion},
@@ -230,6 +231,7 @@ fn prune_unused_entries(
                 namespace_binding,
                 named,
             } => {
+                let inline_comment = has_inline_comment(&entry.statement_text);
                 let mut changed = false;
                 if let Some(def) = default_binding.as_deref()
                     && !used.contains(def)
@@ -251,7 +253,7 @@ fn prune_unused_entries(
                 if default_binding.is_none() && namespace_binding.is_none() && named.is_empty() {
                     continue;
                 }
-                if changed {
+                if changed && !inline_comment {
                     sort_ts_specifiers(named, spec_cmp);
                     entry.statement_text = render_ts_statement(&TsRenderSpec {
                         syntax: *syntax,

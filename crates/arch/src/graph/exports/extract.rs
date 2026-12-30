@@ -6,7 +6,7 @@ use kiban_syntax::lang::Language;
 
 use crate::graph::{
     ModuleGraph,
-    imports::{first_quoted, parse_ts_tree, slice_node_text},
+    imports::{leading_quoted, parse_ts_tree, slice_node_text},
     resolve::join_posix_relative,
 };
 
@@ -167,7 +167,7 @@ fn extract_ts_reexports(
         else {
             continue;
         };
-        let Some(target_path) = first_quoted(rhs)
+        let Some(target_path) = leading_quoted(rhs)
             .and_then(|spec| resolve_reexport_target(module_path, &spec, graph, direct_edges))
         else {
             continue;
