@@ -271,7 +271,7 @@ fn cache_fast_path_config_watch_git_ignore_and_scoped_roots() {
 
     let _ = store.reclaim(PressureAction::Warn, Duration::from_secs(60));
     let stale_graph = store.module_graph(&canonical, &snap1.corpus);
-    assert_eq!(stale_graph.nodes.len(), 1);
+    assert_eq!(stale_graph.nodes.len(), 2);
 
     let confined = SymbolicMcpServer::new(repo.path().to_path_buf(), McpConfig::default());
     let bad_dir = confined

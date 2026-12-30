@@ -11,14 +11,14 @@ mod schemas;
 mod service_outcome;
 mod tools;
 
+#[cfg(all(unix, feature = "mcp-daemon"))]
+use std::sync::{Mutex, PoisonError};
 use std::{
     io::{self, BufRead as _, Write as _},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
-#[cfg(all(unix, feature = "mcp-daemon"))]
-use std::sync::{Mutex, PoisonError};
 
 use anyhow::Result;
 use serde_json::{Value, json};
