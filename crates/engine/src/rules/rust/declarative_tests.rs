@@ -208,7 +208,6 @@ pub(super) fn check_no_contains_chain_assert(
     };
 
     let mut count = 0usize;
-    let mut max_and_operands = 0usize;
     let mut compound = CompoundAnd::Absent;
     let mut cursor = body.walk();
     for stmt in body.named_children(&mut cursor) {
@@ -218,20 +217,18 @@ pub(super) fn check_no_contains_chain_assert(
         let summary = analyze_assert_contains(mac, source);
         if summary.max_and_operands >= 2 {
             compound = CompoundAnd::Present;
-            max_and_operands = max_and_operands.max(summary.max_and_operands);
         }
-        count += usize::from(summary.calls > 0);
+        count += usize::from(summary.calls > 0).max(summary.max_and_operands);
     }
 
     if config.threshold.is_violation(count, compound) {
-        let reported = count.max(max_and_operands);
         out.push(Diagnostic {
             rule_id: NO_CONTAINS_CHAIN_ASSERT_RULE.to_owned(),
             path: path.to_owned(),
             span: node_span(node),
             severity: Severity::Error,
             message: format!(
-                "test function has {reported} assert!(...contains(...)) checks instead of a snapshot or full-output assertion"
+                "test function has {count} assert!(...contains(...)) checks instead of a snapshot or full-output assertion"
             ),
             note: Some(
                 "Assert the full structured output with insta or assert_eq! instead of chaining substring checks."

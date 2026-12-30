@@ -179,7 +179,9 @@ mod unixd_daemon_tests {
     use kiban::{
         McpConfig, McpDaemonConfig, McpDaemonError, ServeMode, SymbolicMcpServer,
         core::daemon_os::Shutdown,
-        mcp_daemon::{bridge_stdio_io_with_default_dir, is_daemon_socket_live, serve_daemon},
+        mcp_daemon::{
+            bridge_stdio_io_with_default_dir, is_daemon_socket_live, serve_daemon, serve_unixd,
+        },
     };
     use serde_json::Value;
 
@@ -234,6 +236,44 @@ mod unixd_daemon_tests {
             .filter(|line| !line.trim().is_empty())
             .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
             .collect()
+    }
+
+    #[test]
+    fn serve_unixd_handles_request_and_exits_on_shutdown() {
+        let suite = Suite::new("mcp-serve-unixd").expect("suite");
+        let repo = suite.scenario("repo").expect("repo");
+        repo.file("src/lib.rs", "pub fn direct_unixd_sym() -> i32 { 7 }\n")
+            .expect("lib.rs");
+        let sock_dir = suite.scenario("sock").expect("sock");
+        let socket_path = sock_dir.path().join("direct.sock");
+        let listener = UnixListener::bind(&socket_path).expect("bind unix listener");
+        let daemon_cfg = McpDaemonConfig::builder()
+            .socket_path(socket_path.clone())
+            .build();
+        let server_cfg = daemon_cfg.server_config().clone();
+        let server = SymbolicMcpServer::new_daemon(repo.path().to_path_buf(), McpConfig::default());
+        let shutdown = Shutdown::new();
+
+        let srv_thread = {
+            let stop = shutdown.clone();
+            thread::spawn(move || serve_unixd(server, &listener, &server_cfg, &stop))
+        };
+        wait_until_socket_live(&socket_path);
+
+        let payload = indoc! {r#"
+            {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"kiban_symbols","arguments":{"query":"direct_unixd_sym"}}}
+        "#};
+        let replies = call_bridge(&daemon_cfg, repo.path(), payload);
+        assert_eq!(
+            replies[0]["result"]["structuredContent"]["matches"][0]["name"].as_str(),
+            Some("direct_unixd_sym")
+        );
+
+        shutdown.request();
+        srv_thread
+            .join()
+            .expect("join serve_unixd")
+            .expect("serve_unixd clean shutdown");
     }
 
     #[test]
