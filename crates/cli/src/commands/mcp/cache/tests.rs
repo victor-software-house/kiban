@@ -148,6 +148,7 @@ fn cache_reclaim_keeps_held_snapshot_and_clears_fragments_without_full_clone() {
 #[cfg(all(unix, feature = "mcp-daemon"))]
 #[test]
 fn watch_dirs_include_src_build_reset_coverage_on_growth_and_flag_truncation() {
+    use kiban_core::error::KibanError;
     use kiban_engine::ignore_eval::discover_watch_dirs;
 
     use super::{ConfigChange, WatchCoverage, WatchTargets, WatchTracking};
