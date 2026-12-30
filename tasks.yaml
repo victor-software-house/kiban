@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/victor-software-house/qctl/main/schema/tasks.schema.json
+schema_version: 6
+prefix: KIBAN
+style:
+  timezone: "-03:00"
+active: null
+queue:
+  - id: KIBAN-001
+    title: Complete shared repository template cutover (S9)
+    scope: cutover
+    outcome: >-
+      Repository CI and hooks delegate supported Rust, shell, and structure checks to
+      kiban check.
+    blocked_by: []
+    acceptance:
+      - All S9 steps in docs/template-cutover.md pass without fallback scripts.
+
+  - id: KIBAN-002
+    title: Borrow static Tree-sitter node kinds on hot AST paths
+    scope: perf
+    outcome: >-
+      crates/stm/src/template.rs and
+      crates/duplicates/src/refactor/anti_unify/leaves.rs borrow &str instead of calling node.kind().to_owned().
+    blocked_by: []
+    acceptance:
+      - Zero node.kind().to_owned() calls remain in either module and allocation tests pass.
+archive: []
+horizon:
+  - id: KIBAN-003
+    title: "Evaluate #[optimize(speed)] on hot AST and MinHash kernels"
+    scope: perf
+    outcome: "Quantify whether selective #[optimize(speed)] improves clone and AST throughput without breaching size_budget."
+    reason: evaluation
+    open: Measure instruction counts and binary size delta on a bench-labelled PR.

@@ -5,7 +5,7 @@
 ## Core rules
 
 1. **Public repo hygiene:** never name private repos, internal hosts, private caches, or private tools in tracked files, commits, or pull requests.
-2. **Small binary:** target `<= 3.5 MB` compressed (`<= 9 MB` unpacked) stripped link-time-optimized (LTO) releases.
+2. **Small binary:** keep release binaries within `.kiban/init.luau` `size_budget` (`<= 5.10 MB` compressed, `<= 20.5 MB` unpacked).
    Ban `tokio`, `reqwest`, `rustls`, `regorus`, and `wasmtime`.
    Pick hot-path crates by measuring release size and speed.
 3. **Zero CLI and editor drift:** any check, ignore stack, or tool config that `kiban` owns runs the same way in `kiban check`, `kiban fix`, `kiban map`, and `kiban lsp`.
