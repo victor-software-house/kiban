@@ -86,11 +86,26 @@ pub(super) fn classify_builtin_resources(
     ) || callee.contains("sql")
         || callee.contains("db_");
     let is_sql_exec_callee = [
-        "exec", "prepare", "query", "fetch", "select", "raw", "batch",
+        "exec", "prepare", "query", "fetch", "select", "raw", "batch", "scalar",
     ]
     .iter()
     .any(|word| callee.contains(word))
-        || matches!(callee, "get" | "all" | "run");
+        || matches!(
+            callee,
+            "get"
+                | "all"
+                | "run"
+                | "each"
+                | "one"
+                | "oneornone"
+                | "many"
+                | "manyornone"
+                | "any"
+                | "none"
+                | "result"
+                | "multi"
+                | "multiresult"
+        );
     let has_sql_on_db_receiver = sql_table.is_some()
         && is_sql_exec_callee
         && receiver.is_some_and(|recv| is_db_receiver(recv) && !is_non_db_receiver(recv));
@@ -229,22 +244,8 @@ fn extract_sql_table(text: &str) -> Option<(String, bool)> {
             }
         }
     }
-    for after_update in keyword_positions(&lower, "update") {
-        let mut rest = after_update;
-        while let Some((name, after_name)) = parse_sql_ident_with_rest(rest) {
-            let next_is_ident = after_name
-                .split_whitespace()
-                .next()
-                .is_some_and(|word| word != "set" && word != "as");
-            if next_is_ident && matches!(name.as_str(), "only" | "ignore" | "low_priority") {
-                rest = after_name;
-                continue;
-            }
-            if has_sql_set_clause(after_name) {
-                return Some((name, true));
-            }
-            break;
-        }
+    if let Some(name) = keyword_positions(&lower, "update").find_map(parse_update_target) {
+        return Some((name, true));
     }
     for after_select in keyword_positions(&lower, "select") {
         for after_from in keyword_positions(after_select, "from") {
@@ -252,6 +253,30 @@ fn extract_sql_table(text: &str) -> Option<(String, bool)> {
                 return Some((name, false));
             }
         }
+    }
+    None
+}
+
+fn parse_update_target(after_update: &str) -> Option<String> {
+    let mut rest = after_update;
+    while let Some((name, after_name)) = parse_sql_ident_with_rest(rest) {
+        let next_is_ident = after_name
+            .split_whitespace()
+            .next()
+            .is_some_and(|word| word != "set" && word != "as");
+        if next_is_ident && matches!(name.as_str(), "only" | "ignore" | "low_priority") {
+            let tail = after_name.trim_start();
+            if name == "only"
+                && let Some(inner) = tail.strip_prefix('(')
+            {
+                let (table, after_table) = parse_sql_ident_with_rest(inner)?;
+                let closed = after_table.trim_start().strip_prefix(')')?;
+                return has_sql_set_clause(closed).then_some(table);
+            }
+            rest = tail;
+            continue;
+        }
+        return has_sql_set_clause(after_name).then_some(name);
     }
     None
 }
