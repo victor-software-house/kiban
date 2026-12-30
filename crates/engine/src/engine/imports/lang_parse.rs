@@ -2,7 +2,7 @@
 
 use kiban_syntax::{Node, lang::Language};
 
-use super::extract::{
+use super::model::{
     ImportBindings, ImportEntry, ImportOrigin, ImportSpan, TsSpecifier, TsStatementSyntax,
     node_text,
 };

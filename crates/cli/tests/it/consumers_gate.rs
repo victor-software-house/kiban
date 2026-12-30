@@ -1,12 +1,12 @@
 use std::{
-    fs, io,
+    io,
     path::Path,
     process::{Command, Output},
 };
 
 use indoc::indoc;
 
-use crate::common::{KIBAN_BIN, Suite, repo_root};
+use crate::common::{KIBAN_BIN, Suite, copy_tree, repo_root};
 
 fn run_consumers_gate(
     root: &Path,
@@ -23,27 +23,6 @@ fn run_consumers_gate(
         cmd.env("CONSUMERS_FIXTURES_DIR", dir);
     }
     cmd.output()
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    fs::create_dir_all(dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        let file_type = entry.file_type()?;
-        if file_type.is_dir() {
-            copy_dir_recursive(&src_path, &dst_path)?;
-        } else {
-            fs::copy(&src_path, &dst_path)?;
-            #[cfg(unix)]
-            {
-                let perms = fs::metadata(&src_path)?.permissions();
-                fs::set_permissions(&dst_path, perms)?;
-            }
-        }
-    }
-    Ok(())
 }
 
 #[test]
@@ -64,7 +43,7 @@ fn consumers_gate_fails_on_seeded_consumer_regression() {
     let suite = Suite::new("consumers-regression").expect("suite");
     let sc = suite.scenario("seeded").expect("scenario");
     let copied_fixtures = sc.path().join("fixtures");
-    copy_dir_recursive(
+    copy_tree(
         &root.join("crates/cli/tests/fixtures/consumers"),
         &copied_fixtures,
     )

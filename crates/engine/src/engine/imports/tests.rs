@@ -459,9 +459,9 @@ mod grammar_tests {
         use kiban_syntax::{Parser, lang::Language};
 
         use crate::engine::imports::{
-            extract::{ImportGroup, ImportRegion, ImportSpan},
             lang_parse::build_import_entry,
             merge::organize_region,
+            model::{ImportGroup, ImportRegion, ImportSpan},
         };
 
         let source = indoc! {"

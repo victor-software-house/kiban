@@ -3,6 +3,7 @@ use std::process::ExitCode;
 use indoc::indoc;
 use insta::assert_snapshot;
 use kiban::core::plan::Severity;
+use rstest::rstest;
 
 use crate::common::{
     Fixture, ReportExt as _, Suite, check_dir, fixture_dir, render_diagnostics, run_kiban_bin,
@@ -179,4 +180,135 @@ fn std_rust_declarative_test_rules_respect_configure_and_disable() {
         Severity::Error,
         "2 assert!(...contains(...))",
     );
+}
+
+#[derive(Clone, Copy)]
+enum ContainsOutcome {
+    Clean,
+    Flagged,
+}
+
+#[rstest]
+#[case::ansi_escape_checks_exempt(
+    indoc! {r#"
+        #[test]
+        fn ansi_only_checks() {
+            assert!(!out.contains('\x1b'), "plain output must omit ANSI");
+            assert!(ansi.contains('\u{1B}'), "styled output must keep ANSI");
+            assert!(!bytes.contains(&0x1B));
+            assert!(!bytes.contains(&b'\x1b'));
+            assert!(!raw.contains("\x1b["));
+            assert!(!raw.contains("\u{1b}[31m"));
+            assert!(!bytes.contains(&ESC));
+            assert!(!md.contains(ESC));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::compound_contains_flagged(
+    indoc! {r#"
+        #[test]
+        fn compound_contains() {
+            assert!(out.contains("alpha") && out.contains("beta"));
+        }
+    "#},
+    ContainsOutcome::Flagged
+)]
+#[case::parenthesized_compound_contains_flagged(
+    indoc! {r#"
+        #[test]
+        fn parenthesized_compound_contains() {
+            assert!(ready && (out.contains("alpha") && out.contains("beta")));
+        }
+    "#},
+    ContainsOutcome::Flagged
+)]
+#[case::or_alternative_not_compound_bypass(
+    indoc! {r#"
+        #[test]
+        fn or_alternative() {
+            assert!(ready && (out.contains("alpha") || out.contains("beta")));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::unparenthesized_or_not_compound_bypass(
+    indoc! {r#"
+        #[test]
+        fn unparenthesized_or() {
+            assert!(ready && out.contains("alpha") || out.contains("beta"));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::bitwise_or_after_primitive_or_self_keeps_comma_boundary(
+    indoc! {r#"
+        #[test]
+        fn bitwise_or_boundary() {
+            assert!(x as u8 | y == 1, "msg {}", a.contains("one"));
+            assert!(self | mask == 1, "msg {}", b.contains("two"));
+            assert!(out.contains("alpha"));
+            assert!(out.contains("beta"));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::turbofish_generic_comma_does_not_truncate(
+    indoc! {r#"
+        #[test]
+        fn turbofish_contains_chain() {
+            assert!(items.collect::<HashMap<_, _>>().contains("alpha"));
+            assert!(items.collect::<HashMap<_, _>>().contains("beta"));
+            assert!(items.collect::<HashMap<_, _>>().contains("gamma"));
+        }
+    "#},
+    ContainsOutcome::Flagged
+)]
+#[case::format_message_contains_not_counted(
+    indoc! {r#"
+        #[test]
+        fn message_args_not_counted() {
+            assert!(out.contains("alpha"), "check {}", other.contains("x"));
+            assert!(out.contains("beta"), "check {}", other.contains("y"));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+fn std_rust_contains_chain_handles_ansi_and_compound_asserts(
+    #[case] src: &str,
+    #[case] expected: ContainsOutcome,
+) {
+    let report = Fixture::rust("contains-chain-parity")
+        .file("tests/it/spec.rs", src)
+        .check();
+    match expected {
+        ContainsOutcome::Flagged => report.assert_single_rule(
+            "rust/no-contains-chain-assert",
+            Severity::Error,
+            "assert!(...contains(...))",
+        ),
+        ContainsOutcome::Clean => report.assert_no_rule("rust/no-contains-chain-assert"),
+    }
+}
+
+#[test]
+fn std_rust_contains_chain_explicit_min_asserts_overrides_compound_default() {
+    let report = Fixture::with_luau(
+        "contains-chain-explicit-min",
+        indoc! {r#"
+            use { "@std/rust" }
+            configure "rust/no-contains-chain-assert" { min_asserts = 5 }
+        "#},
+    )
+    .file(
+        "tests/it/spec.rs",
+        indoc! {r#"
+            #[test]
+            fn explicit_floor_honored() {
+                assert!(out.contains("alpha") && out.contains("beta"));
+            }
+        "#},
+    )
+    .check();
+    report.assert_no_rule("rust/no-contains-chain-assert");
 }

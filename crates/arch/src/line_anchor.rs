@@ -23,7 +23,7 @@ pub fn check_line_anchors(
     let Some(link_re) = (config.enabled && config.severity != Severity::Off)
         .then(|| {
             Regex::new(
-                r"\]\(([^)\s]+#L(\d+)(?:-L(\d+))?)\)|^\s*\[[^\]]+\]:\s*([^\s]+#L(\d+)(?:-L(\d+))?)",
+                r"]\(([^)\s]+#L(\d+)(?:-L(\d+))?)\)|^\s*\[[^\]]+]:\s*(\S+#L(\d+)(?:-L(\d+))?)",
             )
             .ok()
         })

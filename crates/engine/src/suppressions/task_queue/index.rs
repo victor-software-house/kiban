@@ -18,7 +18,11 @@ use kiban_core::{
 };
 use serde_json::Value;
 
-use super::audit::{INVALID_TASK_MANIFEST_RULE, MISSING_TASK_SOURCE_RULE};
+/// Rule ID emitted when a configured task manifest file does not exist.
+pub const MISSING_TASK_SOURCE_RULE: &str = "kiban/missing-task-source";
+
+/// Rule ID emitted when a configured task manifest fails to parse or decode.
+pub const INVALID_TASK_MANIFEST_RULE: &str = "kiban/invalid-task-manifest";
 
 /// Open or closed lifecycle state of one task item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

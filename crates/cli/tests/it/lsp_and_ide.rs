@@ -1,94 +1,14 @@
-use std::{
-    env, fs, io,
-    path::{Path, PathBuf},
-    process::{Command, Output},
-};
+use std::{fs, io, path::PathBuf, process::Output};
 
 use indoc::indoc;
 use serde_json::{Value, json};
 
 use crate::common::{
-    Scenario, Suite, kiban_cmd,
+    Scenario, Suite,
+    env::EnvSandbox,
+    kiban_cmd,
     lsp::{LspTestClient, file_uri},
 };
-
-struct EnvSandbox {
-    cache: PathBuf,
-    config: PathBuf,
-    share: PathBuf,
-    state: PathBuf,
-    bin_dir: PathBuf,
-}
-
-impl EnvSandbox {
-    fn create(root: &Path) -> io::Result<Self> {
-        let env_root = root.join(".test-xdg");
-        let cache = env_root.join("cache");
-        let config = env_root.join("config");
-        let share = env_root.join("data");
-        let state = env_root.join("state");
-        let bin_dir = env_root.join("bin");
-        for dir in [&cache, &config, &share, &state, &bin_dir] {
-            fs::create_dir_all(dir)?;
-        }
-        Ok(Self {
-            cache,
-            config,
-            share,
-            state,
-            bin_dir,
-        })
-    }
-
-    fn env_pairs(&self) -> Vec<(&'static str, String)> {
-        let mut path_val = self.bin_dir.display().to_string();
-        if let Some(existing) = env::var_os("PATH") {
-            path_val.push(':');
-            path_val.push_str(&existing.to_string_lossy());
-        }
-        vec![
-            ("XDG_CACHE_HOME", self.cache.display().to_string()),
-            ("XDG_CONFIG_HOME", self.config.display().to_string()),
-            ("XDG_DATA_HOME", self.share.display().to_string()),
-            ("XDG_STATE_HOME", self.state.display().to_string()),
-            ("PATH", path_val),
-        ]
-    }
-
-    fn apply(&self, cmd: &mut Command) {
-        for (key, val) in self.env_pairs() {
-            cmd.env(key, val);
-        }
-    }
-
-    fn spawn_lsp(&self, repo_root: &Path) -> io::Result<LspTestClient> {
-        let owned = self.env_pairs();
-        let borrowed: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        LspTestClient::spawn_with_env_pairs(repo_root, &borrowed)
-    }
-
-    fn install_executable(&self, name: &str, body: &str) -> io::Result<()> {
-        let path = self.bin_dir.join(name);
-        fs::write(&path, body)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = fs::metadata(&path)?.permissions();
-            perms.set_mode(0o755);
-            fs::set_permissions(&path, perms)?;
-        }
-        Ok(())
-    }
-
-    fn write_config_file(&self, rel: &str, body: &str) -> io::Result<PathBuf> {
-        let path = self.config.join(rel);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&path, body)?;
-        Ok(path)
-    }
-}
 
 fn run_kiban(sandbox: &EnvSandbox, args: &[&str]) -> io::Result<Output> {
     let mut cmd = kiban_cmd();

@@ -12,7 +12,7 @@ use kiban_core::plan::{
 };
 
 use super::{
-    extract::{
+    model::{
         ImportBindings, ImportEntry, ImportGroup, ImportOrigin, ImportRegion, TsSpecifier,
         TsStatementSyntax,
     },

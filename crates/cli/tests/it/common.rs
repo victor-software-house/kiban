@@ -1,3 +1,4 @@
+pub(crate) mod env;
 pub(crate) mod lsp;
 
 use std::{
@@ -285,7 +286,7 @@ impl Scenario {
     }
 }
 
-fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
+pub(crate) fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
@@ -295,6 +296,11 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
             copy_tree(&from, &to)?;
         } else {
             fs::copy(&from, &to)?;
+            #[cfg(unix)]
+            {
+                let perms = fs::metadata(&from)?.permissions();
+                fs::set_permissions(&to, perms)?;
+            }
         }
     }
     Ok(())
