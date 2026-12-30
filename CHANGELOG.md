@@ -1,5 +1,9 @@
 # Changelog
 
+## kiban [0.1.0-rc.14](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.13...v0.1.0-rc.14) - 2026-12-30
+
+- Speed up clone hashing and Tier-3 checks with inline tables and `#[optimize(speed)]` ([`5a4105f`](https://github.com/victor-software-house/kiban/commit/5a4105f53a0729c1fbeb2c7890aada5e7acf1ba4)).
+
 ## kiban [0.1.0-rc.13](https://github.com/victor-software-house/kiban/compare/v0.1.0-rc.12...v0.1.0-rc.13) - 2026-12-30
 
 - Drop repeated header text from the skill stub and guide ([`f404b83`](https://github.com/victor-software-house/kiban/commit/f404b8312cc219393f40e7497391e0c2f9ff16d1)).
