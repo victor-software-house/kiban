@@ -15,6 +15,15 @@ queue:
     acceptance:
       - All S9 steps in docs/template-cutover.md pass without fallback scripts.
 archive:
+  - id: KIBAN-003
+    title: "Evaluate #[optimize(speed)] on hot AST and MinHash kernels"
+    scope: perf
+    outcome: "Quantify whether selective #[optimize(speed)] improves clone and AST throughput without breaching size_budget."
+    completed: 2026-12-30T01:32:49
+    evidence:
+      - 'Measured in perf run 52678926850: duplicates_extract_and_index dropped from 118.94M to 115.00M instructions (-3.313%), engine_check cold -0.005% and warm +0.088%, duplicate_index_heap 626.4 KiB / 5,703 blocks, and Linux x86_64 gzip-9 binary size rose by +6,310 B (+0.13%) to 4,885,651 B (214 KB below the 5,100,000 B cap).'
+    disposition: completed
+
   - id: KIBAN-004
     title: Automate post-release VSIX attachment without template drift
     scope: release
@@ -36,10 +45,4 @@ archive:
     evidence:
       - Switched PatternNode to numeric Tree-sitter kind_id and TokenLeaf/LeafToken to static node_kind_name lookups with zero node.kind().to_owned() calls remaining.
     disposition: completed
-horizon:
-  - id: KIBAN-003
-    title: "Evaluate #[optimize(speed)] on hot AST and MinHash kernels"
-    scope: perf
-    outcome: "Quantify whether selective #[optimize(speed)] improves clone and AST throughput without breaching size_budget."
-    reason: evaluation
-    open: Measure instruction counts and binary size delta on a bench-labelled PR.
+horizon: []
