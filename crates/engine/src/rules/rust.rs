@@ -35,8 +35,9 @@ pub use self::cargo_comments::RUST_CARGO_COMMENTS_RULE;
 use self::{
     control_flow::{check_if_else_enum_chain, check_match_arm_if_else},
     declarative_tests::{
-        ContainsChainConfig, ImperativeTestFsConfig, check_no_contains_chain_assert,
-        check_no_imperative_test_fs, compile_contains_chain_assert, compile_imperative_test_fs,
+        ContainsChainConfig, ImperativeTestFsConfig, IndocAssertEqConfig,
+        check_no_contains_chain_assert, check_no_imperative_test_fs, check_no_indoc_assert_eq,
+        compile_contains_chain_assert, compile_imperative_test_fs, compile_indoc_assert_eq,
     },
     hygiene::HygieneRules,
     includes::{check_concat_manifest_dir, check_include_parent_path, check_include_placement},
@@ -102,6 +103,7 @@ pub(super) struct RustRules {
     regex_quality: RuleSwitch,
     no_imperative_test_fs: Option<ImperativeTestFsConfig>,
     no_contains_chain_assert: Option<ContainsChainConfig>,
+    no_indoc_assert_eq: Option<IndocAssertEqConfig>,
     no_chained_unwrap: RuleSwitch,
     no_discarded_test_error: Option<GlobSet>,
     no_literal_line_join: RuleSwitch,
@@ -147,6 +149,7 @@ impl RustRules {
 
         let no_imperative_test_fs = compile_imperative_test_fs(plan)?;
         let no_contains_chain_assert = compile_contains_chain_assert(plan)?;
+        let no_indoc_assert_eq = compile_indoc_assert_eq(plan)?;
         let no_discarded_test_error =
             compile_fixture_support_rule(plan, "rust/no-discarded-test-error")?;
         let no_raw_manifest_dir_in_it =
@@ -181,6 +184,7 @@ impl RustRules {
             regex_quality: switch_for(plan, "rust/regex-quality"),
             no_imperative_test_fs,
             no_contains_chain_assert,
+            no_indoc_assert_eq,
             no_chained_unwrap: switch_for(plan, "rust/no-chained-unwrap"),
             no_discarded_test_error,
             no_literal_line_join: switch_for(plan, "rust/no-literal-line-join"),
@@ -215,6 +219,7 @@ impl RustRules {
             || matches!(self.regex_quality, RuleSwitch::On)
             || self.no_imperative_test_fs.is_some()
             || self.no_contains_chain_assert.is_some()
+            || self.no_indoc_assert_eq.is_some()
             || matches!(self.no_chained_unwrap, RuleSwitch::On)
             || self.no_discarded_test_error.is_some()
             || matches!(self.no_literal_line_join, RuleSwitch::On)
@@ -353,6 +358,9 @@ impl RustRules {
         if let Some(excluded) = &self.no_test_case_loop {
             check_no_test_case_loop_macro(excluded, path, node, source, out);
         }
+        if let Some(config) = &self.no_indoc_assert_eq {
+            check_no_indoc_assert_eq(config, path, node, source, out);
+        }
     }
 
     fn check_call_node(
@@ -398,6 +406,7 @@ impl RustRules {
             regex_quality: RuleSwitch::Off,
             no_imperative_test_fs: None,
             no_contains_chain_assert: None,
+            no_indoc_assert_eq: None,
             no_chained_unwrap: RuleSwitch::Off,
             no_discarded_test_error: None,
             no_literal_line_join: RuleSwitch::Off,

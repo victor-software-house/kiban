@@ -4,7 +4,8 @@ use ctl_core::document::{Text, text};
 
 use super::{
     ManualWithSetterLadderDefaults, NO_BOK_PASSTHROUGH_METHOD_RULE, NO_DUPLICATE_SERDE_BOK_RULE,
-    NO_MANUAL_ENUM_STR_MATCH_RULE, NO_MANUAL_WITH_SETTER_LADDER_RULE, NO_REPEATED_BOK_DEFAULT_RULE,
+    NO_MANUAL_ENUM_STR_MATCH_RULE, NO_MANUAL_WITH_SETTER_LADDER_RULE,
+    NO_REDUNDANT_BOK_DEFAULT_OPTION_RULE, NO_REPEATED_BOK_DEFAULT_RULE,
     NO_STATIC_TOML_LAZYLOCK_RULE,
 };
 use crate::rules::context::RuleFinding;
@@ -19,6 +20,9 @@ pub(super) enum BokFinding<'a> {
     BokPassthroughMethod,
     /// Struct repeats plain `#[bok(default)]` attributes past the limit.
     RepeatedBokDefault { count: usize, limit: usize },
+    /// `Option<T>` field has plain `#[bok(default)]` without
+    /// `#[bok(required)]`.
+    RedundantBokDefaultOption,
     /// Manual unit-enum string match table replaceable by
     /// `#[derive(bok::EnumStr)]`.
     ManualEnumStrMatch,
@@ -38,6 +42,7 @@ impl RuleFinding for BokFinding<'_> {
             Self::DuplicateSerdeBok => NO_DUPLICATE_SERDE_BOK_RULE,
             Self::BokPassthroughMethod => NO_BOK_PASSTHROUGH_METHOD_RULE,
             Self::RepeatedBokDefault { count: _, limit: _ } => NO_REPEATED_BOK_DEFAULT_RULE,
+            Self::RedundantBokDefaultOption => NO_REDUNDANT_BOK_DEFAULT_OPTION_RULE,
             Self::ManualEnumStrMatch => NO_MANUAL_ENUM_STR_MATCH_RULE,
             Self::ManualWithSetterLadder {
                 count: _,
@@ -63,6 +68,10 @@ impl RuleFinding for BokFinding<'_> {
                 #(count) " " code("#[bok(default)]")
                 " field attributes on one struct (limit " #(limit) "); hoist to "
                 code("#[bok(on(_, default))]")
+            },
+            Self::RedundantBokDefaultOption => text! {
+                "Redundant " code("#[bok(default)]") " on " code("Option<T>")
+                "; " code("bok::Builder") " defaults " code("Option") " to " code("None")
             },
             Self::ManualEnumStrMatch => text! {
                 "Derive " code("bok::EnumStr")
@@ -100,6 +109,13 @@ impl RuleFinding for BokFinding<'_> {
                 "Use container-level " code("#[bok(on(_, default))]")
                 " (or " code("#[bok(on(T, default))]")
                 ") and opt required fields out with " code("#[bok(required)]") "."
+            },
+            Self::RedundantBokDefaultOption => text! {
+                "Remove plain " code("#[bok(default)]") " from " code("Option<T>")
+                " fields because " code("bok::Builder") " already treats " code("Option<T>")
+                " as optional with " code("None") ". Keep "
+                code("#[bok(default = Some(...))]") " only when supplying a non-" code("None")
+                " default value."
             },
             Self::ManualEnumStrMatch => text! {
                 "Replace manual unit-enum string match tables with "

@@ -17,10 +17,10 @@ use serde::{Deserialize, de::DeserializeOwned};
 
 use self::checks::{
     check_no_bok_passthrough_method, check_no_duplicate_serde_bok, check_no_manual_enum_str_match,
-    check_no_manual_with_setter_ladder, check_no_repeated_bok_default,
-    check_no_static_toml_lazylock,
+    check_no_manual_with_setter_ladder, check_no_redundant_bok_default_option,
+    check_no_repeated_bok_default, check_no_static_toml_lazylock,
 };
-use super::hygiene::{ResolvedRule, resolve_rule_config};
+use super::hygiene::{EmptyOptions, ResolvedRule, resolve_rule_config};
 use crate::rules::context::{RuleContext, RuleFinding};
 
 /// Rule ID for duplicate `serde` derives or attributes on `EnumStr`.
@@ -29,6 +29,8 @@ pub const NO_DUPLICATE_SERDE_BOK_RULE: &str = "rust/no-duplicate-serde-bok";
 pub const NO_BOK_PASSTHROUGH_METHOD_RULE: &str = "rust/no-bok-passthrough-method";
 /// Rule ID suggesting `#[bok(on(_, default))]` over repeated field defaults.
 pub const NO_REPEATED_BOK_DEFAULT_RULE: &str = "rust/no-repeated-bok-default";
+/// Rule ID for redundant plain `#[bok(default)]` on `Option<T>` fields.
+pub const NO_REDUNDANT_BOK_DEFAULT_OPTION_RULE: &str = "rust/no-redundant-bok-default-option";
 /// Rule ID for manual string/unit-enum match tables.
 pub const NO_MANUAL_ENUM_STR_MATCH_RULE: &str = "rust/no-manual-enum-str-match";
 /// Rule ID for manual `with_*` setter ladders.
@@ -128,6 +130,7 @@ pub(super) struct BokRules {
     duplicate_serde_bok: RuleSlot<DuplicateSerdeBokDefaults>,
     bok_passthrough_method: RuleSlot<BokPassthroughDefaults>,
     repeated_bok_default: RuleSlot<RepeatedBokDefaultDefaults>,
+    redundant_bok_default_option: RuleSlot<EmptyOptions>,
     manual_enum_str_match: RuleSlot<ManualEnumStrMatchDefaults>,
     manual_with_setter_ladder: RuleSlot<ManualWithSetterLadderDefaults>,
     static_toml_lazylock: RuleSlot<StaticTomlLazyLockDefaults>,
@@ -153,6 +156,11 @@ impl BokRules {
                 |cfg: &RepeatedBokDefaultDefaults| {
                     validate_min_count(NO_REPEATED_BOK_DEFAULT_RULE, "min_fields", cfg.min_fields)
                 },
+            )?,
+            redundant_bok_default_option: resolve_rule_config(
+                plan,
+                NO_REDUNDANT_BOK_DEFAULT_OPTION_RULE,
+                Severity::Error,
             )?,
             manual_enum_str_match: resolve_validated(
                 plan,
@@ -198,6 +206,7 @@ impl BokRules {
         self.duplicate_serde_bok.is_some()
             || self.bok_passthrough_method.is_some()
             || self.repeated_bok_default.is_some()
+            || self.redundant_bok_default_option.is_some()
             || self.manual_enum_str_match.is_some()
             || self.manual_with_setter_ladder.is_some()
             || self.static_toml_lazylock.is_some()
@@ -219,6 +228,14 @@ impl BokRules {
                     node,
                     ctx,
                     |cfg, node, source| check_no_repeated_bok_default(*cfg, node, source),
+                );
+            }
+            "field_declaration" => {
+                check_slot(
+                    self.redundant_bok_default_option.as_ref(),
+                    node,
+                    ctx,
+                    |_, node, source| check_no_redundant_bok_default_option(node, source),
                 );
             }
             "function_item" => {

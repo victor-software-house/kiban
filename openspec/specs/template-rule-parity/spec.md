@@ -8,7 +8,7 @@ Defines native `@std/rust` parity with shared repository syntax rules and promot
 
 ### Requirement: Complete Pattern Rule Parity
 
-`kiban-engine` and `kiban-stm` SHALL ship all `38` template pattern rule IDs (`17` Rust, `1` Shell, `10` Nix, `10` Swift) in `@std/*` packs.
+`kiban-engine` and `kiban-stm` SHALL ship all `48` template pattern rule IDs (`27` Rust, `1` Shell, `10` Nix, `10` Swift) in `@std/*` packs.
 Each rule SHALL accept `.kiban/init.luau` overrides (`severity`, `allow`, and rule limits) and match legacy `.ast-grep` fixtures.
 
 #### Scenario: Ported Nix and Swift rules match fixtures
@@ -25,6 +25,11 @@ Each rule SHALL accept `.kiban/init.luau` overrides (`severity`, `allow`, and ru
 
 - **WHEN** a Rust block has two early-return guards or a struct projects two fields under default `@std/rust` settings
 - **THEN** `kiban check` reports a `warn` diagnostic, and setting `warn_guards = 0` or `warn_fields = 0` disables the warning tier while preserving the error tier
+
+#### Scenario: Text macro, snapshot assertion, and redundant bok default rules match template defaults
+
+- **WHEN** Rust code calls `format!` inside `text!`/`doc!`/`skill!`/`topic!` or `Text::plain`, binds a mutable `Text`/`Document`/`List` builder, passes `indoc!`/`formatdoc!` directly to test `assert_eq!`, or annotates an `Option<T>` field with plain `#[bok(default)]` without `#[bok(required)]`
+- **THEN** `kiban check` reports the matching `rust/*` diagnostic at its default severity and honors `disable`, `severity`, `allow`, and typed `configure` overrides
 
 ### Requirement: Full Structure Check Parity
 

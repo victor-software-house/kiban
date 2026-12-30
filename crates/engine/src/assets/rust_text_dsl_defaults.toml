@@ -1,0 +1,14 @@
+# Default macro, plain-text, and builder lists for native `@std/rust` text macro rules.
+# Override any field per rule in `.kiban/init.luau` with `configure`.
+
+[format_in_text_dsl]
+macros = ["text", "doc", "skill", "topic"]
+plain_fns = ["Text::plain"]
+
+[imperative_text_builder]
+constructors = [
+  "Text::new",
+  "Document::new",
+  "List::bullets",
+  "List::numbered",
+]

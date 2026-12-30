@@ -1,6 +1,6 @@
 //! Pure Tree-sitter AST helpers shared across native `@std/rust` `bok` checks.
 
-use kiban_syntax::Node;
+use kiban_syntax::{Node, rust_scope::split_top_level_args};
 
 use crate::rules::rust::hygiene::{compact_text, single_code_child};
 
@@ -69,11 +69,60 @@ pub(super) fn attr_has_serde_key(attr: &str, keys: &[String]) -> bool {
     false
 }
 
+fn bok_attr_inner(attr: &str) -> Option<&str> {
+    let inner = attr
+        .trim()
+        .strip_prefix("#[")?
+        .strip_suffix(']')?
+        .trim()
+        .strip_prefix("bok")?
+        .trim();
+    inner.strip_prefix('(')?.strip_suffix(')')
+}
+
 pub(super) fn is_plain_bok_default_attr(attr: &str) -> bool {
-    attr.trim()
-        .strip_prefix("#[bok(")
-        .and_then(|inner| inner.strip_suffix(")]"))
-        .is_some_and(|inner| inner.split(',').any(|part| part.trim() == "default"))
+    bok_attr_inner(attr).is_some_and(|inner| {
+        split_top_level_args(inner)
+            .into_iter()
+            .any(|part| part == "default")
+    })
+}
+
+pub(super) fn is_bok_required_attr(attr: &str) -> bool {
+    bok_attr_inner(attr).is_some_and(has_bok_required_arg)
+}
+
+fn has_bok_required_arg(args: &str) -> bool {
+    split_top_level_args(args).into_iter().any(|part| {
+        part == "required"
+            || part
+                .split_once('(')
+                .and_then(|(head, rest)| {
+                    let valid_scope = !head.is_empty()
+                        && !head.contains('=')
+                        && head
+                            .trim()
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+                    valid_scope.then(|| rest.strip_suffix(')')).flatten()
+                })
+                .is_some_and(has_bok_required_arg)
+    })
+}
+
+pub(super) fn is_option_field(field_decl: Node<'_>, source: &[u8]) -> bool {
+    field_decl
+        .child_by_field_name("type")
+        .filter(|ty| ty.kind() == "generic_type")
+        .and_then(|ty| ty.child_by_field_name("type"))
+        .and_then(|base| compact_text(base, source))
+        .is_some_and(|name| {
+            let trimmed = name.strip_prefix("::").unwrap_or(&name);
+            matches!(
+                trimmed,
+                "Option" | "core::option::Option" | "std::option::Option"
+            )
+        })
 }
 
 pub(super) fn has_word(haystack: &str, needle: &str) -> bool {

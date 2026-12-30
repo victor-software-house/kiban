@@ -4,20 +4,22 @@
 //! turns that finding into a diagnostic once.
 
 mod ast;
+mod defaults;
 
 use kiban_syntax::Node;
 
 use self::ast::{
     ImplContext, ParamShape, attr_derives_ident, attr_has_serde_key, block_tail_expr,
-    classify_params, has_word, impl_context, impl_target_derives_enum_str, is_const_ident,
-    is_plain_bok_default_attr, is_runtime_static_ident, is_self_unit_variant,
-    is_wrapped_self_unit_variant, preceding_attr_texts, single_body_expr, subtree_has_include_str,
-    subtree_has_syntax_tag,
+    classify_params, has_word, impl_context, impl_target_derives_enum_str, is_self_unit_variant,
+    is_wrapped_self_unit_variant, preceding_attr_texts, single_body_expr, subtree_has_syntax_tag,
+};
+pub(super) use self::defaults::{
+    check_no_redundant_bok_default_option, check_no_repeated_bok_default,
+    check_no_static_toml_lazylock,
 };
 use super::{
     BokPassthroughDefaults, DuplicateSerdeBokDefaults, ManualEnumStrMatchDefaults,
-    ManualWithSetterLadderDefaults, RepeatedBokDefaultDefaults, StaticTomlLazyLockDefaults,
-    finding::BokFinding,
+    ManualWithSetterLadderDefaults, finding::BokFinding,
 };
 use crate::rules::rust::hygiene::{compact_text, single_code_child};
 
@@ -146,28 +148,6 @@ pub(super) fn check_no_bok_passthrough_method(
     forwards.then_some(BokFinding::BokPassthroughMethod)
 }
 
-pub(super) fn check_no_repeated_bok_default(
-    cfg: RepeatedBokDefaultDefaults,
-    node: Node<'_>,
-    source: &[u8],
-) -> Option<BokFinding<'static>> {
-    let body = node
-        .child_by_field_name("body")
-        .filter(|body| body.kind() == "field_declaration_list")?;
-    let mut cursor = body.walk();
-    let count = body
-        .named_children(&mut cursor)
-        .filter(|child| child.kind() == "attribute_item")
-        .filter_map(|child| child.utf8_text(source).ok())
-        .filter(|attr_text| is_plain_bok_default_attr(attr_text))
-        .count();
-
-    (count >= cfg.min_fields).then_some(BokFinding::RepeatedBokDefault {
-        count,
-        limit: cfg.min_fields,
-    })
-}
-
 pub(super) fn check_no_manual_enum_str_match(
     cfg: &ManualEnumStrMatchDefaults,
     node: Node<'_>,
@@ -253,21 +233,6 @@ pub(super) fn check_no_manual_with_setter_ladder<'a>(
         .count();
 
     (count >= cfg.min_methods).then_some(BokFinding::ManualWithSetterLadder { count, config: cfg })
-}
-
-pub(super) fn check_no_static_toml_lazylock(
-    cfg: &StaticTomlLazyLockDefaults,
-    node: Node<'_>,
-    source: &[u8],
-) -> Option<BokFinding<'static>> {
-    let expr = node
-        .child_by_field_name("type")
-        .and_then(|ty| ty.utf8_text(source).ok())
-        .filter(|ty_text| has_word(ty_text, "LazyLock"))
-        .and_then(|_| node.child_by_field_name("value"))?;
-
-    contains_embedded_config_parse(expr, &cfg.embed_parse_fns, source)
-        .then_some(BokFinding::StaticTomlLazyLock)
 }
 
 fn is_manual_unit_to_str_match(match_node: Node<'_>, min_variants: usize, source: &[u8]) -> bool {
@@ -429,65 +394,4 @@ fn two_stmt_field_assign(block: Node<'_>, source: &[u8]) -> Option<(String, bool
         .flatten()
         .and_then(|right| compact_text(right, source))?;
     Some((rhs, second.kind() == "self"))
-}
-
-fn contains_embedded_config_parse(
-    root: Node<'_>,
-    embed_parse_fns: &[String],
-    source: &[u8],
-) -> bool {
-    let mut stack = vec![root];
-    while let Some(cur) = stack.pop() {
-        if cur.kind() == "call_expression" && is_embedded_parse_call(cur, embed_parse_fns, source) {
-            return true;
-        }
-        let mut cursor = cur.walk();
-        for child in cur.named_children(&mut cursor) {
-            stack.push(child);
-        }
-    }
-    false
-}
-
-fn is_embedded_parse_call(call: Node<'_>, embed_parse_fns: &[String], source: &[u8]) -> bool {
-    let fn_ok = call
-        .child_by_field_name("function")
-        .and_then(|func| compact_text(func, source))
-        .is_some_and(|name| {
-            let base = name
-                .split_once("::<")
-                .map_or(name.as_str(), |(head, _)| head);
-            embed_parse_fns.iter().any(|entry| entry == base)
-        });
-    let Some(args) = fn_ok
-        .then(|| call.child_by_field_name("arguments"))
-        .flatten()
-    else {
-        return false;
-    };
-    let mut cursor = args.walk();
-    args.named_children(&mut cursor)
-        .any(|arg| is_embedded_text_arg(arg, source))
-}
-
-fn is_embedded_text_arg(arg: Node<'_>, source: &[u8]) -> bool {
-    match arg.kind() {
-        "string_literal" | "raw_string_literal" => true,
-        "identifier" => arg
-            .utf8_text(source)
-            .ok()
-            .map(str::trim)
-            .is_some_and(|ident| {
-                is_const_ident(ident) && !is_runtime_static_ident(arg, ident, source)
-            }),
-        "scoped_identifier" => arg
-            .child_by_field_name("name")
-            .and_then(|name| name.utf8_text(source).ok())
-            .map(str::trim)
-            .is_some_and(is_const_ident),
-        "reference_expression" => arg
-            .child_by_field_name("value")
-            .is_some_and(|value| is_embedded_text_arg(value, source)),
-        _ => subtree_has_include_str(arg, source),
-    }
 }

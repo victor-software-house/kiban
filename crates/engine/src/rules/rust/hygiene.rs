@@ -1,6 +1,7 @@
 //! Native `@std/rust` path, import, and call rules.
 
 mod imports;
+mod text_dsl;
 mod wrappers;
 
 use kiban_core::{
@@ -16,6 +17,7 @@ use self::{
     imports::{
         NO_REPEATED_USE_PREFIX_RULE, check_no_repeated_use_decl, check_no_repeated_use_list,
     },
+    text_dsl::TextDslRules,
     wrappers::{
         NO_PASSTHROUGH_WRAPPER_RULE, NO_STRINGLY_ERROR_FORMAT_RULE, check_no_passthrough_wrapper,
         check_no_stringly_error_format,
@@ -61,6 +63,7 @@ pub(super) struct HygieneRules {
     no_repeated_use_prefix: Option<Severity>,
     no_stringly_error_format: Option<Severity>,
     no_passthrough_wrapper: Option<Severity>,
+    text_dsl: TextDslRules,
 }
 
 impl HygieneRules {
@@ -112,12 +115,15 @@ impl HygieneRules {
         )?
         .map(|r| r.severity);
 
+        let text_dsl = TextDslRules::from_plan(plan)?;
+
         Ok(Self {
             max_path_segments,
             no_super_super,
             no_repeated_use_prefix,
             no_stringly_error_format,
             no_passthrough_wrapper,
+            text_dsl,
         })
     }
 
@@ -128,6 +134,7 @@ impl HygieneRules {
             no_repeated_use_prefix: None,
             no_stringly_error_format: None,
             no_passthrough_wrapper: None,
+            text_dsl: TextDslRules::disabled(),
         }
     }
 
@@ -137,6 +144,7 @@ impl HygieneRules {
             || self.no_repeated_use_prefix.is_some()
             || self.no_stringly_error_format.is_some()
             || self.no_passthrough_wrapper.is_some()
+            || self.text_dsl.is_active()
     }
 
     pub(super) fn check_node(
@@ -146,6 +154,7 @@ impl HygieneRules {
         source: &[u8],
         out: &mut Vec<Diagnostic>,
     ) {
+        self.text_dsl.check_node(path, node, source, out);
         match node.kind() {
             "scoped_identifier" | "scoped_type_identifier" => {
                 if let Some(cfg) = self.max_path_segments {

@@ -1,5 +1,5 @@
-//! Declarative Rust test rules (`rust/no-imperative-test-fs` and
-//! `rust/no-contains-chain-assert`).
+//! Declarative Rust test rules (`rust/no-imperative-test-fs`,
+//! `rust/no-contains-chain-assert`, and `rust/no-indoc-assert-eq`).
 
 use globset::GlobSet;
 use kiban_core::{
@@ -13,6 +13,7 @@ use kiban_syntax::{
 };
 use serde::Deserialize;
 
+use super::hygiene::{compact_text, emit_diag, resolve_rule_config};
 use crate::{checks::parse_rule_config, files::compile_glob_set, rules::rule_enabled};
 
 /// Rule ID flagging direct filesystem setup calls in Rust test functions.
@@ -21,6 +22,9 @@ pub(super) const NO_IMPERATIVE_TEST_FS_RULE: &str = "rust/no-imperative-test-fs"
 /// Rule ID flagging test functions with repeated `assert!(...contains(...))`
 /// checks.
 pub(super) const NO_CONTAINS_CHAIN_ASSERT_RULE: &str = "rust/no-contains-chain-assert";
+
+/// Rule ID flagging test `assert_eq!` calls with `indoc!` or `formatdoc!`.
+pub(super) const NO_INDOC_ASSERT_EQ_RULE: &str = "rust/no-indoc-assert-eq";
 
 const DEFAULT_MIN_CONTAINS_ASSERTS: usize = 3;
 
@@ -48,6 +52,13 @@ struct ContainsChainOptions {
     fixture_support_globs: Vec<String>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IndocAssertEqOptions {
+    #[serde(default)]
+    fixture_support_globs: Vec<String>,
+}
+
 #[derive(Debug)]
 pub(super) struct ImperativeTestFsConfig {
     excluded_globs: GlobSet,
@@ -56,6 +67,12 @@ pub(super) struct ImperativeTestFsConfig {
 #[derive(Debug)]
 pub(super) struct ContainsChainConfig {
     min_asserts: usize,
+    excluded_globs: GlobSet,
+}
+
+#[derive(Debug)]
+pub(super) struct IndocAssertEqConfig {
+    severity: Severity,
     excluded_globs: GlobSet,
 }
 
@@ -91,6 +108,21 @@ pub(super) fn compile_contains_chain_assert(
             excluded_globs,
         }))
     }
+}
+
+pub(super) fn compile_indoc_assert_eq(
+    plan: &Plan,
+) -> Result<Option<IndocAssertEqConfig>, KibanError> {
+    let Some(resolved) =
+        resolve_rule_config::<IndocAssertEqOptions>(plan, NO_INDOC_ASSERT_EQ_RULE, Severity::Warn)?
+    else {
+        return Ok(None);
+    };
+    let excluded_globs = compile_fixture_support_globs(&resolved.options.fixture_support_globs)?;
+    Ok(Some(IndocAssertEqConfig {
+        severity: resolved.severity,
+        excluded_globs,
+    }))
 }
 
 pub(super) fn compile_fixture_support_globs(configured: &[String]) -> Result<GlobSet, KibanError> {
@@ -179,6 +211,72 @@ pub(super) fn check_no_contains_chain_assert(
             rich_note: None,
         });
     }
+}
+
+pub(super) fn check_no_indoc_assert_eq(
+    config: &IndocAssertEqConfig,
+    path: &str,
+    node: Node<'_>,
+    source: &[u8],
+    out: &mut Vec<Diagnostic>,
+) {
+    let matched = !config.excluded_globs.is_match(path)
+        && is_assert_eq_macro(node, source)
+        && macro_has_direct_indoc_bang(node, source)
+        && is_inside_test_fn(path, node, source);
+    if matched {
+        emit_diag(
+            path,
+            node,
+            NO_INDOC_ASSERT_EQ_RULE,
+            config.severity,
+            "test uses assert_eq! with indoc!/formatdoc!; prefer insta::assert_snapshot!",
+            "Lock user-facing multi-line output with insta::assert_snapshot! (inline up to 10 lines, file snapshot beyond) instead of hand-maintained indoc! or formatdoc! strings inside assert_eq!.",
+            out,
+        );
+    }
+}
+
+fn is_assert_eq_macro(mac: Node<'_>, source: &[u8]) -> bool {
+    mac.child_by_field_name("macro")
+        .and_then(|name_node| compact_text(name_node, source))
+        .is_some_and(|name| {
+            matches!(
+                name.trim_start_matches("::"),
+                "assert_eq" | "std::assert_eq" | "core::assert_eq"
+            )
+        })
+}
+
+fn macro_has_direct_indoc_bang(mac: Node<'_>, source: &[u8]) -> bool {
+    let mut cursor = mac.walk();
+    mac.children(&mut cursor)
+        .find(|child| child.kind() == "token_tree")
+        .is_some_and(|tree| {
+            let mut tc = tree.walk();
+            tree.children(&mut tc).any(|child| {
+                child.kind() == "identifier"
+                    && child
+                        .utf8_text(source)
+                        .is_ok_and(|text| matches!(text, "indoc" | "formatdoc"))
+                    && child
+                        .next_sibling()
+                        .and_then(|sib| sib.utf8_text(source).ok())
+                        == Some("!")
+            })
+        })
+}
+
+fn is_inside_test_fn(path: &str, node: Node<'_>, source: &[u8]) -> bool {
+    let mut cur = node.parent();
+    while let Some(ancestor) = cur {
+        if ancestor.kind() == "function_item" {
+            return has_test_fn_attribute(ancestor, source)
+                || is_in_rust_test_code(path, ancestor, source);
+        }
+        cur = ancestor.parent();
+    }
+    false
 }
 
 fn call_callee_path(call: Node<'_>, source: &[u8]) -> Option<String> {

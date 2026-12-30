@@ -10,7 +10,7 @@ External pack search paths, @std precedence, and plan inspection
 
 Built-in `@std/*` packs always take precedence over external packs with the same name. External packs resolve from:
 
-- `@std/rust` ships native Rust hygiene rules (path depth, literal and long branch chains, push and early-return ladders, field projection, passthrough wrappers, repeated use prefixes, stringly errors, and super::super climbs), each configurable via `configure "rust/<rule>" { ... }`.
+- `@std/rust` ships native Rust hygiene rules (path depth, literal and long branch chains, push and early-return ladders, field projection, passthrough wrappers, repeated use prefixes, stringly errors, super::super climbs, bok derives, text macros and builders, and declarative test assertions), each configurable via `configure "rust/<rule>" { ... }`.
 - `@std/swift` and `@std/strict-gates` add native Swift rules and strict error-promotion defaults.
 - Configure style-preserving import organization and cycle-safe auto-import ranking via `organize_imports { ... }` or `configure "imports" { organize = { ... }, auto_import = { ... } }`, with CLI and `KIBAN_*` overrides `--organize-imports`, `--import-groups`, `--import-sort`.
 - `.config/kiban/packs/` and `.kiban/packs/` inside the repository
