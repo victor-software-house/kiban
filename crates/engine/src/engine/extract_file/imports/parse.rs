@@ -458,7 +458,7 @@ fn resolve_rust_relative_path(file_path: &str, use_path: &str) -> String {
     }
 }
 
-fn strip_ts_ext(path: &str) -> String {
+pub(in crate::engine::extract_file) fn strip_ts_ext(path: &str) -> String {
     for ext in [".tsx", ".ts", ".mts", ".cts"] {
         if let Some(base) = path.strip_suffix(ext) {
             return base.to_owned();
@@ -467,7 +467,7 @@ fn strip_ts_ext(path: &str) -> String {
     path.to_owned()
 }
 
-fn normalize_path(path: &Path) -> PathBuf {
+pub(in crate::engine::extract_file) fn normalize_path(path: &Path) -> PathBuf {
     let mut stack: Vec<String> = Vec::new();
     for comp in path.components() {
         match comp {
@@ -494,7 +494,7 @@ fn split_norm_components(path: &Path) -> Vec<String> {
         .collect()
 }
 
-fn strip_quotes(text: &str) -> Option<&str> {
+pub(in crate::engine::extract_file) fn strip_quotes(text: &str) -> Option<&str> {
     let trimmed = text.trim();
     trimmed
         .strip_prefix('"')
@@ -506,7 +506,7 @@ fn strip_quotes(text: &str) -> Option<&str> {
         })
 }
 
-fn consume_trailing_newline(source: &str, pos: usize) -> usize {
+pub(in crate::engine::extract_file) fn consume_trailing_newline(source: &str, pos: usize) -> usize {
     let rest = source.get(pos..).unwrap_or("");
     if rest.starts_with("\r\n") {
         pos + 2

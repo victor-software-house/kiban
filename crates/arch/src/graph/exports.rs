@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     ModuleGraph,
     imports::{parse_ts_tree, slice_node_text},
+    resolve::join_posix_relative,
 };
 
 /// One module that exports a symbol directly or via re-export.
@@ -536,17 +537,7 @@ fn resolve_reexport_target(
     if !specifier.starts_with("./") && !specifier.starts_with("../") {
         return None;
     }
-    let mut parts: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
-    for seg in specifier.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                let _ = parts.pop();
-            }
-            other => parts.push(other),
-        }
-    }
-    let base = parts.join("/");
+    let base = join_posix_relative(dir, specifier);
     [
         base.clone(),
         format!("{base}.ts"),

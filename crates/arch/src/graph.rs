@@ -378,6 +378,21 @@ impl ModuleGraph {
         self.path_to_id.get(path).copied()
     }
 
+    /// Iterates over non-dev edges between internal workspace modules.
+    pub fn internal_prod_edges(
+        &self,
+    ) -> impl Iterator<Item = (&ModuleEdge, &ModuleNode, &ModuleNode)> {
+        self.edges.iter().filter_map(|edge| {
+            if edge.is_dev {
+                return None;
+            }
+            let src = self.nodes.get(edge.from)?;
+            let dst = self.nodes.get(edge.to)?;
+            (src.role != ModuleRole::External && dst.role != ModuleRole::External)
+                .then_some((edge, src, dst))
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn from_parts(nodes: Vec<ModuleNode>, edges: Vec<ModuleEdge>) -> Self {
         let mut path_to_id = BTreeMap::new();

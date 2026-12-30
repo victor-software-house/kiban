@@ -444,7 +444,7 @@ fn normalize_external_name(spec: &str, src_path: &str) -> String {
     }
 }
 
-fn join_posix_relative(base_dir: &str, rel: &str) -> String {
+pub(super) fn join_posix_relative(base_dir: &str, rel: &str) -> String {
     let mut parts: Vec<&str> = base_dir.split('/').filter(|s| !s.is_empty()).collect();
     for seg in rel.split('/') {
         match seg {

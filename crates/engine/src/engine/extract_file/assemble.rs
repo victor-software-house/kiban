@@ -16,7 +16,7 @@ use super::{
     ExtractFilePlanResult, OFFLINE_EXTRACT_CONFIDENCE, TopLevelDecl,
     callers::plan_caller_updates,
     decls::{import_statement_spans, list_top_level_decls},
-    imports::{ImportSplitPlan, render_go_import_block},
+    imports::{ImportSplitPlan, consume_trailing_newline, render_go_import_block},
     visibility::{CrossRefPlan, advance_rust_attr_depth, rust_mod_insertion_edit},
 };
 
@@ -286,7 +286,7 @@ fn build_existing_target_plan(
             .unwrap_or(existing_text.len());
         let insert_at = imp_spans.last().map_or_else(
             || existing_target_import_anchor(lang, existing_text, first_decl_full_start),
-            |&(_, end)| consume_single_newline(existing_text, end),
+            |&(_, end)| consume_trailing_newline(existing_text, end),
         );
         let rendered_imports = if lang == Language::Go {
             render_go_import_block(target_imports)
@@ -439,24 +439,7 @@ fn extract_go_package_line(source_text: &str, target_path: &str) -> String {
     format!("package {pkg_name}")
 }
 
-fn consume_single_newline(source: &str, pos: usize) -> usize {
-    let rest = source.get(pos..).unwrap_or("");
-    if rest.starts_with("\r\n") {
-        pos + 2
-    } else if rest.starts_with('\n') {
-        pos + 1
-    } else {
-        pos
-    }
-}
-
 fn consume_decl_trailing_space(source: &str, end: usize) -> usize {
-    let mut cur = consume_single_newline(source, end);
-    let rest = source.get(cur..).unwrap_or("");
-    if rest.starts_with("\r\n") {
-        cur += 2;
-    } else if rest.starts_with('\n') {
-        cur += 1;
-    }
-    cur
+    let cur = consume_trailing_newline(source, end);
+    consume_trailing_newline(source, cur)
 }

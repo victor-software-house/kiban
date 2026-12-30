@@ -9,8 +9,8 @@ use std::{
 use kiban_core::{diagnostic::Diagnostic, error::KibanError, git, plan::Severity};
 
 use super::{
-    HOOK_LOCKFILE_RULE, git_raw_stdout, git_stdout, is_all_zero_sha, known_remote_commit,
-    parse_pre_push_lines, run_git_command,
+    HOOK_LOCKFILE_RULE, git_raw_stdout, git_stdout, git_stdout_lines, is_all_zero_sha,
+    known_remote_commit, parse_pre_push_lines, run_git_command,
 };
 use crate::checks::file_diag;
 
@@ -372,13 +372,7 @@ fn rev_list_parents(
     if let Some(rem) = known {
         args.push(rem);
     }
-    let out = git_stdout(repo_root, &args)?;
-    Ok(out
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect())
+    git_stdout_lines(repo_root, &args)
 }
 
 fn commit_touches_lock_inputs(
