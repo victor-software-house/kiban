@@ -193,15 +193,8 @@ fn check_no_imperative_text_builder(
     let matches_builder = is_mut
         && node
             .child_by_field_name("value")
-            .and_then(|val| val.utf8_text(source).ok())
-            .and_then(|raw| raw.trim_start().split_once('('))
-            .map(|(callee, _)| callee.trim_end())
-            .is_some_and(|callee| {
-                rule.options
-                    .constructors
-                    .iter()
-                    .any(|ctor| matches_qualified_suffix(callee, ctor))
-            });
+            .and_then(root_constructor_call)
+            .is_some_and(|call| is_zero_arg_builder_call(call, source, &rule.options.constructors));
     if matches_builder {
         emit_diag(
             path,
@@ -213,6 +206,48 @@ fn check_no_imperative_text_builder(
             out,
         );
     }
+}
+
+fn root_constructor_call(mut expr: Node<'_>) -> Option<Node<'_>> {
+    loop {
+        match expr.kind() {
+            "call_expression" => {
+                let func = expr.child_by_field_name("function")?;
+                if func.kind() == "field_expression" {
+                    expr = func.child_by_field_name("value")?;
+                    continue;
+                }
+                return Some(expr);
+            }
+            "try_expression" | "parenthesized_expression" => {
+                let mut cursor = expr.walk();
+                expr = expr
+                    .named_children(&mut cursor)
+                    .find(|child| !child.is_extra())?;
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn is_zero_arg_builder_call(call: Node<'_>, source: &[u8], constructors: &[String]) -> bool {
+    let callee_matches = call
+        .child_by_field_name("function")
+        .and_then(|func| compact_text(func, source))
+        .is_some_and(|callee| {
+            constructors
+                .iter()
+                .any(|ctor| matches_qualified_suffix(&callee, ctor))
+        });
+    let zero_args = call
+        .child_by_field_name("arguments")
+        .filter(|args| args.kind() == "arguments")
+        .is_some_and(|args| {
+            let mut cursor = args.walk();
+            args.named_children(&mut cursor)
+                .all(|child| child.is_extra())
+        });
+    callee_matches && zero_args
 }
 
 fn token_tree_contains_format_bang(root: Node<'_>, source: &[u8]) -> bool {

@@ -136,12 +136,8 @@ fn split_reference_parts(ty: &str) -> Option<(Option<&str>, bool, &str)> {
     } else {
         None
     };
-    let is_mut = if let Some(after_mut) = strip_keyword_prefix(rest, "mut") {
-        rest = after_mut.trim_start();
-        true
-    } else {
-        false
-    };
+    let (is_mut, rest) = strip_keyword_prefix(rest, "mut")
+        .map_or((false, rest), |after_mut| (true, after_mut.trim_start()));
     Some((lifetime, is_mut, rest.trim()))
 }
 
