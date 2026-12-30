@@ -133,6 +133,7 @@ pub(super) struct WarmWorkspace {
     pub(super) edge_cache: StubEdgeCache,
     pub(super) graph: Option<Arc<ModuleGraph>>,
     pub(super) graph_manifest_hash: Option<[u8; 32]>,
+    pub(super) graph_validated_gen: Option<u64>,
     pub(super) graph_stale: bool,
     #[cfg(all(unix, feature = "mcp-daemon"))]
     pub(super) synced_gen: u64,
@@ -156,6 +157,7 @@ impl WarmWorkspace {
             edge_cache: StubEdgeCache::default(),
             graph: None,
             graph_manifest_hash: None,
+            graph_validated_gen: None,
             graph_stale: true,
             #[cfg(all(unix, feature = "mcp-daemon"))]
             synced_gen: 0,
@@ -394,17 +396,24 @@ impl WorkspaceCacheStore {
         if let Some(slot) = self.get_slot(&canonical) {
             let mut ws = slot.state.lock().unwrap_or_else(PoisonError::into_inner);
             if Arc::ptr_eq(&ws.corpus, corpus) {
-                let mut manifest_hash = None;
                 let current_gen = slot.dirty_gen.load(Ordering::Acquire);
-                let reuse_cached = !ws.graph_stale
+                let mut manifest_hash = None;
+                let fast_reuse = !ws.graph_stale
                     && ws.graph.is_some()
-                    && (is_clean_watched(&ws, &slot, current_gen) || {
-                        let hash = graph_manifest_hash(&canonical, &corpus.index);
-                        manifest_hash = Some(hash);
-                        ws.graph_manifest_hash == Some(hash)
-                    });
-                if reuse_cached && let Some(graph) = ws.graph.as_ref() {
+                    && is_clean_watched(&ws, &slot, current_gen)
+                    && ws.graph_validated_gen == Some(current_gen);
+                if fast_reuse && let Some(graph) = ws.graph.as_ref() {
                     return Arc::clone(graph);
+                }
+                if !ws.graph_stale && ws.graph.is_some() {
+                    let hash = graph_manifest_hash(&canonical, &corpus.index);
+                    manifest_hash = Some(hash);
+                    if ws.graph_manifest_hash == Some(hash) {
+                        ws.graph_validated_gen = Some(current_gen);
+                        if let Some(graph) = ws.graph.as_ref() {
+                            return Arc::clone(graph);
+                        }
+                    }
                 }
                 let hash =
                     manifest_hash.unwrap_or_else(|| graph_manifest_hash(&canonical, &corpus.index));
@@ -415,6 +424,7 @@ impl WorkspaceCacheStore {
                 let graph = Arc::new(ModuleGraph::build(&canonical, &entries, &mut ws.edge_cache));
                 ws.graph = Some(Arc::clone(&graph));
                 ws.graph_manifest_hash = Some(hash);
+                ws.graph_validated_gen = Some(current_gen);
                 ws.graph_stale = false;
                 drop(ws);
                 return graph;
@@ -504,6 +514,7 @@ impl WorkspaceCacheStore {
             let mut ws = slot.state.lock().unwrap_or_else(PoisonError::into_inner);
             ws.graph = None;
             ws.graph_manifest_hash = None;
+            ws.graph_validated_gen = None;
             ws.graph_stale = true;
             ws.fragment_config_hash = None;
             ws.clear_fragments();

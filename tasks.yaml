@@ -32,3 +32,14 @@ horizon:
     outcome: "Quantify whether selective #[optimize(speed)] improves clone and AST throughput without breaching size_budget."
     reason: evaluation
     open: Measure instruction counts and binary size delta on a bench-labelled PR.
+
+  - id: KIBAN-004
+    title: Automate post-release VSIX attachment without template drift
+    scope: release
+    outcome: >-
+      Attach the packaged kiban-vscode VSIX automatically to each verctl GitHub
+      Release without editing Copier-managed release.yml or using workflow_run.
+    reason: research
+    open: >-
+      Check whether verctl release publish can use the App token or expose a
+      Copier-safe post-release dispatch hook.

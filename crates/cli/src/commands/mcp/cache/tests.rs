@@ -305,7 +305,63 @@ fn cache_fast_path_reloads_config_watches_ignores_and_refreshes_manifests() {
     let _ = store.refresh_workspace(repo.path()).expect("recovered");
     let _ = store.reclaim(PressureAction::Warn, Duration::from_secs(60));
     let stale_graph = store.module_graph(&canonical, &snap1.corpus);
-    assert_eq!(stale_graph.nodes.len(), 3);
+    assert_eq!(stale_graph.nodes.len(), 2);
+}
+
+#[cfg(all(unix, feature = "mcp-daemon"))]
+#[test]
+fn module_graph_revalidates_manifests_when_dirty_gen_advances_under_lock_contention() {
+    use super::{ConfigChange, WatchCoverage, WatchTracking};
+
+    let suite = Suite::new("mcp-graph-validated-gen");
+    let repo = suite.scenario("repo");
+    let _ = repo.file(
+        "Cargo.toml",
+        indoc! {r#"
+            [workspace]
+            members = ["crates/pkg"]
+        "#},
+    );
+    let _ = repo.file(
+        "crates/pkg/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "alpha"
+            version = "0.1.0"
+        "#},
+    );
+    let _ = repo.file("crates/pkg/src/lib.rs", "pub fn ok() -> i32 { 1 }\n");
+
+    let store = WorkspaceCacheStore::default();
+    store.set_watch_tracking(WatchTracking::Enabled);
+    let (snap1, canonical) = store.refresh_workspace(repo.path()).expect("initial");
+    store.set_watch_coverage(&canonical, WatchCoverage::Complete);
+
+    let graph1 = store.module_graph(&canonical, &snap1.corpus);
+    assert!(graph1.nodes.iter().any(|n| n.owner == "alpha"));
+
+    // Simulate `mark_dirty` advancing `dirty_gen` while the workspace state
+    // lock is held (so `try_lock` skips setting `graph_stale`), followed by a
+    // clean `refresh_workspace`.
+    let _ = repo.file(
+        "crates/pkg/Cargo.toml",
+        indoc! {r#"
+            [package]
+            name = "gamma"
+            version = "0.1.0"
+        "#},
+    );
+    {
+        let slot = store.get_slot(&canonical).expect("slot");
+        let _held = slot.state.lock().expect("lock state");
+        store.mark_dirty(&canonical, ConfigChange::CodeOnly);
+    }
+    let (snap2, _) = store.refresh_workspace(repo.path()).expect("sync gen");
+    let graph2 = store.module_graph(&canonical, &snap2.corpus);
+    assert!(
+        graph2.nodes.iter().any(|n| n.owner == "gamma"),
+        "module_graph must revalidate manifests when dirty_gen advanced past graph_validated_gen"
+    );
 }
 
 #[cfg(all(unix, feature = "mcp-daemon"))]

@@ -162,16 +162,42 @@ use crate::common::{Fixture, ReportExt as _};
             #[bok(default)]
             pub c: Option<String>,
         }
-
+    "},
+    "rust/no-redundant-bok-default-option",
+    None
+)]
+#[case::redundant_bok_default_struct_on_required_clean(
+    "src/lib.rs",
+    indoc! {"
         #[derive(bok::Builder)]
         #[bok(on(_, required))]
         pub struct StrictOpts {
             #[bok(default)]
             pub d: Option<String>,
         }
+
+        #[derive(bok::Builder)]
+        #[bok(on(String, required))]
+        pub struct StringRequiredOpts {
+            #[bok(default)]
+            pub e: Option<String>,
+        }
     "},
     "rust/no-redundant-bok-default-option",
     None
+)]
+#[case::redundant_bok_default_mismatched_struct_on_type_flagged(
+    "src/lib.rs",
+    indoc! {"
+        #[derive(bok::Builder)]
+        #[bok(on(String, required))]
+        pub struct TypedOpts {
+            #[bok(default)]
+            pub count: Option<u32>,
+        }
+    "},
+    "rust/no-redundant-bok-default-option",
+    Some(Severity::Error)
 )]
 #[case::redundant_bok_default_non_option_and_sibling_clean(
     "src/lib.rs",

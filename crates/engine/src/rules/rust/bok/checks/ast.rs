@@ -110,19 +110,76 @@ fn has_bok_required_arg(args: &str) -> bool {
     })
 }
 
-pub(super) fn is_option_field(field_decl: Node<'_>, source: &[u8]) -> bool {
-    field_decl
+pub(super) fn is_struct_bok_required_for_option(attr: &str, field_ty_compact: &str) -> bool {
+    let inner_ty = field_ty_compact
+        .strip_prefix("Option<")
+        .and_then(|rest| rest.strip_suffix('>'));
+    bok_attr_inner(attr)
+        .is_some_and(|inner| has_struct_bok_required_for_option(inner, field_ty_compact, inner_ty))
+}
+
+fn has_struct_bok_required_for_option(
+    args: &str,
+    field_ty_compact: &str,
+    inner_ty: Option<&str>,
+) -> bool {
+    split_top_level_args(args).into_iter().any(|part| {
+        let Some((head, rest)) = part
+            .split_once('(')
+            .and_then(|(h, r)| r.strip_suffix(')').map(|body| (h.trim(), body)))
+        else {
+            return false;
+        };
+        match head {
+            "on" => split_top_level_args(rest)
+                .split_first()
+                .is_some_and(|(&first, tail)| {
+                    !tail.is_empty() && tail.iter().copied().any(has_bok_required_arg) && {
+                        let pat: String = first.chars().filter(|ch| !ch.is_whitespace()).collect();
+                        let norm = normalize_option_type_path(&pat);
+                        matches!(norm, "_" | "Option<_>")
+                            || norm == field_ty_compact
+                            || inner_ty.is_some_and(|inner| norm == inner)
+                    }
+                }),
+            scope
+                if !scope.is_empty()
+                    && !scope.contains('=')
+                    && scope
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') =>
+            {
+                has_struct_bok_required_for_option(rest, field_ty_compact, inner_ty)
+            }
+            _ => false,
+        }
+    })
+}
+
+pub(super) fn option_field_signature(field_decl: Node<'_>, source: &[u8]) -> Option<String> {
+    let ty = field_decl
         .child_by_field_name("type")
-        .filter(|ty| ty.kind() == "generic_type")
-        .and_then(|ty| ty.child_by_field_name("type"))
-        .and_then(|base| compact_text(base, source))
-        .is_some_and(|name| {
-            let trimmed = name.strip_prefix("::").unwrap_or(&name);
-            matches!(
-                trimmed,
-                "Option" | "core::option::Option" | "std::option::Option"
-            )
-        })
+        .filter(|ty| ty.kind() == "generic_type")?;
+    let base = ty
+        .child_by_field_name("type")
+        .and_then(|node| compact_text(node, source))?;
+    let trimmed_base = base.strip_prefix("::").unwrap_or(&base);
+    if !matches!(
+        trimmed_base,
+        "Option" | "core::option::Option" | "std::option::Option"
+    ) {
+        return None;
+    }
+    let full = compact_text(ty, source)?;
+    Some(normalize_option_type_path(&full).to_owned())
+}
+
+fn normalize_option_type_path(raw: &str) -> &str {
+    let trimmed = raw.strip_prefix("::").unwrap_or(raw);
+    trimmed
+        .strip_prefix("std::option::")
+        .or_else(|| trimmed.strip_prefix("core::option::"))
+        .unwrap_or(trimmed)
 }
 
 pub(super) fn has_word(haystack: &str, needle: &str) -> bool {

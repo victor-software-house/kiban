@@ -1,5 +1,7 @@
 name: VS Code Release
 
+# Copier owns release.yml, and workflow lint forbids workflow_run with write access.
+# Run this workflow by tag after a release until automated dispatch lands.
 on:
   release:
     types:
