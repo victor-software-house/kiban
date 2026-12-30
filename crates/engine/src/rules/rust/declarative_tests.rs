@@ -215,7 +215,7 @@ pub(super) fn check_no_contains_chain_assert(
             continue;
         };
         let summary = analyze_assert_contains(mac, source);
-        if summary.and_operands_with_contains >= 2 {
+        if summary.max_and_operands >= 2 {
             compound = CompoundAnd::Present;
         }
         count += summary.calls;
@@ -366,7 +366,7 @@ enum CommaBoundary {
 #[derive(Default, Clone, Copy)]
 struct AssertContainsSummary {
     calls: usize,
-    and_operands_with_contains: usize,
+    max_and_operands: usize,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -403,7 +403,8 @@ impl TokenScanState {
 enum TokenStep<'a> {
     Stop,
     TopLevelAnd,
-    Recurse(Node<'a>),
+    TopLevelOr,
+    Recurse { node: Node<'a>, grouping: bool },
     ContainsArgs(Node<'a>),
     Skip,
 }
@@ -462,6 +463,22 @@ fn analyze_assert_contains(mac: Node<'_>, source: &[u8]) -> AssertContainsSummar
         })
 }
 
+fn is_grouping_parens(children: &[Node<'_>], idx: usize, child: Node<'_>, source: &[u8]) -> bool {
+    child
+        .utf8_text(source)
+        .is_ok_and(|raw| raw.starts_with('('))
+        && idx
+            .checked_sub(1)
+            .and_then(|prev| children.get(prev))
+            .is_none_or(|prev| {
+                !matches!(prev.kind(), "identifier" | "token_tree" | ">" | ">>")
+                    || matches!(
+                        prev.utf8_text(source).ok(),
+                        Some("if" | "while" | "match" | "return")
+                    )
+            })
+}
+
 fn classify_token_step<'a>(
     children: &[Node<'a>],
     idx: usize,
@@ -471,14 +488,18 @@ fn classify_token_step<'a>(
     state: &mut TokenScanState,
 ) -> TokenStep<'a> {
     if child.kind() == "token_tree" {
-        return TokenStep::Recurse(child);
+        return TokenStep::Recurse {
+            node: child,
+            grouping: state.at_top_level() && is_grouping_parens(children, idx, child, source),
+        };
     }
     let text = child.utf8_text(source).ok();
     state.observe(children, idx, text, source);
     let top_level = matches!(boundary, CommaBoundary::StopAtTopLevel) && state.at_top_level();
     match (top_level, text) {
         (true, Some(",")) => TokenStep::Stop,
-        (true, Some("&&")) => TokenStep::TopLevelAnd,
+        (_, Some("&&")) if state.at_top_level() => TokenStep::TopLevelAnd,
+        (_, Some("||")) if state.at_top_level() => TokenStep::TopLevelOr,
         _ => match_contains_args(children, idx, child, text, source)
             .map_or(TokenStep::Skip, TokenStep::ContainsArgs),
     }
@@ -511,21 +532,33 @@ fn scan_contains_tokens(
     let children: Vec<Node<'_>> = tree.children(&mut cursor).collect();
     let mut summary = AssertContainsSummary::default();
     let mut current_operand_calls = 0usize;
+    let mut current_or_branch_and_operands = 0usize;
     let mut state = TokenScanState::default();
     let mut idx = 0usize;
     while let Some(&child) = children.get(idx) {
         match classify_token_step(&children, idx, child, source, boundary, &mut state) {
             TokenStep::Stop => break,
             TokenStep::TopLevelAnd => {
-                summary.and_operands_with_contains += usize::from(current_operand_calls > 0);
+                current_or_branch_and_operands += usize::from(current_operand_calls > 0);
                 current_operand_calls = 0;
                 idx += 1;
             }
-            TokenStep::Recurse(nested) => {
-                let nested_calls =
-                    scan_contains_tokens(nested, source, CommaBoundary::Continue).calls;
-                summary.calls += nested_calls;
-                current_operand_calls += nested_calls;
+            TokenStep::TopLevelOr => {
+                current_or_branch_and_operands += usize::from(current_operand_calls > 0);
+                summary.max_and_operands =
+                    summary.max_and_operands.max(current_or_branch_and_operands);
+                current_operand_calls = 0;
+                current_or_branch_and_operands = 0;
+                idx += 1;
+            }
+            TokenStep::Recurse { node, grouping } => {
+                let nested = scan_contains_tokens(node, source, CommaBoundary::Continue);
+                summary.calls += nested.calls;
+                current_operand_calls += nested.calls;
+                if grouping {
+                    summary.max_and_operands =
+                        summary.max_and_operands.max(nested.max_and_operands);
+                }
                 idx += 1;
             }
             TokenStep::ContainsArgs(args) => {
@@ -537,7 +570,8 @@ fn scan_contains_tokens(
             TokenStep::Skip => idx += 1,
         }
     }
-    summary.and_operands_with_contains += usize::from(current_operand_calls > 0);
+    current_or_branch_and_operands += usize::from(current_operand_calls > 0);
+    summary.max_and_operands = summary.max_and_operands.max(current_or_branch_and_operands);
     summary
 }
 
@@ -550,11 +584,11 @@ fn is_ansi_escape_args(args: Node<'_>, source: &[u8]) -> bool {
     else {
         return false;
     };
-    let lowered = inner.to_ascii_lowercase();
-    let literal = lowered.strip_prefix('&').unwrap_or(&lowered).trim_start();
-    inner == "ESC"
-        || literal == "0x1b"
-        || is_ansi_quoted_escape(literal.strip_prefix('b').unwrap_or(literal))
+    let unref = inner.strip_prefix('&').unwrap_or(inner).trim_start();
+    let lowered = unref.to_ascii_lowercase();
+    unref == "ESC"
+        || lowered == "0x1b"
+        || is_ansi_quoted_escape(lowered.strip_prefix('b').unwrap_or(&lowered))
 }
 
 fn is_ansi_quoted_escape(literal: &str) -> bool {

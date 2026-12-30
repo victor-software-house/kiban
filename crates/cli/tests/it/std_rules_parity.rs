@@ -199,6 +199,7 @@ enum ContainsOutcome {
             assert!(!bytes.contains(&b'\x1b'));
             assert!(!raw.contains("\x1b["));
             assert!(!raw.contains("\u{1b}[31m"));
+            assert!(!bytes.contains(&ESC));
             assert!(!md.contains(ESC));
         }
     "#},
@@ -213,11 +214,29 @@ enum ContainsOutcome {
     "#},
     ContainsOutcome::Flagged
 )]
+#[case::parenthesized_compound_contains_flagged(
+    indoc! {r#"
+        #[test]
+        fn parenthesized_compound_contains() {
+            assert!(ready && (out.contains("alpha") && out.contains("beta")));
+        }
+    "#},
+    ContainsOutcome::Flagged
+)]
 #[case::or_alternative_not_compound_bypass(
     indoc! {r#"
         #[test]
         fn or_alternative() {
             assert!(ready && (out.contains("alpha") || out.contains("beta")));
+        }
+    "#},
+    ContainsOutcome::Clean
+)]
+#[case::unparenthesized_or_not_compound_bypass(
+    indoc! {r#"
+        #[test]
+        fn unparenthesized_or() {
+            assert!(ready && out.contains("alpha") || out.contains("beta"));
         }
     "#},
     ContainsOutcome::Clean
