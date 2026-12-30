@@ -81,6 +81,14 @@ impl fmt::Debug for LspBridge {
     }
 }
 
+/// Target document passed to internal [`LspBridge`] query helpers.
+#[derive(Clone, Copy)]
+struct DocTarget<'a> {
+    lang: &'a str,
+    rel_path: &'a str,
+    source: &'a str,
+}
+
 impl LspBridge {
     /// Creates a lazy bridge that connects only on the first candidate query.
     #[must_use]
@@ -123,26 +131,19 @@ impl LspBridge {
         source: &str,
         byte_offset: usize,
     ) -> Option<HoverSignature> {
-        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let client = self.ensure_client(lang)?;
-        if !client.features.type_queries {
-            return None;
-        }
-        ensure_open(client, &uri, lang, source);
-        let (line, col) =
-            byte_offset_to_position(source, byte_offset, client.conn.offset_encoding());
-        match queries::query_hover(&mut client.conn, &uri, line, col) {
-            Ok(hit) => hit,
-            Err(err) => {
-                let server_id = Some(client.conn.server_id().to_owned());
-                self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
-                    server_id,
-                    reason: format!("hover degraded to Layer 1: {err}"),
-                });
-                None
-            }
-        }
+        let doc = DocTarget {
+            lang,
+            rel_path,
+            source,
+        };
+        self.query_doc_at(
+            doc,
+            byte_offset,
+            |features| features.type_queries,
+            "hover",
+            |conn, uri, line, col, _| queries::query_hover(conn, uri, line, col),
+        )
+        .flatten()
     }
 
     /// Queries `textDocument/inlayHint` across a line span if `features.types`
@@ -155,26 +156,18 @@ impl LspBridge {
         start_line: u32,
         end_line: u32,
     ) -> Vec<InlayTypeHint> {
-        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let Some(client) = self
-            .ensure_client(lang)
-            .filter(|client| client.features.type_queries)
-        else {
-            return Vec::new();
+        let doc = DocTarget {
+            lang,
+            rel_path,
+            source,
         };
-        ensure_open(client, &uri, lang, source);
-        match queries::query_inlay_hints(&mut client.conn, &uri, start_line, end_line) {
-            Ok(hints) => hints,
-            Err(err) => {
-                let server_id = Some(client.conn.server_id().to_owned());
-                self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
-                    server_id,
-                    reason: format!("inlayHint degraded to Layer 1: {err}"),
-                });
-                Vec::new()
-            }
-        }
+        self.query_doc(
+            doc,
+            |features| features.type_queries,
+            "inlayHint",
+            |conn, uri, _| queries::query_inlay_hints(conn, uri, start_line, end_line),
+        )
+        .unwrap_or_default()
     }
 
     /// Queries `textDocument/semanticTokens/full` for one candidate file.
@@ -184,26 +177,18 @@ impl LspBridge {
         rel_path: &str,
         source: &str,
     ) -> Vec<SemanticTokenHit> {
-        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let Some(client) = self
-            .ensure_client(lang)
-            .filter(|client| client.features.semantic_tokens)
-        else {
-            return Vec::new();
+        let doc = DocTarget {
+            lang,
+            rel_path,
+            source,
         };
-        ensure_open(client, &uri, lang, source);
-        match queries::query_semantic_tokens(&mut client.conn, &uri) {
-            Ok(tokens) => tokens,
-            Err(err) => {
-                let server_id = Some(client.conn.server_id().to_owned());
-                self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
-                    server_id,
-                    reason: format!("semanticTokens degraded to Layer 1: {err}"),
-                });
-                Vec::new()
-            }
-        }
+        self.query_doc(
+            doc,
+            |features| features.semantic_tokens,
+            "semanticTokens",
+            |conn, uri, _| queries::query_semantic_tokens(conn, uri),
+        )
+        .unwrap_or_default()
     }
 
     /// Queries `textDocument/definition` at a byte offset.
@@ -214,29 +199,19 @@ impl LspBridge {
         source: &str,
         byte_offset: usize,
     ) -> Vec<LocationHit> {
-        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let repo_root = self.repo_root.clone();
-        let Some(client) = self
-            .ensure_client(lang)
-            .filter(|client| client.features.type_queries)
-        else {
-            return Vec::new();
+        let doc = DocTarget {
+            lang,
+            rel_path,
+            source,
         };
-        ensure_open(client, &uri, lang, source);
-        let (line, col) =
-            byte_offset_to_position(source, byte_offset, client.conn.offset_encoding());
-        match queries::query_definition(&mut client.conn, &uri, line, col, &repo_root) {
-            Ok(hits) => hits,
-            Err(err) => {
-                let server_id = Some(client.conn.server_id().to_owned());
-                self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
-                    server_id,
-                    reason: format!("definition degraded to Layer 1: {err}"),
-                });
-                Vec::new()
-            }
-        }
+        self.query_doc_at(
+            doc,
+            byte_offset,
+            |features| features.type_queries,
+            "definition",
+            queries::query_definition,
+        )
+        .unwrap_or_default()
     }
 
     /// Queries `textDocument/references` on a candidate symbol declaration.
@@ -250,27 +225,18 @@ impl LspBridge {
         source: &str,
         byte_offset: usize,
     ) -> Option<Vec<LocationHit>> {
-        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let repo_root = self.repo_root.clone();
-        let client = self.ensure_client(lang)?;
-        if !client.features.references {
-            return None;
-        }
-        ensure_open(client, &uri, lang, source);
-        let (line, col) =
-            byte_offset_to_position(source, byte_offset, client.conn.offset_encoding());
-        match queries::query_references(&mut client.conn, &uri, line, col, &repo_root) {
-            Ok(hits) => Some(hits),
-            Err(err) => {
-                let server_id = Some(client.conn.server_id().to_owned());
-                self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
-                    server_id,
-                    reason: format!("references degraded to Layer 1: {err}"),
-                });
-                None
-            }
-        }
+        let doc = DocTarget {
+            lang,
+            rel_path,
+            source,
+        };
+        self.query_doc_at(
+            doc,
+            byte_offset,
+            |features| features.references,
+            "references",
+            queries::query_references,
+        )
     }
 
     /// Queries incoming or outgoing call hierarchy entries for a symbol.
@@ -282,34 +248,20 @@ impl LspBridge {
         byte_offset: usize,
         direction: CallDirection,
     ) -> Option<Vec<CallHierarchyHit>> {
-        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let repo_root = self.repo_root.clone();
-        let client = self.ensure_client(lang)?;
-        if !client.features.call_hierarchy {
-            return None;
-        }
-        ensure_open(client, &uri, lang, source);
-        let (line, col) =
-            byte_offset_to_position(source, byte_offset, client.conn.offset_encoding());
-        match queries::query_call_hierarchy(
-            &mut client.conn,
-            &uri,
-            line,
-            col,
-            direction,
-            &repo_root,
-        ) {
-            Ok(hits) => Some(hits),
-            Err(err) => {
-                let server_id = Some(client.conn.server_id().to_owned());
-                self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
-                    server_id,
-                    reason: format!("callHierarchy degraded to Layer 1: {err}"),
-                });
-                None
-            }
-        }
+        let doc = DocTarget {
+            lang,
+            rel_path,
+            source,
+        };
+        self.query_doc_at(
+            doc,
+            byte_offset,
+            |features| features.call_hierarchy,
+            "callHierarchy",
+            |conn, uri, line, col, root| {
+                queries::query_call_hierarchy(conn, uri, line, col, direction, root)
+            },
+        )
     }
 
     /// Queries `textDocument/prepareRename` at a byte offset.
@@ -320,26 +272,19 @@ impl LspBridge {
         source: &str,
         byte_offset: usize,
     ) -> Option<PreparedRename> {
-        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let client = self.ensure_client(lang)?;
-        if !client.features.references {
-            return None;
-        }
-        ensure_open(client, &uri, lang, source);
-        let (line, col) =
-            byte_offset_to_position(source, byte_offset, client.conn.offset_encoding());
-        match queries::query_prepare_rename(&mut client.conn, &uri, line, col) {
-            Ok(hit) => hit,
-            Err(err) => {
-                let server_id = Some(client.conn.server_id().to_owned());
-                self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
-                    server_id,
-                    reason: format!("prepareRename degraded to Layer 1: {err}"),
-                });
-                None
-            }
-        }
+        let doc = DocTarget {
+            lang,
+            rel_path,
+            source,
+        };
+        self.query_doc_at(
+            doc,
+            byte_offset,
+            |features| features.references,
+            "prepareRename",
+            |conn, uri, line, col, _| queries::query_prepare_rename(conn, uri, line, col),
+        )
+        .flatten()
     }
 
     /// Queries `textDocument/rename` at a byte offset and returns the
@@ -352,27 +297,22 @@ impl LspBridge {
         byte_offset: usize,
         new_name: &str,
     ) -> Option<(OffsetEncoding, Vec<WorkspaceTextEdit>)> {
-        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let repo_root = self.repo_root.clone();
-        let client = self.ensure_client(lang)?;
-        if !client.features.references {
-            return None;
-        }
-        ensure_open(client, &uri, lang, source);
-        let encoding = client.conn.offset_encoding();
-        let (line, col) = byte_offset_to_position(source, byte_offset, encoding);
-        match queries::query_rename(&mut client.conn, &uri, line, col, new_name, &repo_root) {
-            Ok(edits) => Some((encoding, edits)),
-            Err(err) => {
-                let server_id = Some(client.conn.server_id().to_owned());
-                self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
-                    server_id,
-                    reason: format!("rename degraded to Layer 1: {err}"),
-                });
-                None
-            }
-        }
+        let doc = DocTarget {
+            lang,
+            rel_path,
+            source,
+        };
+        self.query_doc_at(
+            doc,
+            byte_offset,
+            |features| features.references,
+            "rename",
+            |conn, uri, line, col, root| {
+                let encoding = conn.offset_encoding();
+                queries::query_rename(conn, uri, line, col, new_name, root)
+                    .map(|edits| (encoding, edits))
+            },
+        )
     }
 
     /// Pulls `textDocument/diagnostic` findings for one file when enabled.
@@ -382,26 +322,60 @@ impl LspBridge {
         rel_path: &str,
         source: &str,
     ) -> Vec<Diagnostic> {
-        let uri = path_to_file_uri(&self.repo_root.join(rel_path));
-        let Some(client) = self
-            .ensure_client(lang)
-            .filter(|client| client.features.diagnostics)
-        else {
-            return Vec::new();
+        let doc = DocTarget {
+            lang,
+            rel_path,
+            source,
         };
-        ensure_open(client, &uri, lang, source);
-        match queries::query_pull_diagnostics(&mut client.conn, &uri, rel_path, source) {
-            Ok(diags) => diags,
+        self.query_doc(
+            doc,
+            |features| features.diagnostics,
+            "diagnostic pull",
+            |conn, uri, _| queries::query_pull_diagnostics(conn, uri, rel_path, source),
+        )
+        .unwrap_or_default()
+    }
+
+    fn query_doc<T, E: fmt::Display>(
+        &mut self,
+        doc: DocTarget<'_>,
+        enabled: fn(FeatureMask) -> bool,
+        op_name: &str,
+        query: impl FnOnce(&mut LspConnection, &str, &Path) -> Result<T, E>,
+    ) -> Option<T> {
+        let uri = path_to_file_uri(&self.repo_root.join(doc.rel_path));
+        let repo_root = self.repo_root.clone();
+        let client = self
+            .ensure_client(doc.lang)
+            .filter(|client| enabled(client.features))?;
+        ensure_open(client, &uri, doc.lang, doc.source);
+        match query(&mut client.conn, &uri, &repo_root) {
+            Ok(value) => Some(value),
             Err(err) => {
                 let server_id = Some(client.conn.server_id().to_owned());
                 self.evidence.push(BridgeEvidenceNote {
-                    language: lang.to_owned(),
+                    language: doc.lang.to_owned(),
                     server_id,
-                    reason: format!("diagnostic pull degraded to Layer 1: {err}"),
+                    reason: format!("{op_name} degraded to Layer 1: {err}"),
                 });
-                Vec::new()
+                None
             }
         }
+    }
+
+    fn query_doc_at<T, E: fmt::Display>(
+        &mut self,
+        doc: DocTarget<'_>,
+        byte_offset: usize,
+        enabled: fn(FeatureMask) -> bool,
+        op_name: &str,
+        query: impl FnOnce(&mut LspConnection, &str, u32, u32, &Path) -> Result<T, E>,
+    ) -> Option<T> {
+        self.query_doc(doc, enabled, op_name, |conn, uri, root| {
+            let (line, col) =
+                byte_offset_to_position(doc.source, byte_offset, conn.offset_encoding());
+            query(conn, uri, line, col, root)
+        })
     }
 
     /// Returns whether a language already has an active Layer-2 connection.
@@ -437,60 +411,71 @@ impl LspBridge {
         }
 
         let allow_repo_local = LspBridgeConfig::can_use_repo_local_overrides(self.trust_level);
-        let candidates = resolve_servers_for_language(lang, &self.config, &self.repo_root);
-        for mut spec in candidates {
-            if !allow_repo_local {
-                spec.allow_remote_tcp = false;
-                spec.env.0.clear();
-            }
-            // Warm socket takes precedence and works in both `SocketOnly` and
-            // `Auto`.
-            if let Some(socket_uri) = &spec.socket {
-                match LspConnection::connect_socket(&spec, socket_uri, &self.repo_root) {
-                    Ok(conn) => {
-                        return Some(LiveClient {
-                            conn,
-                            features: spec.features,
-                            opened_uris: BTreeSet::new(),
-                        });
-                    }
-                    Err(err) => {
-                        self.evidence.push(BridgeEvidenceNote {
-                            language: lang.to_owned(),
-                            server_id: Some(spec.id.clone()),
-                            reason: format!("warm socket unavailable: {err}"),
-                        });
-                    }
+        resolve_servers_for_language(lang, &self.config, &self.repo_root)
+            .into_iter()
+            .find_map(|mut spec| {
+                if !allow_repo_local {
+                    spec.allow_remote_tcp = false;
+                    spec.env.0.clear();
                 }
-            }
+                self.try_connect_spec(&spec, lang, mode)
+            })
+    }
 
-            if mode == SurfaceMode::SocketOnly {
-                continue;
-            }
+    fn try_connect_spec(
+        &mut self,
+        spec: &ServerSpec,
+        lang: &str,
+        mode: SurfaceMode,
+    ) -> Option<LiveClient> {
+        let warm = spec.socket.as_deref().and_then(|socket_uri| {
+            self.accept_connection(
+                LspConnection::connect_socket(spec, socket_uri, &self.repo_root),
+                spec.features,
+                lang,
+                &spec.id,
+                "warm socket unavailable",
+            )
+        });
+        warm.or_else(|| {
+            (mode != SurfaceMode::SocketOnly)
+                .then(|| discover_server_binary_with_trust(spec, &self.repo_root, self.trust_level))
+                .flatten()
+                .and_then(|resolved| {
+                    self.accept_connection(
+                        LspConnection::spawn_stdio(spec, &resolved.path, &self.repo_root),
+                        spec.features,
+                        lang,
+                        &spec.id,
+                        "stdio startup degraded to Layer 1",
+                    )
+                })
+        })
+    }
 
-            let Some(resolved) =
-                discover_server_binary_with_trust(&spec, &self.repo_root, self.trust_level)
-            else {
-                continue;
-            };
-            match LspConnection::spawn_stdio(&spec, &resolved.path, &self.repo_root) {
-                Ok(conn) => {
-                    return Some(LiveClient {
-                        conn,
-                        features: spec.features,
-                        opened_uris: BTreeSet::new(),
-                    });
-                }
-                Err(err) => {
-                    self.evidence.push(BridgeEvidenceNote {
-                        language: lang.to_owned(),
-                        server_id: Some(spec.id),
-                        reason: format!("stdio startup degraded to Layer 1: {err}"),
-                    });
-                }
+    fn accept_connection<E: fmt::Display>(
+        &mut self,
+        result: Result<LspConnection, E>,
+        features: FeatureMask,
+        lang: &str,
+        server_id: &str,
+        failure_prefix: &str,
+    ) -> Option<LiveClient> {
+        match result {
+            Ok(conn) => Some(LiveClient {
+                conn,
+                features,
+                opened_uris: BTreeSet::new(),
+            }),
+            Err(err) => {
+                self.evidence.push(BridgeEvidenceNote {
+                    language: lang.to_owned(),
+                    server_id: Some(server_id.to_owned()),
+                    reason: format!("{failure_prefix}: {err}"),
+                });
+                None
             }
         }
-        None
     }
 }
 
