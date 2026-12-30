@@ -138,16 +138,42 @@ use crate::common::{Fixture, ReportExt as _};
     "rust/no-imperative-text-builder",
     Some(Severity::Warn)
 )]
-#[case::imperative_text_builder_clean_cases(
+#[case::imperative_parenthesized_commented_zero_arg_chain(
     "src/lib.rs",
     indoc! {r#"
         pub fn build() {
+            let mut buf = (Text::new(/* empty */)).push("a");
+            let _ = buf;
+        }
+    "#},
+    "rust/no-imperative-text-builder",
+    Some(Severity::Warn)
+)]
+#[case::imperative_turbofish_method_chain(
+    "src/lib.rs",
+    indoc! {"
+        pub fn build(items: Vec<&str>) {
+            let mut buf = Text::new().extend::<Vec<_>>(items);
+            let _ = buf;
+        }
+    "},
+    "rust/no-imperative-text-builder",
+    Some(Severity::Warn)
+)]
+#[case::imperative_text_builder_clean_cases(
+    "src/lib.rs",
+    indoc! {r#"
+        pub fn build(source: &str, style: u8) -> Result<(), ()> {
             let buf = Text::new();
             let mut other = MyText::new();
             let mut plain = Text::plain("hi");
             let mut cap = Text::new_with_cap(4);
             let mut vec = Vec::new();
-            let _ = (buf, other, plain, cap, vec);
+            let mut doc = crate::document::Document::new(source, style)?;
+            let mut custom_text = Text::new(source);
+            let mut num = 1usize;
+            let _ = (buf, other, plain, cap, vec, doc, custom_text, num);
+            Ok(())
         }
     "#},
     "rust/no-imperative-text-builder",
