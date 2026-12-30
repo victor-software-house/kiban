@@ -29,6 +29,7 @@ Tune per-rule caps or globs in `.kiban/init.luau` when a repo needs them.
 ## Native `@std/rust` Hygiene Rules
 
 `@std/rust` includes native checks for path depth, control-flow ladders, field projection, pass-through wrappers, import grouping, error formatting, and relative climbs.
+It also includes checks for `bok` derives, declarative text macros and builders, and snapshot test assertions.
 Every rule honors `disable`, `severity` (`"error"`, `"warn"`, or `"off"`), and `allow` patterns, plus rule-specific limits:
 
 ```luau
@@ -49,6 +50,7 @@ configure "rust/no-bok-passthrough-method" {
   exempt_methods = {},
 }
 configure "rust/no-repeated-bok-default" { min_fields = 4, severity = "warn" }
+configure "rust/no-redundant-bok-default-option" { severity = "error" }
 configure "rust/no-manual-enum-str-match" {
   min_variants = 3,
   as_str_methods = { "as_str", "as_wire", "as_key", "as_name", "to_str", "wire_name" },
@@ -58,6 +60,19 @@ configure "rust/no-manual-with-setter-ladder" { min_methods = 3, prefix = "with_
 configure "rust/no-static-toml-lazylock" {
   severity = "warn",
   embed_parse_fns = { "toml::from_str", "serde_yaml::from_str", "serde_saphyr::from_str", "saphyr::from_str" },
+}
+configure "rust/no-format-in-text-dsl" {
+  severity = "error",
+  macros = { "text", "doc", "skill", "topic" },
+  plain_fns = { "Text::plain" },
+}
+configure "rust/no-imperative-text-builder" {
+  severity = "warn",
+  constructors = { "Text::new", "Document::new", "List::bullets", "List::numbered" },
+}
+configure "rust/no-indoc-assert-eq" {
+  severity = "warn",
+  fixture_support_globs = { "**/test_support/**", "**/tests/it/common/**" },
 }
 ```
 
